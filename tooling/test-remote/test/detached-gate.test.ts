@@ -20,6 +20,7 @@ stubRows('runs beside a landing gate or on another host', {
   slowed: 2,
   beside: 2,
   closed: 6,
+  'hold-note': 3,
   opening: 9,
   limited: 3,
   'tool-version': 5,

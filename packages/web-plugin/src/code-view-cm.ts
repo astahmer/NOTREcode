@@ -75,6 +75,17 @@ export interface CodeCallbacks {
   readonly onComment: (place: { readonly side: 'base' | 'head'; readonly line: number }) => void
 }
 
+/**
+ * Where the reader was on a file's head side: its cursor's line, whether that line was on screen, how far below the lane's
+ * top it sat (when on screen), and the lane's scroll.
+ */
+export interface KeptPlace {
+  readonly line: number
+  readonly visible: boolean
+  readonly offset: number
+  readonly scrollTop: number
+}
+
 export interface CodeHandle {
   /** Lays the highlighter's tones on every editor; the mount runs it in its own scope, so a redraw interrupts it. */
   readonly tone: Effect.Effect<void>
@@ -84,6 +95,10 @@ export interface CodeHandle {
   readonly mark: (marks: ReadonlyArray<CodeMark>) => void
   /** Highlights the reader's place: its line and the word at its column (line 0 clears it). */
   readonly spot: (place: Place) => void
+  /** Reads the head cursor's place before a redraw of the same file destroys this view, which starts its cursor at the top. */
+  readonly keep: () => KeptPlace | null
+  /** Puts a kept place back on the new drawing: the cursor, and the lane's scroll only where the reader had left it. */
+  readonly restore: (kept: KeptPlace) => void
   readonly destroy: () => void
 }
 
@@ -693,6 +708,15 @@ const unifiedNumbers = (chunks: ReadonlyArray<Chunk>, a: Text, b: Text): Extensi
   })
 }
 
+/** The lane a reveal scrolls in: the nearest ancestor that scrolls vertically (the Review panel's lane, the viewer's pane). */
+const laneOf = (parent: HTMLElement): HTMLElement | null => {
+  for (let node = parent.parentElement; node !== null; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node
+  }
+  return null
+}
+
 /**
  * Draws `doc` into `parent`: a split merge view, a unified one (the head with the base's deleted lines between), or one
  * editor when a side is missing. `callbacks` hear every click and every `c`.
@@ -759,25 +783,64 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
   }
 
   const editorOf = (side: 'base' | 'head') => editors.find(editor => editor.side === side) ?? editors[0]
+  // Opens the folded run a line sits in, as clicking its bar does, and returns the line; it moves no cursor and no scroll.
+  const openLine = (side: 'base' | 'head', line: number) => {
+    const editor = editorOf(side)
+    if (editor === undefined) return null
+    const view = editor.view
+    const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines))
+    const block = view.lineBlockAt(at.from)
+    if (block.from < at.from || block.to > at.to) {
+      view.dispatch({ effects: uncollapseUnchanged.of(block.from) })
+      const sibling = mergeViewSiblings(view)
+      const other = sibling === null ? null : sibling.a === view ? sibling.b : sibling.a
+      if (other !== null) {
+        const otherBlock = other.lineBlockAt(other.state.doc.line(Math.min(at.number, other.state.doc.lines)).from)
+        other.dispatch({ effects: uncollapseUnchanged.of(otherBlock.from) })
+      }
+    }
+    return { view, at }
+  }
+  const revealLine = (side: 'base' | 'head', line: number) => {
+    const opened = openLine(side, line)
+    if (opened === null) return
+    opened.view.dispatch({ selection: EditorSelection.cursor(opened.at.from), effects: EditorView.scrollIntoView(opened.at.from, { y: 'center' }) })
+  }
   return {
     tone: Effect.forEach(editors, editor => tone(editor.view, doc.path, doc.highlightMax, () => alive), { discard: true, concurrency: 'unbounded' }),
-    revealLine: (side, line) => {
-      const editor = editorOf(side)
-      if (editor === undefined) return
+    revealLine,
+    keep: () => {
+      const editor = editorOf('head')
+      if (editor === undefined) return null
       const view = editor.view
-      const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines))
-      // A line inside a folded run of unchanged lines opens that run first, as clicking its bar does.
-      const block = view.lineBlockAt(at.from)
-      if (block.from < at.from || block.to > at.to) {
-        view.dispatch({ effects: uncollapseUnchanged.of(block.from) })
-        const sibling = mergeViewSiblings(view)
-        const other = sibling === null ? null : sibling.a === view ? sibling.b : sibling.a
-        if (other !== null) {
-          const otherBlock = other.lineBlockAt(other.state.doc.line(Math.min(at.number, other.state.doc.lines)).from)
-          other.dispatch({ effects: uncollapseUnchanged.of(otherBlock.from) })
-        }
+      const head = view.state.selection.main.head
+      // A cursor that never moved is where a new drawing starts anyway: nothing to keep.
+      if (head === 0) return null
+      const lane = laneOf(parent)
+      const box = lane?.getBoundingClientRect() ?? { top: 0, bottom: globalThis.innerHeight }
+      const line = view.state.doc.lineAt(head)
+      const coords = view.coordsAtPos(line.from)
+      return {
+        line: line.number,
+        visible: coords !== null && coords.top >= box.top && coords.bottom <= box.bottom,
+        offset: coords === null ? 0 : coords.top - box.top,
+        scrollTop: lane?.scrollTop ?? 0,
       }
-      view.dispatch({ selection: EditorSelection.cursor(at.from), effects: EditorView.scrollIntoView(at.from, { y: 'center' }) })
+    },
+    restore: kept => {
+      const opened = openLine('head', kept.line)
+      if (opened === null) return
+      const { view, at } = opened
+      view.dispatch({ selection: EditorSelection.cursor(at.from) })
+      const lane = laneOf(parent)
+      if (kept.visible) {
+        // The line keeps its distance from the lane's top, as the reader left it: no centring, the lane moves by the difference.
+        const coords = view.coordsAtPos(at.from)
+        if (lane !== null && coords !== null) lane.scrollTop += coords.top - (lane.getBoundingClientRect().top + kept.offset)
+        return
+      }
+      // The cursor only: a reader who had scrolled away from it keeps the lane where it was, not the cursor's line.
+      if (lane !== null && lane.scrollTop !== kept.scrollTop) lane.scrollTop = kept.scrollTop
     },
     spot: place => {
       for (const editor of editors) {

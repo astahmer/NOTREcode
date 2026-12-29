@@ -1,4 +1,4 @@
-┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 4 ──────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 5 ──────┐
 │/┌─ agents.send ────────────────────────────────────────────────────────────┐ │
 │ │ message <id> to human:local: delivered   │ │
 │ │                                                                          │ │

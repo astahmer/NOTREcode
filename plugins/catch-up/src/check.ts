@@ -150,6 +150,8 @@ const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly Deco
   /** The facts this read answers for, by key prefix: they are kept from the last check when it fails. */
   readonly keys: string
   readonly facts: (answer: S['Type']) => ReadonlyArray<Fact>
+  /** Why an answer does not count as read yet (its stages still wait for commits); null or absent when it does. */
+  readonly notRead?: (answer: S['Type']) => string | null
 }) {
   const sources = yield* Sources
   const unknown = (reason: string): Reading => ({ facts: [], unknown: [{ source: input.source, keys: input.keys, reason }], older: [] })
@@ -157,7 +159,10 @@ const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly Deco
   return yield* Effect.gen(function* () {
     const answer = yield* sources.ask({ operation: input.operation, input: input.input, take: input.take })
     if (Option.isNone(answer)) return unknown(`${input.operation} did not answer in ${String(patienceMs)} ms`)
-    const facts = input.facts(yield* Schema.decodeUnknownEffect(input.schema)(answer.value.value))
+    const decoded = yield* Schema.decodeUnknownEffect(input.schema)(answer.value.value)
+    const waiting = input.notRead?.(decoded) ?? null
+    if (waiting !== null) return unknown(waiting)
+    const facts = input.facts(decoded)
     const older = answer.value.older ? [{ source: input.source, reason: yield* olderReason(input.operation, answer.value.at) }] : []
 
     return { facts, unknown: [], older } satisfies Reading
@@ -223,11 +228,17 @@ const machines = Effect.gen(function* () {
  */
 const asks = read({
   operation: 'workstream.asks.list',
-  input: { stage: ['queued', 'in-progress', 'built'] },
+  // Waits briefly for jj, so the asks answer with the commits current when the repository had moved (the board's `commits`).
+  input: { stage: ['queued', 'in-progress', 'built'], waitMs: 10_000 },
   schema: AskRows,
   source: 'asks',
   keys: 'ask:',
   facts: answer => InstallationFacts.asks(answer.rows),
+  // A project whose commits are still behind after the wait: its stages are not read yet, so the asks stay as they were.
+  notRead: answer => {
+    const behind = answer.projects.filter(project => project.commits !== 'current').map(project => project.name)
+    return behind.length === 0 ? null : `workstream.asks.list did not read the commits of ${behind.join(', ')} in time`
+  },
 })
 
 const readInstallation = Effect.fn('catch-up installation read')(function* (thread: string | undefined) {

@@ -239,6 +239,21 @@ export class ThreadSearchIndex {
   }
 
   /**
+   * `noteInserted` and `holdShownWords`, once per database: entries written since hold the words a reader is shown already.
+   * The mark is written after both ended, so a cut start runs them again from their places. With the mark there, a start
+   * reads one row and takes no write lock (apps/cli/test/boot-behind-writer.test.ts).
+   */
+  static holdShownWordsOnce(sql: SqlClient.SqlClient, options: { readonly rest?: Effect.Effect<void> } = {}) {
+    return Effect.gen(function* () {
+      const [done] = yield* sql<{ source: string }>`SELECT source FROM thread_search_backfill WHERE source = 'shown words done'`
+      if (done !== undefined) return
+      yield* ThreadSearchIndex.noteInserted(sql)
+      yield* ThreadSearchIndex.holdShownWords(sql, options)
+      yield* sql`INSERT OR IGNORE INTO thread_search_backfill (source, last_rowid) VALUES ('shown words done', 0)`
+    })
+  }
+
+  /**
    * Brings the entries of service-written messages with `redacted` parts to the words a reader is shown, from where the last hold stopped. Read first: a start with nothing to correct takes
    * no write lock. Each step reads `shownBatchRows` service entries and commits its corrections with the watermark, before
    * `rest` runs, so a hold cut between two steps keeps what it did. An entry whose shown words are empty leaves the index.

@@ -723,9 +723,11 @@ Seen while proving that a tab lets go of far messages. The first and the third a
 - [ ] One order of the test that a message jumped to stays in place takes about 40 s on cachyos at load 9 (run 0488358e, 25 Dec), so four orders are kept in the suite and not all 24. Find out which part takes the time (import of 3,000 messages, the opening, or the wait for the two pages) and shorten it. ^prms1w4q
 - [ ] An answer the server has finished always reaches the page. On 24 Dec an older page of thread 7452629d was asked at 20:18:23.0 and finished on the server at 20:18:25.5, and the page had not taken it by 20:18:38. The page now asks again after 8 s, which hides the loss but does not explain it. ^r7yt2fcn
 - [x] A page knows exactly when the server follows a change stream for it: the server says so on the stream, once per connection, and the page drops what it read before (`followReads` in `packages/web-plugin/src/followed-reads.ts`). A view already on screen with the old answer still reads again only at its next cause: that is `^rcnfeed1`, which can listen to the same word (`client.following`). ^q5vh8wsn
-- [ ] The label in the message box names the running command also when that command started before the label listened. It hears new events only, so until the next command it stays empty while the thread shows the command running. Seen on the fleet, 28 Dec: `plugins/agent-loop/test/plan-row-phone.system.test.ts` was red in 3 of 7 runs on main (c5bf9ff4341c990a). The late start is read from the code and the times, not proven. ^rnt00k8c
-  - Next: the label listens first, then asks for the running command; an answer that comes after that command ended does not put it back. One test for each, red first.
+- [x] The label in the message box names the running command also when that command started before the label listened. It hears new events only, so until the next command it stays empty while the thread shows the command running. Seen on the fleet, 28 Dec: `plugins/agent-loop/test/plan-row-phone.system.test.ts` was red in 3 of 7 runs on main (c5bf9ff4341c990a). The late start is read from the code and the times, not proven. ^rnt00k8c
+  - Done: the stored calls are read again each time the server hears the thread's `agent.events` subscription (`following`), a stored result ends its call first, and a stored read never clears a live call's end; tests in `running-tool.effect.test.ts`. The gap itself (a read that answers after the end) is not held by a test.
 - [ ] The title "All threads" fits its box above the thread list. `plugins/threads/test/thread-list-compact.system.test.ts` is red on main on cachyos at desktop width (28 Dec, run 9ceb9843cd656910), after f380074b9b8 was meant to make it fit. Next: measure the text and the box there, then repair the box and not the check: a title cut with another font is also cut for a person who has that font. ^a11thr3d
+- [x] Keep the text in place when a card appears below the messages after sending (found while checking b2wez1y1). Fleet `message-window.system.test.ts` reproduced the jump before the fix (4c9b69c66236d49a). All five tests passed after it (94444e88ac3e22cb), with no shift in nine simultaneous updates or either order a frame apart. ^crdft729
+- [x] Done in a thread tab’s Change status menu asks first while work runs (owner, 2026-12-27). The tab uses the list’s check. A selection can include a running child and asks once. Fleet thread-list-compact.system.test.ts failed before (bdd6f7745e7032a9 tab, 4b38ce606f57adc1 selection) and passed after (631feb2cd2960ecf). ^dntabm3k
 - [ ] `plugins/annotations/test/annotations.test.ts` ("comments on code lines go out as one message…") was red once with `NothingToRun` on a landing branch on m1 (28 Dec, run 02aa21400bec32be) and green alone, there (5b12a67a17ef8f98) and on main (527520af1b2107ea). Reading, not proven: sending the comments starts the turn, and that turn can end before the test's own `agent.run` joins it. Next: hold the first turn open and see whether the test then fails each time. ^ann0tr4c
 
 ### What runs before an opened thread is readable (25 Dec)
@@ -996,6 +998,14 @@ reads every frame of the opening and holds that.
 - [ ] In the turn after a Stop the page may show no Stop button: real Claude Code 2.1.354 did not show it within 45 s (2026-12-28, desktop; mail b8b9da46). Cause not found. `stop-after-stop` fixed one fault that hides it (another run's end idled the page), but here the log speaks against it: the stopped turn ended before the next began. The page dump came after the turn. At the next allowed check with real Claude: take a picture, the run id and the busy state as soon as the button is missing. ^stpaft2n
 - [x] "1 failed" in a turn's running tool line breaks letter by letter at 390 px and into two lines at 1280 px (asked for in mail b8b9da46). Done on bookmark `counts-one-line`: the counts never shrink or wrap, the command text takes the ellipsis. Page test red `dcb3414fc065dfec` (2 lines for `1 failed` at 1280 px), green `81a7d58ab832cb56`, typecheck `d3ce41c3ad85821e`; pictures at 390 and 1280 in .tmp/counts-one-line/2026-12-28/before/ and after/. ^cnt9wrap
 
+## Left by the quarantine of two browser tests (2026-12-28, Q34 and Q35)
+
+Both files left the gate on 2026-12-28. The repairs start after the thread notice and cache repairs; the latest date is
+2027-01-11, when the quarantine ends.
+
+- [ ] **NOT STARTED** On a phone that loads a thread while a turn runs, the Status button may be drawn for a moment and then fold, so a press on it is lost (Q34). `plugins/agent-loop/test/working-row.system.test.ts` saw "drawn folded" instead of "folded" once on main (`fa49a43ee2108306`), then five greens on cachyos. Not proven to be a fault of the page: record the frames of the load on a slow host first, then draw the button folded from its first frame. The entry goes after the repair. ^wrkstat7
+- [ ] **NOT STARTED** The first send of a new thread hung its test for 180 s once on main (Q35, `fa49a43ee2108306`), then two greens on cachyos. Cause not found: `apps/web/test/first-send-route.system.test.ts` waits without a limit of its own for the socket frame with the agent list after a reload. First give that wait a limit that prints the frames it saw; then repair what it shows. ^frstsnd8
+
 ## Draft files through a reload (outside read, 2026-12-27)
 
 - [ ] p2aaw8e7 — A reload drops every draft file when the combined data URLs exceed 10 Mi characters or storage refuses them (`plugins/threads/src/ui/draft-store.ts`). Keep pending files on this device as proposed below; review the warning first, then test a mixed draft over quota. ^drft7q2x
@@ -1027,3 +1037,16 @@ volatile state to closed tabs and keep the text recoverable where possible. No l
 storage refusal or eviction. A missing referenced file must require reattachment or explicit removal before send.
 No warning row. Test reload over quota, mixed files, concurrent edits, interrupted writes, refused storage, stale
 restores, send failure and cleanup before changing the store.
+
+## Left by pull request 159, the message box in a narrow pane (2026-12-28)
+
+These were there before the pull request (probe on main `234f285d`, run `6ef9d769e367b546`). They wait because they are not its fault; the next change to the message box's row starts them.
+
+- [ ] On a 360 px phone with no turn running, Send reaches past the message box's edge, and the model chip is cut by 4 px (mail 45f19c47). ^pr159ph3
+- [ ] On a tablet the plan chip's × is 24 × 24 px, under the 44 px a finger needs (mail 45f19c47). ^pr159px4
+- [ ] The widest row (718 px) with a running tool, the folder, auto-retry and the gauge has no room for the model's name: its mark stands alone (mail 45f19c47). ^pr159nm5
+
+## Left by the Status rows and stored page links (2026-12-29)
+
+- [ ] On a 390 px phone with open questions in Status, the "Questions · 2 waiting" row at the bottom of the box covers the second question's last answer (its radio and "No"). It is on main already (before picture `.tmp/to-answer/2026-12-29/before/phone-status.webp`, run `2abd5247d8e51292`). Waits because the orchestrator asked to record it, not fix it (mail c4b121b9). Starts with the next work on the Status box on a phone ^phqsrwcv
+- [ ] The "To answer" row in Status (`questions.waiting`, `plugins/agent-loop/src/ui/question-waiting.ts`) has no feature entry and no evidence line in the feature map yet; its system test and pictures are in `plugins/agent-loop/artifacts/question-waiting/`. Waits so the change itself stays small. Starts when the feature map is next refreshed for the agent-loop plugin ^qwfeat2x

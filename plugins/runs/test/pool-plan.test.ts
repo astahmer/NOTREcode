@@ -10,7 +10,12 @@ import { type PoolInput, planPool, type PoolItem } from '../src/pool.ts'
  * first N of the caller's list, and a caller that sliced its own list started one nobody asked for.
  */
 
-const item = (id: string, createdBy: PoolItem['createdBy'] = 'human', ask: string | null = null): PoolItem => ({ id, createdBy, ask })
+const item = (id: string, createdBy: PoolItem['createdBy'] = 'human', ask: string | null = null): PoolItem => ({
+  id,
+  createdBy,
+  ask,
+  waiting: false,
+})
 
 const queue = (count: number, createdBy: PoolItem['createdBy'] = 'human'): ReadonlyArray<PoolItem> =>
   Array.from({ length: count }, (_, index) => item(`item-${index}`, createdBy))
@@ -22,9 +27,13 @@ const request = (overrides: Partial<PoolInput> = {}): PoolInput => ({
   maximum: null,
   occupied: 8,
   working: 8,
+  queued: 0,
   cap: 6,
   load: 1,
   loadBelow: 14,
+  paused: false,
+  diskFreeBytes: 90_000_000_000,
+  lowDiskBytes: 5_000_000_000,
   items: queue(10),
   ...overrides,
 })
@@ -128,11 +137,11 @@ describe('when the pool starts nothing, and what it says', () => {
   it('stops on an empty queue, and on one nobody asked a person for', () => {
     const empty = planPool(request({ items: [] }))
     assert.deepStrictEqual({ start: started(empty), idle: empty.idle }, { start: 0, idle: 'emptyQueue' })
-    assert.include(empty.words, 'No ready item')
+    assert.include(empty.words, 'Nothing in the backlog is ready to start.')
 
     const unasked = planPool(request({ trigger: 'minimum', minimum: 10, items: queue(3, 'agent') }))
     assert.deepStrictEqual({ start: started(unasked), idle: unasked.idle }, { start: 0, idle: 'blocked' })
-    assert.include(unasked.words, '3 ready items, none asked for by a person')
+    assert.include(unasked.words, '3 backlog tasks need a manual start')
     // Nothing on the board at all is an empty queue, not a queue waiting on a person.
     assert.strictEqual(planPool(request({ trigger: 'minimum', items: queue(2, 'service') })).idle, 'emptyQueue')
   })
@@ -143,7 +152,7 @@ describe('what the minimum may start, and what a call somebody made may', () => 
     const items = [item('made-by-person'), item('carrying-an-ask', 'agent', 'yd8exx5m'), item('an-agents-own', 'agent'), item('synced', 'service')]
     const answer = planPool(request({ trigger: 'minimum', minimum: 10, working: 0, cap: 10, items }))
     assert.deepStrictEqual(answer.start, ['made-by-person', 'carrying-an-ask'], 'the person’s item and the one carrying an ask')
-    assert.include(answer.words, 'Starting 2 of 2 asked-for items')
+    assert.include(answer.words, 'Starting 2 of 2 requested tasks')
   })
 
   it('answers only the ids it may start, never the first of the caller’s list', () => {
@@ -167,4 +176,9 @@ describe('what the minimum may start, and what a call somebody made may', () => 
     const closed = planPool(request({ trigger: 'minimum', minimum: 10, working: 0, items: [item('was-asked-for', 'agent', null)] }))
     assert.strictEqual(closed.idle, 'blocked')
   })
+})
+
+it('names the only occupied place in the singular', () => {
+  const plan = planPool(request({ minimum: 1, maximum: 1, working: 0, occupied: 1 }))
+  assert.equal(plan.words, 'All places are taken.')
 })

@@ -491,6 +491,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storeFailure('read the removed accounts')),
     )
 
+  /** Doctor needs only the matching names and times. The profile paths used by reconciliation stay in this plugin. */
+  const removalsFor = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed([])
+      : sql<{ readonly id: string; readonly removedAt: number }>`SELECT id, removed_at AS "removedAt" FROM ai_accounts_removed
+          WHERE ${sql.in('id', ids)} ORDER BY id`.pipe(Effect.mapError(storeFailure('read the removed accounts')))
+
   const remove = (id: string, removedAt: number) =>
     Effect.all([
       sql`INSERT OR REPLACE INTO ai_accounts_removed (id, profile_dir, removed_at) SELECT id, profile_dir, ${removedAt} FROM ai_accounts WHERE id = ${id}`,
@@ -596,12 +603,24 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     })
 
   /** The reading in force at `from`, then every span that started inside `[from, to)`, oldest first. */
-  const quotaHistory = (query: { readonly account: string; readonly from: number; readonly to: number }) =>
+  const quotaHistory = (query: {
+    readonly account: string
+    readonly from: number
+    readonly to: number
+    readonly thin?: { readonly every: number; readonly before: number } | undefined
+  }) =>
     Effect.gen(function* () {
-      const rows = yield* sql<{ readonly first_at: number; readonly last_at: number; readonly windows: string }>`SELECT first_at, last_at, windows
-        FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at < ${query.to}
-          AND first_at >= COALESCE((SELECT MAX(first_at) FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at <= ${query.from}), 0)
-        ORDER BY first_at ASC`
+      const range = sql`account_id = ${query.account} AND first_at < ${query.to} AND first_at >= COALESCE((SELECT MAX(first_at) FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at <= ${query.from}), 0)`
+      const rows =
+        query.thin === undefined
+          ? yield* sql<{ readonly first_at: number; readonly last_at: number; readonly windows: string }>`SELECT first_at, last_at, windows
+              FROM ai_accounts_quota_readings WHERE ${range} ORDER BY first_at ASC`
+          : yield* sql<{ readonly first_at: number; readonly last_at: number; readonly windows: string }>`SELECT first_at, last_at, windows
+              FROM ai_accounts_quota_readings WHERE ${range}
+                AND (first_at >= ${query.thin.before} OR first_at IN (
+                  SELECT MAX(first_at) FROM ai_accounts_quota_readings WHERE ${range} AND first_at < ${query.thin.before}
+                  GROUP BY CAST(first_at / ${query.thin.every} AS INTEGER)
+                )) ORDER BY first_at ASC`
       return yield* Effect.forEach(rows, row =>
         Effect.map(decodeWindows(row.windows), (windows): QuotaReadingSpan => ({ firstAt: row.first_at, lastAt: row.last_at, windows })),
       )
@@ -742,6 +761,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     saveModelSettings,
     remove,
     removed,
+    removalsFor,
     fold,
     states,
     state,

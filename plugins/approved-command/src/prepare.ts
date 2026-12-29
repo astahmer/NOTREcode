@@ -1,6 +1,7 @@
 import { runOnce } from './child.ts'
 import { ApprovedCommandFailure } from './contracts.ts'
 import { installCommand } from './install-command.ts'
+import { keyOwnerOf, recordKeyOwner } from './owner.ts'
 import { pathsOf, remoteFolderName, type ApprovedCommandPrograms, type ProgramPaths } from './programs.ts'
 import { requireSuccess, runSsh, shellWord } from './ssh.ts'
 import { Effect, FileSystem, Option } from 'effect'
@@ -181,15 +182,31 @@ const isStale = Effect.fn('approved-command window is stale')(function* (fs: Fil
 /** The approver key, and the code a person compares with the `approver-key` line the installer prints. */
 const ensureApprover = Effect.fn('approved-command ensure approver')(function* (programs: ApprovedCommandPrograms, paths: ProgramPaths) {
   const fs = yield* FileSystem.FileSystem
+  const record = recordKeyOwner(paths, programs.support).pipe(
+    Effect.mapError(fsFailure(`Could not record in ${programs.support} which installation the approver key belongs to`)),
+  )
   if (yield* fs.exists(paths.keyBlob).pipe(Effect.orElseSucceed(() => false))) {
+    const owner = yield* keyOwnerOf(paths)
     const key = yield* fs.readFileString(paths.approverKey).pipe(Effect.option)
     const code = yield* fs.readFileString(paths.approverCode).pipe(Effect.option)
-    if (Option.isSome(key) && Option.isSome(code)) return code.value.trim()
+    if (Option.isSome(key) && Option.isSome(code)) {
+      if (owner._tag !== 'other') yield* record
+
+      return code.value.trim()
+    }
+    if (owner._tag === 'other')
+      return yield* failure(
+        `The approver key on this Mac was made by another installation (its data is in ${owner.data})`,
+        'Set the machine up from that installation, or run `notre approved-command remove --everything --yes` there first.',
+      )
     return yield* failure(
       `The approver key exists (${paths.keyBlob}) but the public key it copies or its code does not (${paths.approverKey}, ${paths.approverCode})`,
-      'Run `notre approved-command remove --everything --yes` to take the window and its key away, then `notre approved-command prepare …` again: the new key’s code is the one to compare.',
+      owner._tag === 'this'
+        ? 'Run `notre approved-command remove --everything --yes` to take the window and its key away, then `notre approved-command prepare …` again: the new key’s code is the one to compare.'
+        : `If no other installation on this Mac uses that key, delete the folder ${programs.support} yourself, then run \`notre approved-command prepare …\` again: the new key’s code is the one to compare.`,
     )
   }
+  yield* record
 
   const made = yield* runOnce({
     program: paths.window,

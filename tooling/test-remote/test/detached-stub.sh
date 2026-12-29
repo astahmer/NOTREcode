@@ -69,6 +69,7 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
   }
   if (text.includes('HOLD')) fs.writeFileSync(`${process.env.STUB}/holding`, String(process.pid))
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
+  if (text.includes('AFTER_GO')) console.log('after release')
   if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
     fs.writeFileSync('shots/one.png', Buffer.from([...Buffer.from('new\0image'), 255]))
@@ -247,6 +248,94 @@ node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/waited" 2>"$T/err" & wa
 now_is $waits 'hold[.]pl'; asked=$(child_of $waits); kill "$asked"
 for _ in $(seq 1 200); do [ "$(grep -c "Still running" "$T/err")" -ge 1 ] && now_is $waits again.ts && break; sleep 0.05; done; touch "$T/go"; wait $waits; rc=$?; rm "$T/go"
 check "a connection that breaks is made again" '[ $rc = 0 ] && grep -q "^Green: 1 files" "$T/waited"'
+fi
+
+# A command with runs hands its process to hold.pl while a run goes on (no Node process), and the process that comes back ends
+# as the command did in its own: the last lines, the exit code, and, in a terminal, no hand-over at all.
+if want light; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1
+echo '// HOLD TALKS RED' >t/hold.test.ts
+node "$HERE/tooling/test-remote/main.ts" unit t/hold.test.ts >"$T/light" 2>"$T/err" & light=$!
+now_is $light 'hold[.]pl'; handed=$?
+touch "$T/go"; wait $light; rc=$?; rm "$T/go"
+check "a command with one run is hold.pl while the run goes on, and comes back with the run's red line and exit code 1" '[ $handed = 0 ] && [ $rc = 1 ] && grep -q "✗ t/hold.test.ts > is red" "$T/light" && [ "$(grep -c "✗ t/hold.test.ts > is red" "$T/light")" = 1 ]'
+echo '// HOLD ended' >t/hold.test.ts
+node "$HERE/tooling/test-remote/main.ts" unit t/hold.test.ts >"$T/light" 2>"$T/err" & light=$!
+now_is $light 'hold[.]pl'; handed=$?
+touch "$T/go"; wait $light; rc=$?; rm "$T/go"
+check "and a green run comes back with its line and exit code 0" '[ $handed = 0 ] && [ $rc = 0 ] && grep -q "^Green: 1 files" "$T/light"'
+# In a terminal the command keeps its Node process: only it knows the person's width and keys.
+: >"$T/waits"; echo '// HOLD TALKS RED' >t/hold.test.ts
+# Its stdin is a FIFO this stub keeps open: `script` ends its session when its stdin reaches end of file, as /dev/null is.
+mkfifo "$T/in"; exec 9<>"$T/in"
+# `--fresh`: the same file on the same tree may have a run that ended already (the case above), and a joined one ends at once.
+# Darwin's script requires a terminal on stdin. Allocate a fresh pty and propagate the child's exit status.
+if [ "$(uname)" = Darwin ]; then
+  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' node "$HERE/tooling/test-remote/main.ts" run unit --fresh t/hold.test.ts <&9 >"$T/term" 2>"$T/err" & term=$!
+else script -qfec "node '$HERE/tooling/test-remote/main.ts' run unit --fresh t/hold.test.ts" /dev/null <&9 >"$T/term" 2>"$T/err" & term=$!; fi
+# The Node client is read at its first look, while it still waits: the run may end soon after.
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 1 ] && break; sleep 0.05; done
+node_pid=$(child_of $term); kept=1; [ -n "$node_pid" ] && ps -o command= -p "$node_pid" | grep -q 'main[.]ts' && kept=0
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 2 ] && break; sleep 0.05; done; looks=$(wc -l <"$T/waits")
+touch "$T/go"; wait $term; rc=$?; rm "$T/go"
+check "in a terminal the command stays a Node process while its run goes on, and ends as before" '[ "$looks" -ge 2 ] && [ $kept = 0 ] && [ $rc = 1 ] && grep -q "is red" "$T/term"'
+# Two runs (25 system files of three runs): the codes of all three give one exit code, the red one's.
+names=$(for n in $(seq 10 34); do echo "t/s$n.system.test.ts"; done); for f in $names; do echo '// batch' >"$f"; done; echo '// HOLD TALKS RED' >t/s34.system.test.ts
+node "$HERE/tooling/test-remote/main.ts" system $names >"$T/many" 2>"$T/err" & many=$!
+now_is $many 'hold[.]pl'; handed=$?
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 2 ] && break; sleep 0.05; done
+touch "$T/go"; wait $many; rc=$?; rm "$T/go"
+check "runs one after another come back with every line and the red code" '[ $handed = 0 ] && [ $rc = 1 ] && [ "$(grep -c "^Green" "$T/many")" = 2 ] && grep -q "is red" "$T/many"'
+# A variable that names another run is ignored: no ending of this command is performed for it.
+echo '// HOLD ended' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); touch "$T/go"; remote wait "$id" 20 >/dev/null; rm "$T/go"
+other='{"waiting":"0000000000000000","ids":[],"codes":[],"ending":{"_tag":"handover","tested":"other"}}'
+NOTRECODE_TEST_REMOTE_AFTER=$other node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/other" 2>"$T/err"; rc=$?
+check "a variable for another run is ignored: a plain wait ends with the run and prints no other ending" '[ $rc = 0 ] && ! grep -q "handover" "$T/err" "$T/other"'
+mine=$(printf '{"waiting":"%s","ids":[],"codes":[],"ending":{"_tag":"handover","tested":"mine"}}' "$id")
+NOTRECODE_TEST_REMOTE_AFTER=$mine node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/mine" 2>"$T/err"; rc=$?
+check "the same variable naming this run performs its ending, once" '[ $rc = 0 ] && [ "$(grep -c "\[handover\] green on mine" "$T/err")" = 1 ]'
+fi
+
+# A single part needs its host label. Two parts need independent output positions.
+if want light-hosts; then
+hosts a=a,b=b; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1
+echo '// HOLD AFTER_GO' >t/hold.test.ts
+node "$HERE/tooling/test-remote/main.ts" unit t/hold.test.ts >"$T/light" 2>"$T/err" & light=$!
+now_is $light 'hold[.]pl'; handed=$?
+touch "$T/go"; wait $light; rc=$?; rm "$T/go"
+check "the helper labels live output with its host" '[ $handed = 0 ] && [ $rc = 0 ] && [ "$(grep -c "^\[[ab]\] after release$" "$T/light")" = 1 ]'
+
+for h in a b; do mkdir -p "$T/$h/d"; printf 't/two.test.ts\t60000\nt/three.test.ts\t60000\n' >>"$T/$h/d/durations.tsv"; echo 0 >"$T/$h/d/idle"; done
+echo '// TALKS RED' >t/two.test.ts; echo '// HOLD' >t/three.test.ts
+id=$(remote submit unit t/two.test.ts t/three.test.ts)
+: >"$T/waits"
+node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/light" 2>"$T/err" & light=$!
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 4 ] && break; sleep 0.05; done
+touch "$T/go"; wait $light; rc=$?
+check "a finished host's output appears once while its peer keeps running" '[ -d "$T/a/d/runs/$id" ] && [ -d "$T/b/d/runs/$id" ] && [ $rc = 1 ] && [ "$(grep -c "and more" "$T/light")" = 1 ]'
+fi
+
+# Several runs whose first one talks: the process that came back prints the lines of each run, and only what each one printed.
+if want light-several; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1; : >"$T/waits"
+names=$(for n in $(seq 10 34); do echo "t/s$n.system.test.ts"; done); for f in $names; do echo '// batch' >"$f"; done
+echo '// HOLD TALKS' >t/s10.system.test.ts; echo '// TALKS RED' >t/s34.system.test.ts
+node "$HERE/tooling/test-remote/main.ts" system $names >"$T/several" 2>"$T/err" & several=$!
+now_is $several 'hold[.]pl'; handed=$?
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 2 ] && break; sleep 0.05; done
+touch "$T/go"; wait $several; rc=$?; rm "$T/go"
+check "runs one after another where the first talks: every line of the later run is printed, and the red code comes back" '[ $handed = 0 ] && [ $rc = 1 ] && [ "$(grep -c "and more" "$T/several")" = 2 ] && [ "$(grep -c "first words" "$T/several")" = 2 ] && grep -q "is red" "$T/several"'
+fi
+
+# A run with a note (what `unit --changed` left out) that hold.pl stands in for: the note is printed once, as the Node client prints it.
+if want light-note; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1
+mkdir -p .jj node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; echo .jj >>.git/info/exclude; echo '// HOLD' >t/new.test.ts; : >mod.ts
+printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; esac\n' "$T/w" | fake_command "$T/bin" jj
+node "$HERE/tooling/test-remote/main.ts" unit --changed >"$T/noted" 2>"$T/err" & noted=$!
+now_is $noted 'hold[.]pl'; handed=$?
+touch "$T/go"; wait $noted; rc=$?; rm "$T/go"
+check "a note that hold.pl carries is printed exactly once" '[ $handed = 0 ] && [ $rc = 0 ] && grep -q "^Green (narrowed): 1 files" "$T/noted" && [ "$(grep -c "^Narrowed:" "$T/noted")" = 1 ]'
 fi
 
 if want whole; then
@@ -635,6 +724,16 @@ echo third >"$T/boot"; id=$(remote submit unit t/three.test.ts); hosts a=a,b=b; 
 check "a run that waits on a closed host goes to an open one with room, and its time on the closed one gives it no place before others" '[ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "of a is $at: this run goes to b" "$T/err" && [ "$(cat "$T/b/d/runs/$id/order")" = "$(awk '"'"'$1 == "submitted" { print $2; exit }'"'"' "$T/b/d/runs/$id/events")" ]'
 echo '// again' >t/one.test.ts; remote unit t/one.test.ts t/two.test.ts >/dev/null; rc=$?
 check "and a new one gets no part there" '[ $rc = 0 ] && [ -z "$(grep -lx waiting "$T"/a/d/runs/*/state)" ] && grep -q "of a is $at: it gets no part" "$T/err"'
+fi
+if want hold-note; then
+# hold.sh (fleet scratch) keeps drain.lock and names itself in `hold` while it lives: the stub's own shell stands in for it.
+hosts a=a; mkdir -p "$T/a/d"; echo "$$ test-heat since 18:03:23 fj held" >"$T/a/d/hold"
+at='closed (held by test-heat since 18:03:23)'
+check "a held host says so in the list of runs, not that it has room" 'remote ls | grep -q "$at: nothing starts here"'
+hosts a=a,b=b; remote unit t/one.test.ts >/dev/null; rc=$?
+check "a run sent there goes to an open host with room" '[ $rc = 0 ] && grep -q "of a is $at" "$T/err" && [ -z "$(grep -lx waiting "$T"/a/d/runs/*/state 2>/dev/null)" ]'
+true & gone=$!; wait "$gone"; echo "$gone test-heat since 18:03:23 fj held" >"$T/a/d/hold"; hosts a=a
+check "the note of a hold that ended closes nothing" '! remote ls | grep -q "closed"'
 fi
 if want opening; then
 # Whether the lines `hours` and `free-disk` of `host-limits` close a host, asked of the function itself with a clock and a disk of our own.
@@ -1301,7 +1400,7 @@ printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.
 out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
 check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
 fi
-if want preflight || want preflight-red || want preflight-small || want handover; then
+if want preflight || want preflight-red || want preflight-small || want handover || want light-preflight || want light-handover; then
 hosts a=a; mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; mkdir -p .jj plugins/integration-queue/src tooling/preflight; echo .jj >>.git/info/exclude; : >.node-version
 printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" | fake_command "$T/bin" jj
 # The static checks: red when the tree holds both the line and what main got since, two changes that only break together.
@@ -1481,5 +1580,24 @@ fi
 if want holds; then
 hosts a=a; remote submit unit t/hold.test.ts >/dev/null; until_file "$T/holding"; until [ -s "$T/holding" ]; do sleep 0.05; done
 mkfifo "$T/never"; echo "$T $(cat "$T/holding")"; read -r _ <>"$T/never"
+fi
+
+# The same preflight, handed to hold.pl while its run goes on: a green one comes back and writes its stamp, a red one writes none.
+if want light-preflight; then
+echo '// HOLD ended' >t/new.test.ts; git add -A && git commit -qm hold-green
+node "$HERE/tooling/test-remote/main.ts" preflight --full >"$T/pf" 2>"$T/err" & pf=$!
+now_is $pf 'hold[.]pl'; handed=$?; touch "$T/go"; wait $pf; rc=$?; rm "$T/go"
+check "a green preflight is hold.pl while it runs, and comes back to write its stamp" '[ $handed = 0 ] && [ $rc = 0 ] && [ "$(cat "$T/stamp-$(git rev-parse "HEAD^{tree}")")" = unit,preflight ] && grep -q "^\[preflight\] green: stamped" "$T/err"'
+echo '// HOLD TALKS RED' >t/new.test.ts; git add -A && git commit -qm hold-red; before=$(stamps)
+node "$HERE/tooling/test-remote/main.ts" preflight --full >"$T/pfr" 2>"$T/err" & pf=$!
+now_is $pf 'hold[.]pl'; handed=$?; touch "$T/go"; wait $pf; rc=$?; rm "$T/go"
+check "a red preflight that came back writes no stamp, and says how to repeat it" '[ $handed = 0 ] && [ $rc = 1 ] && [ "$(stamps)" = "$before" ] && grep -q "^\[preflight\] no stamp" "$T/err"'
+fi
+if want light-handover; then
+{ printf '%s\n' "const gate = await import('node:fs'); while (!gate.existsSync(process.env.STUB + '/go')) await new Promise(r => setTimeout(r, 50))"; sed 's#/small`#/handed`#; s#^console.error(red.*#console.error(red ? "red: tree mod.ts" : "handover: green")#' tooling/preflight/quick.ts; } >tooling/preflight/handover.ts
+git add -A && git commit -qm handover-held && git update-ref refs/remotes/origin/main HEAD && echo '// handed' >mod.ts && git add -A && git commit -qm line
+node "$HERE/tooling/test-remote/main.ts" handover >"$T/ho" 2>"$T/err" & ho=$!
+now_is $ho 'hold[.]pl'; handed=$?; touch "$T/go"; wait $ho; rc=$?; rm "$T/go"
+check "a handover is hold.pl while its check runs, and comes back with its final line" '[ $handed = 0 ] && [ $rc = 0 ] && grep -q "^\[handover\] green on line" "$T/err" && grep -q "name the run id" "$T/err"'
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

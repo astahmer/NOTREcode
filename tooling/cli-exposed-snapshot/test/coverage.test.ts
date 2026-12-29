@@ -64,6 +64,28 @@ describe('the exposed snapshot covers every enabled built-in', () => {
     assert.deepStrictEqual(missing([]), ['starters'], 'nor does one the boot never registered')
   })
 
+  it('asks no command of a plugin whose operations the boot classified as no tool, and still misses one whose commands vanished', () => {
+    const missing = (registered: ReadonlyArray<{ readonly id: string; readonly exposure?: ReadonlyArray<string>; readonly noTool?: boolean }>) =>
+      missingBuiltinOperations({ placements: [placement('codemode', ['codemode.*'])], operations: [], registered }).map(entry => entry.id)
+    assert.deepStrictEqual(
+      missing([
+        { id: 'codemode.run', noTool: true },
+        { id: 'codemode.api', noTool: true },
+      ]),
+      [],
+      'an Internal seam or a View is no command of its own',
+    )
+    assert.deepStrictEqual(
+      missing([
+        { id: 'codemode.run', noTool: true },
+        { id: 'codemode.api', exposure: ['default'] },
+      ]),
+      ['codemode'],
+      'one the boot serves to a client is a command the table must hold',
+    )
+    assert.deepStrictEqual(missing([{ id: 'codemode.run' }, { id: 'codemode.api' }]), ['codemode'], 'nor does an operation the boot classified nothing for')
+  })
+
   it('counts an operation with no origin by the prefix it sits under', () => {
     assert.deepStrictEqual(
       missingBuiltinOperations({ placements: [placement('web-tools', ['web.*'])], operations: [exposed('web.fetch')], registered: [] }),

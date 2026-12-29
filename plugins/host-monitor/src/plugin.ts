@@ -3,7 +3,7 @@ import { HeavyRuns, Host } from '@notrecode/host'
 import { processesLimits } from '@notrecode/processes/contracts'
 import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerSession, type CallerSessionShape, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -128,6 +128,31 @@ const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>, never
 /** `host.watch`'s pace when the caller names none. */
 const watchEveryMs = 2000
 
+/** The reads `host.watch` carries that a caller with this grant is not served. A caller without a grant is this machine's own. */
+const readsNotServed = (grant: ReadonlySet<string> | undefined) =>
+  [hostMetrics, hostProcesses, hostLimits].filter(read => grant?.has(read.id) === false).map(read => read.id)
+
+/** The feed follows the permissions of its component reads. */
+const servedItsReads = Effect.gen(function* () {
+  const missing = readsNotServed(yield* CallerGrant)
+
+  return missing.length === 0
+    ? Verdict.allow
+    : Verdict.deny(
+        `this client is not served ${missing.join(', ')}, which host.watch carries. Pair it with \`@tools\` as well as \`@admin\` to follow the feed.`,
+      )
+})
+
+/** One session check covers all parts of a reading. */
+const servedForReading = Effect.fnUntraced(function* (session: CallerSessionShape | undefined) {
+  if (session === undefined) return
+  const ended = (message: string) =>
+    new HostMonitorFailure({ message, accessChanged: true, hint: 'Pair this client with `@tools` as well as `@admin`, then open the Host panel again.' })
+  const { grant } = yield* session.check(hostWatch.id).pipe(Effect.mapError(() => ended('this client is no longer served host.watch')))
+  const missing = readsNotServed(grant)
+  if (missing.length > 0) return yield* ended(`this client is no longer served ${missing.join(', ')}, which host.watch carries`)
+})
+
 /**
  * One machine followed through its own reads, so whatever guards or extends `host.metrics` and `host.processes` covers
  * the feed too; the sampler makes the two of one tick the same reading. Nothing is sampled once the follower leaves.
@@ -136,6 +161,7 @@ const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInpu
   Stream.unwrap(
     Effect.gen(function* () {
       const kernel = yield* Kernel
+      const session = yield* CallerSession
       const machine = {
         ...(table.host === undefined ? {} : { host: table.host }),
         ...(table.worker === undefined ? {} : { worker: table.worker }),
@@ -161,7 +187,8 @@ const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInpu
 
       return Stream.fromEffect(Effect.sleep(Duration.millis(wait))).pipe(
         Stream.flatMap(() => Stream.tick(Duration.millis(everyMs))),
-        Stream.mapEffect(() => read),
+        // Asked after the read, right before the reading leaves.
+        Stream.mapEffect(() => Effect.tap(read, () => servedForReading(session))),
         Stream.mapAccum(
           () => HostWatchFeed.start(since),
           (sent, reading) => {
@@ -172,21 +199,6 @@ const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInpu
       )
     }),
   )
-
-/**
- * The feed hands out nothing its reads would refuse (landing lead's decision, 2026-12-24): a client granted `host.watch`
- * but not one of the three reads is refused the feed too. A caller without a grant is this machine's own.
- */
-const servedItsReads = Effect.gen(function* () {
-  const grant = yield* CallerGrant
-  const missing = [hostMetrics, hostProcesses, hostLimits].filter(read => grant?.has(read.id) === false).map(read => read.id)
-
-  return missing.length === 0
-    ? Verdict.allow
-    : Verdict.deny(
-        `this client is not served ${missing.join(', ')}, which host.watch carries. Pair it with \`@tools\` as well as \`@admin\` to follow the feed.`,
-      )
-})
 
 const invalidHost = (host: string) =>
   new HostMonitorFailure({

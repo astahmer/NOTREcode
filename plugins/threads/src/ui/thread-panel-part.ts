@@ -1737,7 +1737,7 @@ const styles = {
     transitionProperty: 'transform',
     transitionDuration: 'slow',
     transitionTimingFunction: 'drawer',
-    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) [data-phone] &':
+    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):is([data-keyboard-down] *, :not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus))) [data-phone] &':
       { transform: 'translateY(-24px)', transitionDuration: 'fast' },
     '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
     // The room under a new thread's composer is `startRoom`'s.
@@ -1871,9 +1871,10 @@ const styles = {
   attachments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 1, minWidth: 0, paddingInline: 1.5 }),
   /** t3code's toolbar under the composer: the folder, where it works, the machine; aligned with the card's controls. */
   // A narrow pane (a phone) wraps the chips instead of cutting them at the edge.
-  startBar: css.class(startBarBase),
+  // A phone's row has its chips' 44 px from the first frame: they load a moment later, and pushed the composer up.
+  startBar: css.class(startBarBase, { phoneLayout: { minHeight: '44px' } }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
-  startBarNewPage: css.class(startBarNewPageBase),
+  startBarNewPage: css.class(startBarNewPageBase, { minHeight: '44px' }),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -2002,12 +2003,16 @@ const styles = {
     '& [data-ui-item]:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
     '&:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
   }),
-  /** The request the run is parked on: at most two fifths of the window, scrolling inside, so the messages stay in sight. */
+  /**
+   * The request the run is parked on, scrolling inside, so the messages stay in sight: two fifths of the window. An approval
+   * card (`data-approval-card`, never a question's) sizes itself instead, to 52 % of the window and on a phone 65 % of the
+   * visible height (`--app-height`, set while the soft keyboard is up), so a long command's sentence shows whole
+   * (`run-control-component.ts`, `approvalOne` and `approvalSeveral`).
+   */
   request: css.class({
     flex: 'none',
     maxHeight: '40dvh',
-    // One answer for several calls: a little over half, so the calls read before anything scrolls.
-    '&:has([id$="approval-calls"])': { maxHeight: '52dvh' },
+    '&:has([data-approval-card])': { maxHeight: 'none' },
     marginBottom: 1,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
@@ -2056,9 +2061,8 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
-    // The end group shrinks instead (its model chip), also in a pane as narrow as a phone. Only where the buttons alone
-    // are too wide does this one give way, all of it.
-    '@container (inline-size < 20rem)': { flexShrink: 1000 },
+    // With touch, a pane under this width is too narrow for the 44 px buttons alone: this group gives way, all of it, so Send stays.
+    touch: { '@container (inline-size < 20rem)': { flexShrink: 1000 } },
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
@@ -2075,6 +2079,8 @@ const styles = {
     composerSends: { gap: 0 },
     // A narrow composer folds the auto-retry tick into ⋯, where its toggle stays one entry.
     paneCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
+    composerCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
+    composerTouchCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
@@ -2090,6 +2096,10 @@ const styles = {
     // A phone's busy row holds Stop, Steer and the seat at 44 px each: the model chip gives way, never the seat.
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: '44px' },
+    // ⋯ sits left of the model chip, which comes with its plugin: until then a phone drew ⋯ beside Send and moved it.
+    phoneLayout: {
+      '&:is(:has([data-region-awaits]), :has([data-wb-body-loading])) [id^="composer-more"]': { visibility: 'hidden' },
+    },
     composerFull: { flexShrink: 0 },
     composerSends: { gap: 'px' },
     paneTight: { gap: 0.5 },
@@ -2099,20 +2109,59 @@ const styles = {
       '& [data-ui-item="core:context"]': foldedEndSeat,
       '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
     },
+    composerCompact: {
+      '& [data-ui-item="core:context"]': foldedEndSeat,
+      '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
+    },
+    composerTouchCompact: {
+      '& [data-ui-item="core:context"]': foldedEndSeat,
+      '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
+    },
+    composerTouchFull: { gap: 0.5 },
+    composerTouchLeast: { gap: 'px' },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
-  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
+  folderSeat: css.class({
+    display: 'contents',
+    paneTight: foldedSeat,
+    paneCompact: foldedSeat,
+    composerCompact: foldedSeat,
+    composerTouchCompact: foldedSeat,
+    phoneLayout: foldedSeat,
+  }),
   // The Your messages button's seat in the row (`your-messages-button.ts`): a phone's row that already holds every way to
   // send, or plan mode's chip and Approve, folds it into ⋯ with its number, where its press is the same press. A phone
   // folds it always: its row is 356 px wide at 390, the Send seat needs 88 of them, and a fifth button there pushed Send
   // past the box (owner, 2026-12-27). Where the row lacks room the ⋯ entry keeps the number in sight.
-  messagesSeat: css.class({ display: 'contents', composerFull: foldedSeat, phoneLayout: foldedSeat }),
+  // A pane folds it where its row lacks that room too: under the row beside the context column, and earlier in plan mode or with touch.
+  messagesSeat: css.class({
+    display: 'contents',
+    composerFull: foldedSeat,
+    composerCompact: foldedSeat,
+    composerTouchCompact: foldedSeat,
+    composerCramped: foldedSeat,
+    phoneLayout: foldedSeat,
+  }),
   // The Status button's seat: on a phone a running turn needs its room for Stop, the tool's clock and the draft's sends, so
-  // it folds into ⋯ for the whole turn, never per tool. Plan mode's chip and Approve need that room too.
-  statusSeat: css.class({ display: 'contents', composerFull: foldedSeat, composerPane: foldedSeat }),
-  statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat, composerPane: foldedSeat }),
+  // it folds into ⋯ for the whole turn, never per tool. A narrow pane needs that room at any time.
+  statusSeat: css.class({
+    display: 'contents',
+    composerFull: foldedSeat,
+    composerCramped: foldedSeat,
+    composerPaneFolded: foldedSeat,
+    composerTouchFolded: foldedSeat,
+    composerTouchLess: foldedSeat,
+  }),
+  statusSeatBusy: css.class({
+    display: 'contents',
+    phoneLayout: foldedSeat,
+    composerCramped: foldedSeat,
+    composerPaneFolded: foldedSeat,
+    composerTouchFolded: foldedSeat,
+    composerTouchLess: foldedSeat,
+  }),
   // Until the page has read whether a turn runs, a phone keeps the seat's room but draws no button: one that folds a
   // moment later takes a press with it.
   statusSeatUnread: css.class({ display: 'contents', phoneLayout: { visibility: 'hidden' } }),

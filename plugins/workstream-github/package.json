@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@notrecode/backlog": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",

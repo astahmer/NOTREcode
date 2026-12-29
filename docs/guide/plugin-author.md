@@ -40,7 +40,7 @@ provides. A plugin imports these, and the installation answers each with the cop
 the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, every `@notrecode/kernel/*` subpath (`operation`, `contribution`, `plugin`, …; there is no root),
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
 `@notrecode/docklayout/contracts` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `ui-host`, `http-streams`, `page-commands`,
-`redacted-string`, `secrets`, `services` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
+`redacted-string`, `secrets`, `services`, `shared-panels` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
 beside itself. Import them by package name, never by a path or a `file:` URL into a checkout: under
 `plugins.imports: 'closure'` a path makes the whole package part of your plugin, a second copy that every save loads again
 (about 2 seconds instead of 50 ms).
@@ -371,6 +371,14 @@ button {
 15. **A row kind names its actions**: `RowKind.rowActions`, at most eight operation ids in order. With the row focused,
     ⌘K lists them above everything else, the first two answer Enter and Mod+Enter, and each reads as its verb under the
     row's heading (`Thread: Fix login` › `Archive`), as Raycast's action panel does.
+16. **A short walkthrough is data**: a `Walkthrough` (`plugin`, `id`, `title`, `panel` and 1 to 4 `steps` of
+    `{ target, title, text, phoneText? }`) points at one panel kind's controls one after the other. `target` is `#id`,
+    `[data-name]` or `[data-name="value"]`, never a free selector, and `text` is one sentence under 90 characters
+    (`phoneText` replaces it on a phone when the step names something a phone does not show).
+    The shell offers it in the palette (and a plugin's own menu runs the same `page.walkthrough.start` command with its
+    id), rings the control inside the focused panel of that kind and puts a small card beside it; missing or hidden
+    controls are skipped, and nothing opens on its own or is stored. `plugins/backlog/src/ui-metadata.ts`
+    (`boardWalkthrough`) is the worked example.
 
 Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`
 (`NOTRECODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

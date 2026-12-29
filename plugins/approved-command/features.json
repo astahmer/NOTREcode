@@ -6,7 +6,7 @@
       "title": "One service restart, approved with a fingerprint",
       "summary": "An agent asks to restart one listed service on a machine you set up; you see the machine, the exact arguments and the agent's reason in the window on your Mac, touch the fingerprint sensor, and it runs once. You never type the administrator password, and the plugin only carries the lines between the agent, the helper on the machine and the window: it never decides, never signs and never holds a key.",
       "surfaces": ["agent", "server"],
-      "operations": ["approved-command.restart"],
+      "operations": ["approvedCommand.restart"],
       "settings": ["approved-command.machines"],
       "vision": ["16.114"],
       "proof": [
@@ -82,7 +82,7 @@
       "title": "See a waiting request from a phone, and refuse it there",
       "summary": "While a request waits for a fingerprint, any device of yours lists it with the machine, the arguments the helper signed and the reason the agent wrote. A phone can refuse it; only the Mac can approve. A refusal runs nothing and the helper is told no.",
       "surfaces": ["agent", "server"],
-      "operations": ["approved-command.pending", "approved-command.refuse"],
+      "operations": ["approvedCommand.pending", "approvedCommand.refuse"],
       "vision": ["16.114"],
       "proof": [
         {
@@ -102,7 +102,7 @@
       "title": "Set a machine up from the Mac",
       "summary": "`prepare` builds the window from its sources when they changed, makes the approver key when there is none, builds the Linux helper for that machine's processor, copies the helper, the two systemd units, the public key and the installer into a new private folder in your home there, and answers the one command you run as root — with every file's SHA-256 sum inside it. `status` says which part of the setup is still missing and the one step that fixes it.",
       "surfaces": ["agent", "server"],
-      "operations": ["approved-command.status", "approved-command.prepare", "approved-command.add-machine"],
+      "operations": ["approvedCommand.status", "approvedCommand.prepare", "approvedCommand.addMachine"],
       "settings": ["approved-command.machines"],
       "vision": ["16.114"],
       "proof": [
@@ -134,7 +134,7 @@
       "title": "Take a machine, or the whole setup, away",
       "summary": "Without `confirm` the removal only lists what it would take away and changes nothing. With it, the machine leaves the settings and the answer carries the one command that removes the helper on that machine; with `everything` the window, its key and the plugin's own folder go too.",
       "surfaces": ["agent", "server"],
-      "operations": ["approved-command.remove"],
+      "operations": ["approvedCommand.remove"],
       "settings": ["approved-command.machines"],
       "vision": ["16.114"],
       "proof": [

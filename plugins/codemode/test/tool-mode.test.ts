@@ -73,7 +73,43 @@ describe('tool modes', () => {
         )
         assert.notInclude(bare?.system ?? '', '# Code mode')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Three turns on a fresh runtime with SQLite files.
+    // Three turns on a fresh runtime with SQLite files: a loaded fleet host can take longer than the default timeout.
+    30_000,
+  )
+
+  it.live(
+    'a default own-loop request lists the same tool names with the plugin loaded as with it off',
+    () =>
+      Effect.gen(function* () {
+        const namesOf = (codemodeEnabled: boolean) =>
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            let request: ModelRequest | undefined
+            yield* session(
+              {
+                home: dirs.home,
+                workspace: dirs.workspace,
+                agentLoop: { agents: [{ id: 'coder', model, tools }] },
+                codemode: {},
+                codemodeEnabled,
+                turns: [
+                  seen => {
+                    request = seen
+                    return { text: ['ok'] }
+                  },
+                ],
+              },
+              Effect.asVoid(turn('coder')),
+            )
+
+            return request?.tools?.map(tool => tool.name) ?? []
+          })
+        const loaded = yield* namesOf(true)
+        const off = yield* namesOf(false)
+        assert.deepStrictEqual(loaded, off, 'code mode loaded by default changes no own-loop turn')
+        assert.deepStrictEqual(loaded, ['fs_read', 'fs_grep'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two turns, each on a fresh runtime with SQLite files.
     10_000,
   )
 

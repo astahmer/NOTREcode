@@ -25,7 +25,7 @@ export const threadsSubscribe = defineOperation({
   kind: 'mutation',
   asksAs: { does: 'posts what a thread does in a thread of another installation', elsewhere: 'subscriberThreadId', standing: true },
   description:
-    'Make one thread hear another: each chosen event of `threadId` (a turn ending, a question it asks, its goal stopping) posts a notice into the subscriber and wakes it. Defaults the subscriber to the calling thread; a person passes `subscriberThreadId`. A pair that would make two threads wake each other forever, or a thread hearing itself, is refused. Subscribing again replaces the events and keeps the mute. Runs only when the user asked.',
+    'Make one thread hear another: each chosen event of `threadId` (a turn ending, a question it asks, its goal stopping) posts a notice into the subscriber. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Defaults the subscriber to the calling thread; a person passes `subscriberThreadId`. A pair that would make two threads wake each other forever, or a thread hearing itself, is refused. Subscribing again replaces the events and keeps the mute. Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'The thread to hear.' }),
     subscriberThreadId: Schema.optionalKey(Schema.NonEmptyString).annotate({

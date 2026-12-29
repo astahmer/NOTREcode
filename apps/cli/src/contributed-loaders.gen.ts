@@ -9,6 +9,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['runs retry', () => import('@notrecode/agent-loop/cli/run-again').then(module => module.runsRetryCommand)],
   ['runs resume', () => import('@notrecode/agent-loop/cli/run-again').then(module => module.runsResumeCommand)],
   ['agent-runtimes shell-hook', () => import('@notrecode/agent-runtimes/cli/shell-hook').then(module => module.shellHookCommand)],
+  ['agent-runtimes output-cap', () => import('@notrecode/agent-runtimes/cli/output-cap').then(module => module.outputCapCommand)],
   ['accounts provision plan', () => import('@notrecode/ai-accounts/cli/provision').then(module => module.planCommand)],
   ['accounts provision approve', () => import('@notrecode/ai-accounts/cli/provision').then(module => module.approveCommand)],
   ['accounts provision send', () => import('@notrecode/ai-accounts/cli/provision').then(module => module.sendCommand)],

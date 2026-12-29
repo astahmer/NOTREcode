@@ -551,6 +551,8 @@ interface SegmentedOptions<M, V extends string> {
   readonly onPick: (value: V) => M
   /** The attribute each segment carries its value in (`data-activity-since`), for tests and the URL readers. */
   readonly marker?: string
+  /** The attribute the whole switch carries as a group (`data-backlog-layout-switch`), for a walkthrough step that rings it. */
+  readonly containerMarker?: string
   /** A form's one-of choice (Light · Dark · System) rather than a list filter: a radiogroup whose picked segment is checked. */
   readonly choice?: boolean
 }
@@ -710,30 +712,31 @@ export class PanelParts {
         ),
       )
 
-  static readonly segmented = <M, V extends string = string>(h: Html.H<M>, options: SegmentedOptions<M, V>) =>
-    h.div
+  static readonly segmented = <M, V extends string = string>(h: Html.H<M>, options: SegmentedOptions<M, V>) => {
+    const group = h.div
       .attr('role', options.choice === true ? 'radiogroup' : 'group')
       .attr('aria-label', options.label)
       .class(panelClasses.segmented)
-      .children(
-        options.options.map(option =>
-          h.button
-            .key(option.value === '' ? '(all)' : option.value)
-            .attr('type', 'button')
-            .attr('role', options.choice === true ? 'radio' : undefined)
-            .attr(options.choice === true ? 'aria-checked' : 'aria-pressed', String(option.value === options.value))
-            .attr(options.marker ?? 'data-segment', option.value)
-            .attr('aria-label', option.labelHidden === undefined ? undefined : option.label)
-            .attr('data-tip', option.tip)
-            .class(panelClasses.segment)
-            .on('click', options.onPick(option.value))
-            .children(
-              option.icon !== undefined && h.span.class(`${option.icon} ${panelClasses.segmentIcon}`).attr('aria-hidden', 'true'),
-              option.labelHidden === undefined && option.label,
-              option.labelHidden === 'narrow' && h.span.class(panelClasses.segmentLabelNarrow).attr('aria-hidden', 'true').children(option.label),
-              option.keyHint !== undefined && h.kbd.class(Ui.kbdKey).children(option.keyHint),
-              option.count !== undefined && h.span.class(panelClasses.segmentCount).children(String(option.count)),
-            ),
-        ),
-      )
+    return (options.containerMarker === undefined ? group : group.attr(options.containerMarker, '')).children(
+      options.options.map(option =>
+        h.button
+          .key(option.value === '' ? '(all)' : option.value)
+          .attr('type', 'button')
+          .attr('role', options.choice === true ? 'radio' : undefined)
+          .attr(options.choice === true ? 'aria-checked' : 'aria-pressed', String(option.value === options.value))
+          .attr(options.marker ?? 'data-segment', option.value)
+          .attr('aria-label', option.labelHidden === undefined ? undefined : option.label)
+          .attr('data-tip', option.tip)
+          .class(panelClasses.segment)
+          .on('click', options.onPick(option.value))
+          .children(
+            option.icon !== undefined && h.span.class(`${option.icon} ${panelClasses.segmentIcon}`).attr('aria-hidden', 'true'),
+            option.labelHidden === undefined && option.label,
+            option.labelHidden === 'narrow' && h.span.class(panelClasses.segmentLabelNarrow).attr('aria-hidden', 'true').children(option.label),
+            option.keyHint !== undefined && h.kbd.class(Ui.kbdKey).children(option.keyHint),
+            option.count !== undefined && h.span.class(panelClasses.segmentCount).children(String(option.count)),
+          ),
+      ),
+    )
+  }
 }

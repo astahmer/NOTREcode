@@ -79,6 +79,7 @@ export const shellSleeps = new Map([
   ['tooling/test-remote/disk.sh', { count: 1, why: 'three looks at most, after a stop' }],
   ['tooling/test-remote/host.sh', { count: 7, why: 'one process samples the CPU, waits are one Perl process that starts nothing, and the rest have a bound' }],
   ['tooling/test-remote/job-runner.sh', { count: 11, why: 'one job in each lane of a host; a waiting call looks at one file' }],
+  ['tooling/test-remote/play-watch-linux.sh', { count: 1, why: 'one probe on a PC someone plays on: a reading every 10 s, which starts one Perl process' }],
   ['verification/bench/workspace-lock/packed-refs-lock.sh', { count: 1, why: 'started by hand: it holds a lock for 0.3 s once, no loop' }],
 ])
 

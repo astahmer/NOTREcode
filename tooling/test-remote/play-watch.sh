@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # play-watch.sh FILE QUEUE: the watcher of a PC someone plays on (README.md, "A PC someone plays on"). The probe prints a line
-# every 10 s, the first one about 12 s after its start:
+# every 10 s; under WSL it is play-watch.ps1, the first line about 12 s after its start, on any other Linux play-watch-linux.sh:
 #   FULLSCREEN LOAD OWN INPUT_AGE    0 or 1, the graphics load in percent, how much of it is the PC's own Linux side (0 when nobody
-#                                    can tell), seconds since the last input (`unknown` when Windows does not answer)
+#                                    can tell), seconds since the last input (`unknown` when Windows does not answer). The Linux
+#                                    probe says 1 while a Steam game runs (Steam's `reaper SteamLaunch AppId=N`), and 0 for the other three.
 # The watcher stores one line in FILE, `yes SINCE` or `no SINCE` (whole seconds, since when the answer holds). It prints
 # no answer, so the journal of the service keeps no history of them.
 # While the answer is yes it touches QUEUE/slowed and limits the slice fj.slice to one processor thread.
 #   play-watch.sh answer FILE          for other programs: `yes SINCE`, `no SINCE` or `unknown`; it exits 0 for no, 1 for yes, 3 for unknown
 #   play-watch.sh lift                 removes that limit (the service runs it after a kill)
 #   play-watch.sh unit FILE QUEUE      prints the systemd user service unit; it installs nothing
-# Env: NOTRECODE_PLAY_PROBE names another probe command (tests); NOTRECODE_PLAY_LOAD the load that counts as playing;
+#   play-watch.sh probe                prints which probe this machine uses: `windows` under WSL, else `linux`
+# Env: NOTRECODE_PLAY_PROBE names another probe command (tests); NOTRECODE_PLAY_PROC another /proc, where the WSL kernel name is
+# read (tests); NOTRECODE_PLAY_LOAD the load that counts as playing;
 # NOTRECODE_PLAY_STALE_SECONDS how long a silent probe, an old FILE or a gap may last before the answer starts anew.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +30,11 @@ apply() { # yes|no: only a change reaches systemd
   applied=$1
 }
 
+# WSL names itself in the kernel's release; a Mac has no such file and counts as Linux, where the probe finds no game.
+probe_kind() { if grep -qi microsoft "${NOTRECODE_PLAY_PROC:-/proc}/sys/kernel/osrelease" 2>/dev/null; then echo windows; else echo linux; fi; }
+
 if [ "${1:-}" = lift ]; then lift_limit; exit 0; fi
+if [ "${1:-}" = probe ]; then probe_kind; exit 0; fi
 
 if [ "${1:-}" = answer ]; then
   # shellcheck source=tooling/test-remote/disk.sh
@@ -68,11 +75,14 @@ cleanup() {
 trap 'exit 143' TERM INT HUP
 trap cleanup EXIT
 
-# The probe writes into a FIFO this shell reads, so its pid is ours to end. The default one reads play-watch.ps1 as its input.
+# The probe writes into a FIFO this shell reads, so its pid is ours to end. Under WSL the default one reads play-watch.ps1 as its
+# input; elsewhere it is play-watch-linux.sh.
 fifo=$dir/play-watch.probe.$$
 rm -f "$fifo"; mkfifo "$fifo" || exit 1
 if [ -n "${NOTRECODE_PLAY_PROBE:-}" ]; then
   $NOTRECODE_PLAY_PROBE </dev/null >"$fifo" 2>/dev/null &
+elif [ "$(probe_kind)" = linux ]; then
+  bash "$here/play-watch-linux.sh" </dev/null >"$fifo" 2>/dev/null &
 else
   "$powershell" -NoProfile -NonInteractive -Command '[scriptblock]::Create([Console]::In.ReadToEnd()).Invoke()' <"$here/play-watch.ps1" >"$fifo" 2>/dev/null &
 fi

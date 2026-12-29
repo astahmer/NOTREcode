@@ -61,6 +61,12 @@ const script = JSON.stringify([
   { match: prompt, text: ['Noted the answer.'] },
   { match: 'Run the long one', text: ['Running the long one.'], toolCalls: [{ id: 'long', name: 'shell_run', params: { command: longCommand } }] },
   { match: 'Run the short one', text: ['Running the short one.'], toolCalls: [{ id: 'short', name: 'shell_run', params: { command: 'echo hi' } }] },
+  // The low-window and keyboard cases: one long call each, matched on the viewport's name (`at phone"` ends the quoted message).
+  ...['desktop-low', 'phone-low', 'android-508', 'phone'].map(name => ({
+    match: `at ${name}"`,
+    text: [`Running the long one at ${name}.`],
+    toolCalls: [{ id: 'long', name: 'shell_run', params: { command: longCommand } }],
+  })),
   {
     match: 'Run the three',
     text: ['Running the three.'],
@@ -100,6 +106,12 @@ interface Boxes {
   readonly box: Edge | null
   readonly body: Edge | null
   readonly answers: Edge | null
+  /** The message box the composer keeps under the request box: the card must end above its top edge. */
+  readonly draft: Edge | null
+  /** The whole message box: the field and the row of buttons under it. */
+  readonly composer: Edge | null
+  /** Where the glass ends for the page: the phone's tab bar while it shows, else the window's foot. */
+  readonly floor: number
   /** The request box holds part of itself out of sight: the person must scroll it to answer. */
   readonly boxKeeps: boolean
   /** The card's own copy is longer than its room, so the card scrolls it, not the box. */
@@ -130,6 +142,14 @@ const look = (page: Page) =>
         box: edge(box),
         body: edge(body),
         answers: edge(card?.querySelector<HTMLElement>('#approval-actions') ?? null),
+        draft: edge(document.querySelector<HTMLElement>('#message-draft')),
+        composer: edge(document.querySelector<HTMLElement>('#message-draft')?.closest('form') ?? null),
+        floor: Math.min(
+          window.innerHeight,
+          ...[document.querySelector<HTMLElement>('#phone-nav')]
+            .filter(nav => nav !== null && nav.getClientRects().length > 0)
+            .map(nav => nav!.getBoundingClientRect().top),
+        ),
         boxKeeps: box !== null && box.scrollHeight > box.clientHeight + 1,
         bodyKeeps: body !== null && body.scrollHeight > body.clientHeight + 1,
         cutShown: cut !== null && getComputedStyle(cut).visibility !== 'hidden',
@@ -423,6 +443,14 @@ describe('web: the composer makes room for a request waiting on a person', () =>
             assert.isAtLeast(seen.answers.top, seen.body.bottom - 1, `the answers sit under the cut copy, never over it ${where}`)
             assert.isAtLeast(seen.card.top, -1, `the card starts on the glass ${where}`)
             assert.isAtMost(seen.card.bottom, seen.window + 1, `the card ends on the glass ${where}`)
+            assert.isNotNull(seen.draft, `the message box is drawn ${where}`)
+            if (seen.draft === null) continue
+            assert.isAtMost(
+              seen.card.bottom,
+              seen.draft.top + 1,
+              `the card does not cover the message box ${where} (card ends ${seen.card.bottom}, box starts ${seen.draft.top}, window ${seen.window})`,
+            )
+            assert.isAtMost(seen.draft.bottom, seen.window + 1, `the message box is whole on the glass ${where}`)
             assert.isTrue(seen.cutShown, `the cut copy says so ${where}`)
             // The command reads twice: the title keeps two lines, and the block under it holds the rest whole.
             assert.isAtMost(seen.title, seen.line * 2 + 2, `the title keeps to two lines ${where} (${seen.title} of ${seen.line} a line)`)
@@ -471,6 +499,74 @@ describe('web: the composer makes room for a request waiting on a person', () =>
         }),
       // Justified: two sizes, a scheme switch and two parked runs of one session.
       180_000,
+    )
+
+    it.effect(
+      'a long card on a window 600 px high, and on a phone with the keyboard up, keeps its answers and the message box in sight',
+      () =>
+        Effect.gen(function* () {
+          const { home, open, paths, pageErrors } = yield* DevSession
+          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])])
+          const first = yield* open(desktop)
+          const call = yield* door(first)
+          // The iPhone keyboard keeps the page at 844 and sets `--app-height` to the visible 508 px; the Android one shrinks the page to 508.
+          const keyboardUp = 508
+          const cases: ReadonlyArray<{ readonly where: string; readonly viewport: Viewport; readonly keyboard: number | null }> = [
+            { where: 'at 1280 on a window 600 high', viewport: { name: 'desktop-low', width: 1280, height: 600 }, keyboard: null },
+            { where: 'at 390 on a window 600 high', viewport: { name: 'phone-low', width: 390, height: 600, touch: true }, keyboard: null },
+            {
+              where: 'at 390 with the Android keyboard, a window 508 high',
+              viewport: { name: 'android-508', width: 390, height: 508, touch: true },
+              keyboard: null,
+            },
+            { where: 'at 390 with the iPhone keyboard up over 844', viewport: phone, keyboard: keyboardUp },
+          ]
+          for (const item of cases) {
+            const thread = yield* call('threads.create', { title: `Long card ${item.viewport.name}` }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(CreatedThread)),
+              Effect.map(answer => answer.id),
+            )
+            const page = yield* open(item.viewport)
+            yield* showThread(page, thread)
+            // Each case has its own scripted turn (the `at <name>"` match): the file's one `Run the long one` turn is spent above.
+            yield* fill(page, '#message-draft', `Work the card at ${item.viewport.name}`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeVisible(page, '#approval #approve', 30_000)
+            // The soft keyboard as the shell sees it (`theme-boot.js`): `data-keyboard` and `--app-height` = the visible height.
+            if (item.keyboard !== null) {
+              const height = item.keyboard
+              yield* Effect.promise(() =>
+                page.evaluate(px => {
+                  const root = document.documentElement
+                  root.dataset.keyboard = ''
+                  root.style.setProperty('--app-height', `${String(px)}px`)
+                }, height),
+              )
+            }
+            const visible = item.keyboard ?? item.viewport.height
+            const seen = yield* look(page)
+            yield* paths.shoot(page, `approval-answers/${item.viewport.name}-long.png`)
+            assert.isNotNull(seen.card, `the card is drawn ${item.where}`)
+            assert.isNotNull(seen.answers, `the answers are drawn ${item.where}`)
+            assert.isNotNull(seen.draft, `the message box is drawn ${item.where}`)
+            if (seen.card === null || seen.answers === null || seen.draft === null) continue
+            assert.isAtMost(seen.answers.bottom, visible + 1, `Reject and Allow once are on the glass ${item.where} (${seen.answers.bottom} of ${visible})`)
+            assert.isAtMost(seen.card.bottom, seen.draft.top + 1, `the card does not cover the message box ${item.where}`)
+            assert.isAtMost(seen.draft.bottom, visible + 1, `the message box is whole on the glass ${item.where} (${seen.draft.bottom} of ${visible})`)
+            assert.isNotNull(seen.composer, `the message box's form is drawn ${item.where}`)
+            const floor = Math.min(visible, seen.floor)
+            assert.isAtMost(
+              seen.composer?.bottom ?? 0,
+              floor + 1,
+              `the message box and its buttons end above the tab bar ${item.where} (${seen.composer?.bottom} of ${floor})`,
+            )
+            assert.isTrue(seen.bodyKeeps, `the card scrolls its own copy ${item.where}`)
+            assert.isTrue(seen.cutShown, `the fade says more is under the copy ${item.where}`)
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      // Justified: three pages, each with its own parked run, on two window heights and one keyboard state.
+      240_000,
     )
   })
 })

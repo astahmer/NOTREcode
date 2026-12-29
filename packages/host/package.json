@@ -9,6 +9,7 @@
     "./browser-command": "./src/browser-command.ts",
     "./cloned-copy": "./src/cloned-copy.ts",
     "./compile-cache": "./src/compile-cache.ts",
+    "./github-cli": "./src/github-cli.ts",
     "./heap-growth": "./src/heap-growth.ts",
     "./heavy-runs": "./src/heavy-runs.ts",
     "./host": "./src/host.ts",

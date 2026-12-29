@@ -1,5 +1,6 @@
 import type { ClientError } from '@notrecode/transport/client'
 import { Option, Schema } from 'effect'
+import { passingDenials } from './passing-denials.ts'
 
 /**
  * The transport's own failures (`Disconnected`, `Unauthenticated`, `ProtocolError`) and the invoke errors beside them,
@@ -106,12 +107,6 @@ const sentences: ReadonlyMap<string, string> = new Map([
 
 /** A hint for whoever writes the call: it names a Schema or an operation that lists them. */
 const callerHint = /\bSchema\b|tools\.list|operations\.explain/u
-
-/** A denial that passes by itself or with a new session, by the name it is refused under: nobody has to allow anything. */
-const passingDenials: ReadonlyMap<string, string> = new Map([
-  ['transport/limits', 'try again in a moment'],
-  ['transport/session', 'reload the page to sign in again, then retry'],
-])
 
 /** The one next step a page always has when nothing else says what to do. */
 const nextStep = 'retry, or ⌘K › Traces to see why'

@@ -90,6 +90,21 @@ describe('the thread scroll motion', () => {
     }
   })
 
+  it('rests for every watcher of a box before it tells the first one', () => {
+    const box = new EventTarget()
+    for (const end of [() => vi.advanceTimersByTime(restAfter + 1), () => fire(box, 'notrecode-reader-sent'), () => scrollMotion.rest()]) {
+      const seen: Array<string> = []
+      const stops = ['upper', 'lower'].map(name =>
+        scrollMotion.watch(box, moved => seen.push(`${name} ${moved ? 'moved' : 'still'}, ${scrollMotion.isMoving() ? 'moving' : 'at rest'}`)),
+      )
+      fire(box, 'wheel', { deltaY: -40 })
+      fire(box, 'scroll')
+      end()
+      assert.deepStrictEqual(seen, ['upper moved, at rest', 'lower moved, at rest'])
+      for (const stop of stops) stop()
+    }
+  })
+
   it('starts nothing and does not move for a scroll the page writes itself', () => {
     const box = new EventTarget()
     const rested: Array<boolean> = []

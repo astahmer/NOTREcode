@@ -281,6 +281,73 @@
       ]
     },
     {
+      "id": "project-filter",
+      "title": "One project's items on the board",
+      "summary": "A card names the project its item belongs to, and the header keeps one project's items, or those with none, in the URL. A board opened while the page is on a project starts on it, what its composer captures lands there, and the item page moves an item to another project.",
+      "surfaces": ["web"],
+      "operations": ["backlog.list", "backlog.update"],
+      "vision": ["8.26"],
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-populated", "backlog-phone"],
+          "screenshots": ["plugins/backlog/artifacts/backlog-desktop-15-one-project.webp", "plugins/backlog/artifacts/backlog-phone-15-one-project.webp"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-view.test.ts",
+          "test": "filters by one project, or by the items of none, and offers each project the items are in once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "the header filters by a project, writes it to the link and the panel, and the next capture belongs to it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "a board opened in the page's project filters by it once: what the person picks next stays through later reads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "the item page's Project row moves the item to a folder, and out of its project"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/backlog/test/backlog-project-filter.system.test.ts",
+          "test": "keeps one project’s items at 1280 and 390, the item page changes an item’s project, and a board opened from a project starts on it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-14-projects.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-14-projects.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-15-one-project.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-15-one-project.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-16-item-project.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-16-item-project.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/item-project.test.ts",
+          "test": "an item moved to another project goes back to the one it was in, out of every project, and never to a removed one"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-17-project-history.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-17-project-history.webp"
+        }
+      ]
+    },
+    {
       "id": "capture-triage",
       "title": "Brain dumps, triaged",
       "summary": "The Feed layout lists items by last activity under a capture box: a pasted list becomes one inbox item per line with dshfiles' grammar (bug:, !1, #tag), and triage moves prioritised work to todo, flags suspected duplicates and, when the board opts in, asks the judge whether a capture is work.",

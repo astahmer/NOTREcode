@@ -13,5 +13,5 @@ An agent asks to restart one listed service on one of your machines; you see the
 
 ## Key settings
 
-1. `approved-command.machines`: the machines a request may name, each with the ssh name it is reached by; `approved-command.prepare` saves one.
+1. `approved-command.machines`: the machines a request may name, each with the ssh name it is reached by; `approvedCommand.prepare` saves one.
 2. The list of services that may be restarted is not a setting here: it lives in the helper on each machine, where the installer put it.

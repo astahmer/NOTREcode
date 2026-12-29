@@ -124,7 +124,7 @@ describe('NOTREcode web app', () => {
 
             // ⌘K / Ctrl-K opens the palette; its first action starts a new thread and leaves the empty composer.
             yield* pressKey(page, `${modKey}+k`)
-            yield* seeAttached(page, '#palette')
+            yield* seeAttached(page, phone(viewport) ? '#palette-input' : '#palette')
             yield* fill(page, '#palette-input', 'new thread')
             yield* shoot('08-palette')
             yield* press(page, '#palette-input', 'Enter')

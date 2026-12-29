@@ -4,7 +4,15 @@ Status: `DECIDED` (owner, 2026-12-25/26, after the mockup rounds); the rows mark
 
 One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects and Search, a project page that gathers everything about a project, and reviews decided where the change is read. Zen is a **configuration**, never a fork: the built-in preset `zen` switches plugins on and sets their options, leaving it puts the earlier values back, and no plugin asks "is this zen?".
 
-**Resume here:** built, proven on a running instance and handed over as one pull request; not landed. Next: that pull request's review, then a look on a real phone (its keyboard over the text box). Each chunk's full plan (files, failing tests, traps) was written by a planner per area; the summary here is what the code has to end up doing.
+**Resume here** — PR #153, group 2 (`r9n29naw`). Review the phone and desktop pairs before landing. The keyboard comparison below uses an emulated phone. A real iPhone remains unchecked.
+
+## Phone Search follow-up · 2026-12-29
+
+| Part | State | Evidence |
+| --- | --- | --- |
+| Grid and ranking | `DECIDED` by the owner on 28 December | Phone Search defaults to five tiles per row. The best match and filters sit near the search field at the bottom. Desktop and the phone's explicit plain-list choice keep the list. More keeps its rows. |
+| Keyboard | `DECIDED` | Keep focus in Search through a press. With the viewport shortened for the keyboard, the bar returned before release and Usage moved up 57 px without the guard (`7fe799c0444ddad4`, `3a110e19f341567b`). With the guard the result stayed at 319.5 px and opened (`54ff318bdfe289ca`, `mobile-native.system.test.ts`). |
+| Physical phone | `OPEN` | On a real iPhone, tap a result with the keyboard up and confirm the intended view opens on the first tap. |
 
 ## Decisions
 

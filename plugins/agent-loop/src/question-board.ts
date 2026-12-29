@@ -1,8 +1,10 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import type { Question, QuestionBoard, QuestionBoardCounts, QuestionRow, WorkLink } from './question-contracts.ts'
+import type { Question, QuestionBoard, QuestionBoardCounts, QuestionBoardGroups, QuestionRow, WorkLink } from './question-contracts.ts'
 import { Mockups } from './mockup-contracts.ts'
 import { Refusal } from './refusal.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { Base64Url } from 'effect/encoding'
+import { Option, Result, Schema } from 'effect'
 
 /**
  * The one list the Questions card and panel read (`plugins/agent-loop/README.md`): a pure
@@ -210,22 +212,107 @@ export const questionRowOf = (question: Question): QuestionRow => {
   }
 }
 
-const historyOf: ReadonlySet<string> = new Set(['skipped', 'withdrawn', 'expired', 'closed', 'declined'])
+/** The states that settled without an answer: the history tab, and the SQL group count in agent-loop names the same list. */
+export const historyStatuses: ReadonlyArray<string> = ['skipped', 'withdrawn', 'expired', 'closed', 'declined']
+const historyOf: ReadonlySet<string> = new Set(historyStatuses)
 
-const inFlight: ReadonlySet<string> = new Set(['open', 'built', 'decided'])
+/** The tab a row reads in: what waits on the person (an open question, or an ask whose next step is theirs), the answered rest, and history. */
+type BoardGroup = 'open' | 'answered' | 'history'
+const groupOf = (row: Pick<QuestionRow, 'needsPerson' | 'status'>): BoardGroup =>
+  row.needsPerson || row.status === 'open' ? 'open' : historyOf.has(row.status) ? 'history' : 'answered'
 
-/** What waits on the person first, then work in flight, then what is answered; history last, each newest first. */
-const rankOf = (row: QuestionRow): number => {
-  if (row.needsPerson) return 0
-  if (historyOf.has(row.status)) return 3
-  return inFlight.has(row.status) ? 1 : 2
+/** The three values every read sorts a row by (ascending rank, then newest first, then the row id descending). */
+interface RowKey {
+  readonly rank: number
+  readonly at: number
+  readonly id: string
 }
 
+/** What waits on the person first. Rank is the only thing the tabs do not share: the cursor carries it. */
+const keyOf = (row: Pick<QuestionRow, 'needsPerson' | 'updatedAt' | 'id'>): RowKey => ({
+  rank: row.needsPerson ? 0 : 1,
+  at: row.updatedAt ?? 0,
+  id: row.id,
+})
+
+/** Negative when `left` comes first in the list: the one total order every page, count and cursor follows. */
+const compareKeys = (left: RowKey, right: RowKey): number =>
+  left.rank - right.rank || right.at - left.at || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0)
+
+/** The opaque `after` cursor of a page's last row. */
+const cursorOf = (key: RowKey): string => Base64Url.encode(JSON.stringify([key.rank, key.at, key.id]))
+
+const cursorShape = Schema.fromJsonString(Schema.Tuple([Schema.Int, Schema.Int, Schema.String]))
+const decodeCursor = Schema.decodeUnknownOption(cursorShape)
+
+/** The key a cursor names, or none when the text is not one a read gave (the caller says to read from the start). */
+const readCursor = (text: string): Option.Option<RowKey> =>
+  Option.flatMap(Result.getSuccess(Base64Url.decodeString(text)), json => Option.map(decodeCursor(json), ([rank, at, id]) => ({ rank, at, id })))
+
+/** Every word of a search must be in the haystack (case aside); `^` before a word is the caret a plan line anchors an ask with. */
+const searchWords = (search: string): ReadonlyArray<string> =>
+  search
+    .toLowerCase()
+    .split(/\s+/u)
+    .map(word => word.replace(/^\^/u, ''))
+    .filter(word => word !== '')
+
+/**
+ * The search words of a row: its id without the `q:`/`a:` kind, its question words, about, the answer's picks and own
+ * words, and its links. The same fields `questions.ts` matches in SQL (`haystack`), so a search finds the same rows in
+ * both places; the detail line and the direction words are not searched (SQL has no such field, so they went).
+ */
+const rowHaystack = (row: QuestionRow): string =>
+  `${row.id.replace(/^[qa]:/u, '')} ${row.text} ${row.about ?? ''} ${row.answer === null ? '' : [...row.answer.selected, row.answer.custom ?? ''].join(' ')} ${row.links.map(link => `${link.kind} ${link.value} ${link.label ?? ''}`).join(' ')}`.toLowerCase()
+
+const matchesSearch = (words: ReadonlyArray<string>, haystack: string): boolean => words.every(word => haystack.includes(word))
+
+/**
+ * The spellings of one search word a SQL `lower()` haystack can hold: SQLite lowers ASCII letters only, so a non-ASCII
+ * letter keeps the case it was written in. The word as typed (lower case) and the same word with its non-ASCII letters
+ * in upper case (`écris` → `Écris`) cover both: `questions.ts` matches either with `instr`.
+ */
+const searchSpellings = (word: string): ReadonlyArray<string> => {
+  const upper = [...word].map(letter => ((letter.codePointAt(0) ?? 0) <= 0x7f ? letter : letter.toUpperCase())).join('')
+  return upper === word ? [word] : [word, upper]
+}
+
+/** A page's size: 50 rows of one tab, 100 of the thread card's whole list. */
+const boardLimit = (group: BoardGroup | null | undefined): number => (group === null || group === undefined ? 100 : 50)
+
+/** Whether a row comes after a cursor's key in the one total order: the keyset a page reads past. */
+const afterCursor = (row: Pick<QuestionRow, 'needsPerson' | 'updatedAt' | 'id'>, cursor: RowKey): boolean => compareKeys(keyOf(row), cursor) > 0
+
+/**
+ * The page of rows of one read, merged and cut: sorted by the one total order, the first `limit` kept, and `next` the
+ * cursor of the last kept row when `more` says rows follow (or more rows than `limit` were given). The question rows and
+ * the workstream's asks both cut through it, so a page reads the same whichever rows it merges.
+ */
+const pageOf = (rows: ReadonlyArray<QuestionRow>, limit: number, more: boolean) => {
+  const sorted = ordered(rows)
+  const kept = sorted.slice(0, limit)
+  const last = kept[kept.length - 1]
+  return { rows: kept, next: (more || sorted.length > limit) && last !== undefined ? cursorOf(keyOf(last)) : null }
+}
+
+/** How many rows each tab holds, counted over a list of rows that was not cut. */
+const groupCountsOf = (rows: ReadonlyArray<QuestionRow>): QuestionBoardGroups => ({
+  open: rows.filter(row => groupOf(row) === 'open').length,
+  answered: rows.filter(row => groupOf(row) === 'answered').length,
+  history: rows.filter(row => groupOf(row) === 'history').length,
+  needs: rows.filter(row => row.needsPerson).length,
+})
+
+/** Two counts over disjoint rows (a question's and an ask's) as one. */
+const sumGroups = (left: QuestionBoardGroups, right: QuestionBoardGroups): QuestionBoardGroups => ({
+  open: left.open + right.open,
+  answered: left.answered + right.answered,
+  history: left.history + right.history,
+  needs: left.needs + right.needs,
+})
+
 const ordered = (rows: ReadonlyArray<QuestionRow>): ReadonlyArray<QuestionRow> =>
-  rows.toSorted(
-    (left, right) =>
-      rankOf(left) - rankOf(right) || (right.updatedAt ?? 0) - (left.updatedAt ?? 0) || (left.text < right.text ? -1 : left.text > right.text ? 1 : 0),
-  )
+  rows.toSorted((left, right) => compareKeys(keyOf(left), keyOf(right)) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
 
 /**
  * What waits on the person, a question asked again in one thread once (its newest copy, as the rows come newest first):
@@ -288,27 +375,65 @@ const latestOf = (latest: QuestionRow, viewer: string): QuestionRow => {
 /** A CLI's stored "codex asks: …" reads in the past once nothing waits on it: "codex asked: …", as the transcript says. */
 const textOf = (row: QuestionRow): string => (row.needsPerson || row.status === 'open' ? row.text : row.text.replace(/^(\S+) asks: /u, '$1 asked: '))
 
+/**
+ * One row as the board shows it, from the row alone: its text in the past tense once settled, its age, and the card's
+ * words. A row opened by id (`opened`) goes through the same function as a tab's page, so both read it alike. The row
+ * a list marks as "Latest answer" is the one part a list decides, so `questionBoardOf` adds that itself.
+ */
+const boardRowOf = (row: QuestionRow, options: { readonly now: number; readonly viewer: string }): QuestionRow => {
+  const viewer = options.viewer
+  const updatedAt = row.updatedAt ?? row.askedAt
+  // Who asked and when, the card row's meta line under its question ("coder · 40m"), as the panel's rows say it.
+  const age = ageOfRow(row, options.now)
+  return {
+    id: row.id,
+    source: row.source,
+    direction: row.direction,
+    directionText: row.directionText,
+    participant: row.participant,
+    threadId: row.threadId,
+    anchor: row.anchor,
+    text: textOf(row),
+    ...(row.about === undefined ? {} : { about: row.about }),
+    ...(row.review === undefined ? {} : { review: row.review }),
+    ...(row.mockup === undefined ? {} : { mockup: row.mockup }),
+    detail: row.detail,
+    cardDetail: cardDetailOf(row),
+    cardText: QuestionLine.of(row.text),
+    cardValue: age === '' ? QuestionNames.asker(row, viewer) : `${QuestionNames.asker(row, viewer)} · ${age}`,
+    cardWho: row.direction === 'me-asked' ? viewer : (row.participant ?? ''),
+    cardWhoName: QuestionNames.asker(row, viewer),
+    cardMark: row.cardMark,
+    cardNewAt: updatedAt,
+    othersAnsweredAt: row.answer === null || row.answer.by === viewer ? null : row.answer.at,
+    age,
+    latestAnswer: row.latestAnswer,
+    mark: row.mark,
+    status: row.status,
+    options: row.options,
+    multiSelect: row.multiSelect,
+    allowCustom: row.allowCustom,
+    answer: row.answer,
+    proposal: row.proposal,
+    links: row.links,
+    link: row.link,
+    askedAt: row.askedAt,
+    answeredAt: row.answeredAt,
+    updatedAt,
+    expiresAt: row.expiresAt,
+    needsPerson: row.needsPerson,
+    followUp: row.followUp,
+    missingWorkLink: row.missingWorkLink,
+    path: row.path,
+    line: row.line,
+  }
+}
+
 /** A list of rows as the board reads: ordering, the card's short list and the counts, from the rows alone. */
 export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { readonly now?: number; readonly viewer: string }): QuestionBoard => {
   const now = options.now ?? WallClock.currentTimeMillis()
   const viewer = options.viewer
-  const aged = ordered(rows).map(row => ({
-    ...row,
-    text: textOf(row),
-    updatedAt: row.updatedAt ?? row.askedAt,
-    cardDetail: cardDetailOf(row),
-    cardText: QuestionLine.of(row.text),
-    age: ageOfRow(row, now),
-  }))
-  // Who asked and when, the card row's meta line under its question ("coder · 40m"), as the panel's rows say it.
-  const sorted = aged.map(row => ({
-    ...row,
-    cardValue: row.age === '' ? QuestionNames.asker(row, viewer) : `${QuestionNames.asker(row, viewer)} · ${row.age}`,
-    cardNewAt: row.updatedAt,
-    othersAnsweredAt: row.answer === null || row.answer.by === viewer ? null : row.answer.at,
-    cardWho: row.direction === 'me-asked' ? viewer : (row.participant ?? ''),
-    cardWhoName: QuestionNames.asker(row, viewer),
-  }))
+  const sorted = ordered(rows).map(row => boardRowOf(row, { now, viewer }))
   const card = cardOf(listedOf(sorted))
   const latest = card.find(row => !row.needsPerson && row.status !== 'open' && !historyOf.has(row.status))
   const marked = latest === undefined ? sorted : sorted.map(row => (row.id === latest.id ? latestOf(row, viewer) : row))
@@ -322,5 +447,28 @@ export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { rea
     answered: marked.filter(row => row.status === 'answered'),
     counts: countsOf(marked),
     settled: listed.length > 0 && listed.every(row => row.status === 'answered') ? 'answered' : '',
+    // The rows given are the whole list: no cursor, no opened row, no othersAnswered. A paged caller replaces the groups and the rest.
+    groups: groupCountsOf(marked),
+    next: null,
+    opened: null,
+    othersAnswered: [],
   }
+}
+
+/** The board's row helpers under one name: the page, the groups, the search and the cursor the questions and the workstream share. */
+export class QuestionBoardRows {
+  static readonly groupOf = groupOf
+  static readonly keyOf = keyOf
+  static readonly compareKeys = compareKeys
+  static readonly readCursor = readCursor
+  static readonly searchWords = searchWords
+  static readonly rowHaystack = rowHaystack
+  static readonly matchesSearch = matchesSearch
+  static readonly searchSpellings = searchSpellings
+  static readonly boardLimit = boardLimit
+  static readonly afterCursor = afterCursor
+  static readonly pageOf = pageOf
+  static readonly groupCountsOf = groupCountsOf
+  static readonly sumGroups = sumGroups
+  static readonly boardRowOf = boardRowOf
 }

@@ -14,6 +14,13 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.external.cacheWarm.claim',
+    reason:
+      'seam: the keep-warm call of a Claude Code turn asks before each due call whether its turn is still the newest; no agent or person calls it, the warmer does',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.codex.guardHook',
     reason:
       'seam: the Codex runtime reads, trusts or revokes its guard hook in one Codex home; accounts.guardHook and its trust and revoke are the exposed person-only actions',

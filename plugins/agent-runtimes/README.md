@@ -288,6 +288,7 @@ and small:
 - **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
   `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
   `notre config set agent-runtimes.claudeNonessentialTraffic true`.
+- **A keep-warm wait survives a server restart** by reading its calls from the `usage` plugin's rows, and a restored call is skipped for a thread that moved on to another account or whose plan is spent; with `usage` switched off, the waits do not survive a restart (they are lost, and no call is sent without a row to count from).
 - **A pattern that matches no file reaches the command**, as in bash. Claude Code's shell on a Mac is zsh, which refuses
   the command instead (`no matches found`), so an unquoted `grep --include=*.ts` never ran and the rest of the line
   answered without it. A turn on this machine starts with `CLAUDE_ENV_FILE` naming `shell/claude-env.sh` under the
@@ -330,6 +331,93 @@ or an automation waits for the command. With the setting at 0 nothing is moved, 
 
 Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
 Copilot and Vibe are not covered.
+
+### A Claude Code compaction summary can be held to a number of words (`agent-runtimes.claudeSummaryWords`, default 0 = off)
+
+When a Claude Code session nears its context limit, the CLI writes a summary and continues from it, and that summary is
+paid for three times: written as output, written again into the cache, and carried until the next compaction. With the
+setting at 300 to 10000, a `PreCompact` hook adds "at most about N words" to the summary's instructions, with the
+rules to keep first: the request not answered yet, every rule, limit and permission that still holds (each with who set
+it), and the state of the work. The hook prints its text through `/bin/sh` as an argument, so the text is never part of a
+script, and a failing hook never stops a compaction. It joins the one `--settings` a turn passes, so the shell guard's
+hooks and the reading hold are unchanged. `0` (or unset) leaves the arguments exactly as they were.
+
+It is off until it has been measured on real threads: the comparison is summary length, output per compaction and
+whether any rule was lost. A thread sets its own value, and a thread's value wins over the installation's, so one thread
+can be held while the rest stay as they are:
+
+```sh
+notre config set agent-runtimes.claudeSummaryWords 1500 --thread <id>   # this thread only
+notre config set agent-runtimes.claudeSummaryWords 1500                 # every Claude Code turn, the installation's value
+```
+
+A thread set to `0` is off even when the installation holds every turn to a number. Each turn reads the value when it
+starts, so a change counts from the next turn. With warm sessions (`agent-runtimes.claudeSessions`) the hook is a launch
+argument of the CLI process: a turn that starts an idle session takes the new value, while a turn that joins a session
+still answering or running background work keeps the value that session started with until it goes idle. For
+`isolation: 'no-tools'` the hook still goes in (its `--settings` is still written).
+
+### The claude.ai skills are listed by name only (`agent-runtimes.claudeAiSkillsByName`, default on)
+
+The fifteen skills that come from claude.ai (`anthropic-skills:*`) reach Claude Code as a `skillOverrides` entry each,
+`name-only`, in the turn's one `--settings`. Claude Code's prompt lists every skill by name and description; with `name-only`
+it lists these fifteen by name only, so every prompt is shorter. A skill's body loads only when it is used, with or without
+this setting. The price: Claude Code sees only the name when it decides by itself whether a skill fits, so it may pick one
+of these less often. Naming the skill still loads it. Our own skills are not changed, and an isolated turn leaves its
+skills out already (`--safe-mode`), so it gets no entries.
+
+The setting is yes or no. A thread sets its own value, and a thread's value wins over the installation's:
+
+```sh
+notre config set agent-runtimes.claudeAiSkillsByName false --thread <id>   # this thread only, listed as before
+notre config set agent-runtimes.claudeAiSkillsByName false                 # every Claude Code turn, the installation's value
+```
+
+A session that opens now takes the value of its turn. A session that already exists keeps the value it was opened with,
+also after a restart: the value is stored in its session marker, and a session with no stored value was opened before the
+setting, so it stays as it was. Changing the arguments of a running session would write its whole prompt cache again. The
+keep-warm ping of a session names the same skills its session did (the value is in its keep-warm facts).
+
+Measured once on a start (not on a fleet): about 6 % of a restart's prompt is not loaded. Its check in the running version
+is open (`plans/work/account-budgets.md` names it).
+
+### A long Bash result can be cut to its start and its end (`agent-runtimes.claudeOutputCap`, default 0 = off)
+
+A Bash result in a Claude Code turn can run to many thousands of characters, and the CLI sends all of it back to the model.
+With the setting at 4000 to 30000, a `PostToolUse` hook on Bash cuts a result longer than the cap: the first three eighths
+and the last five eighths of the cap are kept, cut at line ends, with one marker line between them that gives the true
+count of characters and lines left out, and the path of the full text. The full text is written to a 0600 file in the
+thread's folder (see below), before the cut is given. A result that fits, an image, a result whose command
+already names that folder, and a failed write are all passed through unchanged. The hook is a shell check on the size of
+the result, so a result under the cap starts no Node process; the cut itself runs the bundled CLI
+(`notre agent-runtimes output-cap`), the same program the shell guard's fallback runs.
+
+The folder is one of the directories Claude Code may read (`--add-dir`), so the model can search or read the full text.
+The counts are kept as numbers only, one letter per event in `output-cap/counts.log` under the installation home: `c` for a
+result cut, `r` for a Bash or Read call that names the folder, counted once per full-text file. Two settings say when the
+trial stops: `agent-runtimes.claudeOutputCapTrialMinCuts` (default 50) is the number of cut results before the check, and
+`agent-runtimes.claudeOutputCapTrialReadShare` (default 35) is the share of those cut results that were read again, in
+percent. Once both are reached, the trial stops: no new draw is made, and every session goes back to no cap at its next
+CLI start, since a kept value counts only while the trial runs. Removing `agent-runtimes.claudeOutputCapTrial` ends the
+trial the same way. The thread gets one notice per installation: all sessions go back to no cap, removing the trial ends
+it, and `claudeOutputCap 0` on one thread turns the cap off there. The counts stay after a stop, so a new trial starts
+only after `output-cap/counts.log` and `output-cap/stopped-notice` under the installation home are removed.
+
+It is off until it has been measured on real threads. A thread sets its own value, and a thread's value wins over the
+installation's:
+
+```sh
+notre config set agent-runtimes.claudeOutputCap 8000 --thread <id>   # this thread only
+notre config set agent-runtimes.claudeOutputCap 8000                 # every Claude Code turn, the installation's value
+notre config set agent-runtimes.claudeOutputCap 0                    # off again
+```
+
+`agent-runtimes.claudeOutputCapTrial` is a list of caps; each new session draws one of them, keeps it for life (its marker
+holds it), and an unset trial ends the draw. A thread's own value still wins over the draw. The folder is per thread
+(`output-cap/<thread id>` under the keeper's home), so a later turn of the thread can read a full text an earlier turn
+wrote. Nothing removes that folder when a thread is deleted yet; it stays until it is removed by hand (open item).
+Remote turns (a worker runs the CLI) run with the cap off: the worker has no folder of full texts here. An isolated turn
+(`isolation`) gets no hook and no folder. A read-only turn gets the folder and the hook too, since it only reads the full text.
 
 ### A command that hangs does not hold a Pi turn for good (`agent-runtimes.piCommandLimitMs`, default 30 min)
 
@@ -434,6 +522,10 @@ attempt owns) and Codex's app-server mode. Why not the processes supervisor: it 
 installation with a file control channel and a byte log, made for dev servers a person starts; a CLI turn needs a
 lifetime of its own (it ends with its CLI), numbered lines with acknowledgements, and must work with the processes
 plugin off (golden rule 1).
+
+### Codex reads the whole project AGENTS.md (`agent-runtimes.codexProjectDocBytes`, default 131072)
+
+Codex keeps the first 32 KiB of a project AGENTS.md and drops the rest without a word, so the last rules of a longer file never reach the turn; notrecode raises the limit to 131072 bytes with `-c project_doc_max_bytes=N` on both launch paths, `codex exec` and `codex app-server`, and an isolated turn keeps Codex's own 0, and the flag wins over a profile `config.toml` that sets a smaller `project_doc_max_bytes` (checked 2026-12-28 with codex-cli 0.179.0, `codex debug prompt-input`, scratch CODEX_HOME). A session started with the default limit and resumed with the raised one gets the full text once, as an added message, so the first part then stands twice; a second resume adds nothing (measured 2026-12-28 with codex-cli 0.179.0, `codex exec`, a fake local endpoint; not checked for the app-server path).
 
 ## Isolated turns
 

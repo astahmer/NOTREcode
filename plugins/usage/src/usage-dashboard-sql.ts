@@ -84,6 +84,18 @@ export const readDashboard = Effect.fn('usage dashboard read')(function* (read: 
     ),
   )
 
+  // The same bars keyed by model, whatever the split: the cache hit of each model is read from these.
+  const modelTimes: Array<UsageDashboardRows['times'][number]> = []
+  yield* UsageHours.eachCall({ ...window, cuts: read.dayStarts, single: read.times === 'hour' && read.offset % 3_600_000 !== 0, archived: 'all' }, calls =>
+    Effect.map(
+      sql<
+        UsageAmounts & { readonly start: number; readonly key: string | null }
+      >`SELECT ${start} AS "start", ${sql.literal(modelKeySql)} AS "key", ${failures(calls)}, ${calls.sums(amounts)}
+        FROM ${calls.from} WHERE ${calls.where} AND ${narrowed} GROUP BY 1, 2`,
+      rows => void modelTimes.push(...rows),
+    ),
+  )
+
   const mixes: Array<UsageDashboardRows['mixes'][number]> = []
   yield* UsageHours.eachCall({ ...window, archived: 'all' }, calls =>
     Effect.map(
@@ -149,6 +161,7 @@ export const readDashboard = Effect.fn('usage dashboard read')(function* (read: 
 
   return {
     times,
+    modelTimes,
     mixes,
     threads,
     previous: { ...previous, threads: previousThreads.size },

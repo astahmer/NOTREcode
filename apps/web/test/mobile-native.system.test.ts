@@ -22,7 +22,7 @@ const styleOf = (page: Page, selector: string, property: string) =>
 describe('the web shell on a phone', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'sizes every field at 16 px, takes the tap flash away, pins the page against rubber-banding and covers the safe area',
+      'sizes every field at 16 px, takes the tap flash away, pins the page against rubber-banding, covers the safe area and opens a phone Search result on a tap',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession('[]')
@@ -48,6 +48,39 @@ describe('the web shell on a phone', () => {
 
           // Rubber-banding at the top of the timeline drags the whole document with it: the page itself never scrolls.
           assert.strictEqual(yield* styleOf(page, 'html', 'overscroll-behavior'), 'none')
+
+          // A tap on a result of the phone Search screen, with the keyboard up, opens the result. The first page is closed
+          // and a phone is opened again on the same session, as the phone's own test does.
+          yield* Effect.promise(() => page.close())
+          const small = yield* open(phone)
+          yield* Effect.promise(async () => {
+            await small.locator('#phone-nav-search').waitFor({ state: 'visible', timeout: 10_000 })
+            await small.locator('#phone-nav-search').click()
+            await small.locator('#search-screen [data-wb-tile]').first().waitFor({ state: 'visible', timeout: 10_000 })
+            // Type into the field, then the keyboard comes up: the visible part shrinks, and the bar steps aside for the field.
+            const field = small.locator('#search-screen #palette-input')
+            await field.click()
+            await field.fill('Usage')
+            await small.setViewportSize({ width: phone.width, height: phone.height - 300 })
+            await small.locator('html[data-keyboard]').waitFor({ state: 'attached', timeout: 5_000 })
+            await small.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 })
+            const result = small.locator('#search-screen [role="option"]', { hasText: 'Usage' }).first()
+            await result.waitFor({ state: 'visible', timeout: 10_000 })
+            const before = await result.boundingBox()
+            assert.isNotNull(before, 'the result has a box to tap')
+            const at = { x: before.x + before.width / 2, y: before.y + before.height / 2 }
+            // A finger's press down on the result.
+            await small.mouse.move(at.x, at.y)
+            await small.mouse.down()
+            // Let the page draw whatever the press brings, without a fixed wait.
+            await small.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))))
+            // The release at the same point the finger went down.
+            await small.mouse.up()
+          })
+          // The outcome: the tap opened the result.
+          yield* Effect.promise(() => small.locator('[data-wb-body][aria-label="Usage"]').waitFor({ state: 'attached', timeout: 10_000 }))
+          const shown = yield* Effect.promise(() => small.locator('[data-wb-body]').first().getAttribute('aria-label'))
+          assert.strictEqual(shown, 'Usage', 'the tap opened the Usage result')
 
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }).pipe(Effect.scoped),

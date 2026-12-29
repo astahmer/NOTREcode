@@ -231,7 +231,6 @@ const styles = {
     $raw: { boxShadow: '0 0 0 1.5px var(--notre-color-bg)' },
   }),
   glyph: css.class({ flex: 'none', width: '16px', height: '16px' }),
-  glyphSmall: css.class({ flex: 'none', width: '14px', height: '14px' }),
   // A tab's close button shows on the selected tab and on hover, like an editor's; touch always shows it.
   close: css.class({ opacity: 0, '&:focus-visible': { opacity: 1 }, touch: { opacity: 1 } }),
   iconButton: css.class(iconButtonBase, {
@@ -297,7 +296,6 @@ const styles = {
   grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   /** A sidebar header's handle: the grip and the title, one press target for the tab drag. */
   dockHandle: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0 }),
-  count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   presetForm: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 1, minWidth: '240px' }),
   presetFormActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }),
@@ -441,7 +439,7 @@ const styles = {
     color: 'accent-fg',
     '& > span': { width: '12px', height: '12px' },
   }),
-  placeholder: css.class({ padding: 2, color: 'fg-muted', fontSize: 'sm' }),
+  placeholder: css.class({ margin: 0, padding: 2, color: 'fg-muted', fontSize: 'sm' }),
   empty: css.class({ display: 'flex', flex: '1 1 auto', alignItems: 'center', justifyContent: 'center', color: 'fg-subtle', fontSize: 'sm' }),
   notice: css.class({
     position: 'absolute',

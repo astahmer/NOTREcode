@@ -389,8 +389,9 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             // S4: the palette prints each row's key, and the sheet lists the list's keys.
             yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
             yield* pressKey(page, 'ControlOrMeta+k')
-            // Drawn on every screen, shown only where a keyboard is likely (hidden on a phone).
-            yield* seeAttached(page, '[data-row-keys="G N"]')
+            // The phone's first result is a card with its own buttons, and prints no keys.
+            yield* fill(page, '#palette-input', 'new thread')
+            yield* seeAttached(page, phone(viewport) ? '[data-palette-card]' : '[data-row-keys="G N"]')
             yield* paths.shoot(page, `web-keyboard/palette-keys-${viewport.name}.png`)
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#palette-input').waitFor({ state: 'detached', timeout: 5_000 }))

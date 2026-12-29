@@ -2027,9 +2027,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   return 0
 }
 
-# The system files a gate leaves out (planned out, or cut at the deadline) run on main right after its push: main-check
-# --deferred-system collects `system-deferred/<sha>` from every lander. One `branch<TAB><name>` line per member, then
-# `own|cut|reached<TAB><file>`. A regate that reuses a green system step never plans, so a refused line's list is kept
+# The files a gate leaves out (planned out, cut at the deadline, or unit files over the after-push cap) run on main right
+# after its push: main-check --deferred-system collects `system-deferred/<sha>` from every lander. One
+# `branch<TAB><name>` line per member, then `own|cut|near|unit|reached<TAB><file>` lines, and `skipped<TAB><file>` for the
+# unit files cut from the list. A regate that reuses a green system step never plans, so a refused line's list is kept
 # beside it until the line lands.
 deferred_kept() { echo "$STATE/system-deferred/refused/${1//\//-}"; }
 first_three() { # first_three <file with one name per line>: as the lander's own notes name a list
@@ -2065,27 +2066,42 @@ deferred_sort() { # stdin kind<TAB>file lines → ordered by DEFERRED_KINDS, eac
   fi
 }
 cut_files_build() { # cut_files_build <gates dir> <out>: the frozen list the verdict, kept logs and post-push run read
-  local dir=$1 out=$2
+  local dir=$1 out=$2 h why
+  case $dir in /*) ;; *) dir="$PWD/$dir" ;; esac
+  case $out in /*) ;; *) out="$PWD/$out" ;; esac
+  # The changed files the cap ranks by: plan_gate_steps writes them only on some paths (not with LAND_STEP_SELECT=0).
+  [ -f "$dir/changed.files" ] || { (cd "$W" 2>/dev/null && git diff --name-only --no-renames "$BASE" HEAD) >"$dir/changed.files" 2>/dev/null || :; }
   deferred_kinds
-  {
-    [ ! -s "$dir/system.deferred" ] || cat "$dir/system.deferred"
-    [ ! -s "$dir/direct.unrun" ] || awk 'NF { print "near\t" $1 }' "$dir/direct.unrun"
-    [ ! -s "$dir/linked.unrun" ] || awk -F'\t' 'NF { print "near\t" $1 }' "$dir/linked.unrun"
-    [ ! -s "$dir/moved.untested" ] || awk 'NF { print "near\t" $0 }' "$dir/moved.untested"
-    [ ! -s "$dir/unrun.files" ] || awk -F'\t' 'NF { print "unit\t" $1 }' "$dir/unrun.files"
-  } | deferred_sort >"$out"
+  h=$(helper system-plan-main.ts tooling/land-queue)
+  if (cd "$W" 2>/dev/null && timeout 60 node "$h" defer --changed "$dir/changed.files" --cut-first "${LAND_RUN_CUT_FIRST:-0}" --system "$dir/system.deferred" \
+      --direct "$dir/direct.unrun" --linked "$dir/linked.unrun" --moved "$dir/moved.untested" --unrun "$dir/unrun.files" \
+      >"$out.next" 2>"$dir/cutfiles.err"); then
+    mv "$out.next" "$out"
+  else
+    rm -f "$out.next"
+    why=$(tail -1 "$dir/cutfiles.err" 2>/dev/null | cut -c1-100)
+    echo "land-git: WARNING the after-push list could not be capped; keeping every file it left out${why:+: $why}"
+    {
+      [ ! -s "$dir/system.deferred" ] || cat "$dir/system.deferred"
+      [ ! -s "$dir/direct.unrun" ] || awk 'NF { print "near\t" $1 }' "$dir/direct.unrun"
+      [ ! -s "$dir/linked.unrun" ] || awk -F'\t' 'NF { print "near\t" $1 }' "$dir/linked.unrun"
+      [ ! -s "$dir/moved.untested" ] || awk 'NF { print "near\t" $0 }' "$dir/moved.untested"
+      [ ! -s "$dir/unrun.files" ] || awk -F'\t' 'NF { print "unit\t" $1 }' "$dir/unrun.files"
+    } | deferred_sort >"$out"
+  fi
+  return 0
 }
 cut_clause() { # cut_clause <cut.files> → `cut N test file(s): names; Q queued to run after the push within a daily time limit, nobody runs the other U`
   [ -s "$1" ] || return 0
   awk -F'\t' -v cutfirst="${LAND_RUN_CUT_FIRST:-0}" '
-    NF >= 2 { n++; if (n <= 10) names = names (n > 1 ? ", " : "") $2; if (cutfirst == 1 || $1 != "unit") queued++ }
+    NF >= 2 { n++; if (n <= 10) names = names (n > 1 ? ", " : "") $2; if ($1 != "skipped" && (cutfirst == 1 || $1 != "unit")) queued++ }
     END { if (n == 0) exit
       if (n > 10) names = names " and " (n - 10) " more in cut.files"
       rest = n - queued
       printf "cut %d test file(s): %s; %d queued to run after the push within a daily time limit%s", n, names, queued, (rest > 0 ? sprintf(", nobody runs the other %d", rest) : "") }' "$1"
 }
-deferred_pending() { # deferred_pending <cut.files> → lines the post-push runner gets: all with LAND_RUN_CUT_FIRST=1, else system and near
-  if [ "${LAND_RUN_CUT_FIRST:-0}" = 1 ]; then cat "$1"; else awk -F'\t' '$1 != "unit"' "$1"; fi
+deferred_pending() { # deferred_pending <cut.files> → lines the post-push runner gets: every row, and without LAND_RUN_CUT_FIRST=1 each unit row as a skipped name (never queued)
+  if [ "${LAND_RUN_CUT_FIRST:-0}" = 1 ]; then awk -F'\t' 'NF >= 2' "$1"; else awk -F'\t' 'NF >= 2 { print ($1 == "unit" ? "skipped" : $1) "\t" $2 }' "$1"; fi
 }
 deferred_system_files() { # deferred_system_files → the lines of this gate's list, ordered by the kinds in system-deferred.ts
   if [ -f "$G/system.reused" ]; then cat "$(deferred_kept "${MEMBERS[0]}")" 2>/dev/null; return 0; fi

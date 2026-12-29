@@ -7,6 +7,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { type ComposerRoute, composerSeat } from '@notrecode/web-plugin/composer-route'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { settingsFix } from '@notrecode/web-plugin/settings-fix'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
@@ -417,21 +418,58 @@ const styles = {
       // Beside Stop, Steer and Queue, or plan mode's chip, the row has no room for a name: the mark alone, still 44 px.
       composerFull: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     },
-    touch: { minWidth: '96px !important' },
+    touch: {
+      minWidth: '96px !important',
+      composerBare: {
+        minWidth: '44px !important',
+        width: '44px',
+        flex: 'none',
+        justifyContent: 'center',
+        paddingInline: 0,
+        '& [data-part="chip-account"], & [data-part="chip-effort"], & [data-part="chip-words"] > i': { display: 'none' },
+      },
+      composerMark: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    },
     paneNarrow: { maxWidth: '148px' },
     paneCompact: { maxWidth: '128px' },
+    // Without room for `chipWords` beside the mark they wrap to a second line, which the chip's height cuts away: the mark
+    // stands alone, never one letter of a name. The strut makes the first line as tall as the chip, so the mark stays centred.
+    composerWords: {
+      flexWrap: 'wrap',
+      rowGap: 0,
+      alignContent: 'flex-start',
+      justifyContent: 'center',
+      minWidth: '32px',
+      '&::before': { content: '""', width: 0, height: '32px', marginInlineEnd: '-6px' },
+      touch: { '&::before': { height: '44px' } },
+    },
+    // In the widest row it gives way down to its mark before the running tool beside it does, whose word is cut only by what is left.
+    composerWordsWide: { flexShrink: 1000, minWidth: '28px', paddingInline: 0.75 },
+    composerTouchFull: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     composerPaneSends: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     composerPaneBare: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    composerMark: {
+      minWidth: '32px',
+      width: '32px',
+      flex: 'none',
+      justifyContent: 'center',
+      paddingInline: 0,
+      '& [data-part="chip-account"], & [data-part="chip-effort"], & [data-part="chip-words"] > i': { display: 'none' },
+    },
   }),
   // Keep the active model readable beside Send. Keep both the provider mark and the picker arrow.
   runningChip: css.class({
     paneCompact: {
-      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '104px !important' },
+      // Outside the message box's row, or in a phone's while neither every send nor plan mode fills it.
+      '&:not([data-part="composer-bar"] *)': { minWidth: '104px !important' },
+      '[data-phone] [data-part="composer-bar"]:not([data-every-send], :has([data-mode="plan"])) &': { minWidth: '104px !important' },
       paddingInline: 0,
       justifyContent: 'center',
       '& [data-maker]': { width: '14px', height: '14px' },
-      '& > i:last-child': { width: '12px', height: '12px' },
+      '& [data-part="chip-words"] > i': { width: '12px', height: '12px' },
     },
+    composerRunning: { minWidth: '104px !important' },
+    composerRunningTouch: { minWidth: '104px !important' },
   }),
   fullSeatChip: css.class({
     display: 'inline-flex',
@@ -496,6 +534,31 @@ const styles = {
     whiteSpace: 'normal',
     overflowWrap: 'anywhere',
   }),
+  // The chip's words: account, name, effort and arrow. In a pane they are one box that asks for a few letters of the
+  // name and the arrow, and grows to all of its words; on a phone they are the chip's own children.
+  chipWords: css.class({
+    display: 'contents',
+    composerWords: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 0.75,
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: '64px',
+      minWidth: 0,
+      maxWidth: 'max-content',
+      height: '32px',
+      overflow: 'hidden',
+      touch: { flexBasis: '48px', height: '44px' },
+    },
+    composerWordsWide: { '&:has([data-part="chip-effort"])': { flexBasis: '112px' } },
+    // The mark alone by width: no box of no words beside it.
+    touch: { composerBare: { display: 'contents' } },
+    composerTouchFull: { display: 'contents' },
+    composerPaneSends: { display: 'contents' },
+    composerPaneBare: { display: 'contents' },
+    composerMark: { display: 'contents' },
+  }),
   // A phone's row has room for the chip and the controls beside it (about 110 px on a 390-wide page): the name keeps 40
   // of them, so the chip reads a model instead of collapsing to one letter. The chip keeps a 96 px floor (its mark, cut
   // name and chevron) so the row's 44 px touch rule cannot shrink it below what it draws.
@@ -512,10 +575,18 @@ const styles = {
       // Out of sight, not gone: it is the button's name for a screen reader.
       composerFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     },
+    composerTouchFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
     composerPaneSends: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
   }),
-  chipChevron: css.class({ phone: { composerFull: { display: 'none' } }, composerPane: { display: 'none' } }),
+  chipChevron: css.class({
+    phone: { composerFull: { display: 'none' } },
+    composerPane: { display: 'none' },
+    composerPaneRunning: { display: 'none' },
+    composerBare: { display: 'none' },
+    composerTouchFolded: { display: 'none' },
+    composerTouchFull: { display: 'none' },
+  }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
@@ -544,6 +615,9 @@ const styles = {
     paneTight: { display: 'block' },
     phone: { '&[data-part="chip-short"]': { display: 'none' } },
     composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
+    composerTouchFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
+    composerMark: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
+    touch: { composerBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } },
   }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
   chipEffort: css.class({
@@ -1354,6 +1428,31 @@ export const PickerNoDeps = PickerDef.make({
     // into ⋯, the start group gives way first), so the name drops to the words that tell two models apart.
     const drawn = !fullRoute && phoneScreen() ? modelShortName(label) : label
     const effort = chipFacts.effort
+    const words = [
+      ...(chipFacts.accountName === ''
+        ? []
+        : [
+            h.span
+              .class(fullRoute ? styles.fullAccount : styles.chipAccount)
+              .attr('data-part', 'chip-account')
+              .children(chipFacts.accountName),
+          ]),
+      h.span
+        .class(customEmpty ? styles.emptyLabel : fullRoute ? styles.fullLabel : styles.chipLabel)
+        .attr('data-part', 'chip-label')
+        .children(drawn),
+      // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
+      ...(customEmpty || fullRoute ? [] : [h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label))]),
+      ...(effort === ''
+        ? []
+        : [
+            h.span
+              .class(fullRoute ? styles.fullEffort : styles.chipEffort)
+              .attr('data-part', 'chip-effort')
+              .children(`· ${effortName(effort)}`),
+          ]),
+      h.i.class(classes(iconMasks.chevronDown, styles.chipChevron)).attr('aria-hidden', 'true'),
+    ]
     // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from this chip.
     const chip = h.button
       .attr('id', `model-chip${scope}`)
@@ -1368,29 +1467,14 @@ export const PickerNoDeps = PickerDef.make({
       .children(
         // DSH's chip: the maker's mark before the model's name.
         ...(customEmpty ? [] : [providerIcon(h, { agent: chipFacts.agent, provider: '', model: chipFacts.model })]),
-        ...(chipFacts.accountName === ''
-          ? []
+        ...(customEmpty || fullRoute
+          ? words
           : [
               h.span
-                .class(fullRoute ? styles.fullAccount : styles.chipAccount)
-                .attr('data-part', 'chip-account')
-                .children(chipFacts.accountName),
+                .class(styles.chipWords)
+                .attr('data-part', 'chip-words')
+                .children(...words),
             ]),
-        h.span
-          .class(customEmpty ? styles.emptyLabel : fullRoute ? styles.fullLabel : styles.chipLabel)
-          .attr('data-part', 'chip-label')
-          .children(drawn),
-        // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
-        ...(customEmpty || fullRoute ? [] : [h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label))]),
-        ...(effort === ''
-          ? []
-          : [
-              h.span
-                .class(fullRoute ? styles.fullEffort : styles.chipEffort)
-                .attr('data-part', 'chip-effort')
-                .children(`· ${effortName(effort)}`),
-            ]),
-        h.i.class(classes(iconMasks.chevronDown, styles.chipChevron)).attr('aria-hidden', 'true'),
       )
     if (!model.open) return h.span.class(styles.seat).children(chip)
     const { rows, active, groups } = listed(model)
@@ -1411,6 +1495,12 @@ export const PickerNoDeps = PickerDef.make({
           .style({ visibility: isSelected ? 'visible' : 'hidden' })
           .attr('aria-hidden', 'true'),
       ]
+      // Not an option: nothing here can be picked, and its command has a copy button of its own.
+      if (row.notice !== undefined)
+        return h.div
+          .key(row.key)
+          .attr('data-value', row.key)
+          .children(Refusal.view(h, { message: row.label, hint: row.notice, quiet: true }))
       const label = payer === undefined ? row.label : `${row.label}, ${payer.name}`
       return h.button
         .key(row.key)
@@ -1452,7 +1542,7 @@ export const PickerNoDeps = PickerDef.make({
     const efforts = shown === undefined ? [] : effortChoices(shown, selectedEffort)
     // Nothing the keys can land on (every account signed out, council r3): the pane names the provider and why, and its one
     // step opens the section that signs an account in, or names the host command when no plugin does.
-    const blocked = rows.find(row => !row.available)
+    const blocked = rows.find(row => !row.available && row.notice === undefined)
     const signIn = () =>
       blocked === undefined
         ? []

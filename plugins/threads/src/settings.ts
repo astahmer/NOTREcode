@@ -35,7 +35,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   waitingAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
     description:
-      'Minutes a thread waits on something that comes by itself (its background jobs, a timer, its subagents) before the thread list moves it from Running to Waiting. Its words say that it waits at once. Default 2.',
+      'Minutes a thread waits on something that comes by itself (its background jobs, a timer, its subagents) before the thread list moves it from Running to Waiting. A subagent keeps its place between turns for the same time. Its mark changes at once. Default 2.',
     default: 2,
   }),
   archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({

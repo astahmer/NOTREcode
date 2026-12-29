@@ -333,6 +333,9 @@ const pureCalls = [
 // on a Debian x64 host, after the menu's pin outline was dropped for the strip's own; ~100 B over that for the lander's host.
 // m1 (macOS), where the landing gate runs, packs the same code larger: 44 986 B gz, 44 882 once the pin's update, its
 // lookup and the tiles' options were written shorter (2026-12-27). The ceiling stays.
+// 44 912 → 44 852 on 2026-12-28 (m1, bundle-budget test): the unused styles `glyphSmall` and `count` of `ui/view.ts` and the
+// message `MovedFloating` of `ui/model.ts` and its branch in `ui/update.ts`, which nothing sends (a floating drag calls
+// `Layouts.moveFloating` itself). The menu glyph `folder` stays: the rail's "New folder" entry draws it.
 export const layoutBudgets = { eagerGzipBytes: 44_900 } as const
 
 const gzipBytes = (text: string) =>

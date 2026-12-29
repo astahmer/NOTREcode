@@ -1,0 +1,3 @@
+$ notre shared-work list
+error: the shared-work plugin is built in and disabled, so notre shared-work list is not a command
+hint: Enable it: notre plugins enable shared-work. See what it does: notre plugins info shared-work.

@@ -26,6 +26,22 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     `runs.goesFirst` first, then oldest first; a message a person sent starts at
     once and still counts. Lowering it stops no running turn. Unset or null: no
     cap.
+  runs.minRunningTurns         integer, installation/project, live, no default
+    Working and queued turns count toward this minimum. Parked turns do not.
+    Below the minimum, `delegation.fill` starts ready backlog items a person
+    asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the
+    default) turns it off: nothing starts on its own. A start it makes is an
+    ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it
+    follows, and its answer names why nothing started.
+  runs.pool                    object, installation/project, live, no default
+    The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a
+    person’s pause, and how a failed start is remembered per item.
+    agent: string (optional)
+    lowDiskBytes: integer (optional)
+    every: integer (optional)
+    retryAfterMinutes: integer (optional)
+    maxFailures: integer (optional)
+    paused: boolean (optional)
   runs.goesFirst               boolean, thread, live, no default
     This thread's turns go first in the line for a run slot
     (`runs.maxRunningTurns`), for a thread that others wait on, like a landing

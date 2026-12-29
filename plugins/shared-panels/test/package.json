@@ -1,0 +1,25 @@
+{
+  "name": "@notrecode/shared-panels-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:",
+    "effect": "catalog:"
+  }
+}

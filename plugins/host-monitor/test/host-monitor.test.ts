@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -270,6 +270,36 @@ describe('host-monitor', () => {
       assert.strictEqual(yield* followed([]), 'OperationDenied', '@admin without @tools')
       for (const missing of reads) assert.strictEqual(yield* followed(reads.filter(id => id !== missing)), 'OperationDenied', `without ${missing}`)
       assert.strictEqual(yield* followed(reads), '1 reading', '@admin with @tools')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('Host readings follow the paired device’s access', () =>
+    Effect.gen(function* () {
+      const asks = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
+      const all = new Set([hostWatch.id, hostMetrics.id, hostProcesses.id, hostLimits.id])
+      for (const missing of [hostMetrics.id, hostProcesses.id, hostLimits.id]) {
+        const served = yield* Ref.make<ReadonlySet<string>>(all)
+        const seen = yield* Queue.unbounded<string>()
+        yield* kernel.stream(hostWatch, { worker: 'build-box', everyMs: 1000, limit: 1 }).pipe(
+          Stream.runForEach(() => Queue.offer(seen, 'reading')),
+          Effect.catch(error => Queue.offer(seen, error._tag === 'HostMonitorFailure' && error.accessChanged ? error.message : error._tag)),
+          Effect.provideService(CallerGrant, all),
+          Effect.provideService(CallerSession, {
+            source: {},
+            connection: undefined,
+            check: () => Effect.map(Ref.get(served), grant => ({ participant: { id: 'tablet', kind: 'human' as const }, scope: {}, owner: false, grant })),
+          }),
+          Effect.forkScoped,
+        )
+        assert.strictEqual(yield* Queue.take(seen), 'reading')
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* Queue.take(seen), 'reading', 'nothing changed: the feed goes on')
+
+        yield* Ref.set(served, new Set([...all].filter(id => id !== missing)))
+        yield* TestClock.adjust('1 second')
+        assert.include(yield* Queue.take(seen), missing)
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

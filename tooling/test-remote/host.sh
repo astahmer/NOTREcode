@@ -285,8 +285,12 @@ within_limit() { # WORKERS; prints how many of them may start
   [[ $left -gt 0 ]] || left=0
   if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
 }
-# Closed by a restart, its hours or a short disk (disk.sh)? Prints which.
-closed() { [[ -e $root/host-limits ]] && closed_by "$root" "$boot_file"; }
+# Held by the fleet's hold.sh (its heat watch, or a landing that wants the machine): it keeps drain.lock, so nothing starts, and
+# writes `hold` as "PID NAME since HH:MM:SS …" while it lives. Unread, a held host said it had room for an hour while runs waited
+# there (cachyos, 2026-12-29).
+held_by() { local pid name since; read -r pid name _ since _ 2>/dev/null <"$root/hold" && alive "$pid" && echo "held by $name since $since"; }
+# Closed by a hold, a restart, its hours or a short disk (disk.sh)? Prints which.
+closed() { held_by || { [[ -e $root/host-limits ]] && closed_by "$root" "$boot_file"; }; }
 # Whole workers this host has room for now: measured idle CPU less the young runs and jobs, and spare memory.
 room() { local room_is spare_is; measure_room "$1" "$2"; echo "$room_is"; } # PROJECT BRIEF
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.

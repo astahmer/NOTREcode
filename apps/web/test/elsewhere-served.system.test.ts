@@ -102,26 +102,26 @@ const textOf = (page: Page, selector: string) => Effect.promise(() => page.locat
  * caps (`[data-row-keys]`) and the kind (`[data-kind]`) the palette prints at its far end, so the label is read without
  * them. Bounded, and it lists what it did show: a stale label fails in seconds instead of stalling to the test's own deadline.
  */
-const palette = (page: Page, label: string) =>
+const palette = (page: Page, label: string, root = '#palette') =>
   Effect.promise(async () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     await page.fill('#palette-input', label)
     // The active row, not the palette: the unfiltered list also holds rows, and Enter runs whichever row is active.
     await page
       .waitForFunction(
-        expected => {
-          const row = document.querySelector('#palette [role="option"][aria-selected="true"]')
+        ({ expected, root }) => {
+          const row = document.querySelector(`${root} [role="option"][aria-selected="true"]`)
           if (row === null) return false
           const copy = row.cloneNode(true)
           if (!(copy instanceof Element)) return false
           for (const extra of copy.querySelectorAll('[data-row-keys], [data-kind]')) extra.remove()
           return (copy.textContent ?? '').replace(/\s+/gu, ' ').trim() === expected
         },
-        label,
+        { expected: label, root },
         { timeout: 10_000 },
       )
       .catch(async (error: Error) => {
-        const listed = await page.locator('#palette [role="option"]').allInnerTexts()
+        const listed = await page.locator(`${root} [role="option"]`).allInnerTexts()
         throw new Error(`the palette made no row "${label}" active; it listed: ${listed.join(' | ')} (${error.message})`)
       })
     await page.press('#palette-input', 'Enter')
@@ -168,7 +168,7 @@ describe('web: the Elsewhere panel on `notre serve`', () => {
             yield* Effect.promise(() => page.goto(address))
             yield* seen(page, '#connection[data-status="connected"]')
 
-            yield* palette(page, 'Open Running elsewhere')
+            yield* palette(page, 'Open Running elsewhere', viewport.touch ? '#palette-list' : '#palette')
             yield* shown(page, '[data-elsewhere-panel]')
             // Nothing to filter yet: the filter bar draws only over places.
             assert.strictEqual(yield* count(page, '[data-elsewhere-filter]'), 0)

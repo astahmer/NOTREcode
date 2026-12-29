@@ -1,7 +1,7 @@
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { RunSummary } from '@notrecode/runs/contracts'
-import { runsCancel, runsList } from '@notrecode/runs/contracts'
+import { runsCancel, runsGet, runsList } from '@notrecode/runs/contracts'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { shellEndThreadJobs, shellThreadJobs } from '@notrecode/tools-core/contracts'
@@ -9,6 +9,7 @@ import { triggersDisable, triggersList } from '@notrecode/triggers/contracts'
 import { Clock, Effect, Option } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import type { DelegationFailure, DelegationResults } from './contracts.ts'
+import { type ChildAnswer, runAnswer } from './run-answer.ts'
 
 /** What a delegation row says of its limit. A row with an end is limited, one with a hit too is being stopped, one with a hit alone was stopped. */
 export interface LimitedRow {
@@ -68,7 +69,7 @@ interface Deps {
   /** The threads this process is starting a subagent on right now. */
   readonly starting: ReadonlySet<string>
   readonly storage: (what: string) => (cause: unknown) => DelegationFailure
-  readonly lastResult: (thread: string) => Effect.Effect<string | null, never, Kernel>
+  readonly lastAnswer: (thread: string) => Effect.Effect<ChildAnswer | null, never, Kernel>
   readonly deliver: (input: {
     readonly thread: string
     readonly text: string
@@ -315,7 +316,8 @@ export class TimeLimits {
         const thread = yield* kernel.invoke(threadsGet, { thread: child }).pipe(Effect.mapError(storage('read the stopped subagent')))
         if (thread.archivedAt !== null) return null
         const reason = `stopped at its time limit of ${words(row.time_limit_minutes ?? 0)}`
-        const answer = ((yield* this.deps.lastResult(child)) ?? '(no answer)').slice(0, 2_000)
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+        const answer = (runAnswer({ answer: yield* this.deps.lastAnswer(child), run: Option.getOrNull(run) }) ?? '(no answer)').slice(0, 2_000)
         const text = `Subagent stopped:\n\n### ${row.title} — ${reason}, while it waited\nthread ${child}\n\n${TimeLimits.goOn}\n\n${answer}`
         const results: DelegationResults = {
           children: [{ threadId: child, runId: row.run_id, title: row.title, state: 'cancelled', text: answer, reason }],

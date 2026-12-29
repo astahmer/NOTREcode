@@ -602,11 +602,13 @@ trust.grant
 trust.revoke
 trust.status
 usage.archive
+usage.cacheFalls
 usage.check
 usage.correct
 usage.dashboard
 usage.import
 usage.putBack
+usage.quotaForecast
 usage.quotaRises
 usage.record
 usage.report
@@ -630,7 +632,9 @@ vcs.log
 vcs.new
 vcs.paths
 vcs.pullRequest.get
+vcs.pullRequest.image
 vcs.pullRequest.list
+vcs.pullRequest.merge
 vcs.pullRequest.overview
 vcs.pullRequest.refs
 vcs.pullRequest.search

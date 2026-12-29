@@ -10,6 +10,12 @@ declare module 'vitest' {
   }
 }
 
+/** The run's shared V8 compile cache (`tooling/vitest/compile-cache.ts`), for a child whose environment is built from nothing. */
+const sharedCompileCache = (): Readonly<Record<string, string>> => {
+  const directory = globalThis.process.env['NODE_COMPILE_CACHE']
+  return directory === undefined ? {} : { NODE_COMPILE_CACHE: directory }
+}
+
 /** `node <args>` as a child with piped outputs: the served proofs start a bundle, a launcher or a build through it. */
 export const spawnNode = Effect.fn('served child spawn')(function* (options: {
   readonly args: ReadonlyArray<string>
@@ -22,7 +28,7 @@ export const spawnNode = Effect.fn('served child spawn')(function* (options: {
   return yield* spawner.spawn(
     ChildProcess.make(globalThis.process.execPath, options.args, {
       cwd: options.cwd,
-      env: { ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
+      env: { ...sharedCompileCache(), ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
       extendEnv: false,
       stdin: options.stdin ?? 'ignore',
       stdout: 'pipe',
@@ -114,10 +120,11 @@ const buildInto = (run: string, flags: ReadonlyArray<string>) =>
       cwd: home,
       env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
     })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
+    const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
+      concurrency: 2,
+    })
     const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
+    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${`${stdout.slice(-3_000)}\n${stderr}`.trim()}`))
 
     return bundle
   }).pipe(Effect.scoped)

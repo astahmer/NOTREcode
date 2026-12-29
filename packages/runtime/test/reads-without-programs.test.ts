@@ -66,7 +66,6 @@ const couldAnswerAtOnce = [
   'workspaces.landing',
   'workspaces.startOptions',
   'workspaces.status',
-  'workstream.asks.list',
   'workstream.changelog',
   'workstream.check',
   'workstream.history',

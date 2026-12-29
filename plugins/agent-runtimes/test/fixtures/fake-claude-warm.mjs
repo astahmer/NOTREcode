@@ -61,6 +61,8 @@
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 // FAKE_WARM_REPORT_USAGE=1 a background task's report carries its own `model_usage_since_last_result` too, as claude's does
+// FAKE_WARM_PROMPT=<n>   the first answer of a message and the report of a background task name a prompt of n tokens in
+//                         their `usage`, as claude's answers do
 // FAKE_WARM_TOTALS=<file> keeps that ledger here: a `--resume`d CLI goes on from it, as claude restores a session's totals.
 //                         A message containing REFUSED is refused for quota in a profile named `spent`, its spend counted
 //
@@ -188,6 +190,10 @@ const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uu
 
 /** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
 const ledger = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }
+const sized =
+  process.env.FAKE_WARM_PROMPT === undefined
+    ? {}
+    : { usage: { input_tokens: 0, cache_read_input_tokens: Number(process.env.FAKE_WARM_PROMPT), output_tokens: 1 } }
 const totals = process.env.FAKE_WARM_TOTALS
 if (totals !== undefined && resumed >= 0 && existsSync(totals)) Object.assign(ledger, JSON.parse(readFileSync(totals, 'utf8')))
 
@@ -208,7 +214,8 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   const refused = text.includes('REFUSED') && (process.env.CLAUDE_CONFIG_DIR ?? '').endsWith('/spent')
-  if (!refused) write({ type: 'assistant', uuid: `reply-${line.uuid}`, session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  if (!refused)
+    write({ type: 'assistant', uuid: `reply-${line.uuid}`, session_id: session, message: { ...sized, content: [{ type: 'text', text: `echo: ${text}` }] } })
   const subagent = text.includes('SUBAGENT')
   if (subagent) {
     const input = { description: 'helper', prompt: 'look around', run_in_background: true }
@@ -347,7 +354,12 @@ const next = async () => {
   lifecycle(line.uuid, 'completed')
   running = null
   if (joins !== undefined && inputs !== undefined) appendFileSync(`${inputs}.answered`, `${line.uuid}\n`)
-  for (const task of tasks) void reportLater(task, { asks: text.includes('WAKE-ASK'), calls: text.includes('CALLS') })
+  for (const task of tasks)
+    void reportLater(task, {
+      asks: text.includes('WAKE-ASK'),
+      calls: text.includes('CALLS'),
+      compacts: text.includes('WAKE-COMPACTS') ? (text.includes('WAKE-COMPACTS-TWICE') ? 2 : 1) : 0,
+    })
   if (subagent) void subagentSaysLater()
   void next()
 }
@@ -362,7 +374,7 @@ const subagentSaysLater = async () => {
     message: { content: [{ type: 'text', text: 'subagent says hi between turns' }] },
   })
 }
-const reportLater = async (task, { asks, calls }) => {
+const reportLater = async (task, { asks, calls, compacts }) => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
   if (!backgroundTasks.has(task)) return
@@ -372,6 +384,14 @@ const reportLater = async (task, { asks, calls }) => {
   write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
+  // A message naming WAKE-COMPACTS makes the wake's own turn a summary that ends without failing, as the CLI prints it.
+  // WAKE-COMPACTS-TWICE makes it two summaries, one after the other.
+  for (let round = 0; round < compacts; round++) {
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
+    write({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: session })
+    write({ type: 'system', subtype: 'status', status: 'requesting', session_id: session })
+  }
   await gated(process.env.FAKE_WARM_WORK_GATE)
   const holds = asks || calls
   const turn = { aborted: false }
@@ -393,7 +413,7 @@ const reportLater = async (task, { asks, calls }) => {
   }
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   // As claude does, each printed line has an id of its own.
-  write({ type: 'assistant', uuid: `report-${process.pid}-${task}`, session_id: session, message: { content: [{ type: 'text', text: noted }] } })
+  write({ type: 'assistant', uuid: `report-${process.pid}-${task}`, session_id: session, message: { ...sized, content: [{ type: 'text', text: noted }] } })
   write({
     type: 'result',
     subtype: 'success',

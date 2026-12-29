@@ -92,13 +92,14 @@ export const writeScreenshotReported = (options: { readonly file: string; readon
   )
 
 /**
- * A writer of full-page screenshots into `directory`, only under `NOTRECODE_SCREENSHOTS=1` (golden rule 9): a normal run
- * proves the screen and writes nothing. The pointer rests off the content first, so no row shows a hover it was never given.
+ * A writer of full-page screenshots into `directory` (or of the element `area` names), only under `NOTRECODE_SCREENSHOTS=1`
+ * (golden rule 9): a normal run proves the screen and writes nothing. The pointer rests off the content first, so no row
+ * shows a hover it was never given.
  */
-export const shootInto = (options: { readonly directory: string }) => (page: Page, name: string) =>
+export const shootInto = (options: { readonly directory: string }) => (page: Page, name: string, area?: string) =>
   Effect.gen(function* () {
     if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return
     const path = yield* Path.Path
-    const bytes = yield* takePicture(page)
+    const bytes = yield* takePicture(page, area)
     yield* writeScreenshotReported({ file: path.join(options.directory, name), bytes })
   })

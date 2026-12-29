@@ -1,0 +1,1911 @@
+{
+  "plugin": "pr-cockpit",
+  "features": [
+    {
+      "id": "pull-requests-list",
+      "title": "Every pull request in your projects' repositories, in one list",
+      "summary": "See every pull request in your projects' repositories, grouped by whether you authored it, your review is requested or it is someone else's, and sorted by merge readiness or what is blocked on you. Filter by state, involvement, project, draft, review, checks, author and labels, search as you type, and save your settings as views in this browser. The list refreshes while open and opens each pull request in full.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-list-populated", "pr-cockpit-list-phone", "pr-cockpit-list-empty", "pr-cockpit-list-error", "pr-cockpit-list-loading"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-list-populated-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-list-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [
+        "prCockpit.pullRequests.list",
+        "prCockpit.pullRequests.filterOptions",
+        "prCockpit.pullRequests.reviewRequestCount",
+        "prCockpit.forges.list",
+        "prCockpit.projects.list",
+        "prCockpit.pullRequests.invalidate"
+      ],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-list.test.ts",
+          "kind": "unit",
+          "test": "lists the pull requests of every project's repository, once per repository, in merge-readiness order"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/pull-request-list-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "groups everyone’s pull requests as Authored, Review requested and Others, each in merge-readiness order"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/pull-request-list-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "puts what blocks the viewer’s own pull requests first when sorted by Blocked on me"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/pull-request-list-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "picks an author from the loaded pull requests or the forge, applies it at once and hands the focus back"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/pull-request-list-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "ticks labels in the picker, and filters by all of them only once applied"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/saved-views-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "applies every setting of the view picked, and closes the menu"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-list-populated-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-list-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-panel",
+      "title": "One pull request in full, beside the list",
+      "summary": "Open a pull request to read its description, reviewers, labels, checks, changed files and next action. Open panels refresh while open and follow changes to the pull request. A link to a remark opens the discussion at that remark.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.detail", "prCockpit.pullRequests.checks", "prCockpit.pullRequests.invalidate"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "draws the description’s Markdown: headings under the panel’s own, lists, tasks, code, tables and links"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "rolls the checks up in one line, then lists them failing first, each linking to its page, required ones marked"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the reviewers on one line first in the summary, teams by name, each state, and None when nobody is asked"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-requests/pull-request-list-panel.story.test.ts",
+          "kind": "unit",
+          "test": "opens the Pull request panel beside the list for a pressed row, changing nothing of its own"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.story.test.ts",
+          "kind": "unit",
+          "test": "reads again on a signal about everything or a refresh of this pull request, and not on one about another or its own change"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-conversation/remark-arrival.scene.test.ts",
+          "kind": "scene",
+          "test": "goes to a comment in the same pull request, reveals, marks, focuses and scrolls to it, then clears the mark"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-diffs",
+      "title": "Read a pull request's diffs without leaving its panel",
+      "summary": "Read every changed file's unified diff with line numbers, status and counts, folded by file or all at once. Diffs are read only when Files changed is opened, and the diff on screen stays when new commits arrive until you choose Load new commits. Past 300 files, more load up to 3,000.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.files"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "reads the diffs only once Files changed is pressed, and shows them in place of the summary"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "folds and opens one file or all of them, a large one folded at first"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "colours each diff line with the page’s highlighter, a removed line in its old side’s grammar"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-files.test.ts",
+          "kind": "unit",
+          "test": "reads page after page, and says when it stopped at 300 files"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-details.test.ts",
+          "kind": "unit",
+          "test": "answers the changed files, shared for 60 seconds and read again once the pull request is seen to change"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the review on the diff on screen when everything is read again after a push, until Load new commits is pressed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-commit-diff",
+      "title": "Read what one commit of a pull request changed",
+      "summary": "Choose All changes or one commit in Files changed to read only what that commit changed. The commit list opens on demand, newest first, and marks merges, root or empty commits and when entries are truncated. A chosen commit keeps its own folds and colours, and a force-push or missing commit returns you to all changes with a notice.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.commits", "prCockpit.pullRequests.commitFiles"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/pull-request-commits.scene.test.ts",
+          "kind": "scene",
+          "test": "reads the list only when the chooser opens, newest first, with the choice on screen marked and focused"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/pull-request-commits.scene.test.ts",
+          "kind": "scene",
+          "test": "draws a root commit, an empty commit and a truncated commit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/pull-request-commits.scene.test.ts",
+          "kind": "scene",
+          "test": "chooses a commit, shows only its files with its own fold and colours, says what is a merge, and goes back to all changes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/pull-request-commits.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the chosen commit after a normal push, in a truncated list and after a failed list read, and goes back after a force-push"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/pull-request-commits.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the new-commits notice in the header only while one commit is on screen, and loads new commits keeping the chosen commit that still exists"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-commits/commits-state.test.ts",
+          "kind": "unit",
+          "test": "goes back to all changes on CommitNotFound, keeps another failure for Try again, and ignores stale answers"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "thread-links",
+      "title": "The pull requests of each thread, from its header and its row",
+      "summary": "See the pull requests linked to a thread, found from its branch or linked by you from an address or #42, with each one's state, checks, review, size, branches and next action. Each thread row shows a badge for its current pull request and a count of other open ones. Links survive archiving and go when the thread is deleted.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-thread-links", "pr-cockpit-thread-links-phone", "pr-cockpit-badge", "pr-cockpit-badge-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-thread-links-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-thread-links-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.threads.pullRequests", "prCockpit.threads.linkPullRequest", "prCockpit.threads.unlinkPullRequest"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-pull-requests.test.ts",
+          "kind": "unit",
+          "test": "links a pull request from its address, read from its forge, and announces the thread on the badge feed"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-pull-requests.test.ts",
+          "kind": "unit",
+          "test": "lists the thread’s links, current one first, each with its forge, and the current pull request"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-pull-requests.test.ts",
+          "kind": "unit",
+          "test": "forgets the links of a thread NOTREcode deleted, and keeps an archived thread’s"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/thread-pull-requests/thread-pull-requests-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "lists the current pull request first with its state, checks, review, size, author, repository, branches and next action"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/thread-pull-requests/thread-pull-requests-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "links a pull request from the dialog: a refusal shows under the field, a link closes it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/thread-pull-request-badge/thread-pull-request-badge.scene.test.ts",
+          "kind": "scene",
+          "test": "names the current pull request, its state and title, as one image with a tooltip"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-thread-links-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-thread-links-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "branch-detection-sweep",
+      "title": "Finds a thread's pull request from its branch and keeps links fresh",
+      "summary": "While a page follows the badge feed, it looks up the pull request for each thread's branch in its project's repository and links it automatically, never re-adding a dismissed link or one closed before the thread was created. It refreshes linked pull requests every minute while recently updated and every five minutes otherwise, stops after merge, and pauses for a forge near its rate limit. Changes to a pull request are announced to open pages.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep-schedule.test.ts",
+          "kind": "unit",
+          "test": "looks again every minute for a thread active in the last 24 hours, every 30 minutes otherwise"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep.test.ts",
+          "kind": "unit",
+          "test": "finds the pull request of a thread’s branch in the parent of its fork, links it as found from the branch and reads it at once"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep.test.ts",
+          "kind": "unit",
+          "test": "does not look a thread up again while it has an open link on its branch, and never adds back a dismissed one"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep.test.ts",
+          "kind": "unit",
+          "test": "reads a recently updated pull request every minute, and never again once it is merged"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep.test.ts",
+          "kind": "unit",
+          "test": "reads nothing from a forge under 10% of its rate limit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-link-sweep.test.ts",
+          "kind": "unit",
+          "test": "runs only while someone follows the badge feed, and stops when the last follower leaves"
+        }
+      ]
+    },
+    {
+      "id": "ready-and-merge",
+      "title": "Mark ready for review, or merge after a confirmation pinned to what you saw",
+      "summary": "Mark a draft ready or merge a pull request when the forge and your permissions allow it. Merge asks for a method the repository allows and pins the head commit you saw; new commits are refused and offered for review, and a blocked merge shows the forge's reason. Only a person pressing the button runs these actions, then open views refresh.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.runAction"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "merges with the method and the head commit the person saw, then tells every open view and refreshes the thread links"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "answers the new head when commits were pushed since the person looked, merging nothing"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "marks a draft ready for review at once, busy while it runs, then says so until the refreshed pull request shows it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "opens a merge dialog naming the pull request and its branches, offering only the repository’s methods with its default chosen"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "merges with the chosen method, pinned to the head seen when the dialog opened, once however often Merge is pressed"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/thread-pull-requests/thread-pull-requests-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "merges a row through the dialog: the repository’s methods with its default chosen, pinned to the head the row showed, once"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "delete-pull-request-branch",
+      "title": "Delete a pull request's head branch after confirming the pinned branch",
+      "summary": "Delete a pull request's head branch once it is not open, the branch still exists and you may write to the head repository. Confirm the exact branch, repository and commit; a refresh that changes them closes the dialog before anything is sent, while a confirmed deletion reports Branch deleted. Refusals show GitHub's reason and hint for protected branches, other open pull requests or branches with commits not in the pull request, and a lost answer says the result is unknown with no Retry.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.runAction"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-delete-branch.scene.test.ts",
+          "kind": "scene",
+          "test": "deletes pinned to the head commit shown, shows Deleting branch... while running, then Branch deleted and removes the entry"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-delete-branch.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps showing and sending the pinned values when a refresh arrives while the window is open"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-delete-branch.scene.test.ts",
+          "kind": "scene",
+          "test": "opens the confirmation window with the pinned branch and head repository, and Cancel closes it without sending anything"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-delete-branch.scene.test.ts",
+          "kind": "scene",
+          "test": "reaches the page in its own words for each refusal, with the hint and no Retry"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-delete-branch.scene.test.ts",
+          "kind": "scene",
+          "test": "says a lost answer is unknown without claiming the branch remains, with no hint and no Retry"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "deletes the head branch once the pull request is not open, reads a branch already gone as deleted, and refuses an open one"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "auto-merge-pull-request",
+      "title": "Turn a pull request’s auto-merge on or off from its page",
+      "summary": "Turn a pull request's auto-merge on or off when checks fail and the pull request cannot merge at once. Enabling takes two deliberate presses pinned to the head commit and merge method you saw; a refresh that changes either cancels the confirmation. Refusals show GitHub's reason and hint, a lost answer says the result may have happened, and the page shows the armed method until a read settles it.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.runAction"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-auto-merge.scene.test.ts",
+          "kind": "scene",
+          "test": "arms on the first press, pins the head seen then, runs on the second, shows Enabling… while it runs, then says Auto-merge enabled"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-auto-merge.scene.test.ts",
+          "kind": "scene",
+          "test": "disarms when a refresh brings a new head, sends nothing, and arms again at the new head"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-auto-merge.scene.test.ts",
+          "kind": "scene",
+          "test": "runs Disable auto-merge without confirmation, reads again and says Auto-merge disabled"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/auto-merge-state.test.ts",
+          "kind": "unit",
+          "test": "offers the auto-merge button when auto-merge is off, checks are not passing and the pull request cannot be merged at once"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-auto-merge.test.ts",
+          "kind": "unit",
+          "test": "shows GitHub’s refusal when the pull request can already be merged, and never merges it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-auto-merge.test.ts",
+          "kind": "unit",
+          "test": "fails with the maybe-happened message when GitHub’s answer is lost, after sending the mutation once"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "hand-over-to-thread",
+      "title": "Hand failing checks or conflicts to a linked thread",
+      "summary": "Hand failing checks or merge conflicts to a linked thread: Fix checks and Resolve conflicts open the thread and put a prepared prompt in its message box without sending it. The prompt names the pull request and failing checks with their links, or asks to bring the branch up to date with its base and run the project's checks. When several threads link the pull request, it names the most recently linked one.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.linkedThreads", "prCockpit.pullRequests.checks"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/thread-handoff.test.ts",
+          "kind": "unit",
+          "test": "names the pull request, lists each failing check with its details link, and asks to fix them and push to the head branch"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/thread-handoff.test.ts",
+          "kind": "unit",
+          "test": "opens the thread with OpenPanel and thread.open before typing, so a fresh page opens it and a warm page knows its tab"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/thread-links/thread-pull-requests.test.ts",
+          "kind": "unit",
+          "test": "names the threads linking a pull request, most recently linked first, leaving out dismissed links and archived or deleted threads"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "puts a Fix checks prompt into the linked thread’s message box: opens the thread, then types the prompt, sending nothing"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "hands Resolve conflicts to the most recently linked thread, naming it when several threads link the pull request"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/thread-pull-requests/thread-pull-requests-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "opens this thread and types a Resolve conflicts prompt into its message box, sending nothing"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-start-thread",
+      "title": "Start a thread on a pull request's branch",
+      "summary": "Start a thread on an open pull request's branch: it picks the project whose origin has the branch, fetches it and starts the thread in a workspace of its own, then links the pull request. Fix in new thread does the same and puts the remark prompt in the new thread's message box. If the thread cannot be linked, the prompt is still added and the panel says why; a pull request no project can check out names the missing clone.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.startThread"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-thread-start.test.ts",
+          "kind": "unit",
+          "test": "starts a thread in a new workspace from the branch on the origin of the project that clones the repository, and links it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-thread-start.test.ts",
+          "kind": "unit",
+          "test": "starts a pull request from a fork in the project whose origin is that fork, not in the clone of the repository it targets"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-thread-start.test.ts",
+          "kind": "unit",
+          "test": "says which clone is missing, and touches no repository, when no project has the branch on its origin"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
+          "kind": "scene",
+          "test": "starts a thread on the branch, busy while it runs, then opens it with nothing typed in its message box"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "starts a thread when Fix in new thread is pressed and no thread is linked, and adds the prompt without sending"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "still adds the prompt to a new thread it could not link, and says it is not linked"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-conversation",
+      "title": "Read and answer a pull request's discussion",
+      "summary": "Read and answer a pull request's discussion: comments, reviews with their verdict and whether they predate the latest commits, and review threads with their diff lines, resolve state and outdated state. Filter out comments, bot reviews, resolved discussions or dismissed reviews, choose oldest or newest first, and show hidden remarks again without changing the choice. Comment, reply, resolve or reopen threads, edit your own comments and react where the forge allows, with refused or unanswered writes kept for you.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [
+        "prCockpit.pullRequests.activity",
+        "prCockpit.pullRequests.threadComments",
+        "prCockpit.pullRequests.reactors",
+        "prCockpit.pullRequests.writeReview",
+        "prCockpit.pullRequests.timeline"
+      ],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "shows comments, reviews and threads oldest first, with the lines each thread is on"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-conversation/pull-request-conversation.scene.test.ts",
+          "kind": "scene",
+          "test": "shows no toolbar without a remark, hides bots and resolved remarks with a count, counts a both-reason remark once, and shows them again without changing the choice"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "comments on the pull request, then empties the box and reads the conversation again"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "replies to a thread and resolves it, which folds it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "edits the viewer’s own comments only"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps what was written when the forge refuses it, and says why"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-review",
+      "title": "Review a pull request from every tab",
+      "summary": "Review a pull request: comment on lines or ranges, keep comments in this browser, and submit them together with a summary and a verdict of comment, approve or request changes. Comments are pinned to the loaded diff, so new commits are refused until you load them, and comments on lines that changed or left the diff are flagged. Approve sends a quick approval with a confirmation guard, and a lost or refused send keeps your text and says what happened.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [
+        "prCockpit.pullRequests.activity",
+        "prCockpit.pullRequests.files",
+        "prCockpit.pullRequests.writeReview",
+        "prCockpit.pullRequests.writingCompletion"
+      ],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
+          "kind": "unit",
+          "test": "submits the verdict, the summary and the inline comments in one mutation, on the commit the person reviewed"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the summary, verdict and kept comments across tabs and closing and opening the window"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "refuses a review of commits that are no longer the head, and loads the new ones without losing the drafts"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/domain/diff-placement.test.ts",
+          "kind": "unit",
+          "test": "tells a comment whose line is as it was from one whose line changed or left the diff"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/quick-approval.scene.test.ts",
+          "kind": "scene",
+          "test": "sends one approval on the second press from Conversation without a loaded diff, with no body or comments, to the detail commit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the maybe-sent notice in every tab and sends nothing again before the person answers it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-reviewers",
+      "title": "Request reviews",
+      "summary": "See who is reviewing a pull request, ordered changes requested, approved, commented then review requested, without the author's own review and marking verdicts given before the latest commits. Choose reviewers from the people and teams who can review it, and request or withdraw their review. It shows None when nobody is asked and folds extra reviewers behind a count.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.reviewerCandidates", "prCockpit.pullRequests.writeReview"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
+          "kind": "unit",
+          "test": "lists the reviewers already asked first, teams included, and leaves the author out"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
+          "kind": "unit",
+          "test": "requests a person’s review and takes back a team’s over REST"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the reviewers on one line first in the summary, teams by name, each state, and None when nobody is asked"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "puts a changes-requested verdict before eight pending requests, folds the rest behind +1 more, and opens them with the keyboard"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "shows Choose reviewers in Summary when the conversation answer allows it, and no button or reserved room without the right"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
+          "kind": "scene",
+          "test": "says in words that a verdict was given before the latest commits, and takes its colour away"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "fix-review-finding",
+      "title": "Hand a review comment to a thread, linked or new",
+      "summary": "Hand a review comment, review or discussion to a thread with Fix in new thread or Fix in thread, adding it and the context to the thread's message box without sending. When several threads are linked, choose one from a list of the newest links first. If the thread list changed, a read fails or no linked thread remains, it says so and adds nothing.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.activity", "prCockpit.pullRequests.linkedThreads", "prCockpit.pullRequests.startThread"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "puts a prompt about one thread in the linked thread’s message box, sending nothing"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "starts a thread when Fix in new thread is pressed and no thread is linked, and adds the prompt without sending"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "opens a chooser for several threads, newest link first, distinguishing equal titles by link time, and Cancel changes nothing"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "says when the prompt leaves later comments of the thread out"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "labels the handoff and add discussion buttons for none, one, several, and unreadable linked threads"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "creates no thread when Fix in thread is pressed and none is linked any more, says so, and starts one on the next press"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "show-pull-request-images",
+      "title": "See the images of a pull request’s texts",
+      "summary": "See the images in pull request descriptions, comments and reviews, fetched from GitHub without credentials and drawn in the theme's variant. An image that cannot be shown keeps its alternative text and link. Previewing unsent Markdown asks GitHub to render only the image address.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.image"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
+          "kind": "unit",
+          "test": "downloads nothing for a text of another pull request, or for none"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-image-download.test.ts",
+          "kind": "unit",
+          "test": "sends no token, cookie or other credential"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
+          "kind": "unit",
+          "test": "renders only the image address of an unsent text, once per address, with its parentheses and spaces escaped"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
+          "kind": "unit",
+          "test": "shows an unsent image as missing when the markdown does not show it, when it cannot be downloaded, or when GitHub refuses"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/forge/forge-strategy-parity.test.ts",
+          "kind": "unit",
+          "test": "finds the image of an unsent text and misses another address alike"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/components/pull-request-image.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the alternative text until the image is ready, then shows it in the link to the original"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "add-review-discussion",
+      "title": "Ask a question about a review discussion in a thread",
+      "summary": "Ask a question about a review comment, review or discussion in a thread: Add to new thread or Add to thread puts the discussion in the thread's message box as context without sending it. Linked threads are read again on each press, several open a chooser, and a failed read or a missing thread is reported instead. Hidden comments are labelled and the note says when the message was cut.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.activity", "prCockpit.pullRequests.linkedThreads", "prCockpit.pullRequests.startThread"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "adds a comment’s discussion to a new thread, with the context in its message box and the note beside the comment"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "adds a thread’s discussion to the one linked thread, naming it in the note and saying when later comments are left out"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "chooses which of several linked threads gets a discussion and adds it to the picked thread’s message box"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "creates no thread when Add to thread is pressed and none is linked any more, says so beside the comment, and starts one on the next press"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "labels the handoff and add discussion buttons for none, one, several, and unreadable linked threads"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "says in the note when a discussion handoff was too long to hold everything"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "fix-all-open-remarks",
+      "title": "Fix every open review remark in one thread",
+      "summary": "Fix every unresolved review discussion in one thread: Fix N open remarks in new thread or in thread adds a prepared prompt without sending it. The prompt is built from the remarks on screen when pressed, and several linked threads let you choose. If no open remark is left or later comments were not read, it says so instead of acting.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.activity", "prCockpit.pullRequests.linkedThreads", "prCockpit.pullRequests.startThread"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "adds every open remark to a new thread’s message box from the conversation, opens the thread and names it in the note"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "adds the open remarks to the one linked thread from the diff, with the singular count and the exact prompt"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "opens a chooser for several linked threads when fixing all open remarks and adds the prompt to the picked thread"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "shows Fix all open remarks above the conversation and the diff, counts only unresolved threads, and hides it on the summary, before the conversation is read and with no open remark"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "creates no thread when Fix all remarks in thread is pressed and none is linked any more, and says so under the button"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "says no open remark is left among those read when a read still leaves remarks missing before the linked threads answer"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "chosen-lines-to-thread",
+      "title": "Put chosen lines of a diff in a thread’s message box",
+      "summary": "Put chosen lines of a diff in a thread's message box with the file, line numbers and commit. Select one line or a range by its number, or use Choose lines to stretch the selection in steps. Linked threads are read fresh on each press, several let you choose, and the note names the thread and says when the text was cut.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [
+        "prCockpit.pullRequests.files",
+        "prCockpit.pullRequests.commits",
+        "prCockpit.pullRequests.commitFiles",
+        "prCockpit.pullRequests.activity",
+        "prCockpit.pullRequests.linkedThreads",
+        "prCockpit.pullRequests.startThread"
+      ],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines.scene.test.ts",
+          "kind": "scene",
+          "test": "chooses lines on the page of one commit, stretches, marks them, adds them to a thread with the parent note, and follows the focus rules"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines.scene.test.ts",
+          "kind": "scene",
+          "test": "adds the lines of an open comment field to a linked thread, keeps the typed comment and field open, and shows the note"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines.scene.test.ts",
+          "kind": "scene",
+          "test": "chooses lines on all changes without review rights, says the lines are from the whole pull request, and shows the hint instead of the review bar"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines.story.test.ts",
+          "kind": "unit",
+          "test": "opens the chooser for several linked threads, newest first, and adds the lines to the thread picked once the read confirms it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines.story.test.ts",
+          "kind": "unit",
+          "test": "adds nothing when the linked thread is gone by the fresh answer, and says so"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-handoff/chosen-lines-state.test.ts",
+          "kind": "unit",
+          "test": "words the note for one line or several, with the thread name and the cut sentence"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-viewed-files",
+      "title": "Mark the files of a pull request as viewed",
+      "summary": "Mark files of a pull request as viewed on GitHub from the all-changes view, with a count and a note when a file changed since it was viewed. Marks are read only when Files changed opens, and a failed or partial read leaves the files usable and says so. A viewed file starts folded on first read.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.viewedFiles", "prCockpit.pullRequests.setFileViewed"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "hides every toggle, count and message on one commit, and brings them back when returning to all changes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the files usable when reading the marks fails, offers Try again, and keeps marks already read when a new read fails"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "marks a file only when Done comes back, shows busy, folds on marking, opens on unmarking and keeps focus on the toggle"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "on HeadMoved loads new commits and reads the marks again, then shows the file changed since it was viewed"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "reads the marks only when Files changed opens, and claims nothing before the answer"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-viewed-files/pull-request-viewed-files.scene.test.ts",
+          "kind": "scene",
+          "test": "writes two files pressed one right after the other, and settles their answers in either order"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-diff-options",
+      "title": "Choose how the files of a pull request show",
+      "summary": "Choose how the changed files show: wrap long lines, hide whitespace changes and hide test files when the diff has one. Choices are remembered in this browser and followed by other open panels. Hidden test files are named with counts for discussions and unsent comments, and stay included in counts, drafts and review submission.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.files"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "follows every wrap and hiding change from another panel without writing it back"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "hides test files, counts the hidden ones with discussions, keeps counts full and Show turns the setting off"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps a hidden test file out of the off-diff notice and sends its draft as usual"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "offers Diff options before Collapse all, opens its menu and toggles Wrap long lines"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "offers Hide test files only when the diff has a test file or the setting is on"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "offers Hide whitespace changes for every diff and remembers the toggled choice"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-changed-images",
+      "title": "See the images a pull request changes, before and after",
+      "summary": "See an added, changed, renamed or deleted image in the changed files view before and after, loaded only when you press Show image. Each side shows its real size fitted to the frame with pixel and byte counts, and a renamed file reads its old side at the old path. When a side cannot be shown, its reason stays visible.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.changedImage"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
+          "kind": "scene",
+          "test": "asks for no image before the press, shows Show image where a binary has no diff, and keeps the diff of an SVG below it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
+          "kind": "scene",
+          "test": "shows loading in place of the button, focuses the area, then draws both sides without larger-than-real images"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
+          "kind": "scene",
+          "test": "shows one frame for an added image, and shows one failed side with Try again, which reads both sides again"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
+          "kind": "scene",
+          "test": "says a failed read in one sentence and reads again when Try again is pressed"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-changed-image.test.ts",
+          "kind": "unit",
+          "test": "reads both sides of each status, the old side at the old path of a rename"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the missing-patch note beside the image area for too-large and moved-unchanged image files"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-unchanged-lines",
+      "title": "Show the unchanged lines around the changes of a diff",
+      "summary": "Open hidden unchanged lines before, between or after a diff hunk: 20 from the top, 20 from the bottom or all up to 1,000, reading the file only on the first press. A failed read explains why with Try again when retrying can help, and a mismatch with the diff opens no lines and says the file no longer matches.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.fileText"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/domain/patch-expansion.test.ts",
+          "kind": "unit",
+          "test": "finds the gaps before, between and after hunks with both line numbers, shifted after additions or deletions"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/domain/patch-expansion.test.ts",
+          "kind": "unit",
+          "test": "opens 20 lines from the top or bottom, opens all, numbers both sides, and hides the next hunk header when the gap is open"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-patch-expansion.scene.test.ts",
+          "kind": "scene",
+          "test": "reads nothing before the press, reads once for several presses, shows loading in place, opens rows with both numbers and colours, and hides an open gap’s hunk header"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-patch-expansion.scene.test.ts",
+          "kind": "scene",
+          "test": "checks the patch against the text before showing anything, and says the file no longer matches the diff"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-patch-expansion.scene.test.ts",
+          "kind": "scene",
+          "test": "shows a failure sentence, offers Try again only when retrying can help, and opens what was asked after a retry"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-patch-expansion.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps what is opened through folds and refreshes, and forgets it with another diff, including a one-commit diff"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-large-diff",
+      "title": "Load a diff that was too large to show",
+      "summary": "Load a diff that was too large to show with Load diff, read for the exact diff on screen rather than the pull request's latest state. It checks the diff matches its counts and shows one sentence with Try again when it cannot be read or the forge refuses.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.fileDiff"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
+          "kind": "scene",
+          "test": "reads nothing before Load diff, shows loading, then the diff in place and sends a comment as usual"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
+          "kind": "scene",
+          "test": "refuses a loaded patch whose counts do not match the file listed now and offers Load diff again"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
+          "kind": "scene",
+          "test": "shows a failure sentence, offers Try again when it can help, and for 406 shows the sentence and forge link without retry"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the loaded patch through a refresh at the same head, and forgets it with a new head and a late old answer"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
+          "kind": "scene",
+          "test": "loads a one-commit diff against that commit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-file-diff.test.ts",
+          "kind": "unit",
+          "test": "reads the compare diff at the merge base and head when GitHub gives no patch, cuts the file and caches the diff"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-more-files",
+      "title": "Load the changed files past the first 300",
+      "summary": "Load changed files past the first 300: Load more files reads 100 more per press up to 3,000 and page 30, then says the limit is reached. A failed page offers Try again, and if the head moved between pages nothing is added and the new-commits notice shows. Files are never duplicated or lost, and loaded pages are kept while you fold files or finish colouring.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.files", "prCockpit.pullRequests.commitFiles", "prCockpit.pullRequests.viewedFiles"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "loads more files, retries a failed page, keeps order and says the loaded count of the total"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "stops at 3,000 files and says so instead of offering another page"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "stops Load more at page 30 even when duplicates were dropped, for all changes and one commit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "adds nothing when the head moved between pages and shows the new commits notice"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps loaded pages and own folds on a same-head re-read, then forgets them at a new head"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-more-files.scene.test.ts",
+          "kind": "scene",
+          "test": "loads more files of one commit and counts what is loaded"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-file-tree",
+      "title": "Move between the changed files with a file tree",
+      "summary": "Open a file tree of changed files in diff order, with single-child folders joined and folders opened at first. The tree's open state is remembered in this browser; folds last while the panel shows the pull request and are forgotten for another. Choosing a file opens it and moves the view to it.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [
+        "prCockpit.pullRequests.files",
+        "prCockpit.pullRequests.commits",
+        "prCockpit.pullRequests.commitFiles",
+        "prCockpit.pullRequests.activity",
+        "prCockpit.pullRequests.viewedFiles"
+      ],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.test.ts",
+          "kind": "unit",
+          "test": "joins folders whose only child is another folder"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.test.ts",
+          "kind": "unit",
+          "test": "keeps folders and files in the order of the diff, a folder where its first file comes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.test.ts",
+          "kind": "unit",
+          "test": "folds and opens folders by path, defaulting open"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.scene.test.ts",
+          "kind": "scene",
+          "test": "opens from the File tree button closed by default, remembers the setting, and closes again"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.scene.test.ts",
+          "kind": "scene",
+          "test": "folds folders, folds and opens all, keeps a fold when files are read again, and moves the active row when the list changes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-file-tree/file-tree.scene.test.ts",
+          "kind": "scene",
+          "test": "chooses a folded file, opens it, scrolls its head to the top and focuses it, choosing it again goes again, and marks it current"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-side-by-side",
+      "title": "Show a diff side by side",
+      "summary": "Switch the diff between Unified and Side by side, and the choice is remembered for every pull request and one-commit diff. Side by side puts old lines on the left and new lines on the right, pairing changed lines and showing a blank cell for a leftover; wrap and long lines stay usable, and a narrow diff falls back to unified. Comments, drafts and threads behave the same in both layouts.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-files", "pr-cockpit-detail-discussion", "pr-cockpit-detail-phone"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.files", "prCockpit.pullRequests.commitFiles"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "draws unchanged lines on both sides, pairs removed and added lines, and hatches an empty leftover"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "switches layout from the toolbar with a click, remembers it, and follows another panel"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "hides the switch and draws unified while the diff column is narrow, then brings side by side back when it widens"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "cuts a line over 1,000 characters on each side and keeps its comment quote whole"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "sends the same review comment for an added, removed or unchanged line in both layouts"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-side-by-side.scene.test.ts",
+          "kind": "scene",
+          "test": "switches layout with a comment box open and a thread open without losing text, focus target or fold"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-files-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "discard-review-comments",
+      "title": "Discard every pending review comment at once after asking",
+      "summary": "Discard all pending review comments at once from the Submit review window, from two comments up, after a confirmation that counts what it will remove. Comments added or changed in another window are kept, and one being edited with different text stays open as unfinished. The verdict, summary and unfinished texts remain, and the removal reaches every open window.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.writeReview"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/discard-kept-comments.scene.test.ts",
+          "kind": "scene",
+          "test": "asks from the submit review window with the count, offering Cancel first and the count on Discard"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/discard-kept-comments.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the submit review window open on Cancel and Escape, with every comment still there"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/discard-kept-comments.scene.test.ts",
+          "kind": "scene",
+          "test": "removes the counted comments on confirm and keeps the summary, unfinished text and edited kept comment text"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/discard-kept-comments.test.ts",
+          "kind": "unit",
+          "test": "keeps a comment another window adds or changes while the question is open"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/discard-kept-comments.test.ts",
+          "kind": "unit",
+          "test": "does not open or confirm while the review is being sent or an earlier send is unanswered"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/discard-question-move.story.test.ts",
+          "kind": "unit",
+          "test": "clears the question on another pull request and a late confirm discards nothing"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "close-reopen-pull-request",
+      "title": "Close or reopen a pull request, with a comment when wanted",
+      "summary": "Close or reopen a pull request, with or without a comment, when the forge and your permissions allow it. A comment is posted first and its failure or missing answer keeps the text and prevents closing; a comment that may have been sent is not sent twice. After closing or reopening, everything refreshes so the summary, list and timeline show the new state.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.runAction", "prCockpit.pullRequests.writeReview"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "closes an open pull request with closePullRequest on its node id, and answers done for one already closed without mutating"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "reopens a closed pull request with reopenPullRequest, answers done when already open, and shows GitHub’s reason when refused"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-actions.test.ts",
+          "kind": "unit",
+          "test": "closes and reopens through the operation, and an already closed or merged pull request is not a permission problem"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/close-reopen.scene.test.ts",
+          "kind": "scene",
+          "test": "offers Close pull request, becomes Close with comment when typing, sends the comment first then closes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/close-reopen.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the exact failure sentence after a posted comment and retries only closing"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/close-reopen.scene.test.ts",
+          "kind": "scene",
+          "test": "offers no button without the right or on a merged pull request, and only the no-comment button when comment is not allowed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "cancel-keeps-unfinished-text",
+      "title": "Cancel keeps unfinished text as an unfinished comment, reply or edit",
+      "summary": "Cancel on a line comment, reply or comment edit closes the field and keeps nonblank changed text as an unfinished comment, reply or edit with Continue and Discard. Unfinished texts survive reloads, closing the panel and other windows, and are never sent with a review. Discarding is the only way to remove one, and cancelling after an unconfirmed send keeps its text and protection.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.writeReview"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-files.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps a cancelled line comment as unfinished, reopens it with Continue and the +, and discards it with focus back on the line button"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps a cancelled reply, reopens it with Reply and Continue, and discards it with focus back on Reply"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps a cancelled edit, reopens it with Edit and Continue, and says when the comment changed on GitHub"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/closed-texts.test.ts",
+          "kind": "unit",
+          "test": "keeps text and maybe-sent protection when cancelled after an unconfirmed send, reopening both, and only discard clears them"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/closed-texts.test.ts",
+          "kind": "unit",
+          "test": "counts closed line comments in the submit note and the discard question, and discarding comments keeps them"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-review/closed-texts.test.ts",
+          "kind": "unit",
+          "test": "keeps a reopened edit stored until sent or cancelled unchanged and in another window"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-title-edit",
+      "title": "Edit a pull request’s title in place",
+      "summary": "Edit a pull request's title in place when you may edit it, with Enter to save and Escape to cancel. The save is checked against the title you saw when opening the editor, so a background refresh does not overwrite your text. A refusal or failure keeps the text open with the reason, and a title changed on GitHub warns you before trying again.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.editText"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "opens a focused title input from Edit title, with Cancel and Save on the right and the pencil only with the right"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "saves with Enter, closes at once with the new title, tells the page, and focuses the pencil"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "cancels with Escape without writing and focuses the pencil"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the typed text and the title it was opened with through a background refresh"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "reopens with the typed text and the current title on ChangedOnForge, then saves again compared with that current title"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-title-edit.scene.test.ts",
+          "kind": "scene",
+          "test": "reopens the editor with the typed text kept when the save fails, says why, and puts the old title back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "change-pull-request-labels",
+      "title": "Change the labels of a pull request",
+      "summary": "Change a pull request's labels with a searchable picker that shows repository labels, marks applied ones and lets you pick several before applying; without triage or write access the control is disabled with the reason. Applied changes send only what changed and show pending choices at once. Refused labels are reported, only failed changes revert, and the pull request is read again after saving.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.labelCandidates", "prCockpit.pullRequests.changeLabels"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "opens on Change labels, shows four ghost rows while loading, then lists labels with descriptions and Applied marks"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "searches names and descriptions ignoring accents and case, toggles rows while staying open, and toggles with Enter"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "closes with Escape and with a press outside, sending additions and removals chosen in the draft"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "sends nothing when nothing changed, and does not undo a label somebody else changed meanwhile"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "shows a partial failure, keeps the other changes, and re-reads the panel after the write"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-labels/labels.scene.test.ts",
+          "kind": "scene",
+          "test": "shows None when empty and a disabled Change labels trigger with its tooltip without triage access"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-revert",
+      "title": "Revert a merged pull request from the actions menu",
+      "summary": "Revert a merged pull request when the forge and your permissions allow it: the first press arms Confirm revert and a later deliberate press opens the revert pull request once. The outcome says Revert pull request opened, or gives the reason and hint when refused. A lost answer says the result is unknown and offers no Retry.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.runAction"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/revert.scene.test.ts",
+          "kind": "scene",
+          "test": "arms on Revert changes, ignores a double click, then sends revert once after the guard delay and shows the success note"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/revert.scene.test.ts",
+          "kind": "scene",
+          "test": "is offered only on a merged pull request when the forge and the viewer allow reverting"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/revert.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps Revert changes disabled with its own words while the revert runs"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-actions/revert.scene.test.ts",
+          "kind": "scene",
+          "test": "offers no Retry after a lost revert answer and says the result is unknown, to look at the pull request list first"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-revert.test.ts",
+          "kind": "unit",
+          "test": "reports a forbidden mutation as not permitted, and every other refusal type with GitHub’s words"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-revert.test.ts",
+          "kind": "unit",
+          "test": "reverts a merged pull request with `revertPullRequest` pinned to its node id, accepted only with a revert pull request in the answer"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "edit-pull-request-description",
+      "title": "Edit a pull request’s description in place",
+      "summary": "Edit a pull request's description in place when you may edit it, with Write and Preview tabs, Cancel and Save. Saving checks the original text you saw, so a change made on GitHub warns you and shows the new description instead of overwriting it. A failed save keeps your text and the reason; a successful save shows the new text at once.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.editText"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "opens the editor with Write and Preview, six rows, its label and placeholder, and previews Markdown or Nothing to preview."
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the pencil and tickable boxes only with the right to edit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "saves with the button and with Cmd/Ctrl+Enter, closing on success and showing the new text at once"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps the editor and typed text on failure, saying Could not save the description and why"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "on ChangedOnForge keeps the typed text, shows the warning and present text, then saves again compared with it"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "cancels with Cancel and Escape, and ignores Escape while saving"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    },
+    {
+      "id": "tick-pull-request-description-tasks",
+      "title": "Tick task boxes in a pull request’s description",
+      "summary": "Tick task boxes in a pull request's description when you may edit it, and leave them read-only otherwise, in comments, reviews and preview. Each tick updates at once and writes the whole description against the exact text you ticked, sending quick ticks in order. If the description changed on GitHub, the box reverts and says so; failures keep earlier ticks and refresh after the last pending write settles.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["pr-cockpit-detail-discussion", "pr-cockpit-detail-phone", "pr-cockpit-detail-files"],
+          "screenshots": [
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+            "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["prCockpit.pullRequests.editText"],
+      "proof": [
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "shows the pencil and tickable boxes only with the right to edit"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps boxes disabled in the editor preview, re-enables them after Cancel, and leaves comment boxes disabled"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "sends every quick tick at once with the body it started from, and resolves both writes"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "keeps a second tick waiting when it is refused before the first answers, then sends it once"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-description.scene.test.ts",
+          "kind": "scene",
+          "test": "on a tick ChangedOnForge puts the box back, warns, shows the new text and writes nothing more"
+        },
+        {
+          "file": "plugins/pr-cockpit/test/ui/pull-request-detail/description-edit-state.test.ts",
+          "kind": "unit",
+          "test": "puts the box back and says why when a tick fails, keeping earlier successful ticks"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
+          "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
+        }
+      ]
+    }
+  ]
+}

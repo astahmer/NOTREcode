@@ -62,12 +62,14 @@ describe.concurrent('W1 wiring', () => {
           'skills',
           'launcher',
           'web-tools',
+          'shared-work',
           'backup',
           'doctor',
           'toolchain',
           'secrets',
           'secret-stores',
           'drafts',
+          'shared-panels',
           'participants',
           'server-clients',
           'ui-host',
@@ -122,6 +124,11 @@ describe.concurrent('W1 wiring', () => {
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })
         assert.isTrue(agent.success, agent.output)
         const tools = parse<{ tools: ReadonlyArray<{ operationId: string; available: boolean }> }>(agent.stdout).tools
+        for (const id of ['sharedWork.invite', 'sharedWork.join'])
+          assert.isFalse(
+            tools.some(tool => tool.operationId === id),
+            id,
+          )
         for (const id of ['code.diagnostics', 'code.symbols', 'processes.start', 'processes.list', 'processes.logs', 'processes.stop', 'checkpoints.list'])
           assert.isTrue(
             tools.some(tool => tool.operationId === id && tool.available),

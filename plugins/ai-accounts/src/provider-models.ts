@@ -1,5 +1,6 @@
 import type { ChangeStep } from '@notrecode/runtime-contracts/approved-changes'
 import { Record, type Schema } from 'effect'
+import { AntigravityModels } from './antigravity-models.ts'
 import type { AccountId, AccountKind } from './contracts.ts'
 import type { ProviderModelRow, ProviderModels } from './panel-contracts.ts'
 
@@ -189,6 +190,24 @@ export class ProviderLists {
     const offered = new Set(input.offered)
 
     return input.list.find(id => offered.has(id)) ?? null
+  }
+
+  /**
+   * What a person reads when a list allows none of the models its CLI lists: the setting, and the ids to put in it. A list
+   * made while Antigravity's ids still named a level (`gemini-4-neon-high`) gets the same models by their ids of today.
+   */
+  static readonly noneListed = (input: { readonly kind: AccountKind; readonly only: ReadonlyArray<string>; readonly listed: ReadonlyArray<string> }) => {
+    const bases = input.kind === 'antigravity' ? input.only.flatMap(id => AntigravityModels.withoutLevel(id) ?? []) : []
+    const today = [...new Set(bases)].filter(id => input.listed.includes(id))
+    const command = (ids: ReadonlyArray<string>) => `\`notre accounts models allow ${input.kind} ${ids.map(id => `--only ${id}`).join(' ')}\``
+
+    return {
+      message: `ai-accounts.cli.${input.kind}.only names no model ${input.kind} lists: ${input.only.join(', ')}`,
+      hint:
+        today.length === 0
+          ? `It lists ${ProviderLists.describe(input.listed)}. Allow the ones you want, for example ${command(input.listed.slice(0, 1))}.`
+          : `Allow the same models by their ids of today: ${command(today)}.`,
+    }
   }
 
   /** A list worked out from the one that stands: the change itself, or `unchanged` when it holds exactly those ids. */

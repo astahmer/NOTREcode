@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# hold.pl WORKER SECONDS SHOWN COUNT <COUNT words: ssh and what it asks> <the words that start `wait` again> ID
+# hold.pl WORKER SECONDS SHOWN PREFIX COUNT <COUNT words: ssh and what it asks> <the words that start `wait` again> ID
 # Stands in for a `wait` that has nothing to do: the client becomes this program, with the same process id, for as long as its
 # run waits or runs, because a Node process keeps some 60 MB only to listen to one ssh of 3 MB. It prints the run's output as it
 # comes, as the client does, and becomes the client again when the host has answered or SECONDS have gone by. It ends, and its
@@ -7,7 +7,7 @@
 use strict;
 use warnings;
 use IO::Poll qw(POLLIN POLLERR POLLHUP);
-my ($worker, $seconds, $shown, $count) = splice @ARGV, 0, 4;
+my ($worker, $seconds, $shown, $prefix, $count) = splice @ARGV, 0, 5;
 my @asking = splice @ARGV, 0, $count;
 $| = 1;
 # Before ssh starts: ended a moment later, this process would leave it behind.
@@ -31,7 +31,13 @@ while (1) {
   my $some = select($ready, undef, undef, 2);
   if ($some > 0) {
     last unless sysread $answer, $rest, 65536, length $rest;
-    while ($rest =~ s/^([^\n]*\n)//) { my $line = $1; next unless $line =~ s/^\@\@live //; print $line; $shown++ }
+    while ($rest =~ s/^([^\n]*\n)//) {
+      my $line = $1;
+      next unless $line =~ s/^\@\@live //;
+      print $prefix unless $line eq "\n";
+      print $line;
+      $shown++;
+    }
   }
   # KILL: Perl waits for its ssh before it ends, and a frozen one does not hear TERM.
   if ($reader->poll(0) > 0 && $reader->events(*STDOUT) & $gone) { kill KILL => $ssh; exit 141 }

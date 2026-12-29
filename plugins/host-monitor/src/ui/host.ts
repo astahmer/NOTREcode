@@ -80,6 +80,7 @@ export const HostMessage = UiSchema.TaggedEnum({
   Retried: {},
   Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int, scope: ProcessScope, limits: Schema.Array(HostLimitStatus) },
   Failed: { message: Schema.String },
+  AccessChanged: {},
   PickedScope: { value: Schema.String },
   PickedSort: { value: ProcessSort },
   Typed: { value: Schema.String },
@@ -211,7 +212,7 @@ const HostModel = Schema.Struct({
   /** Configured spawn limits against this machine; empty when none are configured or another machine is read. */
   limits: Schema.Array(HostLimitStatus),
   matched: Schema.Int,
-  error: Schema.String,
+  error: Schema.Union([Schema.String, Schema.TaggedStruct('AccessChanged', {})]),
   notice: Schema.String,
   /** Null until the first answer says which scope the setting picked. */
   scope: Schema.NullOr(ProcessScope),
@@ -1041,10 +1042,14 @@ export const followReadings = (model: HostModel) =>
               return [loadedOf(whole), next]
             }),
           ),
-          Stream.catch(error =>
+          Stream.catch((error): Stream.Stream<HostMessage> =>
             error._tag === 'OperationDenied' && error.by !== 'transport/session'
               ? asking(every)
-              : Stream.make(HostMessage.Failed({ message: describeError(error) })),
+              : Stream.make(
+                  error._tag === 'HostMonitorFailure' && error.accessChanged
+                    ? HostMessage.AccessChanged()
+                    : HostMessage.Failed({ message: describeError(error) }),
+                ),
           ),
           Stream.concat(Stream.fromEffectDrain(Effect.sleep(followAgainAfter))),
           Stream.forever,
@@ -1095,6 +1100,7 @@ export const HostNoDeps = HostDef.make({
     Retried: $ => $.evolve({ error: '' }).run(ask($.model)),
     Loaded: ($, { metrics, processes, matched, scope, limits }) => $.evolve({ metrics, processes, limits, matched, scope, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
+    AccessChanged: ($, message) => $.evolve({ error: message }),
     PickedScope: ($, { value }) => {
       const scope = value === 'notrecode' ? 'notrecode' : 'all'
       return $.evolve({ scope }).run(ask($.model, { scope }))
@@ -1124,7 +1130,11 @@ export const HostNoDeps = HostDef.make({
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
     // The feed starts from the opening read's history. A paired host or a worker that did not answer waits for Retry.
-    model.paused || !model.drawn || (model.metrics === null && model.error === '') || (model.target !== '' && model.error !== '')
+    model.paused ||
+    !model.drawn ||
+    typeof model.error !== 'string' ||
+    (model.metrics === null && model.error === '') ||
+    (model.target !== '' && model.error !== '')
       ? false
       : Subscription.make('readings', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () => followReadings(model)),
   ],
@@ -1143,16 +1153,23 @@ export const HostNoDeps = HostDef.make({
           subtitle: model.metrics === null ? undefined : `${model.metrics.host.name} · ${model.metrics.host.platform} · ${model.metrics.host.cores} cores`,
           actions: [
             pickerView(h, model),
-            h.button
-              .attr('type', 'button')
-              .attr('data-host-pause', String(model.paused))
-              .attr('aria-pressed', String(model.paused))
-              .class(buttonClasses.secondarySm)
-              .on('click', () => HostMessage.ClickedPause())
-              .children(model.paused ? 'Resume' : 'Pause'),
+            model.error === '' &&
+              h.button
+                .attr('type', 'button')
+                .attr('data-host-pause', String(model.paused))
+                .attr('aria-pressed', String(model.paused))
+                .class(buttonClasses.secondarySm)
+                .on('click', () => HostMessage.ClickedPause())
+                .children(model.paused ? 'Resume' : 'Pause'),
           ],
         }),
-        model.error === ''
+        typeof model.error !== 'string' &&
+          PanelParts.error(h, {
+            id: 'host-error',
+            message: "This device can no longer read this machine's numbers.",
+            recovery: 'Ask for a new pairing link with access to Host. Open the link, pair this device, then reopen the Host panel.',
+          }),
+        typeof model.error !== 'string' || model.error === ''
           ? []
           : model.target === ''
             ? PanelParts.error(h, { message: model.error, id: 'host-error', recovery: 'Check that the server is running, then reopen the panel.' })
@@ -1165,6 +1182,12 @@ export const HostNoDeps = HostDef.make({
                     : 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
+        model.error !== '' &&
+          model.metrics !== null &&
+          h.p
+            .attr('id', 'host-last-reading')
+            .class(panelClasses.note)
+            .children(`Last reading at ${new Date(model.metrics.at).toLocaleTimeString()}`),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.metrics === null
           ? model.error === ''

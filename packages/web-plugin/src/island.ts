@@ -123,7 +123,7 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * it draws now, on its first answer and at each change. The host draws every other one itself, so a row is drawn once
    * and one the item does not know, or an item that is late or off, hides none.
    */
-  RowsDrawn: { ids: Schema.Array(Schema.String) },
+  RowsDrawn: { ids: Schema.Array(Schema.String), working: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /**
    * The pointer or keyboard focus came onto a row such an item draws (`on`), its words moved while it stayed there
    * (`changed`), or it left (`off`): the host opens its own hover card for it, so every row of a list has the one card.

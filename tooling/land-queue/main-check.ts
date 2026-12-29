@@ -847,6 +847,14 @@ const program = Effect.gen(function* () {
         ),
       )
     const say = (message: string) => Console.log(`deferred-system: ${message}`)
+    const skippedDir = path.join(deferredDir, 'not-run')
+    const skippedFile = (sha: string) => path.join(skippedDir, `${sha}.txt`)
+    const keepSkipped = (list: DeferredList) =>
+      list.skipped.length === 0
+        ? Effect.void
+        : fs
+            .makeDirectory(skippedDir, { recursive: true })
+            .pipe(Effect.andThen(fs.writeFileString(skippedFile(list.sha), list.skipped.map(file => `${file}\n`).join(''))))
     const onHost = (host: QueueHost, script: string) =>
       exec(
         ...QueueConfRules.shell({
@@ -934,13 +942,18 @@ const program = Effect.gen(function* () {
         const file = path.join(unlandedDir, list.sha)
         const landed = yield* exec('git', [`--git-dir=${repo}`, 'merge-base', '--is-ancestor', list.sha, tip], { cwd: fleetPath })
         if (landed.code === 0) {
+          // The one place the names are written: a list whose commit never lands is dropped below, names and all.
+          if (list.skipped.length > 0)
+            yield* keepSkipped(list).pipe(
+              Effect.andThen(say(`${list.sha.slice(0, 12)}: ${String(list.skipped.length)} file(s) were not run, names in ${skippedFile(list.sha)}`)),
+            )
           yield* fs.rename(file, path.join(deferredDir, list.sha))
           continue
         }
         const written = Option.flatMap(yield* fs.stat(file).pipe(Effect.option), info => info.mtime)
         if (Option.isSome(written) && now - written.value.getTime() < 86_400_000) continue
         yield* fs.remove(file, { force: true })
-        yield* say(`${list.sha.slice(0, 12)} never reached main in a day: its list of ${String(list.files.length)} file(s) is dropped`)
+        yield* say(`${list.sha.slice(0, 12)} never reached main in a day: its list of ${String(list.files.length + list.skipped.length)} file(s) is dropped`)
       }
     })
 
@@ -1007,7 +1020,13 @@ const program = Effect.gen(function* () {
       }
       yield* promote(tip)
       const known = yield* readLists(deferredDir)
-      const waiting = SystemDeferred.queue(known)
+      yield* Effect.forEach(
+        known.filter(list => list.files.length === 0),
+        store,
+        { discard: true },
+      )
+      const live = known.filter(list => list.files.length > 0)
+      const waiting = SystemDeferred.queue(live)
       // Bound the remote command even when many pushes left large lists. Further rounds drain the rest.
       const wanted = waiting.slice(0, 200)
       if (wanted.length === 0) return false
@@ -1017,7 +1036,7 @@ const program = Effect.gen(function* () {
       const present = new Set(listed.stdout.split('\n'))
       const gone = listed.code === 0 ? wanted.filter(file => !present.has(file)) : []
       if (gone.length > 0) yield* say(`no longer on main, dropped: ${gone.join(', ')}`)
-      const lists = known.map(list => SystemDeferred.after(list, { cached: [], done: gone, interrupted: undefined, notRun: [] }))
+      const lists = live.map(list => SystemDeferred.after(list, { cached: [], done: gone, interrupted: undefined, notRun: [] }))
       yield* Effect.forEach(lists, store, { discard: true })
       const files = wanted.filter(file => !gone.includes(file))
       if (files.length === 0) return gone.length > 0
@@ -1078,7 +1097,7 @@ const program = Effect.gen(function* () {
       const alreadyKnown = new Set([...before, ...(yield* readText(systemRedsBaseline)).split('\n')])
       const fresh = report.reds.filter(red => !alreadyKnown.has(red.id))
       if (fresh.length > 0) {
-        const landings = known
+        const landings = live
           .filter(list => list.files.some(entry => fresh.some(red => red.file === entry.file)))
           .map(
             list =>

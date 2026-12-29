@@ -120,7 +120,7 @@ $ NOTRECODE_HOME=<scratch> notre models recommend
 
 $ NOTRECODE_HOME=<scratch> notre config set models.accounts '[{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
 models.accounts = [{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]  [installation: <scratch>/config.json]
-A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.
 
 $ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	$3.00/M in · $15.00/M out · cached $0.30

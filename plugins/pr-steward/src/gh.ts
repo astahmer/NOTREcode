@@ -1,5 +1,5 @@
-import { Duration, Effect, Option, Schema, Stream } from 'effect'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { GithubCliFailed, makeGithubGh } from '@notrecode/host/github-cli'
+import { Effect, Schema } from 'effect'
 import { GhFailed } from './contracts.ts'
 
 const Author = Schema.Struct({ login: Schema.optionalKey(Schema.String) })
@@ -37,37 +37,22 @@ const decodeView = Schema.decodeUnknownEffect(Schema.fromJsonString(PrView))
 
 const viewFields = 'state,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews'
 
-const outputLimit = 512_000
+/** The shared `gh` runner, bound once per plugin (`@notrecode/host/github-cli`). */
+export type GithubGh = Effect.Success<ReturnType<typeof makeGithubGh>>
+
+/** The steward's words for one failed call; the runner's own text is not shown, its case and detail are. */
+const messageOf = (label: string, error: GithubCliFailed) => {
+  if (error.reason === 'Exited') return `${label} exited ${error.exitCode}: ${error.detail.slice(0, 300)}`
+  if (error.reason === 'DidNotFinish') return `${label} timed out after 60 s`
+  return `${label} failed: ${error.detail}`
+}
 
 /** The gh CLI for one PR: `gh` is the executable from the steward config (a fake script in tests). */
-export const makeGh = (
-  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  target: { readonly gh: string; readonly repo: string; readonly number: number },
-) => {
+export const makeGh = (gh: GithubGh, target: { readonly gh: string; readonly repo: string; readonly number: number }) => {
   const run = (args: ReadonlyArray<string>) => {
     const label = `gh ${args.slice(0, 2).join(' ')} ${target.repo}#${target.number}`
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(target.gh, [...args, String(target.number), '--repo', target.repo], { stdin: 'ignore', forceKillAfter: '1 second' }),
-        )
-        const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
-          Stream.runFold(
-            Stream.decodeText(stream),
-            () => '',
-            (text, chunk) => (text.length > outputLimit ? text : text + chunk),
-          )
-        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-        if (Number(exitCode) !== 0) return yield* new GhFailed({ command: label, message: `${label} exited ${exitCode}: ${stderr.trim().slice(0, 300)}` })
-
-        return stdout
-      }),
-    ).pipe(
-      Effect.timeoutOption(Duration.seconds(60)),
-      Effect.flatMap(
-        Option.match({ onNone: () => Effect.fail(new GhFailed({ command: label, message: `${label} timed out after 60 s` })), onSome: Effect.succeed }),
-      ),
-      Effect.catch(error => Effect.fail(error instanceof GhFailed ? error : new GhFailed({ command: label, message: `${label} failed: ${String(error)}` }))),
+    return gh({ command: target.gh, args: [...args, String(target.number), '--repo', target.repo] }).pipe(
+      Effect.mapError(error => new GhFailed({ command: label, message: messageOf(label, error) })),
       Effect.withSpan('gh run', { attributes: { command: args.slice(0, 2).join(' '), repo: target.repo, number: target.number } }),
     )
   }

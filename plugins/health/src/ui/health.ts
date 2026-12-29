@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { DoctorReport, installationDoctor } from '@notrecode/runtime-contracts/doctor'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
@@ -13,7 +13,8 @@ import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/pane
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { HealthEntry, healthDismiss, healthList } from '../health-contracts.ts'
+import { HealthTarget } from '@notrecode/runtime-contracts/health'
+import { HealthEntry, healthDismiss, healthList, healthStartThread, healthThreads } from '../health-contracts.ts'
 
 /**
  * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —
@@ -22,15 +23,31 @@ import { HealthEntry, healthDismiss, healthList } from '../health-contracts.ts'
  *
  * It replicates Sentry's issue stream and GitHub's checks list (research/panels-b14-2026-12-06.md): one row per
  * failure titled by what broke, its source in mono and how often and how lately it happened under it, a state chip at
- * the end; a failing row opens on its hint, the command that fixes it as a block to copy, its last error and Dismiss, a
- * recovered row folds until pressed. The page's two actions (Re-check, Run doctor) sit once at the top, and the doctor's
- * report is a checks list, worst first, each with its status glyph.
+ * the end. Failures open on the hint and actions. Error details and earlier recoveries fold separately.
+ * The page's two actions (Re-check, Run doctor) sit once at the top. Run doctor opens
+ * its own section right under that toolbar, above the list: it says at once that it is checking, then shows the report
+ * (the failed and warning checks worst first, the passed ones folded into one line) with the time it ran, or why it could
+ * not run. The doctor has its own running state, so Re-check, Dismiss and the folds stay usable while it checks.
  */
 
+/** A thread started from a row or check (`target`), still open: what the row's button says and where it opens. */
+const ThreadLink = Schema.Struct({ target: Schema.String, threadId: Schema.String, title: Schema.String })
+type ThreadLink = typeof ThreadLink.Type
+
 export const HealthMessage = UiSchema.TaggedEnum({
-  /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. */
-  Loaded: { entries: Schema.Array(HealthEntry), now: Schema.Number },
-  LoadedDoctor: { report: DoctorReport },
+  /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. `threads` is the open-thread read, absent when it failed. */
+  Loaded: {
+    entries: Schema.Array(HealthEntry),
+    now: Schema.Number,
+    threads: Schema.optionalKey(Schema.Struct({ available: Schema.Boolean, links: Schema.Array(ThreadLink) })),
+  },
+  /** The doctor's answer, and the clock it was read at: the report says when it ran. */
+  LoadedDoctor: { report: DoctorReport, now: Schema.Number },
+  /** The doctor could not answer; the time is when it was tried. */
+  FailedDoctor: { message: Schema.String, now: Schema.Number },
+  ToggledDoctorPassed: {},
+  ToggledRecovered: {},
+  ToggledLastError: { key: Schema.String },
   ClickedDismiss: { key: Schema.String },
   Dismissed: { key: Schema.String, removed: Schema.Boolean },
   ClickedDoctor: {},
@@ -41,6 +58,14 @@ export const HealthMessage = UiSchema.TaggedEnum({
   ClickedRecheck: {},
   /** A row's head was pressed: its details open, or fold again. */
   ToggledEntry: { key: Schema.String },
+  /** Start a thread on a failing row (`row:<key>`) or a warning or failing check (`check:<check>`). */
+  ClickedStartThread: { target: Schema.String },
+  /** The thread was started, or the one already linked was found: it opens, and its message box gets the text when new. */
+  StartedThread: { target: Schema.String, threadId: Schema.String, title: Schema.String, text: Schema.String, existed: Schema.Boolean },
+  /** The start did not happen: its message is shown under the row or check that was pressed, not at the top of the page. */
+  StartFailed: { target: Schema.String, message: Schema.String },
+  /** A thread that is linked to a row or check opens in a tab; nothing is typed into it. */
+  ClickedOpenThread: { threadId: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -56,10 +81,21 @@ export class LoadHealth extends Command.Service<LoadHealth>()('health-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      // The open threads are read beside the list: a failed thread read leaves the list as it is, and its rows offer Start a thread.
       return () =>
-        Effect.all([client.invoke(healthList, { includeRecovered: true }), Clock.currentTimeMillis]).pipe(
+        Effect.all(
+          [
+            client.invoke(healthList, { includeRecovered: true }),
+            client.invoke(healthThreads, {}).pipe(
+              Effect.map(threads => ({ available: threads.available, links: threads.links })),
+              Effect.catchCause(() => Effect.succeed(undefined)),
+            ),
+            Clock.currentTimeMillis,
+          ],
+          { concurrency: 2 },
+        ).pipe(
           Effect.match({
-            onSuccess: ([result, now]) => HealthMessage.Loaded({ entries: result.entries, now }),
+            onSuccess: ([result, threads, now]) => HealthMessage.Loaded({ entries: result.entries, now, ...(threads === undefined ? {} : { threads }) }),
             onFailure: error => HealthMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -96,12 +132,21 @@ export class RunDoctor extends Command.Service<RunDoctor>()('health-island/RunDo
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      // Every way the doctor can end is an answer of its own (a defect too), so the doctor's running state always ends.
       return () =>
-        client.invoke(installationDoctor, {}).pipe(
-          Effect.match({
-            onSuccess: report => HealthMessage.LoadedDoctor({ report }),
-            onFailure: error => HealthMessage.Failed({ message: describeError(error) }),
-          }),
+        Effect.all([
+          client.invoke(installationDoctor, {}).pipe(
+            Effect.match({
+              onSuccess: report => ({ ok: true as const, report }),
+              onFailure: error => ({ ok: false as const, message: describeError(error) }),
+            }),
+            Effect.catchDefect(defect => Effect.succeed({ ok: false as const, message: describeError(defect) })),
+          ),
+          Clock.currentTimeMillis,
+        ]).pipe(
+          Effect.map(([answer, now]) =>
+            answer.ok ? HealthMessage.LoadedDoctor({ report: answer.report, now }) : HealthMessage.FailedDoctor({ message: answer.message, now }),
+          ),
         )
     }),
   )
@@ -122,6 +167,37 @@ export class CopyHint extends Command.Service<CopyHint>()('health-island/CopyHin
         ),
       ),
     ),
+  )
+}
+
+const StartFailure = Schema.Struct({ reason: Schema.String, hint: Schema.String })
+
+/** The reason and the next step of a start that did not happen, in words; any other failure is described as usual. */
+const startFailure = (error: unknown): string => {
+  const typed = Schema.decodeUnknownOption(StartFailure)(error)
+  return Option.isSome(typed) ? `${typed.value.reason.charAt(0).toUpperCase()}${typed.value.reason.slice(1)}. ${typed.value.hint}` : describeError(error)
+}
+
+/**
+ * Start a thread from a row or a check: the server makes the thread (or finds the one already open for it) and answers with
+ * the text its message box gets. Nothing is sent; the page opens the thread and types the text.
+ */
+export class StartThread extends Command.Service<StartThread>()('health-island/StartThread', { args: { target: Schema.String }, success: HealthMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ target }: { readonly target: string }) => {
+        const subject = target.startsWith('row:') ? { key: target.slice('row:'.length) } : { check: target.slice('check:'.length) }
+        return client.invoke(healthStartThread, subject).pipe(
+          Effect.map(started =>
+            HealthMessage.StartedThread({ target, threadId: started.threadId, title: started.title, text: started.text, existed: started.existed }),
+          ),
+          Effect.catch(error => Effect.succeed(HealthMessage.StartFailed({ target, message: startFailure(error) }))),
+          Effect.catchDefect(defect => Effect.succeed(HealthMessage.StartFailed({ target, message: startFailure(defect) }))),
+        )
+      }
+    }),
   )
 }
 
@@ -157,6 +233,9 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: '100%',
     minWidth: 0,
     paddingInlineStart: '10px',
     paddingInlineEnd: '4px',
@@ -166,8 +245,39 @@ const styles = {
   }),
   commandText: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', overflowX: 'auto' }),
   tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
+  /** A doctor check's row: its text may shrink and wrap inside the section, a long word or inline code breaks anywhere, the status stays whole. */
+  checkHead: css.class({ width: '100%', maxWidth: '100%', minWidth: 0 }),
+  checkMain: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  checkStatus: css.class({ flex: 'none' }),
+  checkHint: css.class({
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflowWrap: 'anywhere',
+    '& code': { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
+  /** The folded line of passed checks: a text button, 44 px high on a phone like every other target. */
+  fold: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
+  }),
   lastError: css.class({
     margin: 0,
+    maxHeight: '10em',
+    overflowY: 'auto',
     paddingBlock: 0.75,
     paddingInline: 1.25,
     backgroundColor: 'bg-code',
@@ -190,10 +300,32 @@ const HealthModel = Schema.Struct({
   now: Schema.Number,
   /** The first `health.list` has not answered yet: the list is unknown, so the view says it is reading, not that it is empty. */
   loading: Schema.Boolean,
-  /** The doctor's last report: `null` until Run doctor ran once. */
-  doctor: Schema.NullOr(DoctorReport),
+  /** Run doctor's own state: it is checking, or it is not. Nothing else waits on it. */
+  doctorState: Schema.Literals(['idle', 'running']),
+  /** The doctor's last report and the time it ran: `null` until Run doctor answered once. An earlier report stays while a new run checks. */
+  doctor: Schema.NullOr(Schema.Struct({ report: DoctorReport, at: Schema.Number })),
+  /** Why the last Run doctor could not answer, and when it was tried: `null` when the last try answered. */
+  doctorFailure: Schema.NullOr(Schema.Struct({ message: Schema.String, at: Schema.Number })),
+  /** Whether the passed and skipped checks are open: folded until the person opens them. */
+  doctorPassedOpen: Schema.Boolean,
+  recoveredOpen: Schema.Boolean,
+  errorsOpen: Schema.Array(Schema.String),
   /** The rows whose fold the person flipped: a failing row starts open, a recovered one folded. */
   flipped: Schema.Array(Schema.String),
+  /** The threads still open for a row or check: their button says Open thread. */
+  threads: Schema.Array(ThreadLink),
+  /**
+   * The message each start of this page visit wrote, by its target: it sits under the row's or check's button, so a text
+   * the box could not take (the page had not opened the thread yet, or the box was not empty) is still there to copy. It
+   * goes when its row is dismissed or its thread is started again.
+   */
+  texts: Schema.Array(Schema.Struct({ target: Schema.String, text: Schema.String })),
+  /** Whether the threads plugin is on: when it is off, no row offers a thread at all. */
+  threadsAvailable: Schema.Boolean,
+  /** The target whose thread is being started, or `''`: that button shows the working state. */
+  starting: Schema.String,
+  /** The last start that did not happen: its message sits under the row or check pressed, until the next press of a start. */
+  startError: Schema.NullOr(Schema.Struct({ target: Schema.String, message: Schema.String })),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -202,7 +334,7 @@ const HealthModel = Schema.Struct({
 type HealthModel = typeof HealthModel.Type
 type HealthRow = typeof HealthEntry.Type
 type HealthFinding = DoctorReport['findings'][number]
-type H = Html.Tags<HealthMessage>
+type H = Html.H<typeof HealthMessage.Type>
 
 const HealthDef = Html.component({ name: 'Health', model: HealthModel, message: HealthMessage, events: IslandEvents })
 
@@ -212,10 +344,74 @@ const sentence = (text: string): string => (text === '' ? text : `${text.charAt(
 /** Whether a row shows its details: what its state opens with, unless the person flipped it. */
 const isOpen = (model: HealthModel, row: HealthRow): boolean => (row.state === 'failing') !== model.flipped.includes(row.key)
 
+const toggleKey = (keys: ReadonlyArray<string>, key: string) => (keys.includes(key) ? keys.filter(each => each !== key) : [...keys, key])
+
+/**
+ * The thread button of a failing row or a warning or failing check: Open thread when a thread is still open for it, else
+ * Start a thread. Nothing when the threads plugin is off. The button shows the working state while its start is waiting.
+ */
+const threadAction = (h: H, model: HealthModel, target: string) => {
+  if (!model.threadsAvailable) return []
+  const link = model.threads.find(each => each.target === target)
+  if (link !== undefined) {
+    return [
+      Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedOpenThread({ threadId: link.threadId }) })
+        .attr('data-health-action', 'open-thread')
+        .attr('data-thread-target', target)
+        .class(classes(buttonClasses.secondarySm, styles.tap))
+        .children('Open thread'),
+    ]
+  }
+  const starting = model.starting === target
+  return [
+    Button(h, { props: { type: 'button', disabled: model.starting !== '' }, onPress: HealthMessage.ClickedStartThread({ target }) })
+      .attr('data-health-action', 'start-thread')
+      .attr('data-thread-target', target)
+      .attr('aria-busy', String(starting))
+      .class(classes(buttonClasses.secondarySm, styles.tap))
+      .children(starting ? 'Starting…' : 'Start a thread'),
+  ]
+}
+
+/**
+ * The message of a start that did not happen, right under the button that was pressed: its target's row or check only, so
+ * two rows never show one message. It goes away at the next press of a start.
+ */
+const startAlert = (h: H, model: HealthModel, target: string) =>
+  model.startError === null || model.startError.target !== target
+    ? []
+    : [PanelParts.error(h, { id: `health-start-error-${target.replaceAll(/[^a-z0-9-]+/giu, '-')}`, message: model.startError.message })]
+
+/**
+ * The message a start of this page visit wrote, under the row's or check's button: one quiet line with a copy button, so
+ * the text is kept even when the page could not put it in the thread's box. Nothing when no start wrote one here.
+ */
+const keptText = (h: H, model: HealthModel, target: string) => {
+  const kept = model.texts.find(each => each.target === target)
+  if (kept === undefined) return []
+  return [
+    h.div
+      .attr('data-health-kept', target)
+      .class(styles.command)
+      .children(
+        h.span.class(panelClasses.note).children('Its message, if the box is empty:'),
+        h.code.class(styles.commandText).children(kept.text),
+        Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: kept.text }) })
+          .attr('aria-label', 'Copy its message')
+          .attr('data-tip', 'Copy')
+          .class(classes(buttonClasses.ghostSm, styles.tap))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
+      ),
+  ]
+}
+
 /** The command a hint names in backticks — the one line a person pastes — or `null` when the hint is all prose. */
 const commandOf = (hint: string): string | null => {
-  const named = /`([^`]+)`/.exec(hint)?.[1]?.trim() ?? ''
-  return named === '' ? null : named
+  for (const match of hint.matchAll(/`([^`]+)`/g)) {
+    const snippet = match[1]?.trim() ?? ''
+    if (snippet.includes(' ') && !/[\r\n]/.test(snippet)) return snippet
+  }
+  return null
 }
 
 /** The hint's command as a block to copy, or nothing at all: a hint with no command gets no empty button. */
@@ -239,12 +435,14 @@ const copyBlock = (h: H, hint: string) => {
 
 const stateChip = {
   failing: { label: 'Failing', tone: panelClasses.chipDanger },
+  unconfirmed: { label: 'Unconfirmed', tone: panelClasses.chipWarning },
   recovered: { label: 'Recovered', tone: panelClasses.chipSuccess },
 } satisfies Record<HealthRow['state'], { readonly label: string; readonly tone: string }>
 
 /** One failure, Sentry's row: what broke, its source and how often and how lately, its state; open, what to do next. */
 const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
   const open = isOpen(model, row)
+  const errorOpen = model.errorsOpen.includes(row.key)
   const bodyId = `health-body-${row.key.replaceAll(/[^a-z0-9-]+/giu, '-')}`
   return h.li
     .key(row.key)
@@ -263,7 +461,7 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
         .children(
           h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)),
           h.span
-            .class(panelClasses.rowMain)
+            .class(classes(panelClasses.rowMain, styles.checkMain))
             .children(
               h.span.attr('data-health-title', '').class(panelClasses.rowTitle).children(sentence(row.problem)),
               h.span
@@ -276,8 +474,11 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
                     .children(`last ${TextKit.age({ now: model.now, at: row.lastAt, style: 'detail' })}`),
                 ),
             ),
-          h.span.attr('data-health-chip', row.state).class(stateChip[row.state].tone).children(stateChip[row.state].label),
+          h.span.attr('data-health-chip', row.state).class(classes(stateChip[row.state].tone, styles.checkStatus)).children(stateChip[row.state].label),
         ),
+      row.state === 'unconfirmed'
+        ? h.p.class(panelClasses.note).children('Not seen since restart', ` · Last seen ${TextKit.timestamp({ at: row.lastAt })}`)
+        : [],
       open
         ? h.div
             .attr('id', bodyId)
@@ -288,15 +489,56 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
                 .class(panelClasses.note)
                 .children(...PanelParts.inlineCode(h, row.hint)),
               copyBlock(h, row.hint),
-              row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
+              row.lastError === null || row.lastError.trim() === ''
+                ? []
+                : [
+                    h.button
+                      .attr('type', 'button')
+                      .attr('aria-expanded', String(errorOpen))
+                      .class(classes(styles.fold, styles.tap))
+                      .on('click', () => HealthMessage.ToggledLastError({ key: row.key }))
+                      .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), 'Last error'),
+                    ...(errorOpen ? [h.pre.attr('data-health-error-text', '').attr('tabindex', '0').class(styles.lastError).children(row.lastError)] : []),
+                  ],
               h.div.class(styles.actions).children(
+                ...(row.state !== 'recovered' ? threadAction(h, model, HealthTarget.row(row.key)) : []),
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
                   .attr('data-health-action', 'dismiss')
                   .class(classes(buttonClasses.ghostSm, styles.tap))
                   .children('Dismiss'),
               ),
+              ...(row.state !== 'recovered' ? keptText(h, model, HealthTarget.row(row.key)) : []),
+              ...(row.state !== 'recovered' ? startAlert(h, model, HealthTarget.row(row.key)) : []),
             )
         : [],
+    )
+})
+
+/** Keep the newest first within each group. A lone recovered row already folds into one line. */
+const entryList = HealthDef.fragment((h, model: HealthModel) => {
+  const failing = model.entries.filter(row => row.state === 'failing')
+  const unconfirmed = model.entries.filter(row => row.state === 'unconfirmed')
+  const recovered = model.entries.filter(row => row.state === 'recovered')
+  return h.ul
+    .attr('id', 'health-list')
+    .class(panelClasses.list)
+    .children(
+      ...failing.map(row => entryRow(h, model, row)),
+      ...unconfirmed.map(row => entryRow(h, model, row)),
+      ...(recovered.length > 1
+        ? [
+            h.li.key('recovered').children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-health-recovered', '')
+                .attr('aria-expanded', String(model.recoveredOpen))
+                .class(classes(styles.fold, styles.tap))
+                .on('click', () => HealthMessage.ToggledRecovered())
+                .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), `${recovered.length} recovered`),
+            ),
+          ]
+        : []),
+      ...(recovered.length === 1 || model.recoveredOpen ? recovered.map(row => entryRow(h, model, row)) : []),
     )
 })
 
@@ -322,71 +564,213 @@ const reportSummary = (report: DoctorReport): string =>
     .map(each => TextKit.plural({ count: each.count, one: checkChip[each.status].one, many: checkChip[each.status].many }))
     .join(' · ')
 
-/** What Run doctor found, GitHub's checks list: a summary, then each check worst first with its status, hint and command. */
-const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
-  h.div
+/** One check: its summary, its check name, its status, and the hint with its command to copy. */
+const checkRow = HealthDef.fragment((h, model: HealthModel, finding: HealthFinding) =>
+  h.li
+    .key(finding.check)
+    .attr('data-doctor-check', finding.check)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
+    .children(
+      h.div
+        .class(classes(panelClasses.rowHead, styles.checkHead))
+        .children(
+          h.span
+            .class(classes(panelClasses.rowMain, styles.checkMain))
+            .children(h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)), h.span.class(panelClasses.mono).children(finding.check)),
+          h.span
+            .attr('data-doctor-status', finding.status)
+            .class(classes(checkChip[finding.status].tone, styles.checkStatus))
+            .children(checkChip[finding.status].label),
+        ),
+      finding.hint === null ? [] : h.p.class(classes(panelClasses.note, styles.checkHint)).children(...PanelParts.inlineCode(h, finding.hint)),
+      finding.hint === null ? [] : copyBlock(h, finding.hint),
+      // Only a warning or a failure offers a thread; a passed or skipped check has nothing to start one for.
+      finding.status === 'fail' || finding.status === 'warn'
+        ? h.div.class(styles.actions).children(...threadAction(h, model, HealthTarget.check(finding.check)))
+        : [],
+      finding.status === 'fail' || finding.status === 'warn' ? keptText(h, model, HealthTarget.check(finding.check)) : [],
+      finding.status === 'fail' || finding.status === 'warn' ? startAlert(h, model, HealthTarget.check(finding.check)) : [],
+    ),
+)
+
+/** The checks a person must read: failed and warned, worst first. */
+const needsReading = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
+  orderedFindings(findings).filter(finding => finding.status === 'fail' || finding.status === 'warn')
+
+/** The checks that passed or never ran: folded into one line that opens on a press. */
+const passedChecks = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
+  orderedFindings(findings).filter(finding => finding.status === 'ok' || finding.status === 'skipped')
+
+/** `17 passed · 1 skipped`: the folded line's label. */
+const passedSummary = (findings: ReadonlyArray<HealthFinding>): string =>
+  (['ok', 'skipped'] as const)
+    .map(status => ({ status, count: findings.filter(finding => finding.status === status).length }))
+    .filter(each => each.count > 0)
+    .map(each => TextKit.plural({ count: each.count, one: checkChip[each.status].one, many: checkChip[each.status].many }))
+    .join(' · ')
+
+/**
+ * Run doctor's section, right under the toolbar and above the list: a status line (checking, the summary, or that it did not
+ * finish), the time of the last answer, its error with the time tried, the failed and warned checks, and the passed ones folded.
+ */
+const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
+  const running = model.doctorState === 'running'
+  const answer = model.doctor
+  const failure = model.doctorFailure
+  const status = running
+    ? 'Checking this installation…'
+    : answer !== null
+      ? answer.report.worst === 'ok'
+        ? 'Everything checked out.'
+        : reportSummary(answer.report)
+      : 'Run doctor did not finish.'
+  return h.div
     .attr('data-doctor', '')
     .class(styles.section)
     .children(
       h.div.class(styles.bar).children(
         h.h3.class(styles.sectionTitle).children('Doctor'),
         h.p
-          .attr('data-doctor-worst', report.worst)
+          .attr('role', 'status')
+          .attr('data-doctor-worst', running || answer === null ? '' : answer.report.worst)
           .class(panelClasses.note)
-          .children(report.worst === 'ok' ? 'Everything checked out.' : reportSummary(report)),
+          .children(status),
       ),
-      h.ul
-        .attr('data-doctor-checks', '')
-        .class(panelClasses.list)
-        .children(
-          ...orderedFindings(report.findings).map(finding =>
-            h.li
-              .key(finding.check)
-              .attr('data-doctor-check', finding.check)
-              .class(classes(panelClasses.row, panelClasses.rowStack))
-              .children(
-                h.div
-                  .class(panelClasses.rowHead)
-                  .children(
-                    h.span
-                      .class(panelClasses.rowMain)
-                      .children(
-                        h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)),
-                        h.span.class(panelClasses.mono).children(finding.check),
-                      ),
-                    h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
-                  ),
-                finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
-                finding.hint === null ? [] : copyBlock(h, finding.hint),
-              ),
-          ),
-        ),
-    ),
-)
+      answer === null
+        ? []
+        : h.p
+            .attr('data-doctor-ran', '')
+            .class(panelClasses.note)
+            .children(`Ran at ${TextKit.time({ at: answer.at })}`),
+      failure === null
+        ? []
+        : PanelParts.error(h, {
+            id: 'health-doctor-error',
+            message: failure.message,
+            recovery: `Tried at ${TextKit.time({ at: failure.at })}. Press Run doctor to try again.`,
+          }),
+      // Flat on purpose: the scene walker reads each child as one node, so a nested list of nodes is not a child it can read.
+      ...(answer === null
+        ? []
+        : [
+            ...(needsReading(answer.report.findings).length === 0
+              ? []
+              : [
+                  h.ul
+                    .attr('data-doctor-checks', '')
+                    .class(panelClasses.list)
+                    .children(...needsReading(answer.report.findings).map(finding => checkRow(h, model, finding))),
+                ]),
+            ...(passedChecks(answer.report.findings).length === 0
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-doctor-passed', '')
+                    .attr('aria-expanded', String(model.doctorPassedOpen))
+                    .attr('aria-controls', 'health-doctor-passed')
+                    .class(classes(styles.fold, styles.tap))
+                    .on('click', () => HealthMessage.ToggledDoctorPassed())
+                    .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), passedSummary(answer.report.findings)),
+                ]),
+            ...(answer !== null && model.doctorPassedOpen && passedChecks(answer.report.findings).length > 0
+              ? [
+                  h.ul
+                    .attr('id', 'health-doctor-passed')
+                    .class(panelClasses.list)
+                    .children(...passedChecks(answer.report.findings).map(finding => checkRow(h, model, finding))),
+                ]
+              : []),
+          ]),
+    )
+})
 
 /** `2 failing · 1 recovered`: what the list holds, before any row is read. */
 const listSummary = (entries: ReadonlyArray<HealthRow>): string => {
   const failing = entries.filter(entry => entry.state === 'failing').length
-  const recovered = entries.length - failing
-  return [failing === 0 ? '' : `${failing} failing`, recovered === 0 ? '' : `${recovered} recovered`].filter(each => each !== '').join(' · ')
+  const unconfirmed = entries.filter(entry => entry.state === 'unconfirmed').length
+  const recovered = entries.length - failing - unconfirmed
+  return [failing === 0 ? '' : `${failing} failing`, unconfirmed === 0 ? '' : `${unconfirmed} unconfirmed`, recovered === 0 ? '' : `${recovered} recovered`]
+    .filter(each => each !== '')
+    .join(' · ')
 }
 
 export const HealthNoDeps = HealthDef.make({
-  init: $ => $.set({ entries: [], now: 0, loading: true, doctor: null, flipped: [], notice: '', error: '', busy: false }).run(LoadHealth.make()),
+  init: $ =>
+    $.set({
+      entries: [],
+      now: 0,
+      loading: true,
+      doctorState: 'idle',
+      doctor: null,
+      doctorFailure: null,
+      doctorPassedOpen: false,
+      recoveredOpen: false,
+      errorsOpen: [],
+      flipped: [],
+      threads: [],
+      texts: [],
+      threadsAvailable: true,
+      starting: '',
+      startError: null,
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadHealth.make()),
   update: {
-    Loaded: ($, { entries, now }) => $.evolve({ entries, now, loading: false, busy: false, error: '' }),
-    LoadedDoctor: ($, { report }) => $.evolve({ doctor: report, busy: false, error: '' }),
+    // A thread read that failed keeps what the page knows; the start itself says whether a thread can be made.
+    Loaded: ($, { entries, now, threads }) =>
+      $.evolve({
+        entries,
+        now,
+        loading: false,
+        busy: false,
+        error: '',
+        threads: threads?.links ?? $.model.threads,
+        threadsAvailable: threads?.available ?? $.model.threadsAvailable,
+      }),
+    // The doctor's answer ends its own running state only; a list read in flight is not the doctor's.
+    LoadedDoctor: ($, { report, now }) => $.evolve({ doctorState: 'idle', doctor: { report, at: now }, doctorFailure: null }),
+    FailedDoctor: ($, { message, now }) => $.evolve({ doctorState: 'idle', doctorFailure: { message, at: now } }),
+    ToggledDoctorPassed: $ => $.evolve({ doctorPassedOpen: open => !open }),
+    ToggledRecovered: $ => $.evolve({ recoveredOpen: open => !open }),
+    ToggledLastError: ($, { key }) => $.evolve({ errorsOpen: keys => toggleKey(keys, key) }),
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => {
       const title = sentence($.model.entries.find(entry => entry.key === key)?.problem ?? key)
-      return $.evolve({ busy: false, notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.` }).run(LoadHealth.make())
+      const target = HealthTarget.row(key)
+      return $.evolve({
+        busy: false,
+        notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.`,
+        errorsOpen: keys => keys.filter(each => each !== key),
+        flipped: keys => keys.filter(each => each !== key),
+        texts: texts => texts.filter(each => each.target !== target),
+      }).run(LoadHealth.make())
     },
-    ClickedDoctor: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunDoctor.make({})),
+    // Run doctor has its own state: Re-check, Dismiss and the folds stay usable while it checks.
+    ClickedDoctor: $ => $.evolve({ doctorState: 'running', doctorFailure: null }).run(RunDoctor.make({})),
     // Copying never leaves the page, so it is not busy: the list stays usable while a read is in flight.
     ClickedCopyHint: ($, { text }) => $.run(CopyHint.make({ text })),
     CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
     ClickedRecheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadHealth.make()),
-    ToggledEntry: ($, { key }) => $.evolve({ flipped: flipped => (flipped.includes(key) ? flipped.filter(each => each !== key) : [...flipped, key]) }),
+    ToggledEntry: ($, { key }) => $.evolve({ flipped: keys => toggleKey(keys, key) }),
+    // One start at a time: a press while a start waits does nothing, so two presses make one thread.
+    ClickedStartThread: ($, { target }) =>
+      $.model.starting !== '' ? $ : $.evolve({ starting: target, startError: null, notice: '', error: '' }).run(StartThread.make({ target })),
+    StartedThread: ($, { target, threadId, title, text, existed }) => {
+      const threads = [...$.model.threads.filter(each => each.target !== target), { target, threadId, title }]
+      const texts = [...$.model.texts.filter(each => each.target !== target), { target, text }]
+      const notice = existed
+        ? `Opened “${sentence(title)}”, the thread already open for it.`
+        : `Started “${sentence(title)}”: its message is written, not sent.`
+      // One command opens the thread in front with the text in its message box; an open thread's draft is never overwritten.
+      const input = existed ? { threadId, newTab: true } : { threadId, newTab: true, draft: text }
+      return $.evolve({ starting: '', startError: null, notice, threads, texts }).emit(IslandEvents.RunCommand({ command: 'thread.open', input }))
+    },
+    // A start that did not happen ends its own waiting only; the page's loading, busy and top error are not its.
+    StartFailed: ($, { target, message }) => $.evolve({ starting: '', startError: { target, message } }),
+    ClickedOpenThread: ($, { threadId }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } })),
+    // A list read or another command ending never ends a start that waits: only its own answer does.
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
   },
   view: (h, model) =>
@@ -406,12 +790,15 @@ export const HealthNoDeps = HealthDef.make({
               .attr('data-action', 'recheck-all')
               .class(classes(buttonClasses.secondarySm, styles.tap))
               .children('Re-check'),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDoctor() })
+            Button(h, { props: { type: 'button', disabled: model.doctorState === 'running' }, onPress: HealthMessage.ClickedDoctor() })
               .attr('data-action', 'doctor')
+              .attr('aria-busy', String(model.doctorState === 'running'))
               .class(classes(buttonClasses.secondarySm, styles.tap))
-              .children('Run doctor'),
+              .children(model.doctorState === 'running' ? 'Running doctor…' : 'Run doctor'),
           ),
         ),
+        // The doctor's section sits right under the toolbar, above the list: its report is what a person reads first.
+        model.doctorState === 'running' || model.doctor !== null || model.doctorFailure !== null ? doctorSection(h, model) : [],
         model.error === '' ? h.p.attr('id', 'health-error') : PanelParts.error(h, { id: 'health-error', message: model.error }),
         model.notice === '' ? [] : h.p.attr('id', 'health-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.entries.length === 0
@@ -422,15 +809,11 @@ export const HealthNoDeps = HealthDef.make({
               model.error === ''
               ? PanelParts.empty(h, { icon: panelIcons.check, title: 'No background failures', marker: 'data-health-empty' })
               : []
-          : h.ul
-              .attr('id', 'health-list')
-              .class(panelClasses.list)
-              .children(...model.entries.map(row => entryRow(h, model, row))),
-        model.doctor === null ? [] : doctorView(h, model.doctor),
+          : entryList(h, model),
       ),
 })
 
 /** Health on Effect UI: its Commands read, dismiss and copy through the page's connection and the clipboard. */
-const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer, CopyHint.layer]))
+const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer, CopyHint.layer, StartThread.layer]))
 
 export default { component: Health, events: IslandEvents } satisfies IslandModule

@@ -9,6 +9,7 @@
     "./plugin": "./src/usage-plugin.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/usage-contracts.ts",
+    "./forecast-contracts": "./src/usage-forecast-contracts.ts",
     "./settings": "./src/settings.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/usage": "./src/ui/usage.ts",

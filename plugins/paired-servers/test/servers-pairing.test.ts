@@ -222,6 +222,7 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
       const preview = yield* kernel.invoke(serversRemove, { name: 'box' })
       assert.deepStrictEqual(preview, { name: 'box', url, removed: false, token: 'kept' })
       assert.strictEqual(state.secrets.size, 1, 'a preview changes nothing')
+      assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'box', url, token: 'secret:SERVER_BOX' }])
       const removed = yield* kernel.invoke(serversRemove, { name: 'box', confirm: true })
       assert.deepStrictEqual(removed, { name: 'box', url, removed: true, token: 'deleted' })
       assert.strictEqual(state.settings.size, 0)

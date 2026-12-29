@@ -31,7 +31,7 @@
         "threads",
         "runs",
         "models",
-        "tools-core"
+        "tools"
       ]
     },
     "extends": [

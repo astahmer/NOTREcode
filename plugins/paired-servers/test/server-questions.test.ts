@@ -26,7 +26,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { approvalsGetMode, approvalsSetMode } from '@notrecode/tools-core/contracts'
 import { layerStaticTokens, serve } from '@notrecode/transport'
-import { Effect, Layer, Stream } from 'effect'
+import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { pairedServersPlugin } from '../src/plugin.ts'
 
 /**
@@ -130,7 +130,24 @@ const workOn = (reached: Array<readonly [string, unknown]>) => {
       contribute(questionsGet).impl({ name: 'b', run: input => seen(questionsGet.id, input, question(input.id ?? '')) }),
       contribute(questionsBoard).impl({
         name: 'b',
-        run: () => Effect.succeed({ viewer: 'owner', rows: [row], card: [row], listed: [row], unanswered: [row], answered: [], counts, settled: '' as const }),
+        run: input => {
+          const groups = { open: 1, answered: 0, history: 0, needs: 1 }
+          const board = {
+            viewer: 'owner',
+            rows: [row],
+            card: [row],
+            listed: [row],
+            unanswered: [row],
+            answered: [],
+            counts,
+            settled: '' as const,
+            groups,
+            next: null,
+            othersAnswered: [],
+          }
+          // A page that opens a row is the one the test follows across the pairing: it is recorded with the row it asked for.
+          return input.row === undefined ? Effect.succeed({ ...board, opened: null }) : seen(questionsBoard.id, input, { ...board, opened: row })
+        },
       }),
       contribute(questionsWatch).impl({
         name: 'b',
@@ -221,6 +238,21 @@ describe("a question in a paired server's thread", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // Ask 8f99xdm8 point 3: the row to open and the opened row cross the pairing under the ids each side knows.
+  it.live('opened from here is sent under the remote id and comes back under the paired id', () =>
+    Effect.gen(function* () {
+      const { a, reached } = yield* paired
+      const board = yield* a
+        .invoke(questionsBoard, { threadId: 'server:b/thread_b', group: 'open', row: 'q:server:b/question-one' })
+        .pipe(withInvocation(owner))
+      assert.strictEqual(board.opened?.id, 'q:server:b/question-one', 'the opened row keeps the id this side reads')
+      assert.strictEqual(board.opened?.threadId, 'server:b/thread_b')
+      const sentInput = reached.find(([operation]) => operation === questionsBoard.id)?.[1]
+      const sent = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Struct({ row: Schema.optionalKey(Schema.String) }))(sentInput))
+      assert.strictEqual(sent?.row, 'q:question-one', 'the remote server is asked for its own id')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('is answered from here by the person, alone or with the others of its form', () =>
     Effect.gen(function* () {
       const { a, reached } = yield* paired
@@ -300,7 +332,7 @@ describe("a decision in a paired server's thread that no person makes", () => {
         refusal(a.invoke(runsReject, { runId: 'server:b/run_1' })),
       ]
       const granted = new Set(operations.map(operation => operation.id))
-      const byRule = ['paired-servers', 'paired-servers', 'person-only/person-only', 'person-only/person-only', 'paired-servers', 'paired-servers']
+      const byRule = ['paired-servers', 'paired-servers', 'person-only/person-only', 'person-only/person-only', 'paired-servers', 'person-only/person-only']
       assert.deepStrictEqual(yield* Effect.all(calls).pipe(withInvocation(agent)), byRule, 'an agent')
       assert.deepStrictEqual(yield* Effect.all(calls).pipe(withInvocation(inTheirName)), byRule, 'a call in the person’s name')
       assert.deepStrictEqual(

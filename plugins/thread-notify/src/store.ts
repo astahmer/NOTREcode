@@ -32,12 +32,23 @@ const Notice = Schema.Struct({
   wake: Schema.Boolean,
   /** Whoever recorded the watch: the turn it wakes acts for them. */
   actsFor: Schema.optionalKey(ParticipantSchema),
-  data: Schema.Record(Schema.String, Schema.String),
+  /** A completed turn waits for the reader's next turn instead of waking it at once. Absent on notices recorded before waiting existed. */
+  waiting: Schema.optionalKey(Schema.Boolean),
+  data: Schema.Record(Schema.String, Schema.Json),
 })
 export type Notice = typeof Notice.Type
 const NoticeJson = Schema.fromJsonString(Notice)
 const encodeNotice = Schema.encodeEffect(NoticeJson)
 const decodeNotices = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ notice: NoticeJson })))
+const WaitingRow = Schema.Struct({ notice: NoticeJson, message_seq: Schema.NullOr(Schema.Int), posted_at: Schema.NullOr(Schema.Int) })
+const decodeWaitingRows = Schema.decodeUnknownEffect(Schema.Array(WaitingRow))
+
+/** A waiting notice with the seq of the message it posted, so a turn that read that message clears it, and when it was posted. */
+interface WaitingNotice {
+  readonly notice: Notice
+  readonly messageSeq: number | null
+  readonly postedAt: number | null
+}
 
 /** One recorded subscription as a reader sees it: the thread at the other end, whether it wakes, and where it came from. */
 export interface WatchRecord {
@@ -125,11 +136,28 @@ export interface WatchStore {
   readonly openNotice: (input: { readonly notice: Notice; readonly at: number }) => Effect.Effect<Notice | null, ThreadNotifyStorageFailed>
   /** Notices recorded and never finished, oldest first. */
   readonly unfinishedNotices: Effect.Effect<ReadonlyArray<Notice>, ThreadNotifyStorageFailed>
-  /** The notice was posted and its reader woken, or there is nobody left to tell (`messageId` null). */
+  /**
+   * The notice was posted and its reader woken, or there is nobody left to tell (`messageId` null); a waiting notice is
+   * marked waiting in the same statement, with the seq of the message it posted.
+   */
   readonly noticeDone: (input: {
     readonly notice: Notice
     readonly messageId: string | null
+    readonly messageSeq?: number | null
     readonly at: number
+    readonly waiting?: boolean
+  }) => Effect.Effect<void, ThreadNotifyStorageFailed>
+  /** The waiting notices of one reader, newest first. */
+  readonly waitingNotices: (subscriber: string) => Effect.Effect<ReadonlyArray<WaitingNotice>, ThreadNotifyStorageFailed>
+  /** Every reader with at least one waiting notice. */
+  readonly readersWaiting: Effect.Effect<ReadonlyArray<string>, ThreadNotifyStorageFailed>
+  /** The wake path took these waiting notices' turn: clear their waiting flag. */
+  readonly clearWaiting: (input: { readonly subscriber: string; readonly keys: ReadonlyArray<string> }) => Effect.Effect<void, ThreadNotifyStorageFailed>
+  /** Clear the waiting notices whose message seq a turn read (up to `through`, leaving out `unread`). */
+  readonly clearWaitingRead: (input: {
+    readonly subscriber: string
+    readonly through: number
+    readonly unread: ReadonlyArray<number>
   }) => Effect.Effect<void, ThreadNotifyStorageFailed>
   /** Drop notice claims older than `before`: the table is bookkeeping, not history. */
   readonly pruneNotices: (before: number) => Effect.Effect<void, ThreadNotifyStorageFailed>
@@ -237,9 +265,40 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
     Effect.map(rows => rows.map(row => row.notice)),
     Effect.mapError(failure('read unfinished notices')),
   ),
-  noticeDone: ({ notice, messageId, at }) =>
-    sql`UPDATE thread_turn_notices SET message_id = ${messageId}, done_at = ${at}
+  noticeDone: ({ notice, messageId, messageSeq, at, waiting }) =>
+    sql`UPDATE thread_turn_notices SET message_id = ${messageId}, message_seq = ${messageSeq ?? null}, done_at = ${at}, waiting = ${waiting === true ? 1 : 0}
         WHERE run_id = ${notice.key} AND subscriber_thread = ${notice.subscriber}`.pipe(Effect.asVoid, Effect.mapError(failure('record the sent notice'))),
+  waitingNotices: (subscriber: string) =>
+    Effect.flatMap(
+      sql`SELECT notice, message_seq, done_at AS posted_at FROM thread_turn_notices WHERE subscriber_thread = ${subscriber} AND waiting = 1 ORDER BY claimed_at DESC, rowid DESC`,
+      decodeWaitingRows,
+    ).pipe(
+      Effect.map(rows => rows.map(row => ({ notice: row.notice, messageSeq: row.message_seq, postedAt: row.posted_at }))),
+      Effect.mapError(failure('read waiting notices')),
+    ),
+  readersWaiting: sql<{
+    readonly subscriber_thread: string
+  }>`SELECT DISTINCT subscriber_thread FROM thread_turn_notices WHERE waiting = 1 ORDER BY subscriber_thread`.pipe(
+    Effect.map(rows => rows.map(row => row.subscriber_thread)),
+    Effect.mapError(failure('read readers with waiting notices')),
+  ),
+  clearWaiting: ({ subscriber, keys }) => {
+    if (keys.length === 0) return Effect.void
+    return sql`UPDATE thread_turn_notices SET waiting = 0
+        WHERE subscriber_thread = ${subscriber} AND waiting = 1 AND ${sql.in('run_id', keys)}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(failure('clear waiting notices')),
+    )
+  },
+  clearWaitingRead: ({ subscriber, through, unread }) => {
+    if (through <= 0) return Effect.void
+    const apart = unread.length === 0 ? sql`` : sql`AND NOT (${sql.in('message_seq', unread)})`
+    return sql`UPDATE thread_turn_notices SET waiting = 0
+        WHERE subscriber_thread = ${subscriber} AND waiting = 1 AND message_seq IS NOT NULL AND message_seq <= ${through} ${apart}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(failure('clear read waiting notices')),
+    )
+  },
   // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
   pruneNotices: before =>
     sql`SELECT 1 FROM thread_turn_notices WHERE claimed_at < ${before} LIMIT 1`.pipe(

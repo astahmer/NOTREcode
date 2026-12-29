@@ -1,6 +1,5 @@
 import { Schema } from 'effect'
-import { DropTarget, GroupId, PanelId, Rect } from '@notrecode/runtime-contracts/layout'
-import { PanelSource } from '@notrecode/runtime-contracts/layout'
+import { DropTarget, GroupId, PanelId, PanelSource, Rect } from '@notrecode/runtime-contracts/layout'
 
 export { PanelSource }
 

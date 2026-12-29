@@ -163,11 +163,11 @@ export const secretsLookup = defineOperation({
   error: SecretBackendFailure,
 })
 
-/** Backend seam: one store's value for an alias, or none. Called only by `secrets.lookup`. */
+/** Backend seam: one store's value for an alias, or none. Called only by `secrets.lookup` and `secrets.set` (which reads a replaced value back). */
 export const secretsBackendGet = defineOperation({
   id: 'secrets.backend.get',
   kind: 'query',
-  description: 'Backend seam: the value one store holds for an alias, or none. Called only by secrets.lookup. A value never leaves the server.',
+  description: 'Backend seam: the value one store holds for an alias, or none. Called only by secrets.lookup and secrets.set. A value never leaves the server.',
   seam: true,
   input: Schema.Struct({ backend: Schema.String, alias: SecretAlias }),
   output: Schema.Struct({ value: Schema.NullOr(Schema.RedactedFromValue(Schema.String, { disallowEncode: true })) }),

@@ -53,6 +53,42 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'usage.cacheFalls',
+    render: {
+      _tag: 'Table',
+      rows: 'models',
+      columns: [
+        { label: 'MODEL', value: '{model}' },
+        { label: 'STATE', value: '{state}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'HIT', value: '{hit|default:(none)}' },
+        { label: 'USUAL', value: '{usual|default:(none)}' },
+        { label: 'CAUSE', value: '{cause|default:(none)}' },
+      ],
+      empty: 'no model had enough calls on this day to judge its cache hit (the `cacheAlert.minCalls` setting says how many).',
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'usage.quotaForecast',
+    render: {
+      _tag: 'Table',
+      rows: 'accounts',
+      columns: [
+        { label: 'ACCOUNT', value: '{name}' },
+        { label: 'WINDOW', value: '{window.label|default:no reading}' },
+        { label: 'USED', value: '[[{window.used|fixed:0}%]]' },
+        { label: 'RUNS OUT', value: '{window.runsOutAt|until}' },
+        { label: 'RESETS', value: '{window.resetsAt|until}' },
+        { label: 'AT RESET', value: '[[{window.usedAtReset|fixed:0}%]]' },
+      ],
+      empty: 'no AI account to forecast; run notre setup to add one.',
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'usage.quotaRises',
     render: {
       _tag: 'Table',

@@ -25,7 +25,7 @@ const DelegationConfig = Schema.Struct({
   /** Refuse `agent.delegate` while the host 1-minute load average is at or above this. Unset (default) is off. */
   loadBelow: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'Refuse `agent.delegate` while the host 1-minute load average is at or above this number, so a lead dispatching by hand obeys the same load gate as `delegation.fill`. Unset by default (off); an unreadable load never refuses.',
+      'Stop automatic backlog starts and `agent.delegate` when the host’s one-minute load reaches this number. Unset by default, so automatic starts have no load limit. If load is unknown, automatic starts wait and `agent.delegate` can proceed.',
   }),
   /** Tasks one agent.delegate call may start. Default 8; spend is limited by the budgets plugin. */
   maxTasksPerCall: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))).annotate({

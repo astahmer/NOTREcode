@@ -151,6 +151,38 @@ ends)
   wait "$run_pid"
   check "the run that was limited goes on to its end" '[ "$(cat "$T/run.done")" = finished ]'
   ;;
+linux)
+  # A Linux PC with Steam: the probe reads a /proc of its own, made here, and the watcher picks it when the PC is not WSL.
+  proc=$T/proc; linux=$HERE/tooling/test-remote/play-watch-linux.sh
+  add() { local pid=$1; shift; mkdir -p "$proc/$pid"; printf '%s\0' "$@" >"$proc/$pid/cmdline"; }
+  one_line() { NOTRECODE_PLAY_PROC=$proc NOTRECODE_PLAY_EVERY=0 bash "$linux" | head -n 1; }
+  rm -rf "$proc"; mkdir -p "$proc/sys/kernel"; echo 6.12.1-generic >"$proc/sys/kernel/osrelease"
+  add 10 /usr/bin/steam -silent; add 11 /usr/lib/steam/steamwebhelper --type=renderer
+  check "Steam alone, with no game, is not playing" '[ "$(one_line)" = "0 0 0 0" ]'
+  add 12 grep SteamLaunch AppId=570
+  check "a program that only names the launcher's words is not a game" '[ "$(one_line)" = "0 0 0 0" ]'
+  add 13 /home/u/.steam/steam/ubuntu12_32/reaper SteamLaunch AppId=570 -- /games/proton waitforexitandrun
+  check "a game Steam's launcher started is playing" '[ "$(one_line)" = "1 0 0 0" ]'
+  mkdir -p "$proc/14"
+  check "a process that ended between the listing and the read is left out" '[ "$(one_line)" = "1 0 0 0" ]'
+  rm -rf "$proc/13"
+  check "the game ended: not playing" '[ "$(one_line)" = "0 0 0 0" ]'
+  check "the line names no program and no game" '! one_line | grep -Eq "[a-zA-Z]"'
+  # The whole chain: the watcher with its default probe on a Linux PC that is not WSL, until it has written a yes.
+  add 13 /home/u/.steam/steam/ubuntu12_32/reaper SteamLaunch AppId=570 -- /games/proton waitforexitandrun
+  fresh; quiet "$playing 15"
+  (unset NOTRECODE_PLAY_PROBE; NOTRECODE_PLAY_PROC=$proc NOTRECODE_PLAY_EVERY=1 exec bash "$HERE/tooling/test-remote/play-watch.sh" "$playing" "$T/q") >"$T/out" 2>"$T/err" </dev/null & w=$!
+  for _ in $(seq 1 100); do grep -q "^yes " "$playing" 2>/dev/null && break; sleep 0.1; done
+  check "on Linux that is not WSL the watcher reads the Steam probe: a game closes the host" 'grep -Eq "^yes [0-9]+$" "$playing" && [ "$(closes)" = "it is in use" ] && [ -e "$T/q/slowed" ]'
+  kill -TERM "$w"; wait "$w" 2>/dev/null
+  check "the game sets the limit, and TERM removes it" 'grep -q "CPUQuota=100%" "$T/systemctl" && [ "$(last_call | cut -d" " -f5)" = "CPUQuota=" ]'
+  kind() { NOTRECODE_PLAY_PROC=$proc bash "$HERE/tooling/test-remote/play-watch.sh" probe; }
+  check "a Linux PC that is not WSL uses the Steam probe" '[ "$(kind)" = linux ]'
+  echo 5.15.167.4-microsoft-standard-WSL2 >"$proc/sys/kernel/osrelease"
+  check "under WSL it uses the Windows probe" '[ "$(kind)" = windows ]'
+  rm -f "$proc/sys/kernel/osrelease"
+  check "a machine with no osrelease (a Mac) is not WSL" '[ "$(kind)" = linux ]'
+  ;;
 *) echo "play-watch-stub.sh: no part ${1:-}" >&2; exit 2;;
 esac
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

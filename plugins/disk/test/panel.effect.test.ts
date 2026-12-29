@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Schema } from 'effect'
 import { diskPreview, diskUsage, type DiskUsage } from '../src/contracts.ts'
@@ -475,6 +475,34 @@ describe('Storage on Effect UI', () => {
       scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(0)
       scene.click(Locator.attr('data-disk-action', 'errors'))
       scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: the lane draws nothing for an absent error, notice or clean-up, and each line still draws when present', () =>
+    Effect.gen(function* () {
+      const direct = (scene: { readonly root: Parameters<typeof Locator.textOf>[0] }) => {
+        const panel = Locator.query(scene.root, Locator.attr('data-disk-panel'))
+        assert.isDefined(panel)
+        const empty = (node: Parameters<typeof Locator.textOf>[0]): boolean => (node.text ?? '').trim() === '' && (node.children ?? []).every(empty)
+        return (panel?.children ?? []).flatMap(child => (child.tag !== undefined && empty(child) ? [child.tag] : []))
+      }
+      const clean = yield* fresh()
+      assert.deepStrictEqual(direct(clean), [], 'no direct child of the lane draws nothing')
+      const withError = yield* HtmlScene.make(DiskNoDeps, {})
+      withError
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [], holds: [] }))
+      withError.expect(Locator.attr('data-disk-error')).toHaveCount(1)
+      const withNotice = yield* HtmlScene.make(DiskNoDeps, {})
+      withNotice
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Scanned({ state: 'queued' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [], holds: [] }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      withNotice.expect(Locator.attr('data-disk-notice')).toHaveCount(1)
     }),
   )
 })

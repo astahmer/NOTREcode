@@ -67,6 +67,26 @@ export class TurnRuns {
   }
 
   /**
+   * The newest `limit` runs of the given threads, one per thread at most, by `updatedAt` (newest first): the runs that
+   * ended last, read as a page of the store's own order, so a 600-thread read returns `limit` rows, not one per thread.
+   */
+  static newestOf(input: { readonly threads: ReadonlyArray<string>; readonly kinds: ReadonlySet<string>; readonly limit: number }) {
+    const threads = [...new Set(input.threads)]
+    const batches = Array.from({ length: Math.ceil(threads.length / listedRuns) }, (_, index) => threads.slice(index * listedRuns, (index + 1) * listedRuns))
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const found = yield* Effect.forEach(batches, threadIds =>
+        kernel.invoke(runsList, { threadIds, perThread: 1, limit: input.limit, kinds: [...input.kinds] }),
+      )
+
+      return found
+        .flat()
+        .toSorted((left, right) => right.updatedAt - left.updatedAt)
+        .slice(0, input.limit)
+    })
+  }
+
+  /**
    * Whether the thread went on after its last failure: its last written turn is another, created since, that neither failed
    * nor was cancelled.
    */

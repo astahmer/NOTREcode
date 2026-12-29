@@ -13,10 +13,11 @@ import { Written } from '@notrecode/outside-sync/contracts'
 import { SyncStore } from '@notrecode/outside-sync/store'
 import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Array, Clock, Deferred, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Array, Clock, Deferred, Duration, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -61,14 +62,18 @@ import {
   workstreamUnlink,
 } from './contracts.ts'
 import { projectionsOf } from './backend.ts'
+import { ownRow, ownSources } from './own-rows.ts'
+import { WorkSources, workstreamRows, workstreamSources, WorkSourceUnknown } from './sources.ts'
 import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
 import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { workstreamInstructions } from './instructions.ts'
 import { Intake } from './intake.ts'
-import { questionBoardOf } from '@notrecode/agent-loop/question-board'
-import { Question, questionsBoard, WorkLink } from '@notrecode/agent-loop/questions'
+import { QuestionBoardRows, questionBoardOf } from '@notrecode/agent-loop/question-board'
+import { unreadableThreadsOf } from '@notrecode/agent-loop/question-readable'
+import { Question, questionsBoard, questionsWatch, WorkLink } from '@notrecode/agent-loop/questions'
 import { makeBoardSource, type BoardSourceInput } from './board-source.ts'
-import { WorkstreamBoard } from './board.ts'
+import { type BoardRevision, WorkstreamBoard } from './board.ts'
+import { type HistoryAnswer, firstReadWaitMs, makeBoardHistory, shortProcessWaitMs, worstCommitsState } from './board-history.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 import { type CaptureMessage, proposeCaptures } from './asks.ts'
@@ -83,7 +88,7 @@ import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
 import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
-import { askChip, askCodeChip, askIdChip, threadWorkChip, threadWorkEntries, workOpenCommand, workPanel } from './ui-metadata.ts'
+import { askChip, askCodeChip, askIdChip, threadWorkChip, threadWorkEntries, workLauncher, workOpenCommand, workPanel } from './ui-metadata.ts'
 
 const itemLines = {
   each: 'items',
@@ -97,6 +102,11 @@ const itemLines = {
  * draws the same screen.
  */
 const boardLines = [
+  // One line for each project whose commits are not current: the rows are the last known ones until the next read.
+  {
+    each: 'projects',
+    lines: [{ when: '{commits|unless:current}', lines: ['{name}: reading new commits; the stages may lag, run again for the latest.'] }],
+  },
   {
     each: 'groups',
     lines: [
@@ -119,6 +129,17 @@ const boardLines = [
   'narrow: --stage <stage> --needs-you --kind ask|item --query <text> --limit N',
 ]
 
+/** The joined list: one line per row with its source and that source's word, its lines under it, then what is missing. */
+const joinedLines = [
+  {
+    each: 'rows',
+    group: '{state}',
+    lines: ['  {ref|pad:12}{title|brief:56|pad:58}{word}[[  {attention}]]', { each: 'lines', lines: ['              {}'] }],
+    empty: 'no work: no source has a row.',
+  },
+  { each: 'sources', lines: [{ when: 'reason', lines: ['{reason}'] }] },
+]
+
 /** What the board and the asks listing read: the project selection, the thread's rows, and the filters every channel sets. */
 type BoardInput = {
   readonly roots?: ReadonlyArray<string> | undefined
@@ -126,7 +147,21 @@ type BoardInput = {
   readonly since?: number | undefined
   readonly changelog?: boolean | undefined
   readonly now?: number | undefined
+  /** How long the call waits for jj to be current (`commits`); 0 answers at once from what is known. */
+  readonly waitMs?: number | undefined
 } & BoardFilter
+
+/** A project's commits as jj read them: the trunk rows and, per work file, when each line was last written at the trunk head. */
+interface HeldCommits {
+  readonly revisions: ReadonlyArray<BoardRevision>
+  readonly dates: ReadonlyMap<string, ReadonlyMap<string, number>>
+}
+
+/** The answer of a read that does not ask jj at all (a folder without jj): nothing to hold, nothing behind. */
+const nothingHeld: HistoryAnswer<HeldCommits> = { value: Option.none(), state: 'current', error: null }
+const nothingFound: HistoryAnswer<ReadonlyMap<string, string | null>> = { value: Option.none(), state: 'current', error: null }
+/** How many repositories' (and keys') board reads stay held in memory; the oldest goes first. */
+const keptBoardReads = 64
 
 const exposures = exposeTools({
   name: 'workstream',
@@ -136,6 +171,17 @@ const exposures = exposeTools({
       operation: workstreamBoard.id,
       cli: { flags: { threadId: 'thread', roots: { name: 'root', aliases: ['roots'] } } },
       render: { _tag: 'Text', lines: boardLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamRows.id,
+      cli: { flags: { waitMs: 'wait-ms' } },
+      render: { _tag: 'Text', lines: joinedLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamSources.id,
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['{id|pad:14}{title}'], empty: 'no plugin puts work in the list.' }] },
     },
     {
       _tag: 'Tool',
@@ -655,6 +701,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const history = WorkstreamHistory.makeStore(sql)
       const boardCache = makeBoardCacheStore(sql)
       const unmoved = WorkstreamRepo.makeUnmovedJj()
+      // The refreshes of the held board reads run in the plugin's scope, so they end with the plugin.
+      const historyScope = yield* Effect.scope
+      const boardHistory = makeBoardHistory<HeldCommits, unknown, never>({ scope: historyScope, atMost: keptBoardReads })
+      const bookmarksHistory = makeBoardHistory<ReadonlyMap<string, string | null>, unknown, never>({ scope: historyScope, atMost: keptBoardReads })
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
       const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
 
@@ -704,14 +754,75 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
       const askFiles = yield* makeSharedReads<ReadonlyArray<WorkFile>, WorkstreamFailure>()
 
-      /** One annotate per work file and trunk head, reused while the file's text stays the same. */
-      const annotated = new Map<string, { readonly key: string; readonly lines: ReadonlyMap<number, number> }>()
+      /**
+       * The held key of a project's commits: the repository, its roots and whether the changelog is on. The window's `since`
+       * is not part of it (a panel sends a new one every ms): it is covered per held value, see `readHeldCommits`.
+       */
+      const commitsKey = (root: string, changelog: boolean) => JSON.stringify([root, roots, changelog])
 
       /**
-       * When each ask's line was last written, by path then line number: the trunk commit that last changed it, matched by
-       * its text so a working-copy edit elsewhere in the file keeps the rest dated, and the captured file's write time for
-       * asks captured outside the checkout. A file without asks costs nothing.
+       * The jj part of one project's board, held per key by `boardHistory`: the trunk rows and, for each work file that holds
+       * asks, when each of its lines was last written at the trunk head the rows were read at. The key is the repository, its
+       * roots and the changelog window; the revisions and paths a call needs are covered checks on the held value, and a
+       * value that does not cover them is `behind` (its refresh starts at once). The text of this call dates its lines below.
        */
+      const readHeldCommits = (input: {
+        readonly root: string
+        readonly revs: ReadonlyArray<string>
+        readonly since: number | null
+        readonly paths: ReadonlyArray<string>
+        readonly asked: number | undefined
+      }) =>
+        boardHistory.read(
+          {
+            root: input.root,
+            key: commitsKey(input.root, input.since !== null),
+            covers: { revs: input.revs, paths: input.paths, since: input.since },
+            // A first read answers from the rows a restart left in the cache: the same rows, undated until the refresh lands.
+            cached: Effect.map(
+              Effect.orElseSucceed(boardCache.rows({ roots: JSON.stringify([input.root, ...roots]) }), (): ReadonlyArray<BoardRevision> => []),
+              (rows): Option.Option<HeldCommits> => (rows.length === 0 ? Option.none() : Option.some({ revisions: rows, dates: new Map() })),
+            ),
+            refresh: from =>
+              Effect.gen(function* () {
+                const revisions = yield* readCachedBoardRevisions({ store: boardCache, unmoved, root: input.root, roots, revs: input.revs, since: from })
+                const head = yield* WorkstreamRepo.boardTrunkHead({ root: input.root, unmoved })
+                const dates = new Map<string, ReadonlyMap<string, number>>(
+                  yield* Effect.forEach(
+                    input.paths,
+                    each =>
+                      Effect.map(
+                        WorkstreamRepo.lineTimes({ root: input.root, revision: head, path: each }),
+                        (times): readonly [string, ReadonlyMap<string, number>] => [each, times],
+                      ),
+                    { concurrency: 4 },
+                  ),
+                )
+
+                return { revisions, dates }
+              }).pipe(Effect.provideContext(services)),
+          },
+          input.asked,
+        )
+
+      /**
+       * The local bookmarks under each workspace of a repository, held by `bookmarksHistory` for the repository alone. Bookmarks
+       * never make a call wait: nothing held reads as an empty map, `behind`, never `unread` (that word is for commits).
+       */
+      const bookmarksOf = (root: string, asked: number | undefined) =>
+        bookmarksHistory
+          .read(
+            {
+              root,
+              key: root,
+              covers: { revs: [], paths: [], since: null },
+              cached: Effect.succeed(Option.none()),
+              refresh: () => WorkstreamRepo.workspaceBookmarks({ root, unmoved }).pipe(Effect.provideContext(services)),
+            },
+            asked,
+          )
+          .pipe(Effect.map(answer => ({ ...answer, state: answer.state === 'unread' ? ('behind' as const) : answer.state })))
+
       /** When the captured asks file was last written, in ms: the only history a backend outside the checkout keeps. */
       const capturedWriteTime = (file: string) =>
         Effect.gen(function* () {
@@ -721,12 +832,17 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return Option.getOrNull(Option.flatMap(info, each => each.mtime))?.getTime() ?? null
         })
 
+      /**
+       * When each ask's line was last written, by path then line number: a repository file's lines take the held trunk dates
+       * (`dates`, keyed by each line's `^id`), matched to this call's text so a working-copy edit elsewhere keeps the rest
+       * dated; the captured file, outside the checkout, takes its own write time. A file without asks costs nothing.
+       */
       const writtenTimes = (input: {
-        readonly root: string
         readonly sources: ReadonlyArray<{ readonly path: string; readonly text: string }>
         readonly files: ReadonlyArray<WorkFile>
         /** The captured asks file and its last write, which dates every ask inside it. */
         readonly captured: { readonly path: string | null; readonly at: number | null }
+        readonly dates: ReadonlyMap<string, ReadonlyMap<string, number>>
       }) =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -734,7 +850,6 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const withAsks = new Set(input.files.filter(file => file.asks.length > 0).map(file => file.path))
           const sources = input.sources.filter(source => withAsks.has(source.path))
           if (sources.length === 0) return new Map<string, ReadonlyMap<number, number>>()
-          const head = yield* WorkstreamRepo.boardTrunkHead({ root: input.root, unmoved })
           const linesOf = (source: { readonly path: string; readonly text: string }) =>
             Effect.gen(function* () {
               const lines = source.text.split('\n')
@@ -743,20 +858,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const at = (input.captured.path === source.path ? input.captured.at : null) ?? modified?.getTime() ?? null
                 return at === null ? new Map<number, number>() : new Map(lines.map((_, index) => [index + 1, at] as const))
               }
-              const key = `${head}\u0000${source.text}`
-              const cacheKey = `${input.root}\u0000${source.path}`
-              const cached = annotated.get(cacheKey)
-              if (cached !== undefined && cached.key === key) return cached.lines
-              const times = yield* WorkstreamRepo.lineTimes({ root: input.root, revision: head, path: source.path })
-              const dated = new Map(
+              const times = input.dates.get(source.path) ?? new Map<string, number>()
+
+              return new Map(
                 lines.flatMap((line, index) => {
                   const at = times.get(WorkstreamRepo.lineKeyOf(line))
                   return at === undefined ? [] : [[index + 1, at] as const]
                 }),
               )
-              annotated.set(cacheKey, { key, lines: dated })
-
-              return dated
             })
           const dated = yield* Effect.forEach(sources, source => Effect.map(linesOf(source), lines => [source.path, lines] as const), { concurrency: 4 })
 
@@ -1202,7 +1311,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }).pipe(Effect.provideContext(services))
 
       /**
-       * Every ask's id under `root`, then again when the set changed. It follows the files rather than our own writes: an
+       * Every ask's id under `root`, then again when membership or answer state changes. It follows the files rather than our own writes: an
        * ask is also saved by another process, by a hand edit of a plan and by a landing. Nothing is read between changes.
        */
       const askIds = (root: string) =>
@@ -1229,17 +1338,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             )
             // The first read waits for the watchers, so no ask is saved between the two unseen.
             const watching = Stream.fromEffect(Effect.forEach(folders, ({ ready }) => Deferred.await(ready), { discard: true }))
-            const ids = askFiles
-              .same(root, Effect.map(askSources(root), workFiles))
-              .pipe(Effect.map(files => files.flatMap(file => file.asks.map(ask => ask.id)).toSorted()))
+            const asks = askFiles.same(root, Effect.map(askSources(root), workFiles)).pipe(
+              Effect.map(files => files.flatMap(file => file.asks).toSorted((a, b) => a.id.localeCompare(b.id))),
+              Effect.map(rows => ({ ids: rows.map(row => row.id), states: rows.map(row => row.state + String(row.answer !== null)) })),
+            )
 
             return Stream.merge(edits, watching).pipe(
               settled({ quiet: '100 millis', atMost: '1 second' }),
               // A read that failed says nothing about the ids; the next edit reads again.
-              Stream.mapEffect(() => Effect.option(ids)),
+              Stream.mapEffect(() => Effect.option(asks)),
               Stream.filter(Option.isSome),
-              Stream.map(found => ({ ids: found.value })),
-              Stream.changesWith((a, b) => a.ids.join() === b.ids.join()),
+              Stream.map(found => found.value),
+              Stream.changesWith((a, b) => a.ids.join() === b.ids.join() && a.states.join() === b.states.join()),
+              Stream.map(({ ids }) => ({ ids })),
             )
           }),
         ).pipe(Stream.provideContext(services))
@@ -1328,31 +1439,49 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       /** What one project's rows are made of: its working copy's work files and its revisions; a failure names the project instead of failing the board. */
       const loadBoardSource = (input: BoardSourceInput) =>
         Effect.gen(function* () {
+          const path = yield* Path.Path
           const sources = yield* askSources(input.root)
           const files = workFiles(sources)
           const captured = yield* capturedPath(input.root)
           // The captured file lives outside the checkout, so trunk never annotates it: its own last write dates its asks.
           const capturedAt = captured === null ? null : yield* capturedWriteTime(captured)
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
-          // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
-          // to the full read inside it, so the board never reads less than it did.
-          const revisions = input.jj
-            ? yield* readCachedBoardRevisions({ store: boardCache, unmoved, root: input.root, roots, revs, since: input.changelog ? input.since : null })
-            : []
-          const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
+          const paths = files.filter(file => file.asks.length > 0 && !path.isAbsolute(file.path)).map(file => file.path)
+          // The jj parts are held per repository and read side by side: each answers at once with how current it is.
+          const [held, found] = yield* Effect.all(
+            [
+              input.jj
+                ? readHeldCommits({ root: input.root, revs, since: input.changelog ? input.since : null, paths, asked: input.asked?.commits })
+                : Effect.succeed(nothingHeld),
+              input.jj ? bookmarksOf(input.root, input.asked?.bookmarks) : Effect.succeed(nothingFound),
+            ],
+            { concurrency: 'unbounded' },
+          )
+          const heldValue = Option.getOrElse(held.value, () => ({ revisions: [], dates: new Map<string, ReadonlyMap<string, number>>() }))
+          const written = input.jj ? yield* writtenTimes({ sources, files, captured: { path: captured, at: capturedAt }, dates: heldValue.dates }) : undefined
 
           return {
             root: input.root,
             // The plans' rows stand when the captured asks cannot be read; the error says which line hides them.
-            error: sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ?? null,
+            error: sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ?? held.error ?? found.error,
             files,
-            revisions,
+            revisions: heldValue.revisions,
             written,
+            bookmarks: Option.getOrElse(found.value, () => new Map<string, string | null>()),
+            commits: worstCommitsState([held.state, found.state]),
           }
         }).pipe(
           Effect.provideContext(services),
           Effect.catchTag('WorkstreamFailure', failure =>
-            Effect.succeed({ root: input.root, error: failure.message, files: [], revisions: [], written: undefined }),
+            Effect.succeed({
+              root: input.root,
+              error: failure.message,
+              files: [],
+              revisions: [],
+              written: undefined,
+              bookmarks: new Map<string, string | null>(),
+              commits: 'unread' as const,
+            }),
           ),
         )
 
@@ -1362,21 +1491,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
        * The bookmark each thread's workspace stands on. A jj repository answers for all its workspaces in one read
        * (`thread-<id>`, or the name a workspace made ahead kept, which its record knows); any other project asks that plugin thread by thread.
        */
-      const branchesOf = (input: { readonly root: string; readonly jj: boolean; readonly threads: ReadonlyArray<string> }) =>
+      const branchesOf = (input: {
+        readonly root: string
+        readonly jj: boolean
+        readonly threads: ReadonlyArray<string>
+        /** The local bookmarks of the repository's workspaces, as the board read them. */
+        readonly found: ReadonlyMap<string, string | null>
+      }) =>
         input.jj
-          ? WorkstreamRepo.workspaceBookmarks({ root: input.root, unmoved }).pipe(
-              Effect.provideContext(services),
-              Effect.orElseSucceed(() => new Map<string, string | null>()),
-              Effect.flatMap(found =>
-                Effect.gen(function* () {
-                  const madeAhead = [...found.keys()].some(name => name.startsWith('thread-pool-'))
-                  const recorded = madeAhead ? Option.flatMap(yield* readOptional('workspaces.list', {}), decodeWorkspaceNames) : Option.none()
-                  const names = new Map(Option.getOrElse(recorded, () => []).map(workspace => [workspace.thread, workspace.name]))
+          ? Effect.gen(function* () {
+              const found = input.found
+              const madeAhead = [...found.keys()].some(name => name.startsWith('thread-pool-'))
+              const recorded = madeAhead ? Option.flatMap(yield* readOptional('workspaces.list', {}), decodeWorkspaceNames) : Option.none()
+              const names = new Map(Option.getOrElse(recorded, () => []).map(workspace => [workspace.thread, workspace.name]))
 
-                  return input.threads.map(thread => ({ thread, branch: found.get(names.get(thread) ?? `thread-${thread}`) ?? null }))
-                }),
-              ),
-            )
+              return input.threads.map(thread => ({ thread, branch: found.get(names.get(thread) ?? `thread-${thread}`) ?? null }))
+            })
           : Effect.forEach(
               input.threads,
               thread =>
@@ -1453,7 +1583,38 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             perTarget.set(entry.target, position)
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
-          const sources = yield* Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog }), { concurrency: 4 })
+          // What is known answers at once. A project whose commits are unknown or behind is waited for, once, within one
+          // deadline for the whole call (a first read waits at most `firstReadWaitMs`; a call with `waitMs` waits that long),
+          // and the call then reads again: a refresh that started after the call asked counts as current.
+          // A wider changelog can refresh commits without touching bookmarks, so these marks can differ.
+          const asked = { commits: boardHistory.mark(), bookmarks: bookmarksHistory.mark() }
+          const readSources = (askedAt: BoardSourceInput['asked']) =>
+            Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog, asked: askedAt }), { concurrency: 4 })
+          let sources = yield* readSources(undefined)
+          // A short process (the CLI, which ends after its answer) has no server to finish a refresh: it waits by default.
+          const waitMs = input.waitMs ?? ((yield* HostLifetime).submitOnly === true ? shortProcessWaitMs : 0)
+          const deadline = Math.max(sources.some(source => source.commits === 'unread') ? firstReadWaitMs : 0, waitMs)
+          const behindRoots = new Set(sources.filter(source => source.commits !== 'current').map(source => source.root))
+          if (deadline > 0 && behindRoots.size > 0) {
+            // Only the projects not current in the first read are waited for; a call with `waitMs` waits for their bookmarks too.
+            const projects = unique.filter(each => each.jj && behindRoots.has(each.root))
+            yield* Effect.timeoutOption(
+              Effect.forEach(
+                projects,
+                each =>
+                  Effect.all(
+                    [
+                      boardHistory.settle(commitsKey(each.root, changelog), asked.commits, each.root),
+                      ...(waitMs > 0 ? [bookmarksHistory.settle(each.root, asked.bookmarks, each.root)] : []),
+                    ],
+                    { concurrency: 2, discard: true },
+                  ),
+                { concurrency: 4, discard: true },
+              ),
+              Duration.millis(deadline),
+            )
+            sources = yield* readSources(asked)
+          }
           const stopped = new Map<string, number>()
           /** Every project's rows from what was read once, with the queue places known so far. */
           const projected = () =>
@@ -1483,7 +1644,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               (board, index) => {
                 const threads = [...new Set(board.rows.filter(row => row.stage === 'built').flatMap(row => row.threads.map(thread => thread.id)))]
                 const project = unique[index]
-                return threads.length === 0 || project === undefined ? Effect.succeed([]) : branchesOf({ ...project, threads })
+                const found = sources[index]?.bookmarks ?? new Map<string, string | null>()
+                return threads.length === 0 || project === undefined ? Effect.succeed([]) : branchesOf({ ...project, threads, found })
               },
               { concurrency: 4 },
             )).flat()
@@ -1529,7 +1691,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             row.kind === 'item' ? { ...row, waitingQuestions: waitingQuestionsOf({ id: row.id, questions: openQuestions }) } : row,
           )
           return {
-            projects: names.map((each, index) => ({ ...each, error: boards[index]?.error ?? null })),
+            projects: names.map((each, index) => ({ ...each, error: boards[index]?.error ?? null, commits: sources[index]?.commits ?? 'current' })),
             threads: [...linkedThreads].map(([id, nodes]) => ({ id, title: titleOf(id), nodes: [...nodes] })),
             rows: waiting,
             groups: WorkstreamBoard.groups(waiting),
@@ -1623,8 +1785,66 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         }).pipe(Effect.withSpan('workstream sync after landing'))
 
+      /** `workstream.rows` with no source: every registered one side by side, each under its own time limit. */
+      const everySource = (input: typeof workstreamRows.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sources = yield* kernel.invoke(workstreamSources, {})
+          // A named source has its own implementation, so a name that arrives here belongs to nobody.
+          if (input.source !== undefined)
+            return yield* new WorkSourceUnknown({
+              message: `No plugin that is on puts "${input.source}" in the list.`,
+              hint: `Use one of ${sources.map(source => source.id).join(', ')}, or turn that plugin on.`,
+            })
+          const answers = yield* Effect.forEach(
+            sources,
+            source =>
+              kernel.invoke(workstreamRows, { source: source.id, ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }) }).pipe(
+                // Its plugin went off between the two reads, or a guard refused it: the others still answer.
+                Effect.catch(() => Effect.succeed(WorkSources.failedSource(source, `Could not read ${source.title}. Try again.`))),
+              ),
+            { concurrency: 'unbounded' },
+          )
+
+          return WorkSources.joinWork(answers)
+        }).pipe(Effect.withSpan('workstream rows'))
+
+      // Follow the same guarded board read as the panel. File events and ask ids stay on the server.
+      const askChanges = (threadId: string | undefined) =>
+        Stream.unwrap(Effect.flatMap(rootOf(undefined), sharedAskIds)).pipe(
+          Stream.mapEffect(() => Kernel.use(kernel => kernel.invoke(questionsBoard, threadId === undefined ? {} : { threadId }))),
+          Stream.map(board =>
+            board.rows
+              .filter(row => row.source === 'ask')
+              .map(row => row.id + '=' + row.status)
+              .join(','),
+          ),
+          Stream.changes,
+          Stream.map(() => ({ questionId: '', threads: [], recipient: '' })),
+          Stream.catch(() => Stream.empty),
+        )
+
       return [
+        whenLoaded(
+          contribute(questionsWatch).around({
+            name: 'asks',
+            wrap: next => input => (input.asks === true ? Stream.merge(next(input), askChanges(input.threadId)) : next(input)),
+          }),
+        ),
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
+        contribute(workstreamSources).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(workstreamRows).impl({ name: 'every', strength: 'default', run: everySource }),
+        ...(['item', 'ask'] as const).flatMap(kind =>
+          WorkSources.defineWorkSource({
+            source: ownSources[kind],
+            read: Effect.gen(function* () {
+              const board = yield* (yield* Kernel).invoke(workstreamBoard, { kind, changelog: false })
+
+              // The rows are the last known stages while a project's commits are behind: the source says so, never complete.
+              return { rows: board.rows.map(ownRow), behind: board.projects.some(project => project.commits !== 'current') }
+            }),
+          }),
+        ),
         contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: afterLanding }),
         contribute(workstreamProposals).impl({ name: 'jj', strength: 'default', run: proposals }),
         contribute(workstreamIntake).impl({ name: 'jj', strength: 'default', run: intake }),
@@ -1647,24 +1867,61 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             name: 'asks',
             map: (output, input) =>
               Effect.gen(function* () {
-                if (input.direction === 'asked-me') return output
+                // Asks have no visual review and are not asked of the person: those reads are the questions alone.
+                if (input.direction === 'asked-me' || input.direction === 'reviews') return output
                 const kernel = yield* Kernel
                 const read = yield* kernel
-                  .invoke(workstreamBoard, { kind: 'ask', changelog: false, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) })
+                  .invoke(workstreamBoard, {
+                    kind: 'ask',
+                    changelog: false,
+                    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                    // One project's list across threads: the asks of that project's work files.
+                    ...(input.threadId !== undefined || input.project === undefined || input.project === '' ? {} : { project: input.project }),
+                  })
                   .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], threads: [], counts: WorkstreamBoard.counts([]), since: 0 })))
-                const status = input.status ?? 'all'
                 const asks = askRowsOf(
                   read.rows.filter(
-                    row => row.state === 'open' && (row.stage === 'queued' || row.stage === 'in-progress') && AskLanguage.asksForAnswer(row.text),
+                    row =>
+                      (row.state === 'open' || (row.state === 'answered' && row.hasAnswer === true)) &&
+                      (row.stage === 'queued' || row.stage === 'in-progress') &&
+                      AskLanguage.asksForAnswer(row.text),
                   ),
-                ).filter(row => status === 'all' || row.status === status)
-                const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
-                const board = questionBoardOf(rows, { now: yield* Clock.currentTimeMillis, viewer: output.viewer })
+                )
+                // An ask in a thread the reader may not read is left out before it is counted, paged or opened, as `questions.board` does for its rows.
+                const hidden = yield* unreadableThreadsOf(asks.flatMap(row => (row.threadId === null ? [] : [row.threadId])))
+                const visible = asks.filter(row => row.threadId === null || !hidden.has(row.threadId))
+                // The same filters as the questions: the search (its words, as `rowHaystack` reads a row), then the tab and the page.
+                const words = QuestionBoardRows.searchWords(input.search ?? '')
+                const searched = visible.filter(row => QuestionBoardRows.matchesSearch(words, QuestionBoardRows.rowHaystack(row)))
+                const cursor = input.after === undefined ? undefined : Option.getOrUndefined(QuestionBoardRows.readCursor(input.after))
+                const pageAsks = searched.filter(
+                  row =>
+                    (input.group === undefined || QuestionBoardRows.groupOf(row) === input.group) &&
+                    (cursor === undefined || QuestionBoardRows.afterCursor(row, cursor)),
+                )
+                // The asks are few; the questions page already holds at most one row more than the limit, so `output.next` says the questions have more.
+                const page = QuestionBoardRows.pageOf(
+                  [...output.rows, ...pageAsks],
+                  input.limit ?? QuestionBoardRows.boardLimit(input.group),
+                  output.next !== null,
+                )
+                const now = yield* Clock.currentTimeMillis
+                const board = questionBoardOf(page.rows, { now, viewer: output.viewer })
+                // An ask opened by id is answered whatever its group or page, read as the page reads it; a question keeps the one `questions.board` found.
+                const openedAsk = input.row?.startsWith('a:') ? visible.find(row => row.id === input.row) : undefined
+                const opened = openedAsk === undefined ? output.opened : QuestionBoardRows.boardRowOf(openedAsk, { now, viewer: output.viewer })
 
-                const kept = board.rows.slice(0, input.limit ?? 100)
-
-                // Only rows of the list: the guard on who may read a thread looks at the list alone (`readable-threads`).
-                return { ...board, rows: kept, listed: board.listed.filter(row => kept.includes(row)) }
+                return {
+                  ...board,
+                  card: input.group === undefined ? board.card : [],
+                  listed: input.group === undefined ? board.listed : [],
+                  unanswered: input.group === undefined ? board.unanswered : [],
+                  answered: input.group === undefined ? board.answered : [],
+                  groups: QuestionBoardRows.sumGroups(output.groups, QuestionBoardRows.groupCountsOf(searched)),
+                  next: page.next,
+                  opened,
+                  othersAnswered: output.othersAnswered,
+                }
               }).pipe(Effect.withSpan('questions board asks')),
           }),
         ),
@@ -2504,7 +2761,16 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         ...(options.instructions === false ? [] : [whenLoaded(workstreamInstructions)]),
         contributeUi({
           plugin: 'workstream',
-          entries: [workPanel, ...threadWorkEntries(options.threadWork ?? 'both'), workOpenCommand, threadWorkChip, askChip, askIdChip, askCodeChip],
+          entries: [
+            workPanel,
+            workLauncher,
+            ...threadWorkEntries(options.threadWork ?? 'both'),
+            workOpenCommand,
+            threadWorkChip,
+            askChip,
+            askIdChip,
+            askCodeChip,
+          ],
         }),
       ]
     }),

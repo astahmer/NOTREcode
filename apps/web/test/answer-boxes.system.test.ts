@@ -63,15 +63,31 @@ const makeFork = Effect.gen(function* () {
 const placedMenu = (page: Page) =>
   Effect.promise(async () => {
     await page.locator('[data-wb-menu-popover] [role="menu"]').first().waitFor({ timeout: 10_000 })
-    return page.evaluate(() => {
-      const menu = document.querySelector('[data-wb-menu-popover] [role="menu"]')
-      const box = menu?.getBoundingClientRect()
-      return {
-        top: box?.top ?? -1,
-        bottom: box?.bottom ?? Infinity,
-        height: window.innerHeight,
-      }
-    })
+    // The kit's `data-side` on the positioner says it placed the popup; then the box must hold over two frames.
+    return page.evaluate(
+      () =>
+        new Promise<{ top: number; bottom: number; height: number }>(resolve => {
+          const menu = () => document.querySelector('[data-wb-menu-popover] [role="menu"]')
+          const read = () => {
+            const box = menu()?.getBoundingClientRect()
+            return { top: box?.top ?? -1, bottom: box?.bottom ?? Infinity, height: window.innerHeight }
+          }
+          let frames = 0
+          const settle = (last: { top: number; bottom: number }) => {
+            const now = read()
+            frames += 1
+            if ((now.top === last.top && now.bottom === last.bottom) || frames > 600) return resolve(now)
+            requestAnimationFrame(() => settle(now))
+          }
+          const whenPlaced = () => {
+            frames += 1
+            if (menu()?.closest('[data-side]')?.hasAttribute('data-side') === true) return requestAnimationFrame(() => settle(read()))
+            if (frames > 600) return resolve(read())
+            requestAnimationFrame(whenPlaced)
+          }
+          whenPlaced()
+        }),
+    )
   })
 
 /** Focus panel from the palette, its one way out measured, then left by it. */
@@ -79,7 +95,7 @@ const focusExitIsATarget = (page: Page, where: string) =>
   Effect.gen(function* () {
     yield* pressKey(page, 'ControlOrMeta+k')
     yield* fill(page, '#palette-input', 'Focus panel')
-    yield* seeText(page, '#palette', 'Focus panel')
+    yield* seeText(page, where === 'phone' ? '#palette-list' : '#palette', 'Focus panel')
     yield* press(page, '#palette-input', 'Enter')
     yield* seeVisible(page, '[data-wb-focus-exit]')
     const exit = yield* Effect.promise(() => page.locator('[data-wb-focus-exit]').boundingBox())
@@ -177,7 +193,9 @@ describe('web: the boxes of the review card, focus and the panels', () => {
           const panel = panelsOf(stateOf(opened)).find(each => each.kind === 'fleet.hosts')
           yield* tools.call('page.layout.activate', { panel: panel?.id ?? '' })
           yield* clickOn(small, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
-          yield* clickOn(small, '[data-fleet-forget="wsl-box"]')
+          // Forget is an entry of the row's ⋯ menu: open that first.
+          yield* clickOn(small, '[data-fleet-more="wsl-box"]')
+          yield* clickOn(small, '[data-fleet-forget="forget"]')
           yield* isTouchTarget(small, '[data-fleet-forget-confirm="wsl-box"]', 'Forget')
 
           yield* openSettings(small, phone)

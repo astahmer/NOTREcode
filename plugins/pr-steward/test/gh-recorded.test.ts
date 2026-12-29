@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { makeGithubGh } from '@notrecode/host/github-cli'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { decide } from '../src/decide.ts'
@@ -114,7 +115,6 @@ describe('pr-steward decodes a recorded gh pr view', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           /** The document, and the `gh` the steward runs: the recording through a script, or the real CLI. */
           const target = yield* Effect.gen(function* () {
             if (live !== '') {
@@ -137,7 +137,7 @@ describe('pr-steward decodes a recorded gh pr view', () => {
           assert.include(['CLOSED', 'MERGED'], written.state, 'the recording must be of a closed or merged PR: no other state stays put')
 
           // gh.ts's own decode, then the rule: a document the steward cannot read fails here, before any decision.
-          const view = yield* makeGh(spawner, target).view
+          const view = yield* makeGh(yield* makeGithubGh(), target).view
           const decision = decide({ previous: null, view, config: { repo: target.repo, number: target.number, threadId: 'recorded' } })
 
           assert.deepStrictEqual(

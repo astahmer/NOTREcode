@@ -109,11 +109,64 @@ const presetSetting = (options: { readonly field: string; readonly value: Schema
     }),
   )
 
+const FillRefusal = Schema.Struct({ refused: Schema.String })
+
+/** The boot's own `delegation` entry kept beside the `runs` one: a write replaces the whole document, and dropping it would rebuild. */
+const poolConfigOf = (config: Schema.Json) =>
+  Effect.flatMap(ConfigStore, store =>
+    store.write({ scope: 'installation' }, { plugins: { builtin: { delegation: { config: { maxTasksPerCall: 28 } }, runs: { config } } } }),
+  )
+
 /**
- * One proof per declared live setting: while it was never set the plugin's default counts, then a new value counts at the
+ * A `runs` setting the automatic pool reads in each call: one write per step, each keeping the generation, then the
+ * control — a `runs` key the plugin copies at setup still rebuilds, which is what would restart an open stream.
+ */
+const poolSetting = (steps: ReadonlyArray<{ readonly config: JsonObject; readonly refused: string }>) =>
+  withOpenStream({ plugin: 'delegation', config: { maxTasksPerCall: 28 }, also: ['backlog', 'host-monitor'] }, ({ starts }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const live = yield* LiveConfig
+      const generation = (yield* kernel.generation).id
+      // No target: `runs.minRunningTurns` decides, and `runs.pool` holds the guards the decision reads.
+      const refused = () =>
+        Effect.gen(function* () {
+          const answer = yield* Schema.decodeUnknownEffect(FillRefusal)(
+            // A load gate no machine is under: the proof reads the band and the queue, not how busy this host is.
+            yield* kernel.invokeEncoded('delegation.fill', { loadBelow: 2_000, max: 1 }).pipe(withInvocation(human('alice'))),
+          )
+
+          return answer.refused
+        })
+      // Never set, as on every new installation: the minimum is 0, so nothing starts on its own.
+      assert.strictEqual(yield* refused(), 'off')
+
+      for (const step of steps) {
+        yield* poolConfigOf(step.config)
+        const applied = yield* live.apply()
+        assert.deepStrictEqual([...applied.changed], ['plugins.builtin.runs'])
+        assert.isNull(applied.generation)
+        assert.strictEqual((yield* kernel.generation).id, generation)
+        assert.strictEqual(yield* refused(), step.refused)
+      }
+
+      const last = steps[steps.length - 1]
+      yield* poolConfigOf({ ...last?.config, maxRunningTurns: 7 })
+      assert.strictEqual((yield* live.apply()).generation, generation + 1)
+      yield* Queue.take(starts)
+      assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
+    }),
+  )
+
+/** One proof per declared live setting: while it was never set the plugin's default counts, then a new value counts at the
  * next call. A setting without one may not be declared.
  */
 const proofs = {
+  'runs.minRunningTurns': poolSetting([{ config: { minRunningTurns: 3 }, refused: 'emptyQueue' }]),
+  // The pool's own guards, read by the same call: a pause a person set is what a decision answers with.
+  'runs.pool': poolSetting([
+    { config: { minRunningTurns: 3 }, refused: 'emptyQueue' },
+    { config: { minRunningTurns: 3, pool: { paused: true } }, refused: 'paused' },
+  ]),
   'delegation.maxChildren': withOpenStream({ plugin: 'delegation', config: { maxDepth: 2, maxTasksPerCall: 28 } }, ({ thread, starts }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel

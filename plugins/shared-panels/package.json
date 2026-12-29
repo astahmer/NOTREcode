@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/shared-panels",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "shared-panels"
+  }
+}

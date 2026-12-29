@@ -5,7 +5,14 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Option } from 'effect'
 import type { DelegationResults } from '../src/contracts.ts'
 import { resultsNoticeItem } from '../src/ui-metadata.ts'
-import resultsNoticeIsland, { ReadResults, reportsFromParams, ResultsNotice, ResultsNoticeMessage, ResultsNoticeNoDeps } from '../src/ui/results-notice.ts'
+import resultsNoticeIsland, {
+  ReadResults,
+  reportsFromParams,
+  reportsFromParts,
+  ResultsNotice,
+  ResultsNoticeMessage,
+  ResultsNoticeNoDeps,
+} from '../src/ui/results-notice.ts'
 
 /**
  * The subagents' reports in the coordinator's thread (`timeline.part:delegation.results`): a quiet summary line, then
@@ -25,9 +32,9 @@ const printer = { threadId: 'child-3', runId: 'run-3', title: 'Printer', state: 
 
 const report = (data: DelegationResults, messageId: string, when: number) => ({ messageId, at: when, data })
 
-const loaded = (reports: ReadonlyArray<ReturnType<typeof report>>, now = at) =>
+const loaded = (reports: ReadonlyArray<ReturnType<typeof report>>, props: { readonly parts?: string } = {}, now = at) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(ResultsNoticeNoDeps, {})
+    const s = yield* HtmlScene.make(ResultsNoticeNoDeps, props)
 
     s.expectHas(ReadResults.make()).resolve(ReadResults, ResultsNoticeMessage.Loaded({ reports: [...reports], now }))
     return s
@@ -129,14 +136,14 @@ describe('the notice of a subagent report', () => {
     }),
   )
 
-  it.effect('the params decode a grouped run of parts, a lone part, and refuse a part it cannot read', () =>
+  it.effect('the parts prop decodes a grouped run and the params decode a lone part, each refusing unreadable data', () =>
     Effect.sync(() => {
-      const grouped = reportsFromParams({
-        parts: JSON.stringify([
+      const grouped = reportsFromParts(
+        JSON.stringify([
           { messageId: 'm1', at, data: JSON.stringify(results([parser])) },
           { messageId: 'm2', at: later, data: JSON.stringify(results([lexer])) },
         ]),
-      })
+      )
       assert.isTrue(Option.isSome(grouped))
       assert.deepStrictEqual(
         Option.getOrThrow(grouped).map(each => [each.messageId, each.at, each.data.children.map(child => child.title)]),
@@ -151,10 +158,25 @@ describe('the notice of a subagent report', () => {
         [['m1', at]],
       )
       assert.isTrue(Option.isNone(reportsFromParams({ data: 'not json' })), 'an unreadable part is refused')
-      assert.isTrue(
-        Option.isNone(reportsFromParams({ parts: JSON.stringify([{ messageId: 'm1', at, data: '{' }]) })),
-        'an unreadable part in a grouped run is refused',
-      )
+      assert.isTrue(Option.isNone(reportsFromParts(JSON.stringify([{ messageId: 'm1', at, data: '{' }]))), 'an unreadable part in a grouped run is refused')
+    }),
+  )
+
+  it.effect('a grown parts prop is drawn at once', () =>
+    Effect.gen(function* () {
+      const first = report(results([parser]), 'm1', at)
+      const second = report(results([lexer]), 'm2', later)
+      const partOfReport = (entry: ReturnType<typeof report>, at: number) => ({
+        messageId: entry.messageId,
+        at,
+        data: JSON.stringify(entry.data),
+      })
+      const s = yield* loaded([first], { parts: JSON.stringify([partOfReport(first, at)]) })
+      s.expect(row('child-1')).toExist()
+      s.expect(row('child-2')).toBeAbsent()
+      s.props({ parts: JSON.stringify([partOfReport(first, at), partOfReport(second, later)]) })
+      s.expect(row('child-2')).toExist()
+      s.expect(Locator.attr('data-part', 'subagent-reported')).toHaveText(/2 subagents reported back[\s\S]*1 failed/u)
     }),
   )
 

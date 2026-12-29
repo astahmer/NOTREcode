@@ -12,7 +12,12 @@ export interface MailText {
   readonly body: string
 }
 
-const mailPattern = /^Message (\S+) from (.+?)(?: \(reply to (\S+)\))?:\n\n([\s\S]*?)\n\nAnswer it with agents_send \{[^\n]*\}\.$/u
+/**
+ * The answer line is read in both forms: the one stored messages keep (ends at the `}.`) and the one the mail plugin posts
+ * now, which adds the sentence about `"wake": false`. Stored history is read as it was written; this is not a shim.
+ */
+const mailPattern =
+  /^Message (\S+) from (.+?)(?: \(reply to (\S+)\))?:\n\n([\s\S]*?)\n\nAnswer it with agents_send \{[^\n]*\}\.(?: A thanks or a plain status goes with "wake": false\.)?$/u
 
 /**
  * A reply an agent relayed some other way when `agents_send` refused it (rate limit, hop bound), headed the way agents

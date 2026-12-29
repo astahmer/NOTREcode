@@ -89,4 +89,19 @@ describe('catch-up recap fold', () => {
       assert.deepStrictEqual(RecapCount.add(first, { me, messages: messages.slice(cut - 1) }), whole)
     }
   })
+
+  it('quotes the answer as plain text: a link as its label, no marks, a fence or rule skipped, a long line cut with an ellipsis', () => {
+    const answer = (value: string) => recapAfter(8, [...messages, message(9, agent, [step('r4'), text(value)])], turns).lastAnswer
+    assert.strictEqual(answer('Here is [Opus 5.5 vs Opus 5.6](artifact:sha256:0123456789abcdef) as a page.'), 'Here is Opus 5.5 vs Opus 5.6 as a page.')
+    assert.strictEqual(
+      answer('## **Done**: `fs.edit` ran on _two_ files, see <https://example.com/x>'),
+      'Done: fs.edit ran on two files, see https://example.com/x',
+    )
+    assert.strictEqual(answer('```ts\nconst a = 1\n```'), 'const a = 1')
+    assert.strictEqual(answer('---\n- [x] ![chart](a.png) shipped'), 'chart shipped')
+    assert.strictEqual(answer('snake_case_name and 2 * 3 * 4 stay'), 'snake_case_name and 2 * 3 * 4 stay')
+    const long = answer('word '.repeat(80))
+    assert.strictEqual(long.length, 200)
+    assert.isTrue(long.endsWith('word…'))
+  })
 })

@@ -1,9 +1,10 @@
 // The part of a Codex session's rollout notrecode reads (`src/codex-rollout.ts`), as codex-cli 0.179 writes it under
 // `$CODEX_HOME/sessions/YYYY/MM/DD`: per turn a `task_started`, its answer, the session's running total with the size of the
 // latest request, and a `task_complete` naming the turn. A fork gets a file of its own that starts with the parent's turns, so its total starts at the parent's.
-// Without `CODEX_HOME` nothing is written: the fakes never touch the person's own home.
+// Without `CODEX_HOME`, or when the shell names the person's own `~/.codex`, nothing is written: the fakes never touch it.
 const fs = process.getBuiltinModule('fs')
-const day = process.env.CODEX_HOME === undefined ? null : `${process.env.CODEX_HOME}/sessions/2026/12/24`
+const home = process.env.CODEX_HOME
+const day = home === undefined || home === `${process.getBuiltinModule('os').userInfo().homedir}/.codex` ? null : `${home}/sessions/2026/12/24`
 const fileOf = session => `${day}/rollout-2026-12-24T10-00-00-${session}.jsonl`
 
 /** The session's turns so far, oldest first, or null when this home holds no such session. */

@@ -49,6 +49,8 @@ describe('the set-up of Browser use', () => {
       assert.include(onboarding.at(-1)?.hint, 'buy, send or delete in your name without asking')
       assert.include(browserUseBuiltin.description, 'buy, send or delete something in your name')
       const accepts = Schema.is(browserUseBuiltin.config)
+      for (const ownPage of ['closed', 'look only', 'everything']) assert.isTrue(accepts({ ownPage }))
+      assert.isFalse(accepts({ ownPage: 'other' }))
       assert.isTrue(accepts({ sites: [site] }))
       assert.isFalse(accepts({ sites: ['shop.example'] }))
       assert.isFalse(accepts({ sites: ['*'] }))
@@ -63,6 +65,7 @@ describe('the set-up of Browser use', () => {
         'browser-use.sites': document({ config: { sites: [site] } }),
         'browser-use.onlyListedSites': document({ config: { onlyListedSites: false } }),
         'browser-use.askFirst': document({ config: { askFirst: false } }),
+        'browser-use.ownPage': document({ config: { ownPage: 'everything' } }),
         'browser-use.command': document({ config: { command: '/tmp/other' } }),
       }
       assert.isFalse(browserUseBuiltin.enabledByDefault)

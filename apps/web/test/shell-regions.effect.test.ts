@@ -63,6 +63,7 @@ const regions = {
     'core:quick-actions-replace',
     'core:dialog',
     'core:tips',
+    'core:walkthrough',
     'core:first-visit',
   ],
   'shell.statusbar': ['core:status-row'],
@@ -76,11 +77,14 @@ const railFootRanks = [200, 500, 600, 700]
 const phoneNavRanks = [50, 100]
 /** The bar's places leave ranks free between Inbox and Search for the plugins' (Usage 400). */
 const phoneBarRanks = [100, 200, 900, 950]
+/** The overlays rank 100 apart, except the walkthrough (750) that sits between the tips (700) and the first visit (800). */
+const overlayRanks = [100, 200, 300, 400, 500, 600, 700, 750, 800]
 /** The regions whose core items leave such gaps; every other one ranks its items 100 apart. */
 const gapRanks = new Map<string, ReadonlyArray<number>>([
   [ShellRegions.railFoot, railFootRanks],
   [ShellRegions.phoneNav, phoneNavRanks],
   [ShellRegions.phoneBar, phoneBarRanks],
+  [ShellRegions.overlays, overlayRanks],
 ])
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */

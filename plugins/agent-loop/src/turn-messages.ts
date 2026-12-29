@@ -105,17 +105,18 @@ export class TurnMessages {
   })
 
   /**
-   * Who a turn that reads all of these messages runs for: `caller` when every writer may join it, else the first writer
-   * whom all the others may join, or none when nobody's rights hold them all.
+   * Who a turn that reads all of these messages runs for: `caller` when given and every writer may join it, else the first
+   * writer whom all the others may join (`startersOf`: whom each writer's turn starts as), or none when nobody's rights hold
+   * them all. Without a `caller` (a recovery pass that acts for nobody) only the second rule applies.
    */
   static readonly starterOf = Effect.fn('turn messages starter of')(function* (
     messages: ReadonlyArray<Message>,
-    input: { readonly threadId: string; readonly caller: Participant; readonly selfId: string },
+    input: { readonly threadId: string; readonly caller?: Participant | undefined; readonly selfId: string },
   ) {
     const { threadId, caller, selfId } = input
     const admitsAll = (user: Participant) =>
       Effect.map(TurnMessages.closedTo(messages, { threadId, reader: { user, readsAfter: 0, selfId } }), closed => closed.length === 0)
-    if (yield* admitsAll(caller)) return Option.some(caller)
+    if (caller !== undefined && (yield* admitsAll(caller))) return Option.some(caller)
 
     const starters = yield* TurnMessages.startersOf(
       messages.filter(message => TurnMessages.isInput(message, selfId)),

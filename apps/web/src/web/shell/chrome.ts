@@ -98,7 +98,7 @@ export const shellStyles = {
         transitionDuration: 'slow',
         transitionTimingFunction: 'drawer',
       },
-      '&:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) #toast':
+      '&:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):is([data-keyboard-down] *, :not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus))) #toast':
         { transform: 'translateY(-24px)', transitionDuration: 'fast' },
     },
   }),
@@ -365,6 +365,9 @@ export const shellStyles = {
     // A narrow bar shrinks its items: each one clips inside its own box, never drawing over its neighbour (as "Keeping
     // awake" did over "Update" on a 390 px phone). An item that draws nothing keeps its zero width.
     '& > [data-ui-region] > [data-ui-item]': { overflow: 'hidden' },
+    // An item that folds its own content (the AI accounts' chips into a "+N" chip) gives its room first, so its
+    // neighbours keep theirs; 40 px keep its "+N" whole.
+    '& > [data-ui-region] > [data-ui-item]:has([data-gives-way])': { flexShrink: 1000, minWidth: '40px' },
     // A plugin's status control is a target like the shell's own: 44 px wherever the pointer is a finger.
     touch: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
     // A phone drops whole items instead of cutting words ("Keeping awak"): the plugins' items wrap inside one 44 px line
@@ -378,6 +381,8 @@ export const shellStyles = {
       '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 100%', minWidth: 0 },
       // An item wider than the sheet wraps its own content instead of being cut at the edge (the AI accounts' chips).
       '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, maxWidth: '100%', minHeight: '44px' },
+      // The phone keeps every item as it is, the one that folds its own content included: the sheet wraps instead.
+      '& > [data-ui-region] > [data-ui-item]:has([data-gives-way])': { flexShrink: 0, minWidth: 0 },
     },
   }),
   // The status bar's items popover: a quiet 20 px icon at the bar's end.
@@ -388,6 +393,8 @@ export const shellStyles = {
     width: '20px',
     height: '20px',
     marginLeft: 'auto',
+    // The bar's own control keeps its 20 px: a wide item gives room, never the menu at the bar's end.
+    flex: 'none',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'sm',

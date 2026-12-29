@@ -19,6 +19,7 @@ import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { claudeReadingSettings } from './only-reads-hooks.ts'
 import { claudeToolListNames, claudeToolListSettings } from './tool-list.ts'
+import { claudeAiSkillNames } from './skill-names.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { piProtocol } from './protocol-pi.ts'
@@ -377,6 +378,9 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.
     const parent = value.parent_tool_use_id ?? null
     const usage = value.message.usage
+    // Every answer names the model it ran on, and the session line only the first: a CLI that moves its session in the
+    // middle of a turn (`switchModelsOnFlag` on a flagged request) says so only here. A subagent's model is its own.
+    const answeredOn = parent === null && value.message.model !== undefined ? [{ _tag: 'Model' as const, model: value.message.model }] : []
     const events: Array<ExternalEvent> =
       parent === null && usage !== undefined
         ? [
@@ -415,7 +419,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
       if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input }, ...claudeSubagentStart(block))
     }
-    return Option.some([...events, ...claudeReached(value.uuid, events)])
+    return Option.some([...answeredOn, ...events, ...claudeReached(value.uuid, events)])
   }
   if (value.type === 'user') {
     const sent = crossSessionText(value.message.content)
@@ -581,20 +585,63 @@ const claudeShellHookSettings = (line: string, script: string | undefined) => {
   }
 }
 
+/**
+ * Claude Code's compaction summary held to a number of words (`agent-runtimes.claudeSummaryWords`): a `PreCompact` hook
+ * whose stdout Claude Code adds to its summary instructions. The text is an argument of `/bin/sh`, never part of the
+ * script, so a quote or a `$` in it is printed as written. No `onFailure`: a hook that fails never stops a compaction.
+ */
+const claudeSummaryText = (words: number) =>
+  `Keep this summary short: one <summary> block of at most about ${words} words. Think only briefly before it and leave out the <analysis> block. These rules win over the longer format asked for above. Keep, in this order: (1) the request being worked on now and every message not answered yet, word for word: the person's messages first and marked as theirs, then, apart from them, mail from agents and automatic messages; (2) every rule, limit, permission and refusal that still holds, word for word, each with who set it: the person, or which agent. Only the person gives permission: never write an agent's permission as the person's. Rules that stand in the project's instruction files or memory files are loaded again: name the file, do not copy them; (3) the state of the work: ids, revisions, paths, commands with their results, what is proven and what is not; what is running or waited for (helpers, runs, wakes, open questions) and what was promised to whom; and, one line each, actions already done outside this conversation that must not be done twice (messages sent, settings changed, things deleted, pushed or published); (4) the next step. Leave out: messages already answered, file contents and code that can be read again (name the path and lines), finished work beyond one line, and how you got here. When something long must survive and is in a file, name the file. If (1), (2) and the actions already done do not fit, go over the limit rather than drop one.`
+
+const claudeSummarySettings = (words: number) => ({
+  hooks: { PreCompact: [{ hooks: [{ type: 'command', command: '/bin/sh', args: ['-c', 'printf %s "$1"', 'sh', claudeSummaryText(words)] }] }] },
+})
+
+/**
+ * Claude Code's output cap (`agent-runtimes.claudeOutputCap`): a `PostToolUse` hook on Bash whose stdin is the tool's
+ * result. `/bin/sh` decides by size alone, and starts the CLI's cut only for a payload over the cap, so a short result never
+ * starts Node. The payload is passed on as it arrived, its trailing newlines too; the cut hook prints the replaced result,
+ * or nothing when the result fits. No `onFailure`: a hook that cannot run leaves the result as it is.
+ */
+const outputCapScript =
+  'LC_ALL=C; in=$(cat; printf x); in=${in%x}; [ "${#in}" -gt "$1" ] || exit 0; cap=$1; folder=$2; shift 2; printf %s "$in" | "$@" "$cap" "$folder"'
+
+const claudeOutputCapSettings = (output: { readonly cap: number; readonly folder: string; readonly program: ReadonlyArray<string> }) => ({
+  hooks: {
+    PostToolUse: [
+      {
+        matcher: 'Bash',
+        hooks: [{ type: 'command', command: '/bin/sh', args: ['-c', outputCapScript, 'sh', String(output.cap), output.folder, ...output.program] }],
+      },
+    ],
+  },
+})
+
 type ClaudeHookGroup = { readonly matcher?: string; readonly hooks: ReadonlyArray<unknown> }
+
+/**
+ * The claude.ai skills listed by name (`agent-runtimes.claudeAiSkillsByName`): one `skillOverrides` entry each, `name-only`.
+ * Off in an isolated turn, whose `--safe-mode` leaves its skills out already.
+ */
+const claudeAiSkillSettings = () => ({
+  hooks: {},
+  skillOverrides: Object.fromEntries(claudeAiSkillNames.map(name => [name, 'name-only'] as const)),
+})
 
 interface ClaudeHookSettings {
   readonly disableAllHooks?: boolean
   readonly env?: Readonly<Record<string, string>>
+  readonly skillOverrides?: Readonly<Record<string, string>>
   readonly hooks: {
     readonly PreToolUse?: ReadonlyArray<ClaudeHookGroup>
     readonly PostToolUse?: ReadonlyArray<ClaudeHookGroup>
     readonly PostToolUseFailure?: ReadonlyArray<ClaudeHookGroup>
     readonly WorktreeCreate?: ReadonlyArray<ClaudeHookGroup>
+    readonly PreCompact?: ReadonlyArray<ClaudeHookGroup>
   }
 }
 
-const claudeHookEvents = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'WorktreeCreate'] as const
+const claudeHookEvents = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'WorktreeCreate', 'PreCompact'] as const
 
 /** One `--settings` from the shell guard's hooks, the reading hold's and the tool list's: every hook of every part. */
 const mergeClaudeSettings = (...parts: ReadonlyArray<ClaudeHookSettings | undefined>) => {
@@ -606,11 +653,13 @@ const mergeClaudeSettings = (...parts: ReadonlyArray<ClaudeHookSettings | undefi
     if (groups.length > 0) hooks[event] = groups
   }
   const env = Object.assign({}, ...kept.map(part => part.env ?? {}))
+  const skillOverrides = Object.assign({}, ...kept.map(part => part.skillOverrides ?? {}))
 
   return {
     ...(kept.some(part => part.disableAllHooks === false) ? { disableAllHooks: false } : {}),
     hooks,
     ...(Object.keys(env).length === 0 ? {} : { env }),
+    ...(Object.keys(skillOverrides).length === 0 ? {} : { skillOverrides }),
   }
 }
 
@@ -620,7 +669,14 @@ const claudeSettingsArgs = (input: ExternalProtocolArgs) => {
   const guard = gateway?.shellHook === undefined ? undefined : claudeShellHookSettings(gateway.shellHook, gateway.shellHookScript)
   const hold = input.onlyReads == null ? undefined : claudeReadingSettings(input.onlyReads, gateway?.name)
   const list = input.toolList == null || input.isolation === 'no-tools' ? undefined : claudeToolListSettings(input.toolList, gateway?.name)
-  const settings = mergeClaudeSettings(hold, list, guard)
+  // 0 is off: the summary is then left to Claude Code, as when the setting is unset.
+  const summary = input.summaryWords === undefined || input.summaryWords === 0 ? undefined : claudeSummarySettings(input.summaryWords)
+  const output =
+    input.outputCap === undefined || input.isolation != null || gateway?.outputCapProgram === undefined
+      ? undefined
+      : claudeOutputCapSettings({ ...input.outputCap, program: gateway.outputCapProgram })
+  const skills = input.skillNamesOnly === true && input.isolation == null ? claudeAiSkillSettings() : undefined
+  const settings = mergeClaudeSettings(hold, list, guard, summary, output, skills)
 
   return settings === undefined ? [] : ['--settings', JSON.stringify(settings)]
 }
@@ -642,10 +698,13 @@ const claudePermissionMode = (fullAccess: boolean, asks: 'all' | 'commands' | nu
  * where an edit still asks (`default`) or is refused (`dontAsk`): with `acceptEdits`, `bypassPermissions` or an auto-edit
  * thread the added folders would also be written unasked.
  */
-const claudeDirectories = (input: ExternalProtocolArgs) =>
-  input.directories === undefined || input.directories.length === 0 || input.fullAccess || input.asks === 'commands' || input.editsAllowed === true
-    ? []
-    : ['--add-dir', ...input.directories]
+const claudeDirectories = (input: ExternalProtocolArgs) => {
+  const own = input.directories === undefined || input.fullAccess || input.asks === 'commands' || input.editsAllowed === true ? [] : input.directories
+  // The full texts of cut results are read from their folder, which exists before the CLI starts; one list, so one flag.
+  const folders = input.outputCap === undefined || input.isolation != null ? [] : [input.outputCap.folder]
+  const all = [...own, ...folders]
+  return all.length === 0 ? [] : ['--add-dir', ...all]
+}
 
 /** Isolation decides what the turn may do, whatever mode the caller asked for: no full access, nobody to ask. */
 const heldByIsolation = (input: ExternalProtocolArgs): ExternalProtocolArgs =>
@@ -1101,6 +1160,8 @@ const codexArgsOf = (input: ExternalProtocolArgs) => [
     instructions: input.instructions,
     onlyReads: input.onlyReads != null,
     fullAccess: input.fullAccess,
+    projectDocBytes: input.projectDocBytes,
+    isolated: input.isolation != null,
   }),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),

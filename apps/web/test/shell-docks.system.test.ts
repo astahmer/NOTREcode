@@ -238,7 +238,7 @@ describe('the shell as docklayout areas', () => {
             yield* Effect.promise(() => page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))
             yield* Effect.promise(() => page.fill('#palette-input', 'switch profile'))
             // Profile is the config plugin's Settings section: the palette finds it by its words.
-            yield* wait(page.locator('#palette', { hasText: 'Settings: Profile' }))
+            yield* wait(page.locator(viewport.name === 'desktop' ? '#palette' : '#palette-list', { hasText: 'Settings: Profile' }))
             yield* Effect.promise(() => page.press('#palette-input', 'Enter'))
             yield* wait(page.locator('#profiles [data-profile="tester"]'))
             if (viewport === desktop) {
@@ -282,7 +282,7 @@ describe('the shell as docklayout areas', () => {
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           yield* wait(page.locator('[data-thread-panel]'))
           assert.strictEqual(yield* count(page, '[data-wb-body]:visible'), 1, 'one area, the thread again')
-          // New puts the caret in the message box, and the bar steps aside for the keyboard until it goes.
+          // New puts the caret in the message box; put it down as a tap elsewhere does before opening the menu.
           yield* Effect.promise(async () => {
             await page.waitForFunction(() => document.querySelector('#message-draft')?.contains(document.activeElement) === true)
             await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))

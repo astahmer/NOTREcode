@@ -449,8 +449,10 @@ export const keyboardFlick: Stream.Stream<never> = Stream.callback<never>(() =>
 /**
  * A press on a control in the thread view (the composer's context ring, model chip and ⋯, a timeline row's toggle, a
  * message's link, file or picture, the button beside a panel's one-line field) leaves the caret in its field on a
- * phone, as iOS leaves it: the bottom bar steps aside while the field has it, so a blur on the press would bring the
- * bar back, lift the composer and the timeline, and land the release on whatever moved under the finger.
+ * phone, as iOS leaves it: the bottom bar steps aside for the keyboard while the field has the caret, so a blur on the
+ * press would bring the bar back, lift the composer and the timeline, and land the release on whatever moved under the
+ * finger. The Search screen's results sit above its field in the same way, so a press on one leaves the caret in that
+ * field too.
  */
 export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
   Effect.acquireRelease(
@@ -458,12 +460,12 @@ export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
       const hold = (event: MouseEvent) => {
         const field = document.activeElement
         if (!(event.target instanceof Element) || !(field instanceof HTMLElement) || document.getElementById('phone-nav') === null) return
-        const thread = field.closest('#thread-view')
+        const surface = field.closest('#thread-view, #search-screen')
         // The fields the bar steps aside for (`phone-nav.ts`).
-        if (thread === null || !field.matches('textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])'))
+        if (surface === null || !field.matches('textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])'))
           return
         const control = event.target.closest('button, a, summary')
-        if (control !== null && thread.contains(control)) event.preventDefault()
+        if (control !== null && surface.contains(control)) event.preventDefault()
       }
       document.addEventListener('mousedown', hold, { capture: true })
       return hold

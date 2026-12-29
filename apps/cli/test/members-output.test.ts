@@ -110,7 +110,7 @@ describe('organizations, members and invites draw the screen their exposures dec
         // `--json` keeps the thread the read answered: the render spec never reaches it.
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['invites', 'list', thread, '--json'] })
         assert.isTrue(json.success, json.output)
-        assert.deepStrictEqual(JSON.parse(json.stdout), { thread, invites: [] })
+        assert.deepStrictEqual(JSON.parse(json.stdout), { thread, invites: [], maxUses: 10, ttlSeconds: 86400 })
       }),
     // Three in-process CLI boots on one scratch home, measured at 12 s.
     60_000,

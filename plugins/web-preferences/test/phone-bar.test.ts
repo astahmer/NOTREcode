@@ -20,7 +20,7 @@ describe('web.phoneBar and web.searchOpensIn', () => {
     const schema = Schema.toJsonSchemaDocument(webBuiltin.config).schema as {
       readonly properties: Readonly<Record<string, { readonly default?: unknown }>>
     }
-    assert.strictEqual(schema.properties['searchOpensIn']?.default, 'palette')
+    assert.strictEqual(schema.properties['searchOpensIn']?.default, 'screen')
   })
 
   it('accepts the zen bar and the search screen', () => {

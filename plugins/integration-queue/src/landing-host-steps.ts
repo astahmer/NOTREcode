@@ -11,7 +11,7 @@ import { connectionEnv } from './landing-git-connection.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { tellHostReds } from './landing-host-reds.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
-import { makeLandingLane } from './landing-lane.ts'
+import { type DetachedGates, makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { heldIn, LedgerFormat, LedgerWait, type HostLedger } from './landing-ledger.ts'
 import { OpenLinesRules } from './open-lines.ts'
@@ -230,6 +230,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** This consumer's pid, which the push locks and the consumer lock name. */
   readonly pid: string
   readonly hostname: string
+  /** Run both lanes against the same detached gate service. By default each lander runs its own scripts. */
+  readonly gates?: DetachedGates | undefined
   /** The lanes in plugin storage (R3b-3); absent, the `lane<n>` files are read. */
   readonly board?: Lanes | undefined
   /** The shared queue's leases (S5): a lane pushes only in its batch's turn. None while the queue is this host's own. */
@@ -820,6 +822,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           directory: config.directory,
           ledger,
           pusher,
+          gates: input.gates,
           stack: { candidates, lines: config.limits.stackLines },
           verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main, spare: config.spare.includes(lander) }),
           lane: number,

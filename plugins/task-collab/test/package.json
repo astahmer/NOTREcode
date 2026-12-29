@@ -16,6 +16,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/task-collab": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -54,6 +54,8 @@ const setup = Effect.gen(function* () {
   const release = yield* Deferred.make<void>()
   const session = yield* Ref.make(60)
   const down = yield* Ref.make(false)
+  /** While set, the asks answer with a project whose commits the board has not read yet. */
+  const behind = yield* Ref.make(false)
   const peersPlugin = definePlugin({
     id: 'peers',
     version: '1.0.0',
@@ -92,14 +94,16 @@ const setup = Effect.gen(function* () {
       contribute(peers.asks).impl({
         name: 'asks',
         run: () =>
-          Effect.as(
-            Effect.gen(function* () {
-              yield* Ref.update(askReads, count => count + 1)
-              yield* Queue.offer(askStarts, undefined)
-              yield* Effect.flatten(Ref.get(askGate))
-            }),
-            { rows: [ask('Untouched', 'queued', false), ask('Under way', 'in-progress', false), ask('Undecided', 'in-progress', true)] },
-          ),
+          Effect.gen(function* () {
+            yield* Ref.update(askReads, count => count + 1)
+            yield* Queue.offer(askStarts, undefined)
+            yield* Effect.flatten(Ref.get(askGate))
+
+            return {
+              rows: [ask('Untouched', 'queued', false), ask('Under way', 'in-progress', false), ask('Undecided', 'in-progress', true)],
+              projects: [{ name: 'Shop', commits: (yield* Ref.get(behind)) ? 'behind' : 'current' }],
+            }
+          }),
       }),
     ]),
   })
@@ -108,6 +112,7 @@ const setup = Effect.gen(function* () {
   return {
     session,
     down,
+    behind,
     askReads,
     askGate,
     askStarts,
@@ -203,6 +208,23 @@ describe('catchUp.installation', () => {
       assert.deepStrictEqual(asksOf(older), ['Undecided: waits for the owner’s decision', 'Untouched: nobody started it'])
       assert.deepStrictEqual(older.unknown, [{ source: 'asks', reason: 'workstream.asks.list is still reading: shown as it was 3 min ago' }])
       assert.strictEqual(yield* Ref.get(askReads), 2)
+    }).pipe(Effect.provide(database)),
+  )
+
+  // The asks answer, but a project's commits are still behind after their wait: those stages are not read yet, so the check
+  // says so as unknown and keeps the asks it showed, and nothing is reported as gone.
+  it.effect('an asks read whose project still waits for commits is unknown, and the asks shown before are kept', () =>
+    Effect.gen(function* () {
+      const { behind, check } = yield* setup
+      const first = yield* check().pipe(alice)
+      assert.strictEqual(first.state, 'first')
+      yield* Ref.set(behind, true)
+      const waiting = yield* check().pipe(alice)
+      assert.deepStrictEqual(waiting.unknown, [{ source: 'asks', reason: 'workstream.asks.list did not read the commits of Shop in time' }])
+      assert.deepStrictEqual(waiting.changes, [], 'the asks the board did not read are not reported as gone')
+      yield* Ref.set(behind, false)
+      const back = yield* check().pipe(alice)
+      assert.deepStrictEqual([back.state, back.unknown, back.changes], ['unchanged', [], []])
     }).pipe(Effect.provide(database)),
   )
 

@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import type { ComposerCommand } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
-import { Effect, Record, Schema } from 'effect'
+import { Effect, Queue, Record, Schema, Stream } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -133,12 +133,29 @@ const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Sc
  * Read as the menu mounts, so a new thread whose only entry is a folded control still draws its ⋯. It answers only
  * whether there is one: a panel still being drawn shows no control yet, so entries named from this read (Status, on a
  * phone) would leave the menu under the finger that opens it. Opening reads the entries themselves.
+ *
+ * A new thread is read again as its composer fills: the agent chip is another plugin's and can be drawn after this menu,
+ * which would then stay away on a phone, the one way there to choose the agent.
  */
-const FoldedOnMount = Mount.make('ComposerMoreFolded', { args: { menuId: Schema.String } }, (element: Element, { menuId }) =>
-  Effect.sync(() => {
-    const panel = element.closest<HTMLElement>('[data-thread-panel]') ?? panelOf(menuId)
-    return MoreMessage.Seated({ offers: Object.values(foldedOf(panel)).some(folded => folded !== null && folded !== false) })
-  }),
+const FoldedOnMount = Mount.makeStream('ComposerMoreFolded', { args: { menuId: Schema.String } }, (element: Element, { menuId }) =>
+  Stream.callback<typeof MoreMessage.Type>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const panel = element.closest<HTMLElement>('[data-thread-panel]') ?? panelOf(menuId)
+        const read = () => {
+          const offers = Object.values(foldedOf(panel)).some(folded => folded !== null && folded !== false)
+          Queue.offerUnsafe(queue, MoreMessage.Seated({ offers }))
+          return offers
+        }
+        const observer = new MutationObserver(() => {
+          if (element.closest('[data-thread-empty="true"]') === null || read()) observer.disconnect()
+        })
+        if (!read() && panel !== null) observer.observe(panel, { childList: true, subtree: true, attributeFilter: ['data-agent-default'] })
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
 )
 
 /** The folded usage ⓘ: the same checkbox press the row's toggle took, so the meter line keeps its one state. */

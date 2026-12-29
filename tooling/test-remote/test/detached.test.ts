@@ -12,6 +12,7 @@ import {
   parseReport,
   parseStatus,
   planParts,
+  recordingSwitchRefusal,
   replacedBy,
   senderWordOf,
   slowedByGate,
@@ -33,6 +34,20 @@ const times = ['ms 30000 a.test.ts', 'ms 20000 b.test.ts', 'ms 15000 c.test.ts',
 const done = (file: string, state = 'passed') =>
   `@@notre-file ${JSON.stringify({ file, state, at: 5, ms: 1, passed: state === 'passed' ? 2 : 1, failed: state === 'failed' ? 1 : 0, reds: state === 'failed' ? ['breaks'] : [] })}`
 const report = (host: string, lines: ReadonlyArray<string>) => parseReport(host, lines.join('\n'))
+
+describe('the recording switches a run carries to the worker', () => {
+  it('sends a single value whole: the render baseline switch and the others alike', () => {
+    assert.isUndefined(recordingSwitchRefusal('NOTRECODE_RENDER_BASELINE', '1'))
+    assert.isUndefined(recordingSwitchRefusal('NOTRECODE_RENDER_BASELINE', 'b8b-config-set'))
+    assert.isUndefined(recordingSwitchRefusal('NOTRECODE_SCREENSHOTS', '1'))
+  })
+
+  it('refuses a list of names with the sentence that says what to send, never cuts it', () => {
+    const refused = recordingSwitchRefusal('NOTRECODE_RENDER_BASELINE', 'b8b-config-set,b8b-config-set-string')
+    assert.include(refused ?? '', 'comma-separated list (b8b-config-set,b8b-config-set-string)')
+    assert.include(refused ?? '', 'NOTRECODE_RENDER_BASELINE=1')
+  })
+})
 
 describe('the runs of one owner that wait', () => {
   it('counts a long batch once, however many runs it is, and not the runs about to be replaced', () => {

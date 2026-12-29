@@ -14,7 +14,10 @@ import { Effect } from 'effect'
 import { ContextColumnMessage, ContextColumnNoDeps } from '../src/web/views/context-column-component.ts'
 
 /** The panel's live read of a scope, as a scene feeds it; `asked` counts the answers given in the panel. */
-const boardRead = (thread: string, asked = 0) => Subscription.keyOf('boardRead', [thread, asked])
+const boardRead = (thread: string, asked = 0, status = 'open') => Subscription.keyOf('boardRead', [thread, asked, status, 'all', '', ''])
+
+// The key of the page the panel reads first; only a watch of the page reads it, and this test sends none.
+const firstPageKey = (threadId: string, group = 'open') => JSON.stringify({ threadId, group, direction: 'all' })
 
 /**
  * "New" means unread in the row's own thread (lead, round 9): each thread's Questions card and the Questions panel across
@@ -126,7 +129,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         .resolve(questionsUrl.reading, { ...questionsUrl.defaults })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '', review: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .subscription(boardRead(''), QuestionsMessage.Loaded({ board: boardOf(rows), now: 400 }))
+        .subscription(boardRead(''), QuestionsMessage.Loaded({ key: firstPageKey(''), board: boardOf(rows), drawn: boardOf(rows), now: 400 }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .expectHas(ReadThreadsSeen.make({ threads: ['t-1', 't-2'] }))
         .resolve(
@@ -209,7 +212,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '', review: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board, now }))
+        .subscription(boardRead('t-1', 0, 'answered'), QuestionsMessage.Loaded({ key: firstPageKey('t-1', 'answered'), board, drawn: board, now }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-meta'))

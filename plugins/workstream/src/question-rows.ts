@@ -25,7 +25,7 @@ const isAskState = (state: string): state is AskState => state in askStatus
 
 const statusOf = (state: string): QuestionRow['status'] => (isAskState(state) ? askStatus[state] : 'open')
 
-const closed: ReadonlySet<string> = new Set(['closed', 'declined'])
+const closed: ReadonlySet<string> = new Set(['answered', 'closed', 'declined'])
 
 const workKinds: ReadonlySet<string> = new Set(['change', 'commit', 'revset', 'pr'])
 
@@ -82,8 +82,8 @@ const askRowOf = (row: BoardRow): QuestionRow => {
     answeredAt: null,
     updatedAt: movedAtOf(row),
     expiresAt: null,
-    needsPerson: row.attention !== null,
-    followUp: true,
+    needsPerson: status !== 'answered' && row.attention !== null,
+    followUp: status !== 'answered',
     missingWorkLink: !closed.has(status) && !links.some(link => workKinds.has(link.kind)),
     path: row.path,
     line: row.line,

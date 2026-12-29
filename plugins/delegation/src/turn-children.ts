@@ -4,21 +4,13 @@ import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import type { ToolView } from '@notrecode/runtime-contracts/ui'
 import { Option, Schema } from 'effect'
 import type { SubagentStep, TurnChild } from './contracts.ts'
+import { stepStampOf } from './step-stamp.ts'
 
 /**
  * The external CLI's own subagents in one turn: each call its runtime posted a `Started` for, whatever the tool is called
  * (golden rule 16), paired with its end: an `Ended` when the runtime posts one, else the call's result (or the `task_notification` a background subagent ends with, which the runtime maps to that
  * same call's result). A subagent's own subagents follow it, one level deeper.
  */
-
-/** Every agent step (the loop's and an external runtime's) carries its run and step under this extension kind. */
-const StepStamp = Schema.Struct({
-  runId: Schema.String,
-  step: Schema.Int,
-  /** The model that wrote the step (an external runtime stamps it on every message): what a subagent naming none runs on. */
-  model: Schema.optionalKey(Schema.Struct({ model: Schema.String, provider: Schema.String })),
-})
-const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
 const AgentInput = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
@@ -136,11 +128,6 @@ const transcriptSteps = 40
  */
 const backgroundCeilingMs = 4 * 60 * 60 * 1000
 
-const stampOf = (message: Message) => {
-  for (const part of message.parts) if (part._tag === 'Extension' && part.kind === 'agent.step') return decodeStamp(part.data)
-  return Option.none()
-}
-
 /** The answer's whole text, as the CLI reported it; null when it reported none. */
 const answerText = (output: Schema.Json): string | null => {
   const decoded = decodeOutput(output)
@@ -251,7 +238,7 @@ export const cliTurnChildren = (input: {
   }
   const resumes: Array<{ readonly callId: string; readonly to: string }> = []
   for (const message of input.messages) {
-    const stamp = stampOf(message)
+    const stamp = stepStampOf(message)
     if (Option.isNone(stamp)) continue
     const own = stamp.value.runId === input.runId
     for (const part of message.parts) {

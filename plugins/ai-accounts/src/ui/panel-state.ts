@@ -1,10 +1,8 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
-import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
 import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
-import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -13,19 +11,7 @@ import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Match, Option, Schema, Stream } from 'effect'
-import {
-  AccountCards,
-  AccountKind,
-  accountsAdopt,
-  accountsDisable,
-  accountsEnable,
-  accountsList,
-  accountsQuota,
-  accountsRemove,
-  accountsStatus,
-  AccountView,
-  ModelUse,
-} from '../contracts.ts'
+import { AccountCards, AccountKind, accountsAdopt, accountsDisable, accountsEnable, accountsList, AccountView, ModelUse } from '../contracts.ts'
 import {
   SavedResetCard,
   AutomaticResets,
@@ -46,6 +32,7 @@ import {
   ProviderModels,
   RecoveryEntry,
 } from '../panel-contracts.ts'
+import { AccountActions } from './account-actions.ts'
 import { accountWatch } from './account-changes.ts'
 import { AccountRule, RuleWords } from './rule-words.ts'
 
@@ -380,7 +367,7 @@ export class ResetCommand extends Command.Service<ResetCommand>()('ai-accounts-p
     Effect.gen(function* () {
       const client = yield* KernelClient
       const read = (account: string) =>
-        client.invokeById('codex-resets.available', { account }, { readOnly: true }).pipe(
+        client.invokeById('codexResets.available', { account }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ResetAnswer)),
           Effect.orElseSucceed(() => null),
         )
@@ -390,10 +377,10 @@ export class ResetCommand extends Command.Service<ResetCommand>()('ai-accounts-p
           const { account, identity, credit, action, minutes } = args
           let result = ''
           if (action === 'enable' || action === 'disable') {
-            const ok = yield* client.invokeById('codex-resets.automatic', { account, identity, enabled: action === 'enable', minutes })
+            const ok = yield* client.invokeById('codexResets.automatic', { account, identity, enabled: action === 'enable', minutes })
             if (ok !== true) result = 'Could not change the setting. Check saved resets again.'
           } else if (action !== 'read') {
-            const answer = yield* client.invokeById('codex-resets.saved', { account, identity, credit, action })
+            const answer = yield* client.invokeById('codexResets.saved', { account, identity, credit, action })
             if (typeof answer === 'string' && action === 'use') result = answer
           }
           const card = yield* read(account)
@@ -576,8 +563,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
               write.enabled ? 'Turned on: routing and the model picker offer it.' : 'Turned off: routing and the model picker skip it.',
             )
           },
-          Rename: write =>
-            Effect.as(client.invoke(accountsUpdate, { account: write.account, displayName: write.displayName }), `Renamed to ${write.displayName}.`),
+          Rename: write => AccountActions.rename(client, { account: write.account, displayName: write.displayName }),
           Maximum: write =>
             Effect.as(
               client.invoke(accountsUpdate, {
@@ -611,15 +597,8 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
           Cards: write => Effect.as(client.invoke(accountsUpdate, { account: write.account, cards: write.cards }), ''),
           Move: write => Effect.as(client.invoke(accountsMove, { account: write.account, direction: write.direction }), ''),
           Place: write => Effect.as(client.invoke(accountsMove, { account: write.account, before: write.before }), ''),
-          Check: write => {
-            return Effect.gen(function* () {
-              yield* client.invoke(accountsStatus, { account: write.account })
-              yield* client.invoke(accountsQuota, { account: write.account })
-
-              // The answer is the status itself (and its `Checked …` time), not a line above the panel.
-              return ''
-            })
-          },
+          // The answer is the status itself (and its `Checked …` time), not a line above the panel.
+          Check: write => Effect.as(AccountActions.check(client, write.account), ''),
           LiftHold: write => Effect.as(client.invoke(accountsClearRefusal, { account: write.account }), 'Hold lifted: routing may try this account again.'),
           Adopt: write => {
             return client.invoke(accountsAdopt, { kinds: [write.kind] }).pipe(
@@ -653,26 +632,14 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
       const dialogs = yield* PageDialog
 
       return ({ account, name }: { readonly account: string; readonly name: string }) =>
-        askPerson<PanelMessage | 'yes'>(dialogs, {
-          plugin: 'ai-accounts',
-          title: `Remove ${name}?`,
-          body: 'The route leaves the model picker. Credentials stay on disk.',
-          confirmLabel: 'Remove profile',
-          tone: 'danger',
-          yes: 'yes',
-          no: PanelMessage.Changed({ notice: '' }),
-          busy: message => PanelMessage.Failed({ message }),
-        }).pipe(
-          Effect.flatMap(answer =>
-            answer === 'yes'
-              ? client.invoke(accountsRemove, { account, confirm: true }).pipe(
-                  Effect.as(`${name} removed.`),
-                  Effect.tap(toast),
-                  Effect.map(notice => PanelMessage.Changed({ notice })),
-                  Effect.catch(failed),
-                )
-              : Effect.succeed(answer),
-          ),
+        AccountActions.remove({ client, dialogs, account, name }).pipe(
+          Effect.map(answer => {
+            if (answer._tag === 'Removed') return PanelMessage.Changed({ notice: answer.notice })
+            if (answer._tag === 'Kept') return PanelMessage.Changed({ notice: '' })
+
+            return PanelMessage.Failed({ message: answer.message })
+          }),
+          Effect.catch(failed),
         )
     }),
   )
@@ -684,8 +651,9 @@ export class CopyProfile extends Command.Service<CopyProfile>()('accounts-panel/
 }) {
   static readonly layer = this.toLayer(({ text, notice }) =>
     Effect.gen(function* () {
-      if (!(yield* copyText(text))) return PanelMessage.Failed({ message: 'Could not copy. Allow clipboard access and try again.' })
-      yield* toast(notice)
+      if (!(yield* AccountActions.copy({ text, notice }))) {
+        return PanelMessage.Failed({ message: 'Could not copy. Allow clipboard access and try again.' })
+      }
 
       return PanelMessage.ProfileCopied({ notice })
     }),

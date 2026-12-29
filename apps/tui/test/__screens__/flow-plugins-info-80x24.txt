@@ -5,10 +5,10 @@
 │ │                                                                          │ │
 │ │ enabled · builtin · 1.0.0                                                │ │
 │ │ source: builtin                                                          │ │
-│ │ serves: 3 operations (health.report, health.list, health.dismiss)        │ │
+│ │ serves: 7 operations (health.report, health.list, health.dismiss,        │ │
+│ │ health.startThread, health.threads, …)                                   │ │
 │ │ config: the defaults                                                     │ │
 │ │ settings: installation inherits                                          │ │
-│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

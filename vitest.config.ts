@@ -72,6 +72,9 @@ process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
 // Workers and every program a test starts inherit it: the machine's own password managers and tailnet are out of reach.
 process.env['PATH'] = NoVaults.pathFor(process.env)
 
+/** What the projects that start real processes add: one V8 compile cache for every Node child (`tooling/vitest/compile-cache.ts`). */
+const processSetup = { setupFiles: [...shared.setupFiles, './tooling/vitest/compile-cache.ts'] }
+
 const redFirst = RedFirst.named(process.env['LAND_RED_FIRST'])
 
 /**
@@ -176,10 +179,11 @@ export default defineConfig({
         test: {
           ...shared,
           ...workers,
+          ...processSetup,
           name: 'system',
           hookTimeout: processHookTimeout,
           // The served web proofs share one `notre` bundle per run (`apps/web/test/served-app.ts`): this gives it a home.
-          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
+          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts', './tooling/vitest/compile-cache-global.ts'],
           include: [
             ...system,
             'packages/*/test/**/*.system.test.ts',
@@ -207,9 +211,10 @@ export default defineConfig({
         test: {
           ...shared,
           ...workers,
+          ...processSetup,
           name: 'quarantine',
           hookTimeout: processHookTimeout,
-          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
+          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts', './tooling/vitest/compile-cache-global.ts'],
           include: [...quarantinedFiles],
         },
       },

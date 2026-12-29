@@ -43,14 +43,14 @@ Off by default: nothing runs until you set a machine up.
    checks every request claiming to be that machine against that key. To pin a new key under a name the window already
    has, remove the old pin first (`notre approved-command remove --machine box --yes` tells the window to forget it, and
    the window's own mode is `approve-command forget-machine box`).
-5. **Ask**: an agent calls `approved-command.restart` (machine, service, reason) when its task needs the restart; the
+5. **Ask**: an agent calls `approvedCommand.restart` (machine, service, reason) when its task needs the restart; the
    command is `notre approved-command restart --machine box --service nginx.service --reason "the deploy"`. You touch
    the fingerprint sensor, the command runs once, and the answer says what it printed and what it exited with.
 
 `notre approved-command status` says which of those parts is still missing, and the one step that fixes it. It connects
 to nothing unless you pass `--check`.
 
-A phone may list a waiting request and refuse it (`approved-command.pending`, `approved-command.refuse`). Nothing can
+A phone may list a waiting request and refuse it (`approvedCommand.pending`, `approvedCommand.refuse`). Nothing can
 approve but a fingerprint on the Mac.
 
 ## What it answers
@@ -75,9 +75,13 @@ and itself, and takes `/usr/local/libexec` away when the installer made it and i
 install, counts a dangling link at any target as present, and a second run says there is nothing to remove.
 
 `notre approved-command remove --everything --yes` also takes the window, its key and this plugin's folder off the Mac,
-and forgets every machine. When the window program is missing but its known files (`key.blob`, `machines.json`, `lock`)
-are still there, it removes those files and the folder if it is empty. When something could not be removed, the answer
-says `removed: false` with the path. Neither script touches `sudo`, PAM, passwords, groups or any other file. The
+and forgets every machine. The key belongs to your home, so another installation on the same Mac sees it too: only the
+installation that made it removes it, and any other one names that installation and changes nothing. `prepare` records
+which one that is, in the file `installation` beside the key.
+
+When the window program is missing but its known files (`key.blob`, `machines.json`, `lock`) are still there, it removes
+those files and the folder if it is empty. When something could not be removed, the answer says `removed: false` with
+the path. Neither script touches `sudo`, PAM, passwords, groups or any other file. The
 installer refuses before writing when `/usr/local/libexec`, `/etc/systemd/system`, `/etc` or a parent is a link, not
 owned by root, or writable by group or others, and names the folder to change.
 

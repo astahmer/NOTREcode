@@ -63,6 +63,23 @@ export const PullRequestCheck = Schema.Struct({
 })
 export type PullRequestCheck = typeof PullRequestCheck.Type
 
+/** How a pull request joins its base: a merge commit, one squashed commit, or its commits replayed on top. */
+export const PullRequestMergeMethod = Schema.Literals(['merge', 'squash', 'rebase'])
+export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type
+
+/**
+ * Whether an open pull request can be merged now, as the forge says it. `checking`: the forge is still working it out, so
+ * reading again soon answers; `unknown`: it did not say, and only trying tells.
+ */
+export const PullRequestMerge = Schema.Struct({
+  state: Schema.Literals(['ready', 'blocked', 'checking', 'unknown']),
+  /** What is in the way and what clears it, when the state is `blocked`. */
+  reason: Schema.NullOr(Schema.String),
+  /** The methods the repository allows, the one to offer first at the head. */
+  methods: Schema.Array(PullRequestMergeMethod),
+})
+export type PullRequestMerge = typeof PullRequestMerge.Type
+
 /** One match from a multi-repository search. */
 export const PullRequestSearchHit = Schema.Struct({
   number: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -111,7 +128,7 @@ export const vcsPullRequestGet = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'One pull request of a repository in full: its row as `vcs.pullRequest.overview` reports it, its description, up to 100 changed files with added and deleted lines when the forge reports them (null for GitLab), and every check with its state, start and completion times and link. `filesCapped` says more files exist past the 100 listed. Read-only.',
+    'One pull request of a repository in full: its row as `vcs.pullRequest.overview` reports it, its description, up to 100 changed files with added and deleted lines when the forge reports them (null when it does not), every check (GitLab: every pipeline job) with its state, start and completion times and link, and, while it is open, whether it can be merged now, what is in the way and the methods the repository allows. `filesCapped` says more files exist past the 100 listed. Read-only.',
   input: Schema.Struct({
     root: AbsolutePath,
     number: Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'The pull request number (GitHub) or merge request iid (GitLab).' }),
@@ -122,7 +139,65 @@ export const vcsPullRequestGet = defineOperation({
     files: Schema.Array(PullRequestFile).check(Schema.isMaxLength(100)),
     filesCapped: Schema.Boolean,
     checks: Schema.Array(PullRequestCheck),
+    /** Null once the pull request is merged or closed. */
+    merge: Schema.NullOr(PullRequestMerge),
   }),
+  error: PullRequestRefused,
+})
+
+/**
+ * Merging is a person's decision (`personOnly`): an agent reads the state above and asks. `headCommit` is what the person
+ * looked at, so a push that lands between the look and the press is refused by the forge instead of merged unseen.
+ */
+export const vcsPullRequestMerge = defineOperation({
+  id: 'vcs.pullRequest.merge',
+  kind: 'mutation',
+  personOnly: 'press Merge on the pull request’s page',
+  exposure: ['admin'],
+  description:
+    'Merges one open pull request (GitHub) or merge request (GitLab) into its base branch with the configured token, by the given method. Runs only when the user asked, and only a person may call it. Requires `confirm: true`. The forge keeps its own rules: missing reviews, required checks and conflicts are refused with their reason. Never deletes the branch, never bypasses a rule, and changes nothing in the local repository (`notre vcs fetch` brings the merge).',
+  input: Schema.Struct({
+    root: AbsolutePath,
+    number: Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'The pull request number (GitHub) or merge request iid (GitLab).' }),
+    method: PullRequestMergeMethod.annotate({
+      description:
+        '`merge` keeps every commit under a merge commit, `squash` makes one commit, `rebase` replays the commits on the base (GitHub only: a GitLab project sets this itself).',
+    }),
+    headCommit: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+      description: 'The head commit that was looked at: a pull request that moved since is refused. Omitted merges whatever the branch holds now.',
+    }),
+    confirm: Schema.Literal(true).annotate({
+      description: 'Must be true: a merge changes the base branch for everyone and cannot be undone from here.',
+    }),
+  }),
+  output: Schema.Struct({
+    number: Schema.Int,
+    /** The commit the merge made on the base branch; null when the forge did not name one. */
+    mergeCommit: Schema.NullOr(Schema.String),
+  }),
+  error: PullRequestRefused,
+})
+
+/** The picture formats a description may show: what every browser draws, and nothing that can hold a script (no SVG). */
+export const PullRequestImageType = Schema.Literals(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+/**
+ * One picture a description names. The page cannot ask for it itself (its policy loads pictures from this server alone),
+ * and a private repository's picture needs the forge token, which never leaves the server.
+ */
+export const vcsPullRequestImage = defineOperation({
+  id: 'vcs.pullRequest.image',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'One picture a pull request description shows, as base64: a file attached on the forge or kept in the same repository. GitHub addresses are read without the token first, and a file of the same repository through the API when that fails; GitLab ones through its API. PNG, JPEG, GIF and WebP up to 10 MB; an address on any other host is refused. Read-only.',
+  input: Schema.Struct({
+    root: AbsolutePath,
+    url: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(2048)).annotate({
+      description: 'The address as the description writes it: absolute, or `/uploads/…` for a file attached on GitLab.',
+    }),
+  }),
+  output: Schema.Struct({ mediaType: PullRequestImageType, base64: Schema.String }),
   error: PullRequestRefused,
 })
 
@@ -185,4 +260,11 @@ export const vcsLastFetch = defineOperation({
   error: PullRequestRefused,
 })
 
-export const repositoryPullRequestOperations = [vcsPullRequestOverview, vcsPullRequestGet, vcsPullRequestSearch, vcsLastFetch] as const
+export const repositoryPullRequestOperations = [
+  vcsPullRequestOverview,
+  vcsPullRequestGet,
+  vcsPullRequestMerge,
+  vcsPullRequestImage,
+  vcsPullRequestSearch,
+  vcsLastFetch,
+] as const

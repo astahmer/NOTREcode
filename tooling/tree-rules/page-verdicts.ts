@@ -4,7 +4,7 @@ import { glyphs, maskNames, masksFile } from './rules/glyphs.ts'
 import { drawnBy, notices, textOnly } from './rules/notices.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { pagePolls, plainTimers } from './rules/page-polls.ts'
-import { hoverRules, paneBaseline, paneRecipes } from './rules/styles.ts'
+import { hoverRules, pageWideHasRules, paneBaseline, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
 import type { TreeReading } from './tree.ts'
 import { type Finding, lineVerdict, type TreeVerdict } from './verdict.ts'
@@ -57,6 +57,12 @@ const branchPlaces = new Map(
     'plugins/threads/src/portable.ts': 1,
     // The icon names `git` and `branch` a NOTREui card may write.
     'plugins/notreui/src/ui/components/content-rich.ts': 2,
+    // The Start thread button names the pull request's branch in its tip.
+    'plugins/pr-cockpit/src/ui/pull-request-detail/pull-request-detail-view.ts': 1,
+    // The timeline's branch events: force push, base ref change, head ref deleted or restored.
+    'plugins/pr-cockpit/src/ui/pull-request-review/timeline-view.ts': 1,
+    // The Linked pull requests empty state names the thread's branch.
+    'plugins/pr-cockpit/src/ui/thread-pull-requests/thread-pull-requests-view.ts': 1,
   }),
 )
 
@@ -203,6 +209,11 @@ export const pageVerdicts: ReadonlyArray<TreeVerdict> = [
     hoverRules,
     'every scanned recipe keeps its hover rules to a pointer that hovers',
     "write it as `_hover`, or under `hoverable: { '&:hover …': … }` for a pseudo-element or a :not(:hover)",
+  ),
+  lineVerdict(
+    pageWideHasRules,
+    'no style rule restyles the whole page for each node put in it',
+    'write an attribute on the ancestor and key on that, or name the ancestor in front: `[data-row]:has(…) &`',
   ),
   verdict(pagePolls.id, 'a page in a hidden tab reads nothing on a timer', pollFindings),
   verdict(paneRecipes.id, 'the ported pane recipes hold at their measured debt', paneFindings),

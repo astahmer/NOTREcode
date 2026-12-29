@@ -657,6 +657,15 @@ describe('shell actions: one list for the palette and WebMCP', () => {
   })
 
   it('every shell action is a palette row, or says why the palette leaves it out', () => {
+    // One declared walkthrough, so the palette's walkthrough action has a row to list here.
+    const removeWalkthrough = registry.registerWalkthrough({
+      _tag: 'Walkthrough',
+      plugin: 'test',
+      id: 'test.board',
+      title: 'Show me around the board',
+      panel: 'test.board',
+      steps: [{ target: '#one', title: 'One', text: 'One sentence.' }],
+    })
     const listed = new Set([
       ...['', 'theme', 'profile', 'tab', 'attach'].flatMap(query =>
         shellActions.filter(action => action.palette({ ...everything, query }).length > 0).map(action => action.name),
@@ -668,12 +677,17 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       ...shellActions.filter(action => action.palette({ ...everything, replaying: true, query: 'replay' }).length > 0).map(action => action.name),
     ])
     const names = shellActions.map(action => action.name)
-    assert.deepStrictEqual(new Set(names).size, names.length, 'names are unique')
-    for (const action of shellActions)
-      assert.isTrue(
-        listed.has(action.name) !== (action.paletteless !== undefined),
-        `${action.name}: list it in the palette or say why not in its \`paletteless\``,
-      )
+    try {
+      assert.deepStrictEqual(new Set(names).size, names.length, 'names are unique')
+      for (const action of shellActions)
+        assert.isTrue(
+          listed.has(action.name) !== (action.paletteless !== undefined),
+          `${action.name}: list it in the palette or say why not in its \`paletteless\``,
+        )
+      assert.isTrue(listed.has('walkthrough.start'), 'a declared walkthrough is a palette row')
+    } finally {
+      removeWalkthrough()
+    }
   })
 
   it('offers local actions but keeps approvals and downstream writes in the human UI', () => {

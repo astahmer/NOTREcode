@@ -154,6 +154,7 @@ const posting = ({ id, draft, board }: On): ReadonlyArray<Call> => [
   ['drafts.create', { thread: id, title: 'Draft' }],
   ['drafts.append', { draftId: draft, text: 'words' }],
   ['notreui.state.put', { threadId: id, cardKey: 'id:one', expectedRevision: 0 }],
+  ['sharedPanels.set', { thread: id, kind: 'page', id: 'none', changes: [{ key: 'one', value: true }], write: { client: 'phone', count: 1 } }],
   ['threads.side.promote', { thread: id, messageIds: ['none'] }],
 ]
 const reading = ({ id, board }: On): ReadonlyArray<Call> => [
@@ -186,6 +187,7 @@ const withWork = {
     'references',
     'side-chat',
     'notreui',
+    'shared-panels',
     'code-viewer',
     'thread-notify',
   ],

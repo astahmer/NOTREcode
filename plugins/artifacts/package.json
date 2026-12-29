@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./download": "./src/download.ts",
     "./http-mount": "./src/http-mount.ts",
     "./image": "./src/image.ts",
     "./image-size": "./src/image-size.ts",
@@ -40,6 +41,7 @@
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/web-tools": "workspace:*",
     "effect": "catalog:",
+    "parse5": "catalog:",
     "sharp": "0.35.6"
   },
   "devDependencies": {
@@ -48,6 +50,7 @@
   "notrecode": {
     "id": "artifacts",
     "extends": [
+      "./download",
       "./image-size",
       "./sniff"
     ],

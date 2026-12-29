@@ -103,13 +103,27 @@ const overflow = (page: Page, selector: string) =>
     }, selector),
   )
 
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
+// Small controls extend their hit area with ::after. Check where a tap lands across both axes.
 const seeTouchTarget = (page: Page, selector: string) =>
   Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
+    const misses = yield* Effect.promise(() =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate(control => {
+          control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+          const box = control.getBoundingClientRect()
+          const x = box.left + box.width / 2
+          const y = box.top + box.height / 2
+          return [
+            [x - 21.5, y],
+            [x + 21.5, y],
+            [x, y - 21.5],
+            [x, y + 21.5],
+          ].filter(([left, top]) => !control.contains(document.elementFromPoint(left ?? x, top ?? y)))
+        }),
+    )
+    assert.deepStrictEqual(misses, [], `${selector} keeps a 44 px target on a phone`)
   })
 
 describe('the Workspaces landing board on the real app', () => {

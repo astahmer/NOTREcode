@@ -57,7 +57,8 @@ describe('the phone gestures', () => {
             await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
 
-          // The bottom bar steps aside while the field has the caret: a tap on a link must not bring it back before the lift.
+          // The bottom bar steps aside while the field has the caret and the keyboard is up: a tap on a link must not bring
+          // it back before the lift. The keyboard is the page shrinking, as Android serves it.
           yield* Effect.promise(async () => {
             await page.evaluate(href => {
               const pressed = (event: MouseEvent) => {
@@ -69,9 +70,12 @@ describe('the phone gestures', () => {
               document.addEventListener('click', pressed, { capture: true })
             }, notes)
             await page.locator('#message-draft').tap()
+            await page.setViewportSize({ width: phone.width, height: phone.height - 300 })
             await page.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 })
             await page.locator(`#messages a[href="${notes}"]`).tap()
             await page.locator('body[data-link-pressed]').waitFor({ state: 'attached', timeout: 5_000 })
+            await page.setViewportSize({ width: phone.width, height: phone.height })
+            await page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 5_000 })
           })
 
           // A flick down the conversation while typing puts the keyboard away; a slow drag only scrolls.

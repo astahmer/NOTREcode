@@ -88,6 +88,17 @@ const asked = (over: Partial<RunAskedEvent> = {}): RunAskedEvent => ({
 })
 
 describe('the page’s toast', () => {
+  it('rises into the top layer above a sheet or a phone popover, not a tooltip or the toast itself', () => {
+    const docWith = (selectors: ReadonlyArray<string>) => ({
+      querySelector: (selector: string) => (selectors.includes(selector) ? document.createElement('div') : null),
+    })
+    assert.isFalse(ShellToast.aboveSheet(docWith([])))
+    assert.isTrue(ShellToast.aboveSheet(docWith(['[data-part="context-sheet-layer"][popover]'])))
+    assert.isFalse(ShellToast.aboveSheet(docWith([':root[data-phone-nav]'])))
+    assert.isTrue(ShellToast.aboveSheet(docWith([':root[data-phone-nav]', ':popover-open:not([role="tooltip"]):not(#toast)'])))
+    assert.isFalse(ShellToast.aboveSheet(docWith([':popover-open:not([role="tooltip"]):not(#toast)'])))
+  })
+
   it.effect('is what anything raises, with the action it declared when it declares one, and its own time', () =>
     Effect.gen(function* () {
       const page = yield* harness

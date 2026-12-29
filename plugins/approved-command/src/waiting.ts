@@ -3,7 +3,7 @@ import { Deferred, Effect, Ref } from 'effect'
 
 /**
  * The requests waiting for a fingerprint right now, in this plugin's generation: one per machine at most, listed by
- * `approved-command.pending` and answerable from any device through `approved-command.refuse`. A request lives only
+ * `approvedCommand.pending` and answerable from any device through `approvedCommand.refuse`. A request lives only
  * while its exchange runs, so nothing waits after a restart.
  */
 

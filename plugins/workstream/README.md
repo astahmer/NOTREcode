@@ -105,6 +105,8 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.asks.built`   | mutation     | the agent's word that an ask's work is finished and waits to land: `Built`, never counted as landed                                                                                        |
 | `workstream.asks.merge`   | mutation     | writes `dupe:` and moves evidence onto the canonical ask                                                                                                                                   |
 | `workstream.asks.subject` | mutation     | says what a vague ask is about, shown after the person's words and apart from them; only that mark changes, an empty one clears                                                            |
+| `workstream.rows`         | query        | the joined list: work files, asks and every other plugin's work, each with its state, its source's own word, who has it and what it waits on the person for; `source` reads one alone      |
+| `workstream.sources`      | query        | the plugins that add rows to the joined list, each with the operation that says its rows changed                                                                                           |
 | `workstream.backends`     | query        | the tracker backends plugins registered, and the work nodes a sync projects onto them                                                                                                      |
 | `workstream.sync`         | mutation     | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                                                                                            |
 
@@ -138,6 +140,35 @@ while the landing queue holds a line, however many threads are built); the panel
 5. **The thread's card acts, no strip over the composer.** It is pinned first when an ask needs the person and carries
    their Close and Decline; a row opens the panel.
 
+### Work of other plugins in the same list
+
+A plugin adds its work to the list with `WorkSources.defineWorkSource` (`@notrecode/workstream/sources`) in its own setup: it says how to
+read its rows and which operation reports a change. Workstreams imports no such plugin and stores none of their rows; each
+keeps its own data, panel and actions. The backlog adds its items, shared tasks add a line under the item they were made from.
+
+1. **Off is gone.** A plugin switched off takes its rows with it. With no other source the list reads by stage, as before.
+2. **By state, then newest first**: Active, Review, To do, Done, Dropped. Each row keeps its source's own word (Doing, Built,
+   Queued). Done and Dropped wait folded behind their counts. In To do the rows of one plan keep the order of its file.
+3. **One slow or failed source never holds the others back.** Each is read on its own; a line under the filters names the one
+   that is late or failed, keeps its last rows with their age, and offers Try again.
+4. **Permissions are the source's.** A read runs as the caller through the plugin's own operation, so what that hides from a
+   member stays hidden here.
+5. **A press opens the row where it lives**: a work file's item or an ask in the sheet, a backlog item on the Board. No row
+   shows an id; the `…` menu copies it and the filter finds it.
+6. **A drag orders what waits.** A queued row moves among the rows of its own plan, a backlog item among those of its column:
+   the source names the operation that does it (`reorder`) and gives each such row its `place`. Other rows have no grip.
+7. Rows that name no project are left out while a project or a thread is chosen, and a line says how many.
+
+The Board and Changelog views show work files and asks alone.
+
+The board reads work files on every call. When a repository changes, the server returns the last known stages
+and marks the project and its source `behind` while jj reads new commits. The panel asks again for the updated stages.
+
+On the board and asks list, `waitMs` sets one wait for all projects, from 0 to 30000 milliseconds. The server defaults
+to 0. A standalone command defaults to 30000 because its process exits after the answer. With no cached commits the
+board gives jj at least a second to respond. If time runs out, a project with no commits to show returns just its
+work files and reports `unread`. On `workstream.rows`, `waitMs` is the separate timeout for each source.
+
 Opened from the rail or the palette the panel shows the whole project; only a thread's Work card opens it on that thread
 (`narrowedBy` in its panel declaration). The thread filter keeps the rows linked to the thread and those of the plans and
 workstreams it is linked to, the same rows its card lists. A project is called by its repository (`NOTREcode`, with
@@ -159,6 +190,11 @@ box; nothing runs before a person sends it. **Link a thread…** picks an existi
 sheet names only threads the reader may open, and the **Share this thread…** icon beside the × (for who may share it)
 opens the thread's own Share sheet.
 **Unlink** leaves Undo in the row. With members, participants, presence or runs off, that part of the row is missing.
+
+Another plugin adds rows and buttons to that sheet with a slot item in `workstream.item` (`id`, `project`, `kind`),
+drawn under the threads. It names the operations it needs in `requires`, so with its plugin off nothing of it is drawn;
+one that has nothing to say for an item draws a `hidden` root and leaves no line. It may open a panel or run a command.
+Workstreams knows none of these plugins.
 
 ## History and restore
 

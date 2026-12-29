@@ -40,7 +40,7 @@ type Why = Readonly<Record<string, ReadonlyArray<string>>>
  * every test that starts a kernel imports every built-in plugin. `spells` is not one either: short texts (`'): the '`)
  * are everywhere, so a file with nothing else is only counted.
  */
-const links = ['joins', 'changed', 'traced', 'probed', 'table-reader', 'marks', 'folder-loader', 'web-build', 'unrecorded']
+export const links = ['joins', 'changed', 'traced', 'probed', 'table-reader', 'marks', 'folder-loader', 'web-build', 'unrecorded']
 
 /** The strongest stated link of a test file to the change, as the selector words it. */
 const linkOf = (input: { readonly file: string; readonly why: Why }) => {

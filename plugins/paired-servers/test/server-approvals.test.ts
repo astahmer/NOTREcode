@@ -72,6 +72,15 @@ describe('an approval that waits on a paired server', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('is rejected from here by the person themselves', () =>
+    Effect.gen(function* () {
+      const { a, there, runId } = yield* paired
+      const answered = yield* a.invoke(runsReject, { runId }).pipe(withInvocation(owner))
+      assert.deepStrictEqual([answered.recorded, answered.decision?.kind, answered.decision?.by], [true, 'reject', 'owner'])
+      assert.strictEqual((yield* there).state, 'failed')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('stays open for an agent, for a call in the person’s name and for a guest', () =>
     Effect.gen(function* () {
       const { a, there, runId } = yield* paired

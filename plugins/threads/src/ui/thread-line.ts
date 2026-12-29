@@ -13,7 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { lineViews } from './line-views.ts'
+import { lineCards, lineViews } from './line-views.ts'
 
 /**
  * What the bands above the composer say while they are folded, in one line at the end of the messages (owner 2026-12-22,
@@ -65,11 +65,20 @@ const Asked = Schema.Tuple([Schema.String, Schema.String, Schema.Number])
 type Asked = typeof Asked.Type
 
 const ThreadLineModel = Schema.Struct({
+  /** What the bands said, and the thread they said it for: a thread left draws its own kept answer, never these. */
   views: Schema.Array(ThreadBandView),
-  /** The read in flight. It runs to its end whatever changes meanwhile; then one more reads those changes. */
+  viewsOf: Schema.String,
+  /** What the context cards that need the person said, and the thread: read apart from the bands, so neither waits for the other. */
+  cards: Schema.Array(ThreadBandView),
+  cardsOf: Schema.String,
+  /** The bands' read in flight. It runs to its end whatever changes meanwhile; then one more reads those changes. */
   reading: Schema.NullOr(Asked),
-  /** Reads asked by a watch or by the clock, beside the version's own. */
+  /** The cards' read in flight, under the same rule. */
+  cardsReading: Schema.NullOr(Asked),
+  /** Reads of the bands asked by a watch or by the clock, beside the version's own. */
   round: Schema.Number,
+  /** Reads of the cards asked by the clock or a turn's end; a band's change does not read the cards again. */
+  cardsRound: Schema.Number,
   /** A question is docked on this tab's message box. */
   docked: Schema.Boolean,
 })
@@ -81,7 +90,15 @@ export const ThreadLineMessage = UiSchema.TaggedEnum({
   Ended: { threadId: Schema.String },
   /** The page's last answer changed, or an answer just pressed is drawn over it. */
   Drawn: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
+  /** The cards: the same three, for the cards part of the read. */
+  CardsBegan: { asked: Asked },
+  CardsRead: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
+  CardsEnded: { threadId: Schema.String },
+  CardsDrawn: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
+  /** The clock or a turn's end: the bands and the cards are read again. */
   Refresh: {},
+  /** A band's watch reported a change: the bands are read again, the cards keep their own clock. */
+  BandsChanged: {},
   Docked: { docked: Schema.Boolean },
   Pressed: {},
   Left: {},
@@ -163,18 +180,26 @@ const styles = {
     '&[data-state="needs"]': { borderRadius: 'px', backgroundColor: 'warning', transform: 'rotate(45deg)' },
   }),
   more: css.class({ flex: 'none', color: 'fg-subtle' }),
-  // One line high, filled from its end: a count with no room wraps under it, out of sight. The queue comes first in the
-  // DOM, so the goal is the first to go and the queue stays (RM-3).
+  // Only the last count (the queue when present) sets the width the facts must leave free.
   counts: css.class({
     display: 'flex',
     flexDirection: 'row-reverse',
-    flexWrap: 'wrap',
-    flex: '1 1 0',
-    minWidth: '5rem',
+    flex: '1 0 auto',
     height: '20px',
     color: 'fg',
     overflow: 'hidden',
     fontVariantNumeric: 'tabular-nums',
+  }),
+  // Grow into the space left over. A zero-width first item gives even the first optional count a row to
+  // wrap off when it cannot fit. Otherwise flex puts it on the first row and clips its leading digits.
+  earlier: css.class({
+    display: 'flex',
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    contain: 'inline-size',
+    flex: '1 1 0',
+    minWidth: 0,
+    '&::before': { content: '""', height: '20px', width: 0 },
   }),
   count: css.class({
     display: 'inline-flex',
@@ -182,24 +207,29 @@ const styles = {
     height: '20px',
     flex: 'none',
     whiteSpace: 'nowrap',
-    '&:not(:first-child)::after': { content: '"·"', marginInline: 0.75, color: 'fg-subtle' },
+    '&[data-separator]::after': { content: '"·"', marginInline: 0.75, color: 'fg-subtle' },
   }),
   // Beside a turn at work a narrow line has room for one count: the queue.
   countWide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   chevron: css.class({ flex: 'none', color: 'fg-subtle', '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' } }),
 }
 
-/** One read of the bands. A read that fails, or a server without it, changes nothing: the line is never an error. */
-const read = (asked: Asked) => {
+/** The page's delay before a read that follows a change: several things move at once when a turn ends, and one read answers them. */
+const settleFirst = (threadId: string, version: string, round: number) => (lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0)
+
+/**
+ * One read of the bands. A read that fails, or a server without it, changes nothing: the line is never an error. The
+ * bands are asked on their own (`part`), so the cards' read is never in its way.
+ */
+const readBands = (asked: Asked) => {
   const [threadId, version, round] = asked
   return Stream.concat(
     Stream.make(ThreadLineMessage.Began({ asked })),
     Stream.fromEffect(
-      // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
-      Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
+      Effect.sleep(settleFirst(threadId, version, round)).pipe(
         Effect.andThen(
           KernelClient.use(client =>
-            Effect.map(client.invoke(uiThreadBands, { threadId }), views =>
+            Effect.map(client.invoke(uiThreadBands, { threadId, part: 'bands' }), views =>
               client.watch === undefined ? ThreadLineMessage.Read({ threadId, views }) : ThreadLineMessage.Ended({ threadId }),
             ),
           ),
@@ -211,28 +241,63 @@ const read = (asked: Asked) => {
   )
 }
 
+/** One read of the context cards that need the person; a card that has not answered by the cut-off is a quiet fact, see `ThreadBands`. */
+const readCards = (asked: Asked) => {
+  const [threadId, version, round] = asked
+  return Stream.concat(
+    Stream.make(ThreadLineMessage.CardsBegan({ asked })),
+    Stream.fromEffect(
+      Effect.sleep(settleFirst(threadId, version, round)).pipe(
+        Effect.andThen(
+          KernelClient.use(client =>
+            Effect.map(client.invoke(uiThreadBands, { threadId, part: 'cards' }), views =>
+              client.watch === undefined ? ThreadLineMessage.CardsRead({ threadId, views }) : ThreadLineMessage.CardsEnded({ threadId }),
+            ),
+          ),
+        ),
+        Effect.timeout('15 seconds'),
+        Effect.orElseSucceed(() => ThreadLineMessage.CardsEnded({ threadId })),
+      ),
+    ),
+  )
+}
+
 const bandsJson = Codecs.json(uiThreadBands.output)
 
-/** The bands as every view of the page draws them: the last answer with each answer just pressed on top. */
-const drawn = (threadId: string) =>
+/** The answers of one part as every view of the page draws them: the last answer, with each answer just pressed on top. */
+const drawnPart = (threadId: string, part: 'bands' | 'cards') =>
   Stream.unwrap(
     KernelClient.use(client =>
-      Effect.succeed(client.watch?.(uiThreadBands.id, Schema.encodeSync(Codecs.json(uiThreadBands.input))({ threadId })) ?? Stream.empty),
+      Effect.succeed(client.watch?.(uiThreadBands.id, Schema.encodeSync(Codecs.json(uiThreadBands.input))({ threadId, part })) ?? Stream.empty),
     ),
   ).pipe(
     Stream.flatMap(answer => (answer === undefined ? Stream.empty : Stream.fromIterable(Option.toArray(Schema.decodeUnknownOption(bandsJson)(answer))))),
-    Stream.map(views => ThreadLineMessage.Drawn({ threadId, views })),
+    Stream.map(views => (part === 'bands' ? ThreadLineMessage.Drawn({ threadId, views }) : ThreadLineMessage.CardsDrawn({ threadId, views }))),
   )
 
 /** The changes the bands watch, once they pause for half a second, and at least every two while they keep coming. */
 const watched = (threadId: string) =>
   changeEvents({ watch: [watchOf(uiThreadBandsChanges, { input: { threadId } })], reloads: true }).pipe(
     settled({ quiet: '500 millis', atMost: '2 seconds' }),
-    Stream.map(() => ThreadLineMessage.Refresh()),
+    Stream.map(() => ThreadLineMessage.BandsChanged()),
   )
 
 /** What changed elsewhere and no band watches (an automation another page armed). */
 const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ThreadLineMessage.Refresh()))
+
+/**
+ * A card still reading keeps the answer it gave before, when it had one: the quiet fact only stands for a card with none.
+ */
+const keepEarlier = (threadId: string, now: ReadonlyArray<ThreadBandView>): ReadonlyArray<ThreadBandView> => {
+  // The thread's cards answered before: a card missing from that answer had no need then, so a busy moment keeps it so.
+  const earlier = lineCards.read(threadId) ? lineCards.of(threadId).current() : undefined
+  return now.flatMap(view => {
+    if (earlier === undefined || !ThreadBands.isStillReading(view)) return [view]
+    const before = earlier.find(each => each.id === view.id)
+    if (before === undefined) return []
+    return [ThreadBands.isStillReading(before) ? view : before]
+  })
+}
 
 /**
  * An answer just pressed takes its band away, and a refused one brings it back: only what stays empty is told. Told again
@@ -262,19 +327,33 @@ export const ThreadLine = Html.component({
   init: $ =>
     $.set({
       views: lineViews.of($.props.threadId).current(),
+      viewsOf: $.props.threadId,
+      cards: lineCards.of($.props.threadId).current(),
+      cardsOf: $.props.threadId,
       reading: null,
+      cardsReading: null,
       round: 0,
+      cardsRound: 0,
       docked: composerAnswers.of($.props.panel ?? '').current().asked !== null,
     }),
   subscriptions: $ => [
     // A newer change never cuts a read short: on a busy server each change came before the last read's answer, and the
     // line went on saying what was true minutes ago.
-    Subscription.make('read', $.model.reading?.[0] === $.props.threadId ? $.model.reading : [$.props.threadId, $.props.version, $.model.round], read),
-    Subscription.make('drawn', $.props.threadId, drawn),
+    Subscription.make('read', $.model.reading?.[0] === $.props.threadId ? $.model.reading : [$.props.threadId, $.props.version, $.model.round], readBands),
+    Subscription.make(
+      'readCards',
+      $.model.cardsReading?.[0] === $.props.threadId ? $.model.cardsReading : [$.props.threadId, $.props.version, $.model.cardsRound],
+      readCards,
+    ),
+    Subscription.make('drawn', $.props.threadId, threadId => drawnPart(threadId, 'bands')),
+    Subscription.make('drawnCards', $.props.threadId, threadId => drawnPart(threadId, 'cards')),
     Subscription.make('watched', $.props.threadId, watched),
     Subscription.make('every', every30s),
     Subscription.make('docked', $.props.panel ?? '', dockedIn),
-    ...($.props.open && withOwn($.model.views, $.props.own).length === 0 && $.props.working === undefined
+    ...($.props.open &&
+    withOwn($.model.views, $.props.own).length === 0 &&
+    !$.model.cards.some(card => !ThreadBands.isStillReading(card)) &&
+    $.props.working === undefined
       ? [Subscription.make('emptied', $.props.threadId, emptied)]
       : []),
   ],
@@ -282,37 +361,60 @@ export const ThreadLine = Html.component({
     Began: ($, { asked }) => $.evolve({ reading: asked }),
     Read: ($, { threadId, views }) => {
       lineViews.of(threadId).publish(views)
-      return threadId === $.props.threadId ? $.evolve({ views, reading: null }) : $
+      return threadId === $.props.threadId ? $.evolve({ views, viewsOf: threadId, reading: null }) : $
     },
     Ended: ($, { threadId }) => (threadId === $.props.threadId ? $.evolve({ reading: null }) : $),
     Drawn: ($, { threadId, views }) => {
       lineViews.of(threadId).publish(views)
-      return threadId === $.props.threadId ? $.evolve({ views }) : $
+      return threadId === $.props.threadId ? $.evolve({ views, viewsOf: threadId }) : $
+    },
+    CardsBegan: ($, { asked }) => $.evolve({ cardsReading: asked }),
+    CardsRead: ($, { threadId, views }) => {
+      const kept = keepEarlier(threadId, views)
+      lineCards.of(threadId).publish(kept)
+      return threadId === $.props.threadId ? $.evolve({ cards: kept, cardsOf: threadId, cardsReading: null }) : $
+    },
+    CardsEnded: ($, { threadId }) => (threadId === $.props.threadId ? $.evolve({ cardsReading: null }) : $),
+    CardsDrawn: ($, { threadId, views }) => {
+      const kept = keepEarlier(threadId, views)
+      lineCards.of(threadId).publish(kept)
+      return threadId === $.props.threadId ? $.evolve({ cards: kept, cardsOf: threadId }) : $
     },
     Docked: ($, { docked }) => $.evolve({ docked }),
-    Refresh: $ => $.evolve({ round: $.model.round + 1 }),
+    Refresh: $ => $.evolve({ round: $.model.round + 1, cardsRound: $.model.cardsRound + 1 }),
+    BandsChanged: $ => $.evolve({ round: $.model.round + 1 }),
     Pressed: $ => $.emit(ThreadLineEvents.Pressed()),
     Left: $ => $.emit(ThreadLineEvents.Left()),
     Emptied: $ => $.emit(ThreadLineEvents.Emptied()),
   },
   view: (h, model) => {
     const { open, id, controls } = h.props
+    // A thread's parts are its own: a thread left draws the answer it kept, never the one before it.
+    const bandsNow = model.viewsOf === h.props.threadId ? model.views : lineViews.of(h.props.threadId).current()
+    const cardsNow = model.cardsOf === h.props.threadId ? model.cards : lineCards.of(h.props.threadId).current()
     // A question sits right under this line (owner 2026-12-24): what runs steps aside, what needs the person and the counts stay.
     const asks = (h.props.asks === true || model.docked) && !open
     const working = asks ? undefined : h.props.working
-    const known = withOwn(model.views, h.props.own)
-    const without = h.props.omit === undefined ? known : known.filter(view => !h.props.omit?.includes(view.id))
-    const spoken = asks ? without.filter(view => view.state !== 'live') : without
+    const known = withOwn(bandsNow, h.props.own)
+    const omitted = (list: ReadonlyArray<ThreadBandView>) => (h.props.omit === undefined ? list : list.filter(view => !h.props.omit?.includes(view.id)))
+    const spoken = asks ? omitted(known).filter(view => view.state !== 'live') : omitted(known)
     // Open, a band whose own row carries its number says it there.
     const views = open ? spoken.filter(view => view.foldedOnly !== true) : spoken
+    // One list, so a need from a card leads the line in its own colour like a band's need does. A card still reading is the first
+    // count: the counts are drawn from the end of the list, so it is the first to wrap out of a narrow line and the queue stays (RM-3).
+    const cards = omitted(cardsNow)
+    const reading = cards.filter(view => ThreadBands.isStillReading(view))
+    const saying = cards.filter(view => !ThreadBands.isStillReading(view))
+    const every = [...reading, ...views, ...saying]
     // A band that stands as its own button in the jump row says nothing here while it stands there.
     const configured = h.props.edgeBands ?? []
     const standing = spoken.filter(view => view.state === 'live' && view.edge !== undefined && configured.includes(view.id)).map(view => view.id)
     // Nothing to say, no line, its bands open or not: they fold once no row is left either (`Emptied`), and opened from the message box's
     // Status button they say that nothing runs, and that button folds them.
+    // A card still reading says nothing of its own: it shows only beside a line drawn for another reason, so it never opens one.
     const silent = (left: ReadonlyArray<ThreadBandView>) => working === undefined && left.every(view => standing.includes(view.id))
-    if (silent(spoken)) return h.span.attr('hidden', '')
-    const urgent = views.filter(view => view.state === 'failed' || view.state === 'needs')
+    if (silent([...spoken, ...saying])) return h.span.attr('hidden', '')
+    const urgent = every.filter(view => view.state === 'failed' || view.state === 'needs')
     /** The turn at work: one fact among the others, after what needs the person. A narrow line drops its thought. */
     const turn = (alone: boolean, narrow: boolean) =>
       working === undefined
@@ -337,7 +439,7 @@ export const ThreadLine = Html.component({
     const facts = (room: number, place: string) => {
       const narrow = room === 1
       // One need and the turn at work fill a narrow line: what else runs is in the bands, a press away.
-      const line = ThreadBands.pick(narrow && working !== undefined ? urgent : views, room, standing)
+      const line = ThreadBands.pick(narrow && working !== undefined ? urgent : every, room, standing)
       const drawn = line.facts.map(fact =>
         h.span
           .key(fact.id)
@@ -359,7 +461,18 @@ export const ThreadLine = Html.component({
           line.more !== null && h.span.key('more').class(styles.more).attr('data-part', 'line-more').children(line.more),
         )
     }
-    const all = ThreadBands.pick(views, views.length, standing)
+    const all = ThreadBands.pick(every, every.length, standing)
+    // A card title can be arbitrarily long. Even when there are no other counts it must yield to the leading fact.
+    const counts = all.counts.toReversed()
+    const reserved = counts[0] !== undefined && !ThreadBands.isStillReading(counts[0]) ? 1 : 0
+    const items = counts.map((view, index) =>
+      h.span
+        .key(view.id)
+        .class(classes(styles.count, working !== undefined && index > 0 && styles.countWide))
+        .attr('data-band', view.id)
+        .attr('data-separator', index > 0 ? '' : undefined)
+        .children(view.text),
+    )
     const said = (views: ReadonlyArray<ThreadBandView>) => views.map(view => view.text)
     const turnWords = working === undefined ? [] : [working.clock === '' ? 'Working' : `Working for ${working.clock}`]
     const words = [...said(urgent), ...turnWords, ...said(all.facts.filter(view => view.state === 'live')), ...said(all.counts)]
@@ -378,7 +491,7 @@ export const ThreadLine = Html.component({
         .children(
           !asks && h.span.key('chevron').class(classes(iconMasks.chevron, styles.chevron)).attr('aria-hidden', 'true'),
           // Every word it had stands in the open bands: it is still what folds them.
-          silent(views) && h.span.key('fold').attr('data-part', 'line-fold').children('Hide status'),
+          silent([...views, ...saying]) && h.span.key('fold').attr('data-part', 'line-fold').children('Hide status'),
           facts(2, styles.wide),
           facts(1, styles.narrow),
           h.span
@@ -386,13 +499,11 @@ export const ThreadLine = Html.component({
             .class(styles.counts)
             .attr('data-part', 'line-counts')
             .children(
-              ...all.counts.toReversed().map((view, index) =>
-                h.span
-                  .key(view.id)
-                  .class(classes(styles.count, working !== undefined && index > 0 && styles.countWide))
-                  .attr('data-band', view.id)
-                  .children(view.text),
-              ),
+              ...items.slice(0, reserved),
+              h.span
+                .key('earlier')
+                .class(styles.earlier)
+                .children(...items.slice(reserved)),
             ),
         )
     )

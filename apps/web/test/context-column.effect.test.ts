@@ -994,6 +994,37 @@ it.effect('draws a card whose rows read as stats as one line of chips, each its 
 )
 
 describe("a phone's context strip", () => {
+  it.effect('names a late card in place of Thread context and keeps its answer on a slow refresh', () =>
+    Effect.gen(function* () {
+      const late = card('late.check', { title: 'Late check', summary: null, unread: true })
+      const strip = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })
+      const text = Locator.attr('data-part', 'context-strip-text')
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, late] }))
+      strip.expect(text).toHaveText('Late check: still reading')
+      strip.expect(Locator.attr('data-part', 'context-strip-mark')).toHaveAttribute('data-mark', 'idle')
+      const answered = card(late.id, { title: late.title, summary: 'All clear' })
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, answered] }))
+      strip.expect(text).toHaveText('All clear')
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, late] }))
+      strip.expect(text).toHaveText('All clear')
+    }),
+  )
+
+  it.effect('keeps requests and summaries ahead of late cards and respects hidden cards', () =>
+    Effect.gen(function* () {
+      const late = card('late.check', { title: 'Late check', summary: null, unread: true })
+      const strip = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })
+      const text = Locator.attr('data-part', 'context-strip-text')
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [late, changes, subagents] }))
+      strip.expect(text).toHaveText('A revision has conflicts: resolve them before landing · Subagents · 1 running')
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [late, subagents] }))
+      strip.expect(text).toHaveText('Subagents · 1 running')
+      strip.props(current => ({ ...current, arrangement: { order: [], hidden: [late.id] } }))
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [late, where] }))
+      strip.expect(text).toHaveText('Thread context')
+    }),
+  )
+
   // Council round 5 (codex-ask13): "1 answered of 1" wore the hollow pending ring.
   // Codex-ask14: the check comes from the card's declared `settled`, never from a "✓" at the end of its words.
   it.effect('reads Questions · answered with the answered check once every question is answered', () =>

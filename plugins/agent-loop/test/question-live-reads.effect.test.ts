@@ -3,6 +3,7 @@ import { Component } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { PageTime } from '@notrecode/kernel-test/page-time'
+import { projectsList } from '@notrecode/threads/projects'
 import { Disconnected } from '@notrecode/transport/client'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -112,6 +113,7 @@ const server = Effect.gen(function* () {
         }),
         '3 seconds',
       )
+    if (id === projectsList.id) return Effect.succeed({ projects: [] })
     return Effect.succeed(id === 'threads.titles' ? { threads: [] } : { seen: [] })
   }
   const client = KernelClient.of({

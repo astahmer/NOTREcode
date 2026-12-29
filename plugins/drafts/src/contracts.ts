@@ -196,6 +196,7 @@ export const draftsGet = defineOperation({
 export const draftsOpen = defineOperation({
   id: 'drafts.open',
   kind: 'mutation',
+  invalidates: ['drafts.get'],
   exposure: ['default', 'guest'],
   description:
     "Open a thread's shared composer draft: the get-or-create every editor of that thread binds to, so it exists once per thread however many people open it at the same time (a first open creates it, every later one returns the same draft). Runs only when the user asked. Returns the whole state, ready to open as a Yjs document with `drafts.get`'s shape; `drafts.list` leaves composer drafts out, they are not named drafts. Fails with reason `composer-off` when `plugins.builtin.drafts.config.composer` is `off`.",
@@ -265,6 +266,7 @@ export const draftsAppend = defineOperation({
 export const draftsCursor = defineOperation({
   id: 'drafts.cursor',
   kind: 'mutation',
+  invalidates: [],
   exposure: ['default', 'guest'],
   description:
     "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: repeats within 100 ms for the same draft and session are held, and only the latest is fanned out when the 100 ms end. Runs only when the user moves the caret in a shared draft.",
@@ -276,6 +278,7 @@ export const draftsCursor = defineOperation({
 export const draftsClaim = defineOperation({
   id: 'drafts.claim',
   kind: 'mutation',
+  invalidates: [],
   exposure: ['default', 'guest'],
   description:
     "Claim one revision of a shared draft for one send, so a shared composer sends it once however many people press Send: the revision is the draft's log position (`seq`, the last one the caller's editor saw) and the text it sends. The first claim wins (`claimed: true`); every later claim of the same revision, including the winner's own second press, answers `claimed: false` with who claimed it and when, and the caller sends nothing. Another text at the same position is another revision. Runs only when the user pressed Send.",
@@ -384,6 +387,7 @@ export const maxKeptCharacters = 200_000
 export const draftsKeep = defineOperation({
   id: 'drafts.keep',
   kind: 'mutation',
+  invalidates: ['drafts.kept'],
   exposure: ['ui', 'guest'],
   personOnly: 'type it themselves in the thread, or keep it with `notre drafts keep <thread>`',
   confidential: true,

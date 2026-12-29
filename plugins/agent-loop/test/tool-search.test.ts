@@ -141,7 +141,7 @@ describe('deferred tools', () => {
           turns: [
             request => {
               requests.push(request)
-              return { toolCalls: [{ name: 'tools_search', params: { query: 'weather forecast for a city', limit: 3 } }] }
+              return { toolCalls: [{ name: 'tools_search', params: { query: 'weather forecast for a city', limit: 1 } }] }
             },
             request => {
               requests.push(request)

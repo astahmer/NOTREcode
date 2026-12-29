@@ -126,6 +126,20 @@ export const fetchAhead = (src: string, priority: 'high' | 'low') =>
     image.src = src
   })
 
+/**
+ * An `artifact:` link names a stored file that is not a picture (an HTML page, a PDF, a text): the page opens it as a file
+ * instead of drawing it, so it never reads as a picture the server did not send.
+ */
+export class NotAPicture extends Schema.TaggedError<NotAPicture>()('NotAPicture', {
+  id: Schema.String,
+  mediaType: Schema.String,
+  name: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** What a stored file is drawn as: only a picture is a picture. */
+const isPicture = (mediaType: string) => mediaType.startsWith('image/')
+
 export const loadImage = Effect.fn('image load')(function* (
   client: KernelClient['Service'],
   input: {
@@ -148,11 +162,16 @@ export const loadImage = Effect.fn('image load')(function* (
     if (base !== null && input.as !== 'bytes') {
       const key = `${base}|${id}`
       const known = input.fresh === true ? undefined : addresses.get(key)
-      const address = known ?? `${base}${(yield* attachmentReads.of().get(client, { id })).handle.path}`
-      addresses.set(key, address)
+      if (known === undefined) {
+        const found = yield* attachmentReads.of().get(client, { id })
+        if (!isPicture(found.artifact.mediaType)) return yield* notAPicture(id, found.artifact)
+        addresses.set(key, `${base}${found.handle.path}`)
+      }
+      const address = addresses.get(key) ?? ''
       return input.size === 'thumbnail' ? `${address}&size=preview` : address
     }
     const found = yield* attachmentReads.of().get(client, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
+    if (!isPicture(found.artifact.mediaType)) return yield* notAPicture(id, found.artifact)
     return found.base64 === null ? '' : `data:${found.thumbnail?.mediaType ?? found.artifact.mediaType};base64,${found.base64}`
   }
   const read = attachmentReads
@@ -188,6 +207,11 @@ export const loadImage = Effect.fn('image load')(function* (
     ),
   )
 })
+
+const notAPicture = (id: string, artifact: { readonly mediaType: string; readonly name: string | null }) =>
+  Effect.fail(
+    new NotAPicture({ id, mediaType: artifact.mediaType, name: artifact.name ?? id.slice(0, 12), hint: 'Press the file to open it in File preview.' }),
+  )
 
 /** The paths of `paths` a read would refuse, each with the refusal said as the hover card says it, in one call. */
 export const checkImages = Effect.fn('images check')(function* (

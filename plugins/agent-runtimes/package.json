@@ -14,6 +14,7 @@
     "./keeper/turns": "./src/keeper/turns.ts",
     "./history": "./src/history.ts",
     "./cli/shell-hook": "./src/cli/shell-hook.ts",
+    "./cli/output-cap": "./src/cli/output-cap.ts",
     "./shell-hook": "./src/shell-hook.ts",
     "./http-mount": "./src/http-mount.ts"
   },
@@ -35,6 +36,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
@@ -62,6 +64,21 @@
         ],
         "json": "not applicable: it prints the CLI hook's deny JSON, or nothing",
         "repl": false
+      },
+      {
+        "path": [
+          "agent-runtimes",
+          "output-cap"
+        ],
+        "summary": "The Bash output hook of a Claude Code session with the output cap: reads the hook's JSON on stdin, saves a result over the cap in full and prints the cut that replaces it.",
+        "module": "./cli/output-cap",
+        "export": "outputCapCommand",
+        "operations": [],
+        "json": "not applicable: it prints the hook's answer JSON, or nothing",
+        "repl": false,
+        "remote": {
+          "localOnly": "the Claude Code session’s own hook runs on the machine the session runs on and writes its folder of full texts there"
+        }
       }
     ],
     "cliGroups": [

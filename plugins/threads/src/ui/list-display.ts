@@ -1,6 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { Effect, Schema } from 'effect'
+import { RunningShows } from './running-group.ts'
 
 /**
  * How the thread list draws its rows: one line per row or a second line with what the run does or asks, the maker's
@@ -26,7 +27,7 @@ export const DisplayOption = Schema.Literals([
 export type DisplayOption = typeof DisplayOption.Type
 
 /** Every switch of the Display menu, as the list draws it. */
-export type ListDisplay = { readonly [K in DisplayOption]: boolean }
+export type ListDisplay = { readonly [K in DisplayOption]: boolean } & { readonly runningShows: RunningShows }
 
 /** Today's list: the defaults before the installation or the person says otherwise. */
 const displayDefaults: ListDisplay = {
@@ -35,6 +36,7 @@ const displayDefaults: ListDisplay = {
   modelNames: false,
   expandSubagents: true,
   runningSubagentsOnly: true,
+  runningShows: 'subagents',
   creators: true,
   presence: true,
   hereNow: true,
@@ -55,6 +57,7 @@ export const DisplayChoice = Schema.Struct({
   modelNames: Schema.optionalKey(Schema.Boolean),
   expandSubagents: Schema.optionalKey(Schema.Boolean),
   runningSubagentsOnly: Schema.optionalKey(Schema.Boolean),
+  runningShows: Schema.optionalKey(RunningShows),
   creators: Schema.optionalKey(Schema.Boolean),
   presence: Schema.optionalKey(Schema.Boolean),
   hereNow: Schema.optionalKey(Schema.Boolean),
@@ -80,6 +83,7 @@ export const resolveListDisplay = (installation: InstallationDisplay, chosen: Di
   modelNames: chosen.modelNames ?? installation.modelNames ?? displayDefaults.modelNames,
   expandSubagents: chosen.expandSubagents ?? installation.expandSubagents ?? displayDefaults.expandSubagents,
   runningSubagentsOnly: chosen.runningSubagentsOnly ?? installation.runningSubagentsOnly ?? displayDefaults.runningSubagentsOnly,
+  runningShows: chosen.runningShows ?? installation.runningShows ?? displayDefaults.runningShows,
   creators: chosen.creators ?? installation.creators ?? displayDefaults.creators,
   presence: chosen.presence ?? installation.presence ?? displayDefaults.presence,
   hereNow: chosen.hereNow ?? installation.hereNow ?? displayDefaults.hereNow,

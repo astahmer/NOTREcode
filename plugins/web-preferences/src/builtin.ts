@@ -121,8 +121,8 @@ const WebConfig = Schema.Struct({
       Schema.Literal('off').annotate({ title: 'Off' }),
     ]).annotate({
       description:
-        'Ask which file or recent thread you mean as you type, or only when you press Check names. Matching runs on this page without a model. Off loads no names. Enter sends your words as written unless you confirm a reference.',
-      default: 'auto',
+        'Ask which file or recent thread you mean as you type, or only when you press Check names. Matching runs on this page without a model. Off, the default, loads no names. Enter sends your words as written unless you confirm a reference.',
+      default: 'off',
     }),
   ),
   forceStopAfter: Schema.optionalKey(
@@ -136,6 +136,13 @@ const WebConfig = Schema.Struct({
     Schema.Literals(['tab', 'overlay']).annotate({
       description: 'Where Settings opens: as a tab in the layout, or as a dialog over the page. Every open page follows a change.',
       default: 'tab',
+    }),
+  ),
+  pageFreezeRecorder: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Save diagnostic details in this browser and on this installation’s server when a visible page stops responding. Turning this off stops the recorder on every open page.',
+      default: true,
     }),
   ),
   reloadOnUpdate: Schema.optionalKey(
@@ -180,8 +187,8 @@ const WebConfig = Schema.Struct({
   searchOpensIn: Schema.optionalKey(
     Schema.Literals(['palette', 'screen']).annotate({
       description:
-        'Where Search opens on a phone: the palette sheet (`palette`), or a full screen that merges the palette with the views by category (`screen`). Every open page follows a change.',
-      default: 'palette',
+        'Where Search opens on a phone: a full screen with every view as a tile by category (`screen`), or the plain list in a sheet (`palette`). A wide page always shows the list. Every open page follows a change.',
+      default: 'screen',
     }),
   ),
   quickActions: Schema.optionalKey(
@@ -243,6 +250,7 @@ const WebConfig = Schema.Struct({
       pinned: Schema.Array(Schema.String),
       hidden: Schema.Array(Schema.String),
       shortNames: Schema.Boolean,
+      sort: Schema.optionalKey(Schema.Literals(['most-left', 'mine'])),
       size: Schema.optionalKey(
         Schema.Struct({
           width: Schema.Number.check(Schema.isBetween({ minimum: 280, maximum: 960 })),
@@ -251,7 +259,7 @@ const WebConfig = Schema.Struct({
       ),
     }).annotate({
       description:
-        "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, whether a chip shows its short name, and the size the account cards were dragged to. Set from a chip's menu and the cards' corner grip; every open page follows at once.",
+        "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, whether a chip shows its short name, and the size the account cards were dragged to. Set from a chip's menu and the cards' corner grip; every open page follows at once. `sort`: `most-left` (default) puts the accounts with the most quota left first, `mine` keeps the order you arranged.",
       default: { order: [], pinned: [], hidden: [], shortNames: true },
       // The chips the status bar has are the AI accounts: Settings lists them to drag into order, pin and hide.
       [settingSourceKey]: { operation: 'accounts.list', id: 'account.id', label: 'account.displayName', order: 'order', flags: ['pinned', 'hidden'] },

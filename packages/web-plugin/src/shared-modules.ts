@@ -46,12 +46,16 @@ const lent = {
   '@notrecode/web-plugin/design': { classes: 'all', phoneTargets: 'all', truncate: 'all' },
   '@notrecode/web-plugin/dialog-chrome': { closeButton: 'all', dialogClasses: 'all' },
   '@notrecode/web-plugin/errors': 'module',
+  // A line that names a command (`notre plugins enable …`) gets its button in an installed plugin's panel too.
+  '@notrecode/web-plugin/hint-actions': { HintActions: 'all' },
   '@notrecode/web-plugin/highlight': 'module',
   '@notrecode/web-plugin/highlight-tones': 'module',
   '@notrecode/web-plugin/icons': 'module',
   '@notrecode/web-plugin/page-sources': { pageTurns: 'all' },
   '@notrecode/web-plugin/panel': 'module',
   '@notrecode/web-plugin/select-field': 'module',
+  // One session per page: a copy inside an island would open a second one, and two would disagree on what is saved.
+  '@notrecode/web-plugin/shared-panel': 'module',
   '@notrecode/web-plugin/switch': { switchControl: 'all' },
   '@notrecode/web-plugin/viewer': { viewer: 'all' },
 } as const satisfies Readonly<Record<string, 'module' | Readonly<Record<string, 'all' | ReadonlyArray<string>>>>>

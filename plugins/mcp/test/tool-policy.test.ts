@@ -211,4 +211,27 @@ describe('MCP calls under a preset tool list', () => {
       assert.deepStrictEqual(mail.ran, [sendMail.id, sendMail.id])
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
+
+  it.live('refuses a call the list rule reads when another field is malformed, and own-field errors never run either', () =>
+    Effect.gen(function* () {
+      const listed = new Map<string, Resolution>([['listed', { allow: ['wake.me', 'agents.send'], deny: [] }]])
+      const { client, ran } = yield* setup({ thread: 'listed', byThread: listed, agent: 'agent:coordinator' })
+      const wakePoll = yield* client.callTool({ name: wake.id, arguments: { on: 'poll', wake: 'x' } })
+      assert.isTrue(wakePoll.isError)
+      assert.include(textOf(wakePoll), 'source poll runs a command')
+      const sendRun = yield* client.callTool({ name: sendMail.id, arguments: { to: 'run:r-1', agent: 5 } })
+      assert.isTrue(sendRun.isError)
+      assert.include(textOf(sendRun), 'a run address')
+      for (const call of [
+        { name: wake.id, arguments: { on: 'timer', agent: 5 } },
+        { name: wake.id, arguments: { on: 5 } },
+        { name: sendMail.id, arguments: { to: 5 } },
+        { name: sendMail.id, arguments: { to: 'run:r-1', wake: 'no' } },
+      ]) {
+        const refused = yield* client.callTool(call)
+        assert.isTrue(refused.isError, JSON.stringify(call))
+      }
+      assert.lengthOf(ran, 0)
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
 })

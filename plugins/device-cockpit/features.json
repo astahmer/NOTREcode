@@ -1,0 +1,634 @@
+{
+  "plugin": "device-cockpit",
+  "features": [
+    {
+      "id": "device-panel",
+      "title": "The Device panel, its list and its states",
+      "summary": "Open Device beside a thread to see its iOS Simulators, Android emulators and connected Android phones in one list. Start or open a device, stop one or all running virtual devices, refresh discovery, and read clear starting, empty, unavailable and connection states.",
+      "surfaces": ["web"],
+      "operations": ["deviceCockpit.state.refresh", "deviceCockpit.open", "deviceCockpit.shutdown", "deviceCockpit.settings.read"],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-populated", "device-cockpit-phone", "device-cockpit-empty", "device-cockpit-error"],
+          "screenshots": ["plugins/device-cockpit/artifacts/panel-desktop.png", "plugins/device-cockpit/artifacts/panel-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-list.test.ts",
+          "test": "groups iOS then Android, running first then by name, with physical-aware headings"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/queries/device-cockpit.test.ts",
+          "test": "watches the fake state, refreshes it, opens and shuts a device down through the kernel"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-panel.scene.test.ts",
+          "test": "shows the finding state, then the grouped list with running devices first and physical devices never offered Stop"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-panel.scene.test.ts",
+          "test": "shows unavailable platforms and an incomplete warning with Retry, Details and a dismissal that resets when the cause changes"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-panel.scene.test.ts",
+          "test": "stops one virtual device and all virtual devices, with spinners, disabled peers and a dismissible stop error"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-panel.story.test.ts",
+          "test": "closes its own tab when its device stops and falls back to the list when only the session ends"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/panel-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-setup",
+      "title": "First-use device setup with consent before every download",
+      "summary": "The first time Device opens, a three-step setup enables the device hub, checks iOS and Android support and chooses whether agents may control devices. Before any outside tool downloads it shows the package, source, size and destination and waits for a yes; installs show progress, can be cancelled, and a failure gives a hint and a retry. The agent switch says plainly that it is not a security lock.",
+      "surfaces": ["web"],
+      "operations": [
+        "deviceCockpit.settings.read",
+        "deviceCockpit.settings.save",
+        "deviceCockpit.tools.plan",
+        "deviceCockpit.tools.install",
+        "deviceCockpit.tools.cancel",
+        "deviceCockpit.state.refresh"
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-setup", "device-cockpit-loading"],
+          "screenshots": ["plugins/device-cockpit/artifacts/setup-desktop.png", "plugins/device-cockpit/artifacts/setup-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-setup.test.ts",
+          "test": "needs setup until onboarding is complete and devices are on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-setup.test.ts",
+          "test": "names a missing Android emulator or ffmpeg when only emulators or no devices are listed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/queries/device-setup.test.ts",
+          "test": "installs with confirm true, maps a typed tool failure with its hint, and cancels a tool"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-setup.scene.test.ts",
+          "test": "shows the wizard, waits for the yes, shows progress, cancel, failure hint, retry, then checks simulators and agent access"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-setup.scene.test.ts",
+          "test": "shows an actionable simulator message, a wrong-checksum failure with its hint, and Check again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-setup.story.test.ts",
+          "test": "waits for a yes before installing, saves devices on after the hub, refreshes, and finishes after agent consent"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/setup-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/setup-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-service",
+      "title": "Shared contracts, pure domain rules, page handlers and the fake device service",
+      "summary": "The page and server share one set of checked requests and answers for device state, live input, actions, settings and tool progress. Page-only commands are refused to agents, and opening, closing and shutting down a device follow the same rules in tests as on real hardware.",
+      "surfaces": ["server"],
+      "operations": [
+        "deviceCockpit.service.status",
+        "deviceCockpit.state.refresh",
+        "deviceCockpit.open",
+        "deviceCockpit.close",
+        "deviceCockpit.shutdown",
+        "deviceCockpit.detail.read",
+        "deviceCockpit.action.run",
+        "deviceCockpit.screenshot",
+        "deviceCockpit.accessibility.read",
+        "deviceCockpit.settings.read",
+        "deviceCockpit.settings.save",
+        "deviceCockpit.live.ticket",
+        "deviceCockpit.live.input",
+        "deviceCockpit.tools.plan",
+        "deviceCockpit.tools.install",
+        "deviceCockpit.tools.cancel"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-live.test.ts",
+          "test": "round trips every kind of frame with its flags and timestamp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-input.test.ts",
+          "test": "accepts every event kind and the largest batch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-actions.test.ts",
+          "test": "accepts every action shape and its bounds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-settings.test.ts",
+          "test": "switches agent access off when devices go off and marks onboarding complete when devices go on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/handlers.test.ts",
+          "test": "gives every page operation a handler, and refuses every one to an agent with a typed error"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/device-cockpit.wiring.test.ts",
+          "test": "walks setup, open, live picture, input, close and shutdown through page operations"
+        }
+      ]
+    },
+    {
+      "id": "device-service-real",
+      "title": "The real device service: installs, hub process, settings and live sessions",
+      "summary": "Consent-gated installs put the device hub, agent-device and the checksummed Android phone helper under the plugin's data folder, and the hub starts, restarts and stops with a fixed environment. Settings are written atomically, live sessions expire their tickets and release held input, and a wrong Android helper checksum stops everything and ends viewers.",
+      "surfaces": ["server"],
+      "operations": [
+        "deviceCockpit.service.status",
+        "deviceCockpit.state.refresh",
+        "deviceCockpit.open",
+        "deviceCockpit.close",
+        "deviceCockpit.shutdown",
+        "deviceCockpit.detail.read",
+        "deviceCockpit.action.run",
+        "deviceCockpit.screenshot",
+        "deviceCockpit.accessibility.read",
+        "deviceCockpit.settings.read",
+        "deviceCockpit.settings.save",
+        "deviceCockpit.live.ticket",
+        "deviceCockpit.live.input",
+        "deviceCockpit.tools.plan",
+        "deviceCockpit.tools.install",
+        "deviceCockpit.tools.cancel"
+      ],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-tools-real.system.test.ts",
+          "test": "installs the pinned hub and agent with npm ci, and a second call does nothing"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-tools-real.system.test.ts",
+          "test": "downloads the Android phone helper only after its own yes, checks SHA-256, and deletes a wrong file"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-hub-real.system.test.ts",
+          "test": "starts one hub with the fixed flags and allow-listed env, requires token readiness, and stops it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-hub-real.system.test.ts",
+          "test": "never lets the hub download the Android phone helper itself"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-service-real.system.test.ts",
+          "test": "reads settings from the plugin data folder, writes them atomically, and treats an unreadable file as off"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-service-real.system.test.ts",
+          "test": "stops everything and ends viewers when the Android phone helper checksum is wrong"
+        }
+      ]
+    },
+    {
+      "id": "device-platform-ios",
+      "title": "The iOS Simulator platform",
+      "summary": "On a Mac with Xcode, Device Cockpit lists iOS Simulators, boots and shuts them down, streams live video, sends touch and keyboard input, and reads device details. It runs typed actions, checks that PNG screenshots are complete, reads accessibility frames, the event log and the foreground app, and reconnects slow viewers instead of stalling others.",
+      "surfaces": ["server"],
+      "operations": [
+        "deviceCockpit.open",
+        "deviceCockpit.live.input",
+        "deviceCockpit.detail.read",
+        "deviceCockpit.action.run",
+        "deviceCockpit.screenshot",
+        "deviceCockpit.accessibility.read"
+      ],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-ios.system.test.ts",
+          "test": "lists hub simulators and completes the list with available simctl simulators"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-ios.system.test.ts",
+          "test": "translates the generated AVCC sample into our live frames, with repeated decoders and complete PNG screenshots"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-ios.system.test.ts",
+          "test": "translates input batches with rotation undone, bottom edge only for swipes, repeated keys and silent text"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-ios.system.test.ts",
+          "test": "reads detail and runs every iOS typed action with argument lists never a shell"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/ios-protocol.test.ts",
+          "test": "checks complete PNGs and rejects truncated or corrupted ones"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-ios.system.test.ts",
+          "test": "ends a slow viewer stream with stream-failed when its queue overflows, without touching another viewer, and lets it reconnect"
+        }
+      ]
+    },
+    {
+      "id": "device-live-screen",
+      "title": "The live device screen with touch, keyboard, decoding and ticket renewal",
+      "summary": "A live device screen shows the streamed picture, takes touch, drag, scroll, keyboard and paste input, and keeps working through decoder trouble by reconnecting or renewing its ticket. A lost stream keeps the last picture while it retries, and shows a notice with Reconnect when it cannot continue.",
+      "surfaces": ["web"],
+      "operations": ["deviceCockpit.live.ticket", "deviceCockpit.live.input"],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-live", "device-cockpit-phone"],
+          "screenshots": ["plugins/device-cockpit/artifacts/live-desktop.png", "plugins/device-cockpit/artifacts/live-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-live-view.test.ts",
+          "test": "sends iOS physical keys on down and up, consumes Tab, and leaves browser chords and paste alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/live-screen-runtime.test.ts",
+          "test": "draws raw h264 frames on the mounted canvas, reports the picture source and clears it on dispose"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/live-screen-runtime.test.ts",
+          "test": "asks for the next ticket before the stream ends and hands a drag over without ending the finger"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/live-screen-runtime.test.ts",
+          "test": "reconnects on stream-failed and unknown end frames with a growing delay, and immediately on max-lifetime without showing anything"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/live-screen-runtime.test.ts",
+          "test": "waits a second for a key after a lost decode, keeps the picture, then reconnects with the growing delay"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/live-screen.scene.test.ts",
+          "test": "shows the connecting view, then a live canvas, pills and the alert with Reconnect"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/live-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/live-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-controls",
+      "title": "The controls rail, device menus, fold controls, screenshot, Tools and event log",
+      "summary": "Controls beside an open device give you Home, Back and Recents, rotation, appearance, text size, screenshot download, 3D or flat view, and a Tools panel for apps, URLs, accessibility frames, location, permissions, push notifications on iOS and the iOS event log. Accessibility frames sit over the screen without blocking taps.",
+      "surfaces": ["web"],
+      "operations": [
+        "deviceCockpit.detail.read",
+        "deviceCockpit.action.run",
+        "deviceCockpit.screenshot",
+        "deviceCockpit.accessibility.read",
+        "deviceCockpit.close",
+        "deviceCockpit.live.input"
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-live", "device-cockpit-phone"],
+          "screenshots": ["plugins/device-cockpit/artifacts/live-desktop.png", "plugins/device-cockpit/artifacts/live-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-controls.test.ts",
+          "test": "lists the exact labels of the Tools panel choices"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-workspace-kernel.test.ts",
+          "test": "reads the detail, runs an action, sends input, saves a PNG screenshot and powers off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-workspace.story.test.ts",
+          "test": "keeps the confirmed setting until the answer, ignores a second action while pending, and keeps it on failure"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-workspace.scene.test.ts",
+          "test": "shows the iOS rail in order with its menus and the Tools panel sections and labels"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/live-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/live-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-3d-view",
+      "title": "The plain WebGL 3D device view and its switch",
+      "summary": "Turn an open device into a model with the live screen on its front: drag the screen to touch it, drag outside it or scroll to turn it, and pinch or use fold controls to change a hinge. Flat view returns to the plain picture, and a missing WebGL context falls back safely with a reason.",
+      "surfaces": ["web"],
+      "operations": ["deviceCockpit.action.run", "deviceCockpit.live.input"],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-live", "device-cockpit-phone"],
+          "screenshots": ["plugins/device-cockpit/artifacts/live-desktop.png", "plugins/device-cockpit/artifacts/live-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-3d.test.ts",
+          "test": "decides the 3D switch, its exact reasons and the default for the Duo"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-3d.test.ts",
+          "test": "keeps Android pictures upright while iOS pictures follow the reported turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-workspace.story.test.ts",
+          "test": "switches to 3D, restores from the live picture orientation first, and falls back to flat on a lost WebGL context"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-workspace.scene.test.ts",
+          "test": "switches between the flat screen and the 3D view and shows each unavailable reason"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/live-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/live-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-settings",
+      "title": "The Devices section of NOTREcode settings, with a choice per project",
+      "summary": "Settings \u203a Devices switches Use devices, Agents can use devices per project and Auto-show floating preview, and shows the installed versions of the outside tools. It says plainly that agent access is not a security lock, and refreshes when the device state changes.",
+      "surfaces": ["web"],
+      "operations": ["deviceCockpit.settings.read", "deviceCockpit.settings.save", "deviceCockpit.tools.plan"],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-settings", "device-cockpit-settings-phone"],
+          "screenshots": ["plugins/device-cockpit/artifacts/settings-desktop.png", "plugins/device-cockpit/artifacts/settings-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/settings/device-settings-model.test.ts",
+          "test": "lists known projects first and keeps overrides for projects no longer listed, with inherited or overridden state"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/queries/device-settings.test.ts",
+          "test": "reads defaults, tool versions and projects from the fake service"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/settings/device-settings.story.test.ts",
+          "test": "loads settings, then reads them again without a reload when the state revision moves"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/settings/device-settings.scene.test.ts",
+          "test": "turns devices on, enables agents, writes and resets a project choice with the inherited state shown"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/settings/device-settings.scene.test.ts",
+          "test": "keeps the agent and project switches disabled while devices are off and after devices come back on"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/settings-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/settings-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "agent-commands",
+      "title": "The bound agent-device command, its daemon, guide and agent instructions",
+      "summary": "Agents drive devices through a bound agent-device command for one thread and device: its daemon runs in the plugin's own state folder, launchers are private per session, and managed commands are refused. Closing a session or archiving its thread ends it and prunes leftovers; the iOS helper download is checksum-checked, and the guide appears only when the thread's project allows agents.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/agent-commands.test.ts",
+          "test": "injects the bound device, config and session after the command arguments and before a separator"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/agent-commands.test.ts",
+          "test": "gives the exact bound command, ordered examples, platform note and the plain security note"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/agent-commands.test.ts",
+          "test": "is given only when the thread project allows agents"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/agent-commands.system.test.ts",
+          "test": "matches the recorded checksum and stops a change clearly"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/agent-commands.system.test.ts",
+          "test": "starts agent-device with our state folders, writes private files and runs the bound command without secrets in argv"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/agent-commands.system.test.ts",
+          "test": "ends one session, a thread, a device and all twice without harm, closing sessions and stopping the daemon once"
+        }
+      ]
+    },
+    {
+      "id": "device-agent-access",
+      "title": "The four agent device tools, the server refusal, screenshots and shared-device claims",
+      "summary": "When devices, agent access and the project choice all allow it, agents get four tools: list, open, screenshot and close a device in their own thread. Opening chooses a device by a documented rule and returns a bound command; screenshots are stored as artifacts, other holders of a device are warned about, and switching access off hides the tools and refuses calls.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["device.list", "device.open", "device.screenshot", "device.close"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-agent.test.ts",
+          "test": "refuses devices off, agent access off, the project choice off and an unknown project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-agent.test.ts",
+          "test": "refuses two platforms without a choice, filters by platform and prefers a booted device"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/agent-handlers.test.ts",
+          "test": "refuses every agent operation when agent access or the project choice is off, or the project is unknown"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/agent-handlers.test.ts",
+          "test": "takes a screenshot, stores it through artifacts.put and answers its reference, absolute path and size"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/agent-handlers.test.ts",
+          "test": "settles claims between two agents: keeps a running holder, releases an idle one and warns about the rest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/server/agent-handlers.test.ts",
+          "test": "hides and restores the agent tool entries as settings change"
+        }
+      ]
+    },
+    {
+      "id": "device-floating-preview",
+      "title": "The device floating preview over a thread",
+      "summary": "A live device window floats over the conversation: it appears when an agent opens a device with the floating setting on and the page is wide enough, and you can move it, resize it and use its controls in place. It remembers the place and width you chose for that thread across reloads while its session lives, and leaves when you close it or the session ends.",
+      "surfaces": ["web"],
+      "operations": ["deviceCockpit.settings.read", "deviceCockpit.live.ticket", "deviceCockpit.live.input"],
+      "evidence": {
+        "web": {
+          "scenes": ["device-cockpit-live", "device-cockpit-populated", "device-cockpit-phone"],
+          "screenshots": ["plugins/device-cockpit/artifacts/live-desktop.png", "plugins/device-cockpit/artifacts/live-phone.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-auto-show.test.ts",
+          "test": "shows new agent sessions only, and shows nothing for person-opened sessions"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/domain/device-floating-layout.test.ts",
+          "test": "places a new window 12 px from the lower-right corner and clamps it inside the container margins"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-floating-store.test.ts",
+          "test": "keeps the float and its place across a reload and forgets it when the float closes"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-floating.scene.test.ts",
+          "test": "shows the floating screen for a new agent device with the fake service and closes it without closing the session"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/device-cockpit/test/views/device/device-floating.scene.test.ts",
+          "test": "shows a drag bar outside the picture and pill, drags the frame from the bar, and leaves the picture to the device"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/device-cockpit/test/views/device/device-floating.story.test.ts",
+          "test": "replaces one source with a newer one, inherits its stored place, forgets it at session end, and stays closed after the person closes it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/device-cockpit/artifacts/live-desktop.png",
+          "phone": "plugins/device-cockpit/artifacts/live-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "device-platform-android",
+      "title": "The Android emulator and phone platform",
+      "summary": "Android support finds the SDK and reports missing SDK, Platform-Tools, emulator, virtual device and ffmpeg pieces. It lists devices with an adb fallback, boots and shuts down emulators cleanly, streams live video, sends text and gestures, reads details, runs typed actions, and reads screenshots, accessibility, the foreground app and fold state.",
+      "surfaces": ["server"],
+      "operations": [
+        "deviceCockpit.open",
+        "deviceCockpit.shutdown",
+        "deviceCockpit.live.input",
+        "deviceCockpit.detail.read",
+        "deviceCockpit.action.run",
+        "deviceCockpit.screenshot",
+        "deviceCockpit.accessibility.read"
+      ],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "lists hub devices, completes with adb fallback and stopped AVDs"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "boots a stopped AVD, waits for sys.boot_completed and warms the stream"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "reads detail and runs every Android typed action with shell-quoted arguments"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "translates a SEMU WebSocket stream into live frames and reports a closed socket"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "sends Android input batches over the input socket, splits text and rotates when asked"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/device-cockpit/test/server/device-platform-android.system.test.ts",
+          "test": "reports ffmpeg availability reasons before opening an emulator"
+        }
+      ]
+    }
+  ]
+}

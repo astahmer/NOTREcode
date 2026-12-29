@@ -262,6 +262,7 @@ const compute = (input: {
         stageText: stageTextOf({ stage, attention, queue, stopped }),
         mark: marks[stage],
         state: ask.state,
+        ...(ask.state === 'answered' && ask.answer !== null ? { hasAnswer: true } : {}),
         ...crumb,
         threads: [...threads],
         commits,

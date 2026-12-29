@@ -34,7 +34,7 @@ const regions = {
   'thread.header': ['core:back', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:shared', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:request', 'core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status', 'core:messages'],
   'thread.composer.end': ['core:more', 'models.picker', 'core:context', 'core:send'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
   'thread.composer.meter': [],
@@ -43,7 +43,7 @@ const regions = {
 } as const
 
 /** The items a new thread's page leaves out until its first send (`threadOnly` in the threads plugin's regions). */
-const threadOnlyItems: ReadonlySet<string> = new Set(['core:shared', 'core:timeline', 'core:run-control', 'core:request', 'core:status'])
+const threadOnlyItems: ReadonlySet<string> = new Set(['core:shared', 'core:timeline', 'core:run-control', 'core:request', 'core:status', 'core:messages'])
 
 /**
  * Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. `start` is the page

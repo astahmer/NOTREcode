@@ -244,21 +244,81 @@ const pullRequestsFixtures: Scene['fixtures'] = [
   },
 ]
 
-/** #42, the pull request of mockup 35: its description, three checks with durations and three changed files. */
+const beforePicture = 'https://github.com/user-attachments/assets/cart-before'
+const afterPicture = 'https://github.com/user-attachments/assets/cart-after'
+
+/** The two pictures #42 shows, a drawn cart without and with its tax line, as the forge read answers them. */
+const pullRequestPictures = [
+  {
+    operation: 'vcs.pullRequest.image',
+    input: { root: scRoot, url: beforePicture },
+    reply: {
+      ok: true as const,
+      output: {
+        mediaType: 'image/png',
+        base64:
+          'iVBORw0KGgoAAAANSUhEUgAAAoAAAAFoAgMAAAC6XKLCAAAADFBMVEX6+vooLDTIzNRaeNxNTbUSAAABGUlEQVR42u3dsRGDMBBFQTpwa07ozzFNmtARMMaj87/RbgHMC6WTgGUNtwgUKFCgQIECBQosCNxOCRQoUKBAgQKtZgQKFChQoECBAgWOCQQAAAAAZvc5vBYoMCEwcMotUKDA8MDLBwucLLCeQIECBWYFntxYfkUs+QUKFCjQbEagQIEAAAA2TQIFHgTeeUn0KVCgwKkDR976ENgxsJ5AgQIFZgU6cRcoUODsgWYzAgX2CwQAALBpEijwl+PYwV/WEChQYHhgwa0Pga0C6wkUKFBgVqATd4ECBc4eaDYjUGC/QAAAAID7tkC9AgEAAAAAAACgyON9QaBAgd8E/uHHPAIFChQoUKBAgQKDAq2oBQoUKBAAAAAA2tkBOrIcv73Tz9kAAAAASUVORK5CYII=',
+      },
+    },
+  },
+  {
+    operation: 'vcs.pullRequest.image',
+    input: { root: scRoot, url: afterPicture },
+    reply: {
+      ok: true as const,
+      output: {
+        mediaType: 'image/png',
+        base64:
+          'iVBORw0KGgoAAAANSUhEUgAAAoAAAAFoAgMAAAC6XKLCAAAADFBMVEX6+vooLDTIzNRaeNxNTbUSAAABKElEQVR42u3dsRGCQBCGUTqwNRP7M6ZJDY2EAeeOf933FcC8jOXugOUR3gIICAgICAgICDgBuG4GCAgICAgIaJoBBAQEBAQEBAQcA5QkSZIkSZLUvc/mNSBgAjBwlRsQEDAcuHthwGbA+QECAgJmATdOLD8jRn5AQEBAazOAgICSJEmS5KEJEPAL8MxLondAQMDWwJGnPgArAucHCAgImAW04w4ICNgdaG0GELAeUJIkSZI8NAEC/rIdO/jLGoCAgOHACac+AEsB5wcICAiYBbTjDggI2B1obQYQsB5QkiRJkiTpfGtgtYCSJEkyUV8+Kx6YqAEBAQEB294tJEmSJEn/0e21EyAg4BHgBT/mAQQEBAQEBAQEDAKaqAEBAQElSZIkSZKkcr0B8oTj992xE3oAAAAASUVORK5CYII=',
+      },
+    },
+  },
+]
+
+/** #42, the pull request of mockup 35: its description with two pictures, its checks with durations, the merge its repository allows and its files by folder. */
 const pullRequestDetail = {
   row: openPullRequests[0]!,
-  body: 'Each line already had its tax and the total added it again. Tax now has its own line.',
+  body: [
+    'Each line already had its tax and the total added it again. Tax now has its own line.',
+    '',
+    '| Before | After |',
+    '| --- | --- |',
+    `| <img width="640" alt="Cart before" src="${beforePicture}" /> | <img width="640" alt="Cart after" src="${afterPicture}" /> |`,
+    '',
+    '<details><summary>How it was checked</summary>',
+    '',
+    '- `cartTotal` against three carts',
+    '- the page, on a phone too',
+    '',
+    '</details>',
+  ].join('\n'),
   files: [
-    { path: 'src/cart/cart-total.ts', status: 'modified', additions: 3, deletions: 2 },
-    { path: 'src/cart/cart-summary.ts', status: 'modified', additions: 5, deletions: 2 },
+    { path: 'src/cart/cart-total.ts', status: 'modified', additions: 3, deletions: 1 },
+    { path: 'src/cart/cart-summary.ts', status: 'modified', additions: 4, deletions: 0 },
+    { path: 'src/cart/legacy-tax.ts', status: 'deleted', additions: 0, deletions: 2 },
     { path: 'test/cart-total.test.ts', status: 'added', additions: 14, deletions: 0 },
+    { path: 'README.md', status: 'modified', additions: 1, deletions: 1 },
   ],
   filesCapped: false,
+  merge: { state: 'ready', reason: null, methods: ['squash', 'merge', 'rebase'] },
   checks: [
     { name: 'Unit tests', state: 'passing', startedAt: scNow - 41_000, completedAt: scNow, url: null },
     { name: 'Type check', state: 'passing', startedAt: scNow - 18_000, completedAt: scNow, url: null },
     { name: 'Build', state: 'passing', startedAt: scNow - 52_000, completedAt: scNow, url: null },
   ],
+}
+
+/** The same pull request while one check fails, one runs and one waits, which its base branch does not let in. */
+const blockedPullRequest = {
+  ...pullRequestDetail,
+  row: { ...pullRequestDetail.row, checks: 'failing', failingChecks: ['Unit tests'] },
+  checks: [
+    { name: 'Type check', state: 'passing', startedAt: scNow - 48_000, completedAt: scNow - 30_000, url: null },
+    { name: 'Build', state: 'pending', startedAt: scNow - 72_000, completedAt: null, url: null },
+    { name: 'Unit tests', state: 'failing', startedAt: scNow - 71_000, completedAt: scNow - 30_000, url: null },
+    { name: 'Browser tests', state: 'pending', startedAt: null, completedAt: null, url: null },
+  ],
+  merge: { state: 'blocked', reason: 'main needs its required checks to pass first.', methods: ['squash'] },
 }
 
 interface HistorySeed {
@@ -428,6 +488,7 @@ const projectScenes: ReadonlyArray<Scene> = [
         input: { root: scRoot, number: 42 },
         reply: { ok: true as const, output: pullRequestDetail },
       },
+      ...pullRequestPictures,
     ],
   },
   {
@@ -441,6 +502,21 @@ const projectScenes: ReadonlyArray<Scene> = [
         input: { root: scRoot, number: 42 },
         reply: { ok: true as const, output: pullRequestDetail },
       },
+      ...pullRequestPictures,
+    ],
+  },
+  {
+    id: 'workspace-pull-request-blocked',
+    label: 'One pull request a failing check keeps from merging on a phone',
+    state: 'populated',
+    viewport: 'phone',
+    fixtures: [
+      {
+        operation: 'vcs.pullRequest.get',
+        input: { root: scRoot, number: 42 },
+        reply: { ok: true as const, output: blockedPullRequest },
+      },
+      ...pullRequestPictures,
     ],
   },
   {

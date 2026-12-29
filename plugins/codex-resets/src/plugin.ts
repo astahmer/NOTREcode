@@ -40,7 +40,7 @@ const changes = triggerSource({
               new SourceFailed({
                 type: 'codex-resets.changed',
                 message: error._tag,
-                hint: 'Enable Codex resets and check codex-resets.status.',
+                hint: 'Enable Codex resets and check codexResets.status.',
               }),
           ),
         )

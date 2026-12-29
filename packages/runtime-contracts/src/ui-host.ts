@@ -326,7 +326,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
         contribute(uiThreadBands).impl({
           name: 'thread-bands',
           strength: 'default',
-          run: input => Effect.flatMap(Kernel, kernel => ThreadBands.read(shared(readBy(kernel)), input.threadId)),
+          run: input => Effect.flatMap(Kernel, kernel => ThreadBands.read(shared(readBy(kernel)), input.threadId, input.part)),
         }),
         contribute(uiThreadBandsChanges).impl({
           name: 'thread-bands',

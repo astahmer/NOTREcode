@@ -6,11 +6,11 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { rowSubagentsItem } from '../src/ui-metadata.ts'
-import { RecallRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
+import { RecallRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps, watchHands } from '../src/ui/row-subagents.ts'
 
 /**
  * A working thread's running subagents under its opened row in the thread list (owner 2026-12-11, dshfiles' list),
- * newest first; a delegation opens its thread, a CLI subagent its parent.
+ * newest first. The list owns the threads, this slot the calls with no thread.
  */
 
 const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task', parent: null, depth: 0 } as const
@@ -23,7 +23,7 @@ const child = (id: string, over: Partial<TurnChild>): TurnChild => ({
   model: null,
   startedAt: 1_000,
   stateSince: over.startedAt ?? 1_000,
-  threadId: `child-${id}`,
+  threadId: null,
   callId: null,
   ...over,
 })
@@ -38,17 +38,15 @@ const rows: ReadonlyArray<TurnChild> = [
 
 const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild>; readonly now?: number }) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+    const s = (yield* HtmlScene.make(RowSubagentsNoDeps, {})).expectMount(watchHands())
     s.expectHas(RecallRowSubagents.make()).resolve(
       RecallRowSubagents,
       RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: input.now ?? 0 }),
     )
-    // Its first answer tells the list which threads it draws, so the list stops drawing them itself.
-    s.emitted(
-      IslandEvents.RowsDrawn({
-        ids: input.rows.flatMap(row => (row.state === 'running' && row.threadId !== null && row.waitingOn === undefined ? [row.threadId] : [])),
-      }),
+    const working = Object.fromEntries(
+      input.rows.flatMap(row => (row.threadId !== null && row.source === 'cli' && row.state === 'running' ? [[row.threadId, row.model ?? '']] : [])),
     )
+    s.emitted(IslandEvents.RowsDrawn({ ids: [], working }))
 
     return s
   })
@@ -72,7 +70,7 @@ describe('the running subagents under a thread row', () => {
       s.expect(Locator.attr('data-row-subagents', '8')).toHaveText(/run-5.*pears.*run-4.*Map the plugin.*run-3.*apples.*run-2.*run-1/su)
       s.expect(row('done-a')).toBeAbsent()
       s.expect(row('crashed')).toBeAbsent()
-      s.expect(Locator.inside(row('cli-map'), Locator.text('haiku'))).toExist()
+      s.expect(Locator.inside(row('cli-map'), Locator.text('Haiku'))).toExist()
       s.expect(Locator.attr('data-row-subagents-toggle')).toBeAbsent()
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('subagents', 'parent'), 'tick'], 'it follows the page’s one watch while a child runs')
     }),
@@ -92,8 +90,8 @@ describe('the running subagents under a thread row', () => {
       })
       const s = yield* loaded({ working: true, rows: [mapping] })
       const said = {
-        id: 'child-cli-map',
-        thread: 'child-cli-map',
+        id: 'cli-map',
+        thread: null,
         title: 'Map the plugin',
         task: 'Map every route',
         doing: 'Run rg route',
@@ -104,47 +102,40 @@ describe('the running subagents under a thread row', () => {
         since: 1_000,
       }
       s.expect(row('cli-map')).toHaveAttribute('data-tip', false)
-      s.expect(row('cli-map')).toHaveAttribute('id', 'select-child-cli-map')
-      s.fire(Locator.attr('data-row-hover', 'child-cli-map'), 'mouseenter').emitted(IslandEvents.RowHovered({ phase: 'on', row: said }))
+      s.expect(row('cli-map')).toHaveAttribute('id', 'select-cli-map')
+      s.fire(Locator.attr('data-row-hover', 'cli-map'), 'mouseenter').emitted(IslandEvents.RowHovered({ phase: 'on', row: said }))
       const answer = (rows: ReadonlyArray<TurnChild>) =>
         s.subscription(Subscription.keyOf('subagents', 'parent'), RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows, now: 1 }))
       answer([mapping])
       answer([{ ...mapping, current: 'Read routes.ts' }])
       s.emitted(IslandEvents.RowHovered({ phase: 'changed', row: { ...said, doing: 'Read routes.ts' } }))
-      s.fire(Locator.attr('data-row-hover', 'child-cli-map'), 'mouseleave').emitted(
+      s.fire(Locator.attr('data-row-hover', 'cli-map'), 'mouseleave').emitted(
         IslandEvents.RowHovered({ phase: 'off', row: { ...said, doing: 'Read routes.ts' } }),
       )
       s.focus(row('cli-map')).emitted(IslandEvents.RowHovered({ phase: 'on', row: { ...said, doing: 'Read routes.ts' } }))
       // The line ends under the pointer: its card closes with it.
       answer([])
-      s.emitted(IslandEvents.RowsDrawn({ ids: [] }), IslandEvents.RowHovered({ phase: 'off', row: { ...said, doing: 'Read routes.ts' } }))
+      s.emitted(IslandEvents.RowHovered({ phase: 'off', row: { ...said, doing: 'Read routes.ts' } }))
     }),
   )
 
-  it.effect("a right click or a long press asks for the list's row menu; work with no thread has none", () =>
+  it.effect('a call without a thread opens its parent and offers no thread menu', () =>
     Effect.gen(function* () {
       const s = yield* loaded({ working: true, rows })
-      s.fire(Locator.attr('data-row-hover', 'child-apples'), 'contextmenu', { x: 12, y: 34 }).emitted(
-        IslandEvents.RowMenuAsked({ id: 'child-apples', x: 12, y: 34 }),
-      )
-      s.expect(Locator.attr('data-row-hover', 'child-apples')).toHaveAttribute('data-press-menu', '')
       s.expect(Locator.attr('data-row-hover', 'cli-map')).toHaveAttribute('data-press-menu', false)
-    }),
-  )
-
-  it.effect('a delegation opens its own thread; a CLI subagent too old to name its turn opens the parent thread', () =>
-    Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows })
-      s.click(row('apples')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-apples' } }))
       s.click(row('cli-map')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'parent' } }))
     }),
   )
 
-  // Owner 2026-12-14: a CLI subagent opens as any other thread, the one it is mirrored into, never a panel of its own.
-  it.effect('a CLI subagent with a thread of its own opens that thread in a tab', () =>
+  it.effect('neither a delegation nor a mirrored CLI thread gets a second row in the parent', () =>
     Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows: [child('cli-map', { source: 'cli', threadId: 'sub-map', callId: 'cli-map', turnRunId: 'turn-1' })] })
-      s.click(row('cli-map')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'sub-map' } }))
+      const s = yield* loaded({
+        working: true,
+        rows: [child('apples', { threadId: 'sub' }), child('cli-map', { source: 'cli', threadId: 'sub-map', model: 'haiku' })],
+      })
+      s.expect(row('apples')).toBeAbsent()
+      s.expect(row('cli-map')).toBeAbsent()
+      s.expect(Locator.attr('data-row-subagents', '0')).toHaveAttribute('hidden', '')
     }),
   )
 
@@ -162,7 +153,7 @@ describe('the running subagents under a thread row', () => {
         ],
         now: 125_000,
       })
-      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
+      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('Opus 5.5')
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'age'))).toHaveText('2m')
       s.expect(Locator.inside(row('fresh'), Locator.attr('data-part', 'age'))).toHaveText('now')
       s.expect(Locator.inside(row('again'), Locator.attr('data-part', 'age'))).toHaveText('now')
@@ -174,7 +165,10 @@ describe('the running subagents under a thread row', () => {
   it.effect('a parked child is left to the list; one with no thread stays a line and reads as waiting', () =>
     Effect.gen(function* () {
       const parked = { waitingOn: '2 runs to finish' }
-      const s = yield* loaded({ working: true, rows: [child('parked', parked), child('call', { ...parked, threadId: null }), child('busy', {})] })
+      const s = yield* loaded({
+        working: true,
+        rows: [child('parked', { ...parked, threadId: 'parked' }), child('call', { ...parked, threadId: null }), child('busy', {})],
+      })
       s.expect(row('parked')).toBeAbsent()
       s.expect(row('call')).toHaveAttribute('data-state', 'waiting')
       s.expect(Locator.inside(row('call'), Locator.attr('data-part', 'wait'))).toHaveText('Waiting · 2 runs to finish')
@@ -183,16 +177,18 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  it.effect('tells the list the threads it draws again only when they change', () =>
+  it.effect('a CLI call acquires a thread and stays in the list until that call ends', () =>
     Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows: [child('a', {})] })
+      const call = child('a', { source: 'cli', model: 'haiku' })
+      const s = yield* loaded({ working: true, rows: [call] })
+      s.expect(row('a')).toExist()
       const answer = (rows: ReadonlyArray<TurnChild>) =>
         s.subscription(Subscription.keyOf('subagents', 'parent'), RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows, now: 1 }))
-      answer([child('a', { current: 'Run rg' })])
-      answer([child('a', {}), child('b', {})])
-      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-a', 'child-b'] }))
-      answer([child('b', {})])
-      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-b'] }))
+      answer([{ ...call, threadId: 'sub' }])
+      s.emitted(IslandEvents.RowsDrawn({ ids: [], working: { sub: 'haiku' } }))
+      s.expect(row('a')).toBeAbsent()
+      answer([])
+      s.emitted(IslandEvents.RowsDrawn({ ids: [], working: {} }))
     }),
   )
 
@@ -204,17 +200,17 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  it.effect('a rowKey param suffixes the ids it writes and sends, keeping the thread id plain', () =>
+  it.effect('a rowKey param suffixes a call’s element and hover ids', () =>
     Effect.gen(function* () {
       const line = child('apples', {})
       assert.strictEqual(RecallRowSubagents.recall({ threadId: 'parent', working: true, now: 1, rowKey: 'lead' }).rowKey, 'lead')
-      const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+      const s = (yield* HtmlScene.make(RowSubagentsNoDeps, {})).expectMount(watchHands())
       s.expectHas(RecallRowSubagents.make()).resolve(
         RecallRowSubagents,
         RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows: [line], now: 1, rowKey: 'lead' }),
       )
-      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-apples'] }))
-      const suffixed = 'child-apples@lead'
+      s.emitted(IslandEvents.RowsDrawn({ ids: [], working: {} }))
+      const suffixed = 'apples@lead'
       s.expect(Locator.attr('data-row-subagent', 'apples')).toHaveAttribute('id', `select-${suffixed}`)
       s.expect(Locator.attr('data-row-hover', suffixed)).toHaveAttribute('id', `row-${suffixed}`)
       s.expect(Locator.attr('id', `select-${suffixed}`)).toExist()
@@ -223,7 +219,7 @@ describe('the running subagents under a thread row', () => {
           phase: 'on',
           row: {
             id: suffixed,
-            thread: 'child-apples',
+            thread: null,
             title: 'apples',
             task: 'task',
             doing: '',
@@ -235,13 +231,12 @@ describe('the running subagents under a thread row', () => {
           },
         }),
       )
-      s.fire(Locator.attr('data-row-hover', suffixed), 'contextmenu', { x: 12, y: 34 }).emitted(IslandEvents.RowMenuAsked({ id: suffixed, x: 12, y: 34 }))
       s.fire(Locator.attr('data-row-hover', suffixed), 'mouseleave').emitted(
         IslandEvents.RowHovered({
           phase: 'off',
           row: {
             id: suffixed,
-            thread: 'child-apples',
+            thread: null,
             title: 'apples',
             task: 'task',
             doing: '',

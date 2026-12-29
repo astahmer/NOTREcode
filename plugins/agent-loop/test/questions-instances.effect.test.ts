@@ -14,7 +14,7 @@ import { threadsSee } from '@notrecode/threads/seen'
 import { threadsPlugin } from '@notrecode/threads'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Schema, Stream } from 'effect'
 import { questionOperations, questionsAsk, questionsList } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
 import { Questions } from '../src/ui/questions.ts'
@@ -71,9 +71,9 @@ const panelBody = (instance: string, params: Readonly<Record<string, string>>) =
 
 const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 
-const twoPanels = (thread: string) => {
+const twoPanels = (thread: string | null) => {
   const across = panelBody('p8', {})
-  const pinned = panelBody('p9', { thread })
+  const pinned = panelBody('p9', thread === null ? {} : { thread })
   return Html.component({ name: 'TwoQuestionsPanels', model: Schema.Null, message: HostMessage }).make({
     init: () => null,
     update: { Emitted: $ => $ },
@@ -140,6 +140,48 @@ describe('two Questions panels on one page', () => {
       assert.notInclude(pinned[0]?.meta ?? '', 'Questions check', 'no "where" on a panel pinned to one thread')
       yield* settled(element, () => element.querySelector('[data-panel="p9"] [data-questions-new]') !== null)
       assert.match(element.querySelector('[data-panel="p9"] [data-questions-new]')?.textContent ?? '', / since /u)
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a project picked in one panel across threads lists only its threads there, and leaves the other panel whole', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, questionsUnderTest])
+      // A thread's absolute project is a folder that exists: two scratch ones, removed with the test.
+      const fs = yield* FileSystem.FileSystem
+      const docsFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'docs-' })
+      const appFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'app-' })
+      const docs = yield* kernel.invoke(threadsCreate, { title: 'Docs', project: docsFolder }).pipe(withInvocation(alice))
+      const app = yield* kernel.invoke(threadsCreate, { title: 'App', project: appFolder }).pipe(withInvocation(alice))
+      yield* asked(kernel, docs.id, 'Publish the guide?')
+      yield* asked(kernel, app.id, 'Ship the build?')
+      // The second panel's own address names the project, as its menu writes it.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => globalThis.history.replaceState(null, '', `/?p.questions.p9.project=${encodeURIComponent(docsFolder)}`)),
+        () => Effect.sync(() => globalThis.history.replaceState(null, '', '/')),
+      )
+
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(twoPanels(null), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connectionAs(kernel, alice)))
+      const menu = (panel: string) => element.querySelector(`[data-panel="${panel}"] [data-questions-project]`)
+      yield* settled(element, () => rowsOf(element, 'p8').length === 2 && rowsOf(element, 'p9').length === 1 && menu('p8') !== null && menu('p9') !== null)
+
+      assert.deepStrictEqual(
+        rowsOf(element, 'p8')
+          .map(row => row.text)
+          .sort(),
+        ['Publish the guide?', 'Ship the build?'],
+        'the panel without a project lists every thread',
+      )
+      assert.deepStrictEqual(
+        rowsOf(element, 'p9').map(row => row.text),
+        ['Publish the guide?'],
+        'the panel on one project lists its threads only',
+      )
+      assert.strictEqual(menu('p8')?.getAttribute('data-questions-project'), '')
+      assert.strictEqual(menu('p9')?.getAttribute('data-questions-project'), docsFolder)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

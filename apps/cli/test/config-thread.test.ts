@@ -66,6 +66,15 @@ describe('thread-scoped settings', () => {
           assert.deepInclude(set.effective, { value: 'full-access', source: 'thread' })
 
           assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'a.txt', content: 'a' }).pipe(withInvocation(agentIn(own.id, project)))).created)
+          // Even a full-access thread cannot grant device consent through the general settings registry.
+          for (const scope of ['installation', 'project'] as const) {
+            for (const field of ['useDevices', 'agentAccess', 'projectAgentAccess']) {
+              const value = field === 'projectAgentAccess' ? { [project]: true } : true
+              const write = kernel.invoke(configSet, { key: 'device-cockpit.' + field, value, scope })
+              const refused = yield* Effect.flip(write.pipe(withInvocation(agentIn(own.id, project))))
+              assert.strictEqual(refused._tag, 'ConfigKeyUnknown')
+            }
+          }
           const asked = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(agentIn(other.id, project))))
           assert.strictEqual(asked._tag, 'ApprovalRequired', 'the other thread keeps the installation mode')
           assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agentIn(own.id, project))), {

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { scanOf, StatementCounts } from '@notrecode/storage/statement-counts'
 import { Effect, Logger, Tracer } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { SqlClient, Statement } from 'effect/sql'
 import { type MessagePart, threadsSearch } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { ThreadSearch, ThreadSearchIndex } from '../src/search.ts'
@@ -391,6 +391,69 @@ describe('thread search keeps the words a reader is shown', () => {
         ['stopped a background command.', 'stopped a background command.', 'stopped a background command.'],
       )
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+/** Statements that take SQLite's write lock outside a transaction, as boot-behind-writer counts them. */
+const writes = /^\s*(INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|CREATE (?!(TABLE|INDEX|UNIQUE INDEX|TRIGGER|VIEW|VIRTUAL TABLE) IF NOT EXISTS))/i
+
+/** The statements a run sends to the database that write, as their SQL. */
+const writesOf = <A, E, R>(run: Effect.Effect<A, E, R>) => {
+  const seen: Array<string> = []
+  const watch: Statement.Transformer = (statement, _constructor, _fiber) =>
+    Effect.sync(() => {
+      seen.push(statement.compile()[0])
+      return statement
+    })
+  return Effect.map(Effect.provideService(run, Statement.CurrentTransformer, watch), () => seen.filter(sql => writes.test(sql)).map(sql => sql.slice(0, 120)))
+}
+
+describe('thread search keeps the shown words once per database', () => {
+  it.live('a second start writes nothing, and an entry written after the first start holds the shown words', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'threads', migrations })
+      assert.isTrue(yield* ThreadSearchIndex.prepare(sql))
+      yield* addThread(sql)
+      yield* seedStored(sql, 3)
+      yield* ThreadSearchIndex.holdShownWordsOnce(sql)
+
+      // The writer stores a service message with its entry, holding the words a reader is shown, and notes the entry.
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
+        VALUES ('t2', 'Later', NULL, ${participant}, 2000, 2000, NULL)`
+      yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
+        VALUES ('s-9', 't2', 1, ${JSON.stringify(stopped)}, ${background}, NULL, 'corr', 2000)`
+      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES ('s-9', 't2', 'message', ${ThreadSearch.textOfParts(stopped)})`
+      yield* sql`INSERT INTO thread_search_inserted (entry) SELECT rowid FROM thread_search_entries WHERE id = 's-9'`
+
+      const written = yield* writesOf(ThreadSearchIndex.holdShownWordsOnce(sql))
+      assert.deepStrictEqual(written, [], 'a start after the mark only reads the mark, also with a noted entry present')
+      assert.deepStrictEqual(
+        (yield* messageTexts(sql)).find(row => row.id === 's-9'),
+        { id: 's-9', text: 'stopped a background command.' },
+        'the entry written after the first start holds the shown words',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a hold cut before its end leaves no mark, and the next start finishes and marks', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'threads', migrations })
+      assert.isTrue(yield* ThreadSearchIndex.prepare(sql))
+      yield* addThread(sql)
+      yield* seedStored(sql, 25)
+
+      yield* Effect.exit(ThreadSearchIndex.holdShownWordsOnce(sql, { rest: Effect.interrupt }))
+      const marks = yield* sql<{ source: string }>`SELECT source FROM thread_search_backfill WHERE source = 'shown words done'`
+      assert.deepStrictEqual(marks, [], 'the cut start left no mark, so the next one runs the hold again')
+
+      yield* ThreadSearchIndex.holdShownWordsOnce(sql)
+      assert.strictEqual((yield* messageTexts(sql)).filter(row => row.text === 'stopped a background command.').length, 25)
+      assert.deepStrictEqual(yield* wordsFound(sql, 'harbour'), [])
+      const marked = yield* sql<{ source: string }>`SELECT source FROM thread_search_backfill WHERE source = 'shown words done'`
+      assert.strictEqual(marked.length, 1)
+    }).pipe(Effect.provide(database)),
   )
 })
 

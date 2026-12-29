@@ -1,3 +1,4 @@
+import { GitRemote } from '@notrecode/runtime-contracts/git-remote'
 import { Effect, type FileSystem, Option, type Path } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import type { Git } from './git.ts'
@@ -76,9 +77,5 @@ export const originRemote = Effect.fn('pull request origin remote')(function* (d
     ),
   )
 
-  return remotes
-    .split('\n')
-    .find(line => line.startsWith('origin '))
-    ?.slice('origin '.length)
-    .trim()
+  return GitRemote.originInJjList(remotes)
 })

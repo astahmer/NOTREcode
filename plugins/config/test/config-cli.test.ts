@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { ConfigExport, DiffGroup, ImportResult } from '@notrecode/config/contracts'
+import { editOutcomeLine, restartLine } from '../src/cli/config.ts'
+import { type Applied, SetResult } from '../src/contracts.ts'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { type CliResult, runCliIn, runMainIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
@@ -11,6 +13,84 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text)
+
+/** A real `SetResult` decoded through its contract, with the `live` answer a server or a one-shot command gives. */
+const setResult = (live: Applied | null) =>
+  Schema.decodeUnknownSync(SetResult)({
+    key: 'runs.pollIntervalMillis',
+    scope: 'installation',
+    location: '<home>/config.json',
+    previous: null,
+    value: 250,
+    apply: 'live',
+    restartRequired: false,
+    effective: {
+      key: 'runs.pollIntervalMillis',
+      plugin: 'runs',
+      value: 250,
+      source: 'installation',
+      default: 1000,
+      hasDefault: true,
+      modified: true,
+      layers: [],
+      apply: 'live',
+      scopes: ['installation'],
+      secret: false,
+      description: '',
+      note: null,
+    },
+    note: null,
+    live,
+  })
+
+describe('a write says what the process that answered did', () => {
+  // Each case is checked against `restartLine`, the real line a command prints; the expected text is what a person reads.
+  it('a --remote write the server applied says so, and names nothing about generations or logs', () => {
+    const applied = setResult({ generation: 4, pendingRestart: [], failed: null })
+    assert.strictEqual(restartLine(applied, true), ' Live now.')
+    assert.strictEqual(
+      restartLine(setResult(null), true),
+      ' Saved on the server. It did not say whether the change is live yet.',
+      'a remote answer with no live result says the change is saved, not that it is live',
+    )
+  })
+
+  it('a write saved but refused by the running runtime keeps its line with the fix', () => {
+    const refused = setResult({ generation: null, pendingRestart: [], failed: { message: 'port 7340 is in use', hint: 'Stop the other process.' } })
+    assert.strictEqual(restartLine(refused, true), ' Saved, but not applied: port 7340 is in use. Stop the other process.')
+    assert.strictEqual(restartLine(refused, false), ' Saved, but not applied: port 7340 is in use. Stop the other process.')
+  })
+
+  it('a one-shot write cannot see the running server, so it says it is saved and names the next step', () => {
+    assert.strictEqual(restartLine(setResult(null), false), ' Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.')
+  })
+})
+
+describe('a config edit says what the process that answered did', () => {
+  // `notre config edit` prints `editOutcomeLine` after a written edit; each case is one of the three outcomes.
+  const applied = setResult({ generation: 4, pendingRestart: [], failed: null })
+  const restartOnly = { ...applied, restartRequired: true }
+
+  it('a --remote edit the server applied says Live now', () => {
+    assert.strictEqual(editOutcomeLine(applied, true), 'Live now.')
+  })
+
+  it('a --remote edit the server gave no live answer for says it is saved, not live', () => {
+    assert.strictEqual(editOutcomeLine(setResult(null), true), 'Saved on the server. It did not say whether the change is live yet.')
+  })
+
+  it('a --remote edit with a restart-only setting says it is live and names the next start', () => {
+    assert.strictEqual(editOutcomeLine(restartOnly, true), 'Live now; the restart-only settings apply at the next start of `notre serve`.')
+  })
+
+  it('a one-shot edit says it is saved, that a running server picks it up, and how to have it confirmed', () => {
+    assert.strictEqual(editOutcomeLine(setResult(null), false), 'Saved. A running `notre serve` picks them up by itself; add --remote to have it confirm.')
+    assert.strictEqual(
+      editOutcomeLine(restartOnly, false),
+      'Saved. A running `notre serve` picks up the rest by itself; the restart-only settings at its next start.',
+    )
+  })
+})
 
 describe('notre config', () => {
   live(
@@ -40,8 +120,8 @@ describe('notre config', () => {
         // bundled plugin that failed to load left the previous plugin set serving while the message said "applies now".
         const poll = yield* notre(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
         assert.isTrue(poll.success, poll.output)
-        assert.notInclude(poll.stderr, 'applies it now')
-        assert.include(poll.stderr, 're-reads the config and applies it')
+        assert.notInclude(poll.stderr, 'Live now')
+        assert.include(poll.stderr, 'Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.')
         yield* notre(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])
 
         const get = yield* notre(source, ['config', 'get', 'server.port'])

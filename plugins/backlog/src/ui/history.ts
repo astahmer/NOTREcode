@@ -8,6 +8,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { Effect, Record, Schema, Stream } from 'effect'
+import { projectName, projectNames } from '@notrecode/threads/project-picker'
 import { ItemVersions } from '../changes.ts'
 import { type Activity, backlogVersion, Column, type FieldChange, HistoryLayout, ItemDetail, Priority } from '../contracts.ts'
 import { TrackerWords } from '../tracker.ts'
@@ -301,9 +302,18 @@ const categoryOf = (props: HistoryProps, status: string) => props.columns.find(c
 const nameOf = (props: HistoryProps, who: { readonly id: string }) =>
   props.tracker !== null && who.id === `tracker:${props.tracker.id}` ? TrackerWords.of(props.tracker.kind) : who.id.replace(/^(?:agent|tracker):/u, '')
 
-/** One value of a field in the panel's words: a column by its name, a parent by its title. */
+/** A project by its folder's name, with the parents that tell it from another folder of that name in this history. */
+const projectWord = (props: HistoryProps, path: string) => {
+  const paths = props.activity.flatMap(entry => entry.changes.flatMap(change => (change.field === 'project' ? [change.before, change.after] : [])))
+  const { name, suffix } = projectNames([...new Set(paths.filter(each => each !== null))]).get(path) ?? projectName(path)
+
+  return suffix === '' ? name : `${name} · ${suffix}`
+}
+
+/** One value of a field in the panel's words: a column by its name, a parent by its title, a project by its folder. */
 const wordOf = (props: HistoryProps, field: string, value: string | null): string => {
   if (field === 'assignee') return value === null ? 'Unassigned' : nameOf(props, { id: value.slice(value.indexOf(':') + 1) })
+  if (field === 'project') return value === null ? 'No project' : projectWord(props, value)
   if (value === null) return 'None'
   if (field === 'status') return props.columns.find(column => column.id === value)?.name ?? value
   if (field === 'priority') return isPriority(value) ? BoardWords.priorities[value] : value
@@ -319,12 +329,13 @@ const valueNode = ({ h, props }: History, field: string, value: string | null) =
       : field === 'priority' && value !== null && isPriority(value)
         ? Glyphs.priority[value]
         : undefined
-  return h.span
-    .class(styles.side)
-    .children(
-      ...(glyph === undefined ? [] : [h.span.class(glyph).attr('aria-hidden', 'true').children()]),
-      h.span.class(truncate).children(wordOf(props, field, value)),
-    )
+  return h.span.class(styles.side).children(
+    ...(glyph === undefined ? [] : [h.span.class(glyph).attr('aria-hidden', 'true').children()]),
+    h.span
+      .class(truncate)
+      .attr('data-tip', field === 'project' && value !== null ? value : undefined)
+      .children(wordOf(props, field, value)),
+  )
 }
 
 const beforeAfter = (history: History, change: FieldChange) => [

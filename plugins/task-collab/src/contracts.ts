@@ -215,4 +215,17 @@ export const tasksCancel = defineOperation({
   error: TaskError,
 })
 
-export const operations = [tasksPublish, tasksList, tasksGet, tasksClaim, tasksContribute, tasksVerify, tasksReceipts, tasksCancel]
+export const TaskChange = Schema.Union([Schema.TaggedStruct('Subscribed', {}), Schema.TaggedStruct('Changed', { id: Schema.String })])
+export type TaskChange = typeof TaskChange.Type
+
+export const tasksWatch = defineOperation({
+  id: 'tasks.watch',
+  kind: 'subscription',
+  onGenerationChange: 'restart',
+  exposure: ['default'],
+  description: 'The id of every task that changes from now on: published, claimed, contributed to, verified or cancelled. Read-only.',
+  input: Schema.Struct({}),
+  output: TaskChange,
+})
+
+export const operations = [tasksWatch, tasksPublish, tasksList, tasksGet, tasksClaim, tasksContribute, tasksVerify, tasksReceipts, tasksCancel]

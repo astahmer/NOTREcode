@@ -23,7 +23,7 @@ import { frameMatching } from './screen-frames.ts'
 
 const root = new URL('../../../', import.meta.url).pathname
 
-/** The repository index as the viewer discovers it: one entry, the Health declaration, with its five scenes. */
+/** The repository index as the viewer discovers it: one entry, the Health declaration, with its scenes. */
 const index = [{ file: SceneIndex.fileOf('health'), scenes: healthScenes }]
 
 /** What the viewer lists: the screen a scene names, and one no scene covers. */
@@ -47,7 +47,17 @@ describe('the TUI scene picker', () => {
     const health = listed.find(group => group.screen.id === 'health')
     assert.deepStrictEqual(
       health?.scenes.map(entry => entry.scene.id),
-      ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone'],
+      [
+        'health-empty',
+        'health-loading',
+        'health-error',
+        'health-populated',
+        'health-populated-doctor',
+        'health-many',
+        'health-phone',
+        'health-cache-alert',
+        'health-cache-alert-phone',
+      ],
       'the Health scenes open the Health screen, in declaration order',
     )
     assert.deepStrictEqual(
@@ -83,11 +93,14 @@ describe('the TUI scene picker', () => {
         'health health-error',
         'health health-populated',
         'health health-populated-doctor',
+        'health health-many',
         'health health-phone',
+        'health health-cache-alert',
+        'health health-cache-alert-phone',
       ],
     )
-    assert.strictEqual(Sandbox.move(rows, 0, -1), 5, 'up from the first row wraps to the last')
-    assert.strictEqual(Sandbox.move(rows, 5, 1), 0, 'down from the last row wraps to the first')
+    assert.strictEqual(Sandbox.move(rows, 0, -1), 8, 'up from the first row wraps to the last')
+    assert.strictEqual(Sandbox.move(rows, 8, 1), 0, 'down from the last row wraps to the first')
     assert.strictEqual(Sandbox.selectedScene(listed, 3)?.scene.id, 'health-populated')
     assert.strictEqual(Sandbox.selectedScene(listed, 99), undefined, 'no row is selected on an index nobody drew')
   })
@@ -95,7 +108,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'notrecode TUI scenes · 2 screens · 6 scenes')
+    assert.strictEqual(drawn[0], 'notrecode TUI scenes · 2 screens · 9 scenes')
     assert.include(frame, '  Health  /health')
     assert.match(frame, /^ {4}› health-populated +populated +Background failures, one of them recovered/mu)
     assert.include(frame, '    (no scenes declared)')
@@ -104,7 +117,7 @@ describe('the TUI scene picker', () => {
   })
 
   it('scrolls the window to keep the selected row visible', () => {
-    const frame = picker({ selected: 5, rows: 9 })
+    const frame = picker({ selected: 6, rows: 9 })
     assert.include(frame, '› health-phone')
     assert.include(frame, 'health-error')
     assert.notInclude(frame, '  Health  /health', 'the window scrolled the screen header out to show the last row')

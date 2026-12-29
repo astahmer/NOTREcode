@@ -23,6 +23,7 @@
     "packages/web-plugin/src/thread-titles.ts": 1,
     "packages/web-plugin/src/viewer.ts": 1,
     "packages/web-testing/src/paired.ts": 2,
-    "packages/web-testing/src/served.ts": 1
+    "packages/web-testing/src/served.ts": 1,
+    "packages/web-plugin/src/shared-panel.ts": 1
   }
 }

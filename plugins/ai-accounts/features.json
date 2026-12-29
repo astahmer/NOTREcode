@@ -6,9 +6,14 @@
       "title": "Use the logins already on this machine",
       "summary": "accounts.detect finds the official CLI profiles that exist (Claude, Codex, OpenCode, Copilot, Vibe) without opening a file, and accounts.adopt takes one over as an account on the CLI's own profile, never owned by notrecode. A profile may declare the accounts a person expects and accounts.declare creates or adopts them once; the first-run checklist offers the detection inline, so nobody retypes a login in a new install.",
       "surfaces": ["web", "agent", "mcp"],
-      "operations": ["accounts.detect", "accounts.adopt", "accounts.declare", "accounts.list"],
+      "operations": ["accounts.detect", "accounts.adopt", "accounts.declare", "accounts.list", "accounts.removed"],
       "settings": ["ai-accounts.profilesRoot"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "a removed account stays removed at the next start, and its CLI login is not taken under another name"
+        },
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/detect.test.ts",

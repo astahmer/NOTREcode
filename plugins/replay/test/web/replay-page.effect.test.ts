@@ -49,6 +49,7 @@ const factsOf = (text: string): TimelineFacts => ({
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 })
 
 const waypoints = [

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Page } from '@playwright/test'
-import { openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -29,7 +29,9 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
       '⌘K focuses its field, the arrows move the highlight, Enter runs the row, Escape closes it and gives the focus back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { home, paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          // The plain list on a phone; a wide page draws the plain list either way.
+          yield* notreCli(home, ['config', 'set', 'web.searchOpensIn', '"palette"'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `palette-${viewport.name}-${name}.png`)

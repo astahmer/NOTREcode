@@ -1,4 +1,4 @@
-import { makeGithubGh } from '@notrecode/backlog/trackers/github'
+import { makeGithubGh } from '@notrecode/host/github-cli'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { defineWorkBackend } from '@notrecode/workstream'
 import { Effect, FileSystem, Path, Schema } from 'effect'

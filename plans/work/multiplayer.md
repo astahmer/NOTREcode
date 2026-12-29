@@ -684,3 +684,4 @@ Review 3 (2026-12-22), M81:
 - [ ] **NOT STARTED** Tailscale Funnel enable steps for the owner — queue C (funnel stays opt-in per r19 decision 2) ^1c8d5r3t
 - [ ] **PARTIAL** M11 coloured avatars and presence on thread rows — header avatars landed (`mrpvkltt`); rows open (multiplayer resume line) ^7e2345vb
 - [ ] **NOT STARTED** M12 Present (spotlight), M13 comment anchors on diff lines and tool calls — multiplayer §9 ^craeqpx3
+- [ ] **NOT STARTED** Device Cockpit: finish the thread rights before use on a shared installation ^46jdzsj4

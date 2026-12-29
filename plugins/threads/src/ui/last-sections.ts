@@ -29,3 +29,21 @@ export const rememberLastSections = (sections: string) =>
       if (Object.keys(now).length > 0) store.write(Object.fromEntries(entries.slice(-kept)))
     }),
   )
+
+/**
+ * How many threads were archived when this device last read the counts: a phone's foot draws its Archived line only when
+ * there are some, and a line that came with the counts pushed the search and the filters up after a reload.
+ */
+const archivedStore = deviceStore('notrecode.thread-list.last-archived', Schema.NullOr(Schema.Int), null)
+
+export class LastArchived {
+  static readonly read = (): number | null => archivedStore.read()
+
+  /** Keeps `archived` for the next reload; `null` (nothing read yet) keeps what is there. */
+  static readonly remember = (archived: number | null) =>
+    Stream.fromEffectDrain(
+      Effect.sync(() => {
+        if (archived !== null) archivedStore.write(archived)
+      }),
+    )
+}

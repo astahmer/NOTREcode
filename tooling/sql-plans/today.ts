@@ -4,17 +4,9 @@ import type { Today } from './verdict.ts'
 const byRow = {
   dbqst4n7: {
     'plugins/agent-loop/src/questions.ts': [
-      "SELECT question FROM inbox_questions WHERE status = 'open' AND recipient = ? AND (relay_thread_id",
       'SELECT COUNT(*) AS total FROM inbox_questions_earlier_pass',
       "SELECT question FROM inbox_questions WHERE status = 'open' AND created_at",
       "SELECT question FROM inbox_questions WHERE status = 'open' ORDER",
-      "SELECT question FROM inbox_questions WHERE status = 'open' AND (thread_id = ? OR relay_thread_id = ?) ORDER",
-      'SELECT question FROM inbox_questions WHERE thread_id',
-      'SELECT question FROM inbox_questions WHERE (?',
-      "SELECT question FROM inbox_questions WHERE status = 'open' AND recipient = ?",
-      "SELECT question FROM inbox_questions WHERE status = 'open' AND (thread_id = ? OR relay_thread_id = ?)",
-      "SELECT question FROM inbox_questions WHERE status = 'open' AND recipient = ? AND (thread_id",
-      'SELECT question FROM inbox_questions WHERE recipient',
     ],
   },
   dbkey6r3: {

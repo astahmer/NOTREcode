@@ -341,6 +341,32 @@ describe('the MCP address a session keeps', () => {
     ),
   )
 
+  it.live("a claim's only lists just that operation, a call to another is not run, and a claim-less list keeps the normal list", () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        let written = 0
+        const server = yield* home.start(journalPlugin({ read: Effect.succeed('first'), write: Effect.sync(() => `write ${++written}`) }))
+        const only = encodeURIComponent(JSON.stringify({ scope: { thread: 'only' }, only: ['journal.read'] }))
+
+        const listed = yield* session.ask(1, 'tools/list', {}, pass, only)
+        assert.deepStrictEqual(
+          listed.message?.result?.tools?.map(tool => tool.name),
+          ['journal.read'],
+        )
+
+        const refused = yield* session.ask(2, 'tools/call', { name: 'journal.write', arguments: {} }, pass, only)
+        assert.strictEqual(written, 0, 'a call outside the claim does not run')
+        assert.isTrue(refused.message?.error !== undefined || refused.message?.result?.isError === true, JSON.stringify(refused.message))
+
+        const plain = yield* session.ask(3, 'tools/list', {}, pass)
+        assert.includeMembers([...(plain.message?.result?.tools?.map(tool => tool.name) ?? [])], ['journal.read', 'journal.write'])
+        yield* server.stop
+      }),
+    ),
+  )
+
   it.live('the notification stream stays open across restarts and says that the tools may have changed', () =>
     run(
       Effect.gen(function* () {

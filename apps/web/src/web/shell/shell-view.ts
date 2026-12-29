@@ -154,6 +154,8 @@ const WebMcpStripChild = pagePart('WebMcpStrip', () => import('@notrecode/webmcp
 const PageDialogChild = pagePart('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const QuickActionsReplaceChild = pagePart('QuickActionsReplace', () => import('./quick-actions-replace-view.ts').then(module => module.QuickActionsReplaceView))
 const TipsHostChild = pagePart('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+/** The walkthrough's ring and card (`walkthrough-host.ts`): its own chunk, loaded with the first walkthrough started. */
+const WalkthroughHostChild = pagePart('WalkthroughHost', () => import('./walkthrough-host.ts').then(module => module.WalkthroughHost))
 import { contextCardsRegion } from '../views/context-arrangement.ts'
 const ContextColumnChild = pagePart('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 /** The hot reload item (`hot-indicator.ts`): its own chunk, because only a page of `notre serve --hot` draws it. */
@@ -305,6 +307,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       name: ShellRegions.phoneBar,
       input: {},
       key: 'phone-bar',
+      remembered: model.knownPhoneBar.places,
       core: PhoneNav.places(h, model, bar),
       command: item => PhoneNav.command(h, model, { ...bar, item, kind: openedKind(item) }),
     })
@@ -1318,6 +1321,28 @@ export const makeShellView = (options: ShellViewOptions) => {
             core: {
               // DSH's tooltips for icon-only controls: one bubble for the page (`tips.ts`).
               'core:tips': () => TipsHostChild(h, { key: 'tips' }),
+              // A walkthrough the person started: a ring on one control at a time and a small card beside it.
+              'core:walkthrough': () => {
+                const walkthrough = model.walkthrough
+                if (walkthrough === null) return null
+                return WalkthroughHostChild(h, {
+                  key: `walkthrough:${walkthrough.id}:${walkthrough.panelId}:${walkthrough.run}`,
+                  props: {
+                    id: walkthrough.id,
+                    title: walkthrough.title,
+                    panel: walkthrough.panel,
+                    panelId: walkthrough.panelId,
+                    steps: walkthrough.steps,
+                    step: walkthrough.step,
+                  },
+                  onEmit: event =>
+                    Match.valueTags(event, {
+                      Stepped: ({ step }) => ShellMessage.WalkthroughStepped({ step }),
+                      Closed: () => ShellMessage.WalkthroughClosed(),
+                      Empty: () => ShellMessage.WalkthroughEmpty(),
+                    }),
+                })
+              },
               // The first visit's hand-over: its island reads the checklist and opens the setup page when it should.
               'core:first-visit': () => slot(h, model, { name: shellSlots.firstVisit, input: {}, key: 'first-visit' }),
               // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back

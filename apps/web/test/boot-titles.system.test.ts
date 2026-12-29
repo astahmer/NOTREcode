@@ -248,6 +248,7 @@ describe('a reload before the plugins’ UI registered', () => {
 
             yield* pressKey(page, 'ControlOrMeta+k')
             yield* seeText(page, '#palette-needs-reload', commandWords)
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#palette-input').fill('new thread'))
             yield* seeAttached(page, '#palette-list [data-value="action:thread.new"]')
             yield* seeGone(page, '#palette-skeletons')
             yield* paths.shoot(page, `old-page/${viewport.name}-02-commands.png`)

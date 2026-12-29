@@ -411,7 +411,6 @@ export const stackBanner = {
     gap: 1,
     minWidth: 0,
     minHeight: '34px',
-    // A text of two lines keeps off the row's edges; one line sits in the 34 px as before.
     paddingBlock: 0.5,
     paddingInline: 0.5,
     paddingRight: 1,

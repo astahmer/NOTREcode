@@ -60,6 +60,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/runtime-contracts/secrets', () => import('@notrecode/runtime-contracts/secrets')],
   ['@notrecode/runtime-contracts/notifications', () => import('@notrecode/runtime-contracts/notifications')],
   ['@notrecode/runtime-contracts/services', () => import('@notrecode/runtime-contracts/services')],
+  ['@notrecode/runtime-contracts/shared-panels', () => import('@notrecode/runtime-contracts/shared-panels')],
 ])
 
 /** The specifiers this file answers: the drift the test guards. */

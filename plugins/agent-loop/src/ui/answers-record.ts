@@ -19,6 +19,7 @@ import { KeepPlace } from './keep-place.ts'
 
 const StoredPart = Schema.Struct({ at: Schema.Number, data: Schema.String, text: Schema.String })
 const decodeStoredParts = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(StoredPart)))
+const AnswersRecordProps = Schema.Struct({ parts: Schema.optionalKey(Schema.String) })
 const decodeData = Schema.decodeUnknownOption(Schema.fromJsonString(QuestionAnswers.Data))
 
 /** One line of the record: an answer, or the raw text of a message it cannot read. */
@@ -44,11 +45,17 @@ const linesOf = (part: { readonly data: string; readonly text: string }): Readon
     ],
   })
 
-/** The lines a record draws from its slot's params, and when the last of them was sent. */
+/** The lines a record draws from the single part in its slot's params, and when it was sent. */
 const recordOf = (params: Readonly<Record<string, string>>) => {
-  const single = [{ at: Number(params['at'] ?? '0'), data: params['data'] ?? '', text: params['text'] ?? '' }]
-  const parts = Option.getOrElse(decodeStoredParts(params['parts'] ?? ''), () => single)
-  return { lines: parts.flatMap(linesOf), at: parts.at(-1)?.at ?? 0 }
+  const single = { at: Number(params['at'] ?? '0'), data: params['data'] ?? '', text: params['text'] ?? '' }
+  return { lines: linesOf(single), at: single.at }
+}
+
+/** The lines a grouped record draws from its `parts` prop: a broken prop keeps the single record. */
+const recordFromParts = (parts: string, fallback: { readonly lines: ReadonlyArray<Line>; readonly at: number }) => {
+  const decoded = decodeStoredParts(parts)
+  if (Option.isNone(decoded)) return fallback
+  return { lines: decoded.value.flatMap(linesOf), at: decoded.value.at(-1)?.at ?? 0 }
 }
 
 /** The answers this record stands for, from the slot's params: decoded once, at mount. */
@@ -210,7 +217,7 @@ const AnswersRecordModel = Schema.Struct({
   all: Schema.Boolean,
 })
 
-const Def = Html.component({ name: 'AnswersRecord', model: AnswersRecordModel, message: AnswersRecordMessage, events: IslandEvents })
+const Def = Html.component({ name: 'AnswersRecord', props: AnswersRecordProps, model: AnswersRecordModel, message: AnswersRecordMessage, events: IslandEvents })
 
 export const AnswersRecordNoDeps = Def.make({
   init: $ => $.set({ lines: [], at: 0, now: 0, open: [], all: false }).run(ReadAnswers.make()),
@@ -221,10 +228,13 @@ export const AnswersRecordNoDeps = Def.make({
     ToggledAll: $ => $.evolve({ all: !$.model.all }),
   },
   view: (h, model) => {
-    const answers = model.lines.flatMap(line => (line._tag === 'Answer' ? [line.answer] : []))
-    const alone = model.lines.length === 1
-    const folds = model.lines.length > keptOpen + 1
-    const shown = folds && !model.all ? model.lines.slice(0, keptOpen) : model.lines
+    const parts = h.props.parts
+    const record = parts === undefined ? { lines: model.lines, at: model.at } : recordFromParts(parts, { lines: model.lines, at: model.at })
+    const lines = record.lines
+    const answers = lines.flatMap(line => (line._tag === 'Answer' ? [line.answer] : []))
+    const alone = lines.length === 1
+    const folds = lines.length > keptOpen + 1
+    const shown = folds && !model.all ? lines.slice(0, keptOpen) : lines
 
     const row = (answer: GivenAnswer, index: number) => {
       const asked = rowQuestion(answer, alone)
@@ -281,7 +291,7 @@ export const AnswersRecordNoDeps = Def.make({
             .attr('data-part', 'answers-head')
             .children(
               h.span.children(summaryOf(answers)),
-              model.at !== 0 && h.span.class(styles.time).children(TextKit.clock({ at: model.at, now: model.now })),
+              record.at !== 0 && h.span.class(styles.time).children(TextKit.clock({ at: record.at, now: model.now })),
             ),
         h.ul.class(styles.list).children(
           ...shown.map((line, index) =>
@@ -302,7 +312,7 @@ export const AnswersRecordNoDeps = Def.make({
               .on('click', AnswersRecordMessage.ToggledAll())
               .children(
                 h.span.class(stackIcons.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
-                model.all ? 'Show less' : `Show ${String(model.lines.length - keptOpen)} more`,
+                model.all ? 'Show less' : `Show ${String(lines.length - keptOpen)} more`,
               ),
           ),
       )

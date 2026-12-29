@@ -9,6 +9,7 @@ import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import type { makeLayoutView } from '@notrecode/docklayout/ui/view'
 import { Rails } from '@notrecode/runtime-contracts/layout'
 import { PaletteContext, PaletteState } from '../views/palette.ts'
+import { searchChips } from '../views/search-chips.ts'
 import { PaletteChild } from './children.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 import { LayoutMessage, LayoutModel } from './shell-model.ts'
@@ -17,10 +18,11 @@ import type { ShellBodyRequirements } from './shell-layout.ts'
 /**
  * The phone's Search screen (`web.searchOpensIn: 'screen'`): one screen in the work area above the phone's bar, as
  * Slack's and Linear's search screens put the field under the thumb and leave the bar reachable. With an empty field it
- * shows the rail's views as tiles, drawn by docklayout's own `phone-more` part, in one scrolling list under category
- * chips that follow the scroll and scroll their group to the top when tapped; a typed field hands over to the existing
- * palette body (`screen: true`), which replaces the tiles with its results and draws the first one as a large card. Its
- * own chunk, loaded on the first open like the palette body.
+ * shows the rail's views as tiles, drawn by docklayout's own `phone-more` part, in one scrolling list, with category
+ * chips by the field that follow the scroll and scroll their group to the top when tapped; a typed field hands over to
+ * the existing palette body (`screen: true`), which replaces the tiles with its results. For one hand, those grow up
+ * from the field: the best one is a large card right over the scope chips. Its own chunk, loaded on the first open like
+ * the palette body.
  */
 
 const Badge = Schema.Struct({ count: Schema.Int, tone: Schema.Literals(['accent', 'danger', 'success']) })
@@ -164,7 +166,7 @@ const styles = {
     zIndex: 10,
     // Over an open thread the folding bar draws 24 px above its own row (`phone-nav.ts`, `data-phone-bar-over`): the
     // screen ends where the open bar starts, and takes the room back while the bar is folded or aside for the keyboard.
-    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) &':
+    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):is([data-keyboard-down] *, :not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus))) &':
       { bottom: '24px' },
   }),
   frame: css.class({
@@ -188,44 +190,6 @@ const styles = {
   }),
   inner: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }),
   tilesSlot: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }),
-  chips: css.class({
-    display: 'flex',
-    flex: 'none',
-    alignItems: 'stretch',
-    gap: 2.5,
-    boxSizing: 'border-box',
-    width: '100%',
-    maxWidth: '100%',
-    paddingInline: 2,
-    overflowX: 'auto',
-    overflowY: 'hidden',
-    overscrollBehaviorX: 'contain',
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
-  chip: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    minHeight: '44px',
-    padding: 0,
-    borderWidth: 0,
-    borderBottomWidth: '2px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'transparent',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'base',
-    fontWeight: 'medium',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    touchAction: 'manipulation',
-    '&[aria-current="true"]': { color: 'fg', borderBottomColor: 'fg' },
-    _hover: { color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-  }),
   tileScroll: css.class({
     position: 'relative',
     flex: 1,
@@ -290,23 +254,6 @@ export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeo
           preventDefault: true,
         })
         .children(
-          chips.length > 0 &&
-            h.div
-              .class(styles.chips)
-              .attr('role', 'group')
-              .attr('aria-label', 'Categories')
-              .children(
-                ...chips.map(entry =>
-                  h.button
-                    .key(entry.id)
-                    .attr('type', 'button')
-                    .attr('data-search-category', entry.id)
-                    .attr('aria-current', model.current === entry.id ? 'true' : undefined)
-                    .class(styles.chip)
-                    .on('click', SearchScreenMessage.CategoryTapped({ category: entry.id }))
-                    .children(entry.label),
-                ),
-              ),
           h.div
             .class(styles.tileScroll)
             .attr('data-search-tiles-scroll', '')
@@ -329,6 +276,23 @@ export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeo
                 focusedThreadId: props.focusedThreadId,
               }),
             ),
+          chips.length > 0 &&
+            h.div
+              .class(searchChips.row)
+              .attr('role', 'group')
+              .attr('aria-label', 'Categories')
+              .children(
+                ...chips.map(entry =>
+                  h.button
+                    .key(entry.id)
+                    .attr('type', 'button')
+                    .attr('data-search-category', entry.id)
+                    .attr('aria-current', model.current === entry.id ? 'true' : undefined)
+                    .class(searchChips.chip)
+                    .on('click', SearchScreenMessage.CategoryTapped({ category: entry.id }))
+                    .children(entry.label),
+                ),
+              ),
         )
       return Dialog(h, {
         key: 'search-screen-dialog',

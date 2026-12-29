@@ -315,7 +315,8 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '#account-chip-menu', 'Stop using it for this thread')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
-          // Pin puts it first; Move right puts it back; Hide takes it off the bar until Show all hidden.
+          // Pin puts it first; Unpin puts it back; Move right is disabled next to the spent account; Hide takes it off
+          // the bar until Show all hidden.
           assert.deepStrictEqual(yield* order, ['claude-mine', 'codex-team'])
           yield* chipMenu('codex-team')
           yield* pick('pin')
@@ -326,13 +327,19 @@ describe('web: the account chips in the status bar', () => {
           )
           yield* chipMenu('codex-team')
           yield* pick('unpin')
-          yield* chipMenu('claude-mine')
-          yield* pick('right')
           yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'codex-team', null, {
+            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'claude-mine', null, {
               timeout: 5_000,
             }),
           )
+          yield* chipMenu('claude-mine')
+          yield* Effect.promise(() => page.locator('#account-chip-menu [data-chip-action="right"]').waitFor({ state: 'visible', timeout: 5_000 }))
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('#account-chip-menu [data-chip-action="right"]').getAttribute('data-disabled')),
+            '',
+            'Move right is disabled next to the spent account',
+          )
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* chipMenu('codex-team')
           yield* pick('hide')
           yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -345,7 +352,7 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
           const prefs = yield* chipsSaved(home, '"hidden":[],"shortNames":false')
-          assert.include(prefs.replace(/\s+/gu, ''), '"order":["codex-team","claude-mine"],"pinned":[],"hidden":[],"shortNames":false')
+          assert.include(prefs.replace(/\s+/gu, ''), '"order":[],"pinned":[],"hidden":[],"shortNames":false')
           yield* Effect.promise(() => page.reload())
           assert.deepStrictEqual(
             yield* Effect.promise(() =>
@@ -355,7 +362,7 @@ describe('web: the account chips in the status bar', () => {
                 .waitFor()
                 .then(() => page.locator('[data-account-chip]').evaluateAll(chips => chips.map(chip => chip.getAttribute('data-account-chip')))),
             ),
-            ['codex-team', 'claude-mine'],
+            ['claude-mine', 'codex-team'],
           )
 
           // A phone: the chips are 44 px targets, a tap opens the cards inside the 390 px screen.
@@ -420,7 +427,10 @@ describe('web: the account chips in the status bar', () => {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), { artifacts, env: yield* onFixtureClis({}) })
           // Neither account has a reading yet, and by default the bar draws only accounts whose quota it can name.
           yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
-          for (const id of ['claude-mine', 'claude-spare']) yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude' })])
+          for (const id of ['claude-mine', 'claude-spare']) {
+            const displayName = id === 'claude-mine' ? 'Claude 1' : 'Claude Spare Office'
+            yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude', displayName })])
+          }
           yield* notreCli(home, [
             'config',
             'set',
@@ -474,6 +484,226 @@ describe('web: the account chips in the status bar', () => {
         }).pipe(Effect.scoped),
       // Justified: one dev process, a few CLI runs and Chromium at two viewports.
       120_000,
+    )
+
+    it.effect(
+      'chips folded into "+N" while the bar was narrow come back once it has room again',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), { artifacts, env: yield* onFixtureClis({}) })
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
+          for (const id of ['claude-mine', 'claude-spare']) yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude' })])
+          const page = yield* open(desktop)
+          const chips = page.locator('[data-statusbar] [data-account-chip]')
+          const overflow = page.locator('[data-statusbar] [data-part="account-overflow"]')
+          const barWidth = (width: string) =>
+            Effect.promise(() =>
+              page.locator('[data-statusbar]').evaluate((bar, value) => {
+                if (bar instanceof HTMLElement) bar.style.width = value
+              }, width),
+            )
+          yield* Effect.promise(() => chips.nth(1).waitFor())
+          assert.strictEqual(yield* Effect.promise(() => overflow.count()), 0)
+          yield* barWidth('200px')
+          yield* seeText(page, '[data-statusbar] [data-part="account-overflow"]', '+2')
+          yield* paths.shoot(page, 'account-status/chips-folded-desktop.png')
+          // Pressing +2 opens the list: it says why they folded, then shows every folded account.
+          yield* Effect.promise(() => overflow.click())
+          yield* seeText(page, '[data-part="account-overflow-list"] [data-part="account-overflow-note"]', 'No room in the bar')
+          const foldedRows = page.locator('[data-part="account-overflow-list"] [data-account-overflow-row]')
+          yield* Effect.promise(() => foldedRows.first().waitFor({ state: 'visible', timeout: 5_000 }))
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => foldedRows.evaluateAll(rows => rows.map(row => row.getAttribute('data-account-overflow-row')).sort())),
+            ['claude-mine', 'claude-spare'],
+          )
+          yield* paths.shoot(page, 'account-status/chips-overflow-list-desktop.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('[data-part="account-overflow-list"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+          // Record every drawn-chip count from here, before the bar gets its room back: it may only grow.
+          yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const counts: Array<number> = []
+              const read = () => document.querySelectorAll('[data-statusbar] [data-account-chip]').length
+              counts.push(read())
+              document.body.dataset['chipCounts'] = counts.join(',')
+              new MutationObserver(() => {
+                const count = read()
+                if (counts.at(-1) === count) return
+                counts.push(count)
+                document.body.dataset['chipCounts'] = counts.join(',')
+              }).observe(document.body, { childList: true, subtree: true })
+            }),
+          )
+          yield* barWidth('')
+          yield* Effect.promise(() => chips.nth(1).waitFor({ timeout: 5_000 }))
+          yield* Effect.promise(() => overflow.waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* Effect.promise(() => page.waitForFunction(() => (document.body.dataset['chipCounts'] ?? '').split(',').at(-1) === '2'))
+          const chipCounts = (yield* Effect.promise(() => page.evaluate(() => document.body.dataset['chipCounts'] ?? ''))).split(',').map(Number)
+          for (let at = 1; at < chipCounts.length; at += 1) {
+            assert.isAtLeast(chipCounts[at] ?? 0, chipCounts[at - 1] ?? 0, `drawn chips only grow: ${chipCounts.join(' -> ')}`)
+          }
+          // A chip that came back after the bar was narrow opens its own chip menu.
+          const returning = page.locator('[data-statusbar] [data-account-chip="claude-spare"]')
+          yield* Effect.promise(() => returning.waitFor({ state: 'visible', timeout: 5_000 }))
+          const returningName = yield* Effect.promise(() => returning.getAttribute('aria-label'))
+          yield* Effect.promise(() => returning.click({ button: 'right' }))
+          yield* Effect.promise(() => page.locator('#account-chip-menu [data-chip-action="pin"]').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* seeText(page, '#account-chip-menu', `Hide ${returningName ?? ''}`)
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('#account-chip-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+          yield* paths.shoot(page, 'account-status/chips-back-desktop.png')
+          // A folded chip has no box for ResizeObserver. Rename it in the cards and give
+          // the bar enough room for the new label, but less than the old pair needed.
+          yield* Effect.promise(async () => {
+            await chips.first().click({ button: 'right' })
+            await page.locator('#account-chip-menu [data-chip-action="short-names"]').click()
+            await page.locator('#account-chip-menu').waitFor({ state: 'hidden' })
+            await returning.filter({ hasText: returningName ?? 'Claude 2' }).waitFor({ timeout: 5000 })
+            const host = page.locator('[data-gives-way]:has([data-part="account-status"])')
+            const limit = (width: number) =>
+              host.evaluate((node, size) => {
+                if (node instanceof HTMLElement) node.style.maxWidth = `${size}px`
+              }, width)
+            const first = await chips.first().evaluate(node => node.getBoundingClientRect().width)
+            const second = await returning.evaluate(node => node.getBoundingClientRect().width)
+            await limit(first + 44)
+            await overflow.filter({ hasText: '+1' }).waitFor({ timeout: 5000 })
+            await chips.first().click()
+            await page.locator('[data-account-card-menu="claude-spare"]').click()
+            await page.locator('[data-account-card-menu-for="claude-spare"] [data-menu-item="rename"]').click()
+            const field = page.locator('[data-rename="claude-spare"]')
+            await field.fill('B')
+            await field.press('Enter')
+            await page.locator('[data-account-card="claude-spare"] [data-part="account-card-name"]').filter({ hasText: /^B$/ }).waitFor()
+            await page.keyboard.press('Escape')
+            await limit(first + second - 20)
+            await returning.waitFor({ timeout: 5_000 })
+            await overflow.waitFor({ state: 'detached', timeout: 5_000 })
+          })
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, a few CLI runs and Chromium.
+      120_000,
+    )
+
+    it.effect(
+      'with many accounts folded at 1280 px, every other status bar item keeps the width it has with one account',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, invoke, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), {
+            artifacts,
+            env: yield* onFixtureClis({}),
+          })
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
+          yield* invoke('accounts.add', { id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })
+          const page = yield* open(desktop)
+          const settle = () =>
+            Effect.promise(() => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))))
+          const widths = () =>
+            Effect.promise(() =>
+              page.locator('[data-statusbar]').evaluate(bar => {
+                const round = (value: number) => Math.round(value * 100) / 100
+                const measured: Record<string, number> = {}
+                for (const item of Array.from(bar.querySelectorAll('[data-ui-item]'))) {
+                  const id = item.getAttribute('data-ui-item') ?? ''
+                  if (id === '' || id === 'ai-accounts.status') continue
+                  measured[`item:${id}`] = round(item.getBoundingClientRect().width)
+                }
+                for (const [index, child] of Array.from(bar.children).entries()) {
+                  if (child.hasAttribute('data-ui-region')) continue
+                  const id = child.id !== '' ? `#${child.id}` : (child.getAttribute('data-part') ?? `${child.tagName.toLowerCase()}:${String(index)}`)
+                  measured[`bar:${id}`] = round(child.getBoundingClientRect().width)
+                }
+                return measured
+              }),
+            )
+          // Only the bar's layout rules are under test here: a scratch home draws the seven other items empty, so
+          // give two neighbours of the accounts a fixed-width span before each measurement: one on each side where the
+          // bar's order has one, else the two nearest on the side it has.
+          const probeNeighbours = () =>
+            Effect.promise(() =>
+              page.locator('[data-statusbar]').evaluate(bar => {
+                for (const old of Array.from(bar.querySelectorAll('[data-bar-probe]'))) old.remove()
+                const items = Array.from(bar.querySelectorAll('[data-ui-item]'))
+                const at = items.findIndex(item => item.getAttribute('data-ui-item') === 'ai-accounts.status')
+                const before = at > 0 ? [items[at - 1]] : []
+                const after = items.slice(at + 1)
+                const picked = (before.length > 0 ? [...before, ...after.slice(0, 1)] : after.slice(0, 2)).filter((item): item is Element => item !== undefined)
+                return picked.map((item, side) => {
+                  const span = document.createElement('span')
+                  span.setAttribute('data-bar-probe', String(side))
+                  span.style.flex = 'none'
+                  span.style.width = '120px'
+                  span.style.height = '20px'
+                  item.append(span)
+                  return item.getAttribute('data-ui-item') ?? ''
+                })
+              }),
+            )
+          const accountsDrawn = () =>
+            Effect.promise(() =>
+              page.locator('[data-statusbar]').evaluate(bar => {
+                const item = bar.querySelector('[data-ui-item="ai-accounts.status"]')
+                const chip = bar.querySelector('[data-account-chip]')
+                const overflow = bar.querySelector('[data-part="account-overflow"]')
+                if (item === null || chip === null || overflow === null) return null
+                const itemBox = item.getBoundingClientRect()
+                const overflowBox = overflow.getBoundingClientRect()
+                return {
+                  chips: bar.querySelectorAll('[data-account-chip]').length,
+                  overflowWidth: overflowBox.width,
+                  overflowHeight: overflowBox.height,
+                  overflowRight: overflowBox.right,
+                  itemRight: itemBox.right,
+                }
+              }),
+            )
+          yield* Effect.promise(() => page.locator('[data-statusbar] [data-account-chip]').first().waitFor({ timeout: 30_000 }))
+          yield* Effect.promise(() => page.locator('#status-items-menu').waitFor({ state: 'visible', timeout: 30_000 }))
+          const oneProbe = yield* probeNeighbours()
+          assert.lengthOf(oneProbe, 2, `the accounts item has two neighbours to measure: ${JSON.stringify(oneProbe)}`)
+          yield* settle()
+          const one = yield* widths()
+          for (const each of oneProbe) {
+            assert.isAbove(one[`item:${each}`] ?? 0, 50, `the neighbour ${each} is real: ${JSON.stringify(one)}`)
+          }
+          for (let index = 1; index <= 14; index += 1) {
+            yield* invoke('accounts.add', { id: `claude-room-${String(index)}`, kind: 'claude', displayName: `Claude Room ${String(index)}` })
+          }
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => page.locator('[data-statusbar] [data-part="account-overflow"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => page.locator('#status-items-menu').waitFor({ state: 'visible', timeout: 30_000 }))
+          const manyProbe = yield* probeNeighbours()
+          assert.deepStrictEqual(manyProbe, oneProbe)
+          yield* settle()
+          const many = yield* widths()
+          const drawn = yield* accountsDrawn()
+          assert.isNotNull(drawn, 'the accounts item, a chip and +N are drawn')
+          assert.isAbove(drawn?.chips ?? 0, 0, 'at least one account chip is drawn beside +N')
+          assert.isAbove(drawn?.overflowWidth ?? 0, 0, '+N is drawn')
+          assert.isAtLeast(drawn?.overflowHeight ?? 0, 1, '+N is drawn')
+          assert.isAtMost(
+            (drawn?.overflowRight ?? Number.POSITIVE_INFINITY) - (drawn?.itemRight ?? 0),
+            1,
+            `+N ends inside the accounts item: right ${String(drawn?.overflowRight)} vs item right ${String(drawn?.itemRight)}`,
+          )
+          yield* Effect.logInfo(`account-status widths one=${JSON.stringify(one)} many=${JSON.stringify(many)}`)
+          for (const key of [...new Set([...Object.keys(one), ...Object.keys(many)])].sort()) {
+            const before = one[key]
+            const after = many[key]
+            assert.isDefined(before, `${key} is missing with one account: one=${JSON.stringify(one)} many=${JSON.stringify(many)}`)
+            assert.isDefined(after, `${key} is missing with many accounts: one=${JSON.stringify(one)} many=${JSON.stringify(many)}`)
+            if (before === undefined || after === undefined) continue
+            assert.isAtMost(
+              Math.abs(after - before),
+              1,
+              `${key}: ${before} px with one account, ${after} px with many; one=${JSON.stringify(one)} many=${JSON.stringify(many)}`,
+            )
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, a few CLI runs and Chromium.
+      180_000,
     )
   })
 })

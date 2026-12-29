@@ -49,6 +49,13 @@ describe('sdk:gen', () => {
     assert.include(source, 'readonly input: { readonly scope: "personal" | string }')
   })
 
+  it('types the entries of a record of any JSON as JSON, not as unknown', () => {
+    const outputSchema = object({ values: { type: 'object', additionalProperties: { $ref: '#/$defs/Missing' } } }, ['values'])
+    const source = generateOperations({ tools: [{ operation: 'notes.values', kind: 'query', inputSchema: object({}, []), outputSchema }] })
+    assert.include(source, 'readonly values: { readonly [key: string]: Json }')
+    assert.include(source, 'type Json =', 'the name it uses is declared')
+  })
+
   it('writes a declaration-merging file for a plugin author', () => {
     const source = generateOperations({ tools, mode: 'augment' })
     assert.include(source, "declare module '@notrecode/sdk/registry' {")

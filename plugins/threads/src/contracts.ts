@@ -183,6 +183,9 @@ export const threadsList = defineOperation({
     parent: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
     }),
+    failed: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'With `parent`: only subagents whose last turn failed and that you have not marked done.',
+    }),
     linkKind: Schema.optionalKey(LinkKind).annotate({
       description:
         'Only the threads recorded with this kind of link (`delegation`, `side-chat`, …), also a kind lists leave out; omit for every thread a list shows.',
@@ -388,7 +391,7 @@ export const threadsFork = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. `title` names it, and `linkKind` also records it under this thread with that kind of link, in the same write. An agent forks its own thread or one below it. Runs only when the user asked.',
+    'Fork a thread: a new thread with the messages up to `atSeq` (default all). A retry with the same `requestId` answers the child already made. `linkKind` also records it under this thread with that kind of link. An agent forks its own thread or one below it. Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String,
     atSeq: Schema.optionalKey(Seq),

@@ -3,7 +3,7 @@ import { CliReplOptions } from './contracts.ts'
 /**
  * The `cli-repl` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: `notre`, `notre repl`, `-c` and `--resume` open it, and it adds no operation and no table. It drives turns
- * (agent-loop), threads and runs, lists models and reads `@` mentions and `!` commands through tools-core.
+ * (agent-loop), threads and runs, lists models and reads `@` mentions and `!` commands through the tools plugin.
  */
 export const cliReplBuiltin = {
   id: 'cli-repl',
@@ -14,7 +14,7 @@ export const cliReplBuiltin = {
     tags: ['agents'] as const,
     area: 'general' as const,
     name: 'Terminal REPL',
-    requires: { plugins: ['agent-loop', 'threads', 'runs', 'models', 'tools-core'] },
+    requires: { plugins: ['agent-loop', 'threads', 'runs', 'models', 'tools'] },
   },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
   load: async () => {

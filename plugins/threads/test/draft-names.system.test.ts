@@ -6,8 +6,8 @@ import { composerValue, openSession, platform, press, scriptedTurns, seeGone, se
 /**
  * Words in a draft become real references while you type (plans/work/draft-names.md): the drawer joined to the message
  * box says which thread `billing page redesign thread` means and offers Yes and No, nothing moves the caret out of the
- * text, Escape silences the phrase, and Enter sends whether the drawer stands or not. A draft asks its question in the
- * default setting, without a click. A thread is named by the word "thread" after its words: the matcher no longer asks
+ * text, Escape silences the phrase, and Enter sends whether the drawer stands or not. The setting is off by default, so the
+ * test turns it to `auto` first; then a draft asks its question without a click. A thread is named by the word "thread" after its words: the matcher no longer asks
  * about a bare title, so each typed thread draft says "thread".
  *
  * The names this drafts against are invented ones the matcher's fixture already holds
@@ -86,6 +86,7 @@ describe('draft names', () => {
           const billingId = yield* made(billing)
           const webhooksId = yield* made(webhooks)
 
+          yield* session.invoke('config.set', { key: 'web.draftNames', value: 'auto' })
           const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(inside)}`)
           yield* seeVisible(page, composer)
           yield* seeText(page, '#model-chip', 'default')

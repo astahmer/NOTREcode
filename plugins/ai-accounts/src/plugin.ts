@@ -11,6 +11,7 @@ import {
   quotaRing,
   routeChip,
   setupAccounts,
+  usageHiddenCommand,
 } from './ui-metadata.ts'
 import {
   agentExternalAccount,
@@ -76,6 +77,7 @@ import {
   accountsRank,
   accountsRefresh,
   accountsRemove,
+  accountsRemoved,
   accountsSelect,
   accountsStatus,
   type Selection,
@@ -109,6 +111,7 @@ import { type ClaudeAllowRecord, ClaudeProfileSettings } from './claude-settings
 import { ApprovedChanges, type ChangedSetting, type ChangeStep, type ChangeUndo } from '@notrecode/runtime-contracts/approved-changes'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { carryClaudeTrust } from './claude-trust.ts'
+import { AntigravityModels } from './antigravity-models.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withAllowedModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
@@ -498,9 +501,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       /**
        * One local Claude profile's `settings.json` carries the models this installation allows, so the CLI's own `/fast`
        * cannot switch the session onto another one, and says `fastMode: false` unless a person allows fast mode there, so
-       * no turn pays its price — and a `claude` run beside us with that profile is held to both. What the file held
-       * before the first write is recorded in this plugin's store, so taking our settings away gives a person their own
-       * values back — and a profile we never wrote, or one they changed since, is never touched. What a pass could not
+       * no turn pays its price, and `switchModelsOnFlag: false` unless they let a flagged turn move to a fallback model —
+       * and a `claude` run beside us with that profile is held to all three. What the file held before the first write is
+       * recorded in this plugin's store, so taking our settings away gives a person their own values back — and a profile we never wrote, or one they changed since, is never touched. What a pass could not
        * finish is answered, never swallowed: `left` is what stays, `failed` a profile that has to be written again.
        */
       const applyProfileSettings = (
@@ -512,7 +515,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       const applyProfileSettingsWithinLock = (profileDir: string, models?: ReadonlyArray<string> | undefined) =>
         Effect.gen(function* () {
-          const { only, fastMode } = cliOf('claude')
+          const { only, fastMode, switchModelsOnFlag } = cliOf('claude')
           const read = yield* Effect.result(store.claudeAllowRecord(profileDir))
           // A read that failed leaves the record alone: with keys to write they are still written, but recording them now
           // could overwrite what the file held before us with our own values.
@@ -522,7 +525,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               error: read.failure,
             })
           const record = Result.isSuccess(read) ? read.success : undefined
-          const outcome = yield* ClaudeProfileSettings.write(profileDir, { models: models ?? only, fastMode }, record)
+          const outcome = yield* ClaudeProfileSettings.write(profileDir, { models: models ?? only, fastMode, switchModelsOnFlag }, record)
           if (outcome.leftInPlace.length > 0)
             yield* Effect.logWarning(
               `a Claude profile keeps the settings this installation never recorded writing (${profileDir}): remove ${outcome.leftInPlace.join(' and ')} from its settings.json by hand to lift them`,
@@ -548,7 +551,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       /**
        * Before a local Claude turn: the profile trusts the folders the person trusts in their own Claude, and its settings
-       * carry the models this installation allows and fast mode off.
+       * carry the models this installation allows, fast mode off and no fallback model on a flagged turn.
        */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
@@ -868,7 +871,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           }
 
           const { only } = cliOf(kind)
-          if (input.model !== null && only.length > 0 && !only.includes(input.model)) {
+          if (input.model !== null && !(yield* allowsModel(kind, input.model))) {
             const reason = `${input.model} is not one of the models ai-accounts.cli.${kind}.only allows (${only.join(', ')})`
             const local = yield* store.list({ kind, host: localHost })
             return yield* refuse(local.length === 0 ? [{ account: kind, reason }] : local.map(stored => ({ account: stored.account.id, reason })), null)
@@ -941,15 +944,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const chosen = ProviderLists.runnable({ list: only, offered })
           if (chosen !== null) return { _tag: 'chosen', model: chosen } as const
           const held = yield* store.list({ kind: input.kind })
+          const { message, hint } = ProviderLists.noneListed({ kind: input.kind, only, listed: offered })
 
           return {
             _tag: 'refused',
             error: new ExternalAccountUnavailable({
               agent: input.agent,
-              message: `this installation allows ${ProviderLists.describe(only)} on ${input.kind}, and ${input.kind} offers none of them any more${
-                held.length === 0 ? `; no ${input.kind} account is added either, so the CLI's own login has nothing to run` : ''
-              }`,
-              hint: `Allow a model ${input.kind} still offers with \`notre accounts models allow ${input.kind} --only <id>\`, or allow every model again with \`--every\`.`,
+              message: `${message}${held.length === 0 ? `; no ${input.kind} account is added either, so the CLI's own login has nothing to run` : ''}`,
+              hint,
             }),
           } as const
         })
@@ -983,7 +985,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
            */
           const unnamed = yield* modelForUnnamed({ agent, kind, model: input.model })
           if (unnamed._tag === 'refused') return yield* unnamed.error
-          if (input.model !== undefined && only.length > 0 && !only.includes(input.model)) {
+          if (input.model !== undefined && !(yield* allowsModel(kind, input.model))) {
             const held = yield* store.list({ kind })
             return yield* new ExternalAccountUnavailable({
               agent,
@@ -1013,7 +1015,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                       entry.reading.state === 'discovered' &&
                       key.startsWith(`${kind}:`) &&
                       entry.reading.ids.length > 0 &&
-                      !entry.reading.ids.includes(input.model ?? ''),
+                      !entry.reading.ids.includes(input.model ?? '') &&
+                      !(kind === 'antigravity' && AntigravityModels.namesLevelOf(input.model ?? '', entry.reading.efforts)),
                   )
                   .map(([key]) => key.slice(kind.length + 1))
           const excluded = [...new Set([...input.exclude, ...unlisted])]
@@ -1320,8 +1323,23 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           only: override?.only ?? [],
           // Whether the person allows Claude Code's fast mode in this kind's profiles: off unless they say so.
           fastMode: override?.fastMode ?? false,
+          // Whether the person lets Claude Code move a flagged turn onto a fallback model: off unless they say so.
+          switchModelsOnFlag: override?.switchModelsOnFlag ?? false,
         }
       }
+      /**
+       * Whether `ai-accounts.cli.<kind>.only` lets this kind run `model`. agy reports the model it runs with its level
+       * (`gemini-4-neon-high`) and an older thread may name it so: that is the listed `gemini-4-neon`, unless agy lists the
+       * whole id as a model of its own.
+       */
+      const allowsModel = (kind: CliKind, model: string) =>
+        Effect.gen(function* () {
+          const { only } = cliOf(kind)
+          if (only.length === 0 || only.includes(model)) return true
+          const base = kind === 'antigravity' ? AntigravityModels.withoutLevel(model) : undefined
+          if (base === undefined || !only.includes(base)) return false
+          return !Object.entries(yield* Ref.get(catalogs)).some(([key, entry]) => key.startsWith(`${kind}:`) && entry.reading.ids.includes(model))
+        })
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
       /**
        * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
@@ -1372,6 +1390,20 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   })
             )
           }
+          return yield* readProfileCatalog({ account, kind, profileDir, timeout: catalogTimeout })
+        })
+      /** Starts one profile's CLI for its catalog and records the answer. `keepLast`: a read that failed leaves the last list. */
+      const readProfileCatalog = (input: {
+        readonly account: Account
+        readonly kind: CliKind
+        readonly profileDir: string
+        readonly timeout: number
+        readonly keepLast?: boolean
+      }): Effect.Effect<CatalogReading, never, Kernel> =>
+        Effect.gen(function* () {
+          const { account, kind, profileDir } = input
+          const key = `${kind}:${account.id}`
+          const now = yield* Clock.currentTimeMillis
           const cli = cliOf(kind)
           const reading = yield* readCatalog({
             kind,
@@ -1382,8 +1414,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             environment: accounts.environmentOf(account),
             directory: profileDir,
             runner: localRunner,
-            timeout: catalogTimeout,
+            timeout: input.timeout,
           })
+          const last = (yield* Ref.get(catalogs))[key]
+          if (input.keepLast === true && reading.state !== 'discovered' && last?.reading.state === 'discovered') {
+            yield* Ref.update(catalogs, current => ({ ...current, [key]: { ...last, at: now } }))
+            return last.reading
+          }
           yield* Ref.update(catalogs, current => ({ ...current, [key]: { reading, at: now } }))
           yield* catalogStore
             .put({ accountId: account.id, reading, at: now })
@@ -1391,6 +1428,40 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
           return reading
         })
+      /**
+       * Listing models never starts a CLI, and an Antigravity list always has kept ids to show, so nothing would ever ask
+       * agy for the models Google added since. `catalogFollowMs` reads it that often, away from pickers and turns.
+       */
+      const catalogFollow = decoded.catalogFollowMs
+      const followCatalogs = Effect.gen(function* () {
+        if (catalogFollow === undefined || decoded.cli?.antigravity?.models !== undefined) return
+        const held = yield* store.list({ kind: 'antigravity', host: localHost, enabled: true })
+        yield* Effect.forEach(
+          held,
+          ({ account }) =>
+            Effect.gen(function* () {
+              const last = (yield* Ref.get(catalogs))[`antigravity:${account.id}`]
+              // A login that did not answer yet may be signed in by now: it is asked again within the hour.
+              const every = last?.reading.state === 'discovered' ? catalogFollow : Math.min(catalogFollow, 60 * minute)
+              if (account.profileDir === null || (last !== undefined && (yield* Clock.currentTimeMillis) - last.at < every)) return
+              yield* readProfileCatalog({
+                account,
+                kind: 'antigravity',
+                profileDir: account.profileDir,
+                // Nobody waits on this read, and it goes through the network: a slow line gets longer than a picker would give it.
+                timeout: Math.max(catalogTimeout, 20_000),
+                keepLast: true,
+              })
+            }),
+          { discard: true },
+        )
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('the background model list read failed; the next one retries', { cause })))
+      if (catalogFollow !== undefined && Object.values(agents).includes('antigravity')) {
+        const handle = yield* KernelHandle
+        const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(followCatalogs, Kernel, kernel))
+        // Sleep first: a boot never pays for a process start, and a command that ends at once never reads.
+        yield* Effect.forkScoped(look.pipe(repeatWhileCurrent(handle, Math.min(catalogFollow, 10 * minute), { waitFirst: true })))
+      }
       /**
        * What a provider's list is read from, and where it bites: the list set now (`null` when nobody set one), the ids
        * that provider's CLI offers, the aliases among them, and the accounts that follow it. Reads the recorded catalog
@@ -1728,7 +1799,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           for (const { reading } of read) for (const [alias, id] of Object.entries(reading.aliases ?? {})) if (!resolved.has(alias)) resolved.set(alias, id)
           const states = read.map(entry => entry.reading.state)
           // The furthest any profile's read got: one discovered list wins over configured ids, those over an unread one.
-          const state: ExternalModelCatalog['state'] = (['discovered', 'configured', 'unread'] as const).find(each => states.includes(each)) ?? 'unavailable'
+          const state: ExternalModelCatalog['state'] =
+            (['discovered', 'configured', 'unread', 'excluded'] as const).find(each => states.includes(each)) ?? 'unavailable'
           const details = [...new Set(read.map(entry => entry.reading.detail))]
           return {
             choices: [...merged]
@@ -1833,16 +1905,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(agentExternalModelAllowed).impl({
           name: `model-allowed-${agent}`,
           match: { keys: [agent] },
-          run: input => {
-            const { only } = cliOf(kind)
-            if (only.length === 0 || only.includes(input.model)) return Effect.succeed({ allowed: true, message: '' })
-            const where = input.account === null ? `on ${kind} CLI sessions` : `on the ${kind} account ${input.account}`
+          run: input =>
+            Effect.gen(function* () {
+              if (yield* allowsModel(kind, input.model)) return { allowed: true, message: '' }
+              const where = input.account === null ? `on ${kind} CLI sessions` : `on the ${kind} account ${input.account}`
 
-            return Effect.succeed({
-              allowed: false,
-              message: `${input.model} is not one of the models this installation allows ${where} (ai-accounts.cli.${kind}.only holds ${only.join(', ')}).`,
-            })
-          },
+              return {
+                allowed: false,
+                message: `${input.model} is not one of the models this installation allows ${where} (ai-accounts.cli.${kind}.only holds ${cliOf(kind).only.join(', ')}).`,
+              }
+            }),
         }),
         contribute(agentExternalRoom).impl({
           name: `room-${agent}`,
@@ -1936,6 +2008,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             limitCard,
             accountsSettingsSection,
             harnessesSettingsSection,
+            usageHiddenCommand,
           ],
         }),
         unmapped,
@@ -1943,6 +2016,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedCli,
         contribute(accountAnnouncement).impl({ name: 'no-announcement', run: () => Effect.succeed(null) }),
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
+        contribute(accountsRemoved).impl({ name: 'sqlite', run: input => store.removalsFor(input.ids) }),
         contribute(accountsWatch).impl({
           name: 'pubsub',
           run: () =>
@@ -1999,7 +2073,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsAdd).impl({
           name: 'sqlite',
           // A profile a person adds carries this installation's settings from that moment: a `claude` run beside us in it
-          // offers no model the list leaves out, and fast mode is off there too, before its first turn.
+          // offers no model the list leaves out, and fast mode and the flagged-turn fallback are off there too, before its
+          // first turn.
           run: input => accounts.add(input).pipe(Effect.tap(added => writeClaudeProfileOf(added))),
         }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),

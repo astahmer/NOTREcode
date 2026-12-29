@@ -279,7 +279,7 @@ export const threadsCreate = defineOperation({
     notifyCreator: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent; a person’s thread notifies nobody.',
+          'Each finished turn reports its status and a short answer to the calling agent’s thread. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Default true for an agent; a person’s thread notifies nobody.',
       }),
     ),
     message: Schema.optionalKey(
@@ -307,7 +307,8 @@ export const threadsCreate = defineOperation({
 export const threadsCreateTemporary = defineOperation({
   id: 'threads.createTemporary',
   kind: 'mutation',
-  description: 'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it.',
+  description:
+    'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it. Runs only when the agent loop needs one.',
   input: Schema.Struct({
     title: Title.annotate({ description: 'The thread title shown while the turn runs.' }),
     project: Schema.optionalKey(Schema.String.annotate({ description: 'The throwaway folder the turn works in.' })),
@@ -409,7 +410,7 @@ export const messagesSend = defineOperation({
     watch: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
+          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
       }),
     ),
     annotations: Schema.optionalKey(

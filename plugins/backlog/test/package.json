@@ -21,6 +21,7 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

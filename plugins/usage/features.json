@@ -4,7 +4,7 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, what caused the cache misses, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, what caused the cache misses, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota, until when each service lasts at the present pace with its accounts as one pool of 100% each, which account to use now and next, and when each account would run out on its own (usage.quotaForecast, an estimate from recorded readings), and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": [
         "usage.record",
@@ -13,6 +13,7 @@
         "usage.dashboard",
         "usage.import",
         "usage.archive",
+        "usage.quotaForecast",
         "usage.quotaRises",
         "usage.restore",
         "usage.putBack",
@@ -228,6 +229,51 @@
           "kind": "unit",
           "file": "plugins/usage/test/usage-thread.test.ts",
           "test": "lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-quota-forecast.test.ts",
+          "test": "forecasts the enabled accounts from their recorded readings"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-quota-forecast.test.ts",
+          "test": "runs out before the reset at the pace of the last day"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-quota-forecast.test.ts",
+          "test": "hands off to the account that resets soonest, and names the hours with none free"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-quota-forecast.test.ts",
+          "test": "lets an account run out again after its reset, at the same pace"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/ui-usage-forecast.effect.test.ts",
+          "test": "answers per service: how long it lasts, its accounts as one pool of 100% each, and which to use now and next"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/ui-usage-forecast.effect.test.ts",
+          "test": "switching the view reads the forecast and keeps the view in the URL, in one panel only"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/usage/artifacts/usage-panel/desktop-07-forecast.webp",
+          "phone": "plugins/usage/artifacts/usage-panel/phone-07-forecast.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/usage/artifacts/usage-panel/desktop-07-forecast-opened.webp",
+          "phone": "plugins/usage/artifacts/usage-panel/phone-07-forecast-opened.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/usage/test/usage-forecast.system.test.ts",
+          "test": "fits the forecast and an opened account at 1280 and 390, with rows a finger can press"
         }
       ]
     },

@@ -504,10 +504,13 @@ const phoneBarReplacesTheDesktopChrome = (page: Page, thread: string) =>
     for (const height of slots) assert.isAtLeast(height, 44, 'a slot of the bar is a 44 px target')
     assert.isFalse(yield* drawn('[data-wb-switcher]'), 'no strip of open panels on a phone')
     assert.isFalse(yield* drawn('#page-statusbar'), 'no status bar along the bottom of a phone')
-    // While the composer has the caret, the bar steps aside for the keyboard.
+    // While the composer has the caret and the keyboard is up, the bar steps aside. The keyboard is the page shrinking,
+    // as Android serves it.
     yield* Effect.promise(() => page.locator('#message-draft').focus())
+    yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height - 300 }))
     yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 }))
     yield* Effect.promise(() => page.locator('#message-draft').blur())
+    yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
     yield* seeVisible(page, '#phone-nav', 5_000)
 
     // Hold the corner button to fan out the bound actions, let go over Search; a tap then repeats it.
@@ -522,9 +525,9 @@ const phoneBarReplacesTheDesktopChrome = (page: Page, thread: string) =>
     yield* Effect.promise(() => page.mouse.move(search.x, search.y))
     yield* Effect.promise(() => page.mouse.up())
     const paletteCloses = Effect.gen(function* () {
-      yield* seeVisible(page, '#palette-list', 5_000)
+      yield* seeVisible(page, '#palette-input', 5_000)
       yield* Effect.promise(() => page.keyboard.press('Escape'))
-      yield* Effect.promise(() => page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 }))
+      yield* Effect.promise(() => page.locator('#palette-input').waitFor({ state: 'hidden', timeout: 5_000 }))
     })
     yield* paletteCloses
     yield* clickOn(page, '#phone-nav-new')

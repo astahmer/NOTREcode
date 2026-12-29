@@ -76,3 +76,17 @@ export const subscriptionsMenuItem = {
   command: 'page.threadnotify.subscriptions',
   input: { threadId: '{threadId}' },
 } satisfies UiContribution
+
+/**
+ * A notice from another thread (`timeline.part:thread-notify.notice`), drawn as one quiet row with a fold for
+ * consecutive notices from the same thread (the same row pattern as subagent results).
+ */
+export const threadNoticeItem = {
+  _tag: 'SlotItem',
+  plugin: 'thread-notify',
+  slot: 'timeline.part:thread-notify.notice',
+  id: 'thread-notify.notice',
+  title: 'Thread notices',
+  group: true,
+  source: { _tag: 'Island', module: '@notrecode/thread-notify/ui/thread-notice' },
+} satisfies UiContribution

@@ -183,6 +183,24 @@ const routeState = (index: number) => Locator.attr('data-route-state', String(in
 const idleUsage = (handle: string) => AgentsMessage.UsageLoaded({ handle, usage: { total: 0, lastUsedAt: null, threads: [] } })
 
 describe('the Agents panel', () => {
+  it('tries only occupied suffixes before accepting a free id for a reserved name', () => {
+    for (const name of ['None', 'Inherit']) {
+      const base = name.toLowerCase()
+      const taken = [base + '-2']
+      let reads = 0
+      // Fail a nonterminating suffix search on the next read, without a timer.
+      Object.defineProperty(taken, 0, {
+        get: () => {
+          assert.isAtMost(++reads, 2)
+          return base + '-2'
+        },
+      })
+      assert.equal(AgentsForm.presetIdOf(name, taken), base + '-3')
+      assert.equal(AgentsForm.presetIdOf(name, []), base + '-2')
+    }
+    assert.equal(AgentsForm.presetIdOf('Docs Writer', []), 'docs-writer')
+  })
+
   // Owner 2026-12-11: a change saved in one place shows everywhere at once. An account turned off or a preset hidden
   // elsewhere left this directory on what it read when it opened.
   it.effect('reads the directory again when an account, a model or an agent setting is written anywhere', () =>

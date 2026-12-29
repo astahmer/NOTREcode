@@ -37,31 +37,55 @@ const readTree = (fs: FileSystem.FileSystem, path: Path.Path, directory: string)
     return Object.fromEntries(files)
   })
 
-/** Reads the self-contained child build at `directory` into the map the binary carries. */
-export const packEmbeddedChild = (directory: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const tree = yield* readTree(fs, path, directory)
-    const json = JSON.stringify(tree)
-    const digest = yield* Digest.Digest
-    const id = (yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(json))).slice(0, 16)
-    const gzipped = new Uint8Array(
-      yield* Effect.promise(() => new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),
-    )
-    const build: EmbeddedChildBuild = { id, gzip: Base64.encode(gzipped), files: Object.keys(tree).length, bytes: gzipped.byteLength }
-
-    return build
-  }).pipe(Effect.provide(Digest.layerWebCrypto))
-
 /**
- * The one module the build replaces: `embedded-child.ts` exports the placeholder `null`, and this `load` hook answers it
- * with the packed child. The runtime imports that module lazily, so a boot that isolates nothing never parses it.
+ * The build-time helpers that pack the child and its placeholder replacements. `pack` reads a self-contained child build
+ * into the map the binary carries; `isolationChildPlugin` and `embeddedRunnerPlugin` answer the placeholder modules.
  */
-export const isolationChildPlugin = (child: EmbeddedChildBuild): Plugin => ({
-  name: 'notre-isolation-child',
-  load(id) {
-    if (!id.replaceAll('\\', '/').endsWith('/packages/plugin-host/src/isolation/embedded-child.ts')) return null
-    return `export const embeddedChild = ${JSON.stringify({ id: child.id, gzip: child.gzip })}\n`
-  },
-})
+export class IsolationChild {
+  /** Reads the self-contained child build at `directory` into the map the binary carries. */
+  static pack(directory: string) {
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const tree = yield* readTree(fs, path, directory)
+      const json = JSON.stringify(tree)
+      const digest = yield* Digest.Digest
+      const id = (yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(json))).slice(0, 16)
+      const gzipped = new Uint8Array(
+        yield* Effect.promise(() => new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),
+      )
+      const build: EmbeddedChildBuild = { id, gzip: Base64.encode(gzipped), files: Object.keys(tree).length, bytes: gzipped.byteLength }
+
+      return build
+    }).pipe(Effect.provide(Digest.layerWebCrypto))
+  }
+
+  /**
+   * The one module the build replaces: `embedded-child.ts` exports the placeholder `null`, and this `load` hook answers it
+   * with the packed child. The runtime imports that module lazily, so a boot that isolates nothing never parses it.
+   */
+  static plugin(child: EmbeddedChildBuild): Plugin {
+    return {
+      name: 'notre-isolation-child',
+      load(id) {
+        if (!id.replaceAll('\\', '/').endsWith('/packages/plugin-host/src/isolation/embedded-child.ts')) return null
+        return `export const embeddedChild = ${JSON.stringify({ id: child.id, gzip: child.gzip })}\n`
+      },
+    }
+  }
+
+  /**
+   * The same for the codemode sandbox child: `plugins/codemode/src/embedded-runner.ts` exports the placeholder `null`, and
+   * this `load` hook answers it with the packed runner. The plugin imports that module lazily, so a boot that runs no
+   * program never parses it.
+   */
+  static runnerPlugin(child: EmbeddedChildBuild): Plugin {
+    return {
+      name: 'notre-codemode-runner',
+      load(id) {
+        if (!id.replaceAll('\\', '/').endsWith('/plugins/codemode/src/embedded-runner.ts')) return null
+        return `export const embeddedRunner = ${JSON.stringify({ id: child.id, gzip: child.gzip })}\n`
+      },
+    }
+  }
+}

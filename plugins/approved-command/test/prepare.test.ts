@@ -194,7 +194,7 @@ describe('approved-command prepare good path', () => {
           ].join('\n')
           assert.strictEqual(prepared.install, expectedInstall)
 
-          const entry = approvedCommandExposures.find(each => each._tag === 'Tool' && each.operation === 'approved-command.prepare')
+          const entry = approvedCommandExposures.find(each => each._tag === 'Tool' && each.operation === 'approvedCommand.prepare')
           assert.isDefined(entry)
           if (entry?._tag !== 'Tool' || entry.render === undefined) return
           const rendered = renderOutput({ spec: entry.render, output: prepared })
@@ -204,8 +204,8 @@ describe('approved-command prepare good path', () => {
           assert.include(text, '2. Compare its `approver-key`')
           assert.include(text, '3. On this Mac run `notre approved-command add-machine --machine box --public-key <the machine-public-key line>`')
           assert.include(text, '4. Then ask with `notre approved-command restart --machine box --service nginx.service --reason "…"`')
-          assert.notInclude(text, 'approved-command.add-machine')
-          assert.notInclude(text, 'approved-command.restart')
+          assert.notInclude(text, 'approvedCommand.addMachine')
+          assert.notInclude(text, 'approvedCommand.restart')
         }),
       ),
     30_000,
@@ -366,5 +366,69 @@ describe('the printed install command signals', () => {
         }),
       ),
     30_000,
+  )
+})
+
+describe('approved-command prepare records whose key it is', () => {
+  const setUp = (record: string | undefined, hasPublicKey: boolean) =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld()
+      const { dir, fs, programs } = world
+      yield* fs.makeDirectory(programs.support, { recursive: true })
+      yield* fs.makeDirectory(programs.data, { recursive: true })
+      yield* fs.writeFileString(`${programs.support}/key.blob`, 'key')
+      if (record !== undefined) yield* fs.writeFileString(`${programs.support}/installation`, `${record}\n`)
+      if (hasPublicKey) {
+        yield* fs.writeFileString(`${programs.data}/approver.pub`, 'PUBKEY\n')
+        yield* fs.writeFileString(`${programs.data}/approver.code`, 'CODE 1234\n')
+      }
+      const kernel = yield* boot({ dir, programs, machines: {}, writes: yield* Ref.make<ReadonlyArray<ConfigWrite>>([]) })
+      const prepare = kernel.invoke(prepareMachine, { machine: 'box', ssh: 'me@box', services: ['nginx.service'] })
+
+      return { ...world, prepare, recorded: fs.readFileString(`${programs.support}/installation`) }
+    })
+
+  it.live(
+    'a new key: this installation is recorded in a folder only the person reads',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { dir, fs, programs } = yield* makeWorld()
+          const kernel = yield* boot({ dir, programs, machines: {}, writes: yield* Ref.make<ReadonlyArray<ConfigWrite>>([]) })
+          yield* kernel.invoke(prepareMachine, { machine: 'box', ssh: 'me@box', services: ['nginx.service'] })
+          assert.strictEqual(yield* fs.readFileString(`${programs.support}/installation`), `${programs.data}\n`)
+          assert.strictEqual((yield* fs.stat(programs.support)).mode & 0o777, 0o700)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a key nobody recorded is taken over by the installation that holds its public key',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { prepare, programs, recorded } = yield* setUp(undefined, true)
+          yield* prepare
+          assert.strictEqual(yield* recorded, `${programs.data}\n`)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the key of another installation keeps its record, and the refusal names that installation',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const other = (yield* scratch).path('')
+          const { prepare, recorded, dir } = yield* setUp(other, false)
+          const refused = yield* Effect.flip(prepare)
+          assert.include(JSON.stringify(refused), other)
+          assert.strictEqual(yield* recorded, `${other}\n`)
+          assert.notInclude(yield* linesOf(dir.root), 'window create-key')
+        }),
+      ),
+    20_000,
   )
 })

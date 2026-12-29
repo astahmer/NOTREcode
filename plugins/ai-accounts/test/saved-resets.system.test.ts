@@ -119,7 +119,7 @@ it.layer(platform, { excludeTestServices: true })(it => {
         }
         // The plugin is live once its first answer is a card.
         const saved = yield* session
-          .invoke('codex-resets.available', { account: 'codex-mine' })
+          .invoke('codexResets.available', { account: 'codex-mine' })
           .pipe(Effect.flatMap(decodeCard), Effect.retry(Schedule.max([Schedule.spaced('250 millis'), Schedule.recurs(80)])))
         assert.deepInclude(saved, { availableCount: 2, automatic: false, minutes: 5, requested: false })
         assert.include(saved.identity, session.home, 'the stand-in answered for the scratch profile')
@@ -178,7 +178,7 @@ it.layer(platform, { excludeTestServices: true })(it => {
         yield* shoot('maximum', 'codex-side')
 
         const ask = { account: 'codex-side', identity: saved.identity.replace('codex-mine', 'codex-side'), credit: saved.next?.credit, action: 'request' }
-        yield* notreCli(session.home, ['ops', 'run', 'codex-resets.saved', JSON.stringify(ask)])
+        yield* notreCli(session.home, ['ops', 'run', 'codexResets.saved', JSON.stringify(ask)])
         const asked = yield* usage(views[0], 'codex-side')
         yield* seeText(asked, '[data-settings-section="Saved resets"]', 'An agent asks to use one saved reset.')
         yield* seeAttached(asked, `${automatic('codex-side')}[aria-checked="false"]`)

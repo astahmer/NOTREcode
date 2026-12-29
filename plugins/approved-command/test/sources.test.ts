@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { Effect, FileSystem, Path } from 'effect'
-import { ApprovedCommandFailure } from '../src/contracts.ts'
+import { Effect, FileSystem, Path, Ref } from 'effect'
+import { ApprovedCommandFailure, removeSetup, statusOf } from '../src/contracts.ts'
 import { findProgram, installationPrograms } from '../src/plugin.ts'
 import { prepareMachine as prepareTheMachine } from '../src/prepare.ts'
 import { sourcesFolderOf } from '../src/programs.ts'
-import { live, programsOf, scratch, script } from './harness.ts'
+import { boot, type ConfigWrite, live, programsOf, scratch, script, word } from './harness.ts'
 
 /**
  * Where the built app finds `mac/`, `native/` and `install/`: the plugin's own folder in a checkout, the folder beside the
@@ -150,6 +150,58 @@ describe('a program this plugin looks for', () => {
 
           assert.isNull(programs.go)
           assert.strictEqual(programs.nix, (yield* fs.exists(standard)) ? standard : null)
+        }),
+      ),
+    20_000,
+  )
+})
+
+describe('the folder of the approval window', () => {
+  it.live(
+    'is below the person’s home, not below the installation’s folder: status sees the key there and remove leaves nothing',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const host = yield* Host
+          // Where macOS gives the window its folder (`mac/SupportFiles.swift`), written out here on purpose.
+          const support = dir.path('person/Library/Application Support/NOTREcode approved command')
+          const key = `${support}/key.blob`
+          yield* fs.makeDirectory(support, { recursive: true })
+          yield* fs.writeFileString(key, 'key')
+          yield* fs.writeFileString(`${support}/installation`, `${dir.path('installation/data/approved-command')}\n`)
+          yield* fs.makeDirectory(dir.path('installation/data/approved-command'), { recursive: true })
+          yield* script(dir, 'installation/data/approved-command/approve-command', `[ "$1" = remove ] && rm ${word(key)}`)
+          const programs = yield* installationPrograms.pipe(
+            Effect.provideService(Host, {
+              ...host,
+              platform: 'darwin',
+              env: Effect.succeed({ HOME: dir.path('person'), PATH: dir.path('empty') }),
+            }),
+            Effect.provideService(RuntimeConfig, {
+              home: dir.path('installation'),
+              project: null,
+              participant: { id: 'owner', kind: 'human' },
+              dataDir: dir.path('installation/data'),
+              sqlite: dir.path('installation/data/none.sqlite'),
+              approvals: { mode: 'ask' },
+              // SAFETY: the lookup reads the fields of the shared shape alone; the runtime's own sections stay away.
+            } as typeof RuntimeConfig.Service),
+          )
+          const writes = yield* Ref.make<ReadonlyArray<ConfigWrite>>([])
+          const kernel = yield* boot({ dir, programs, machines: { box: { ssh: 'me@box' } }, writes })
+
+          const before = yield* kernel.invoke(statusOf, {})
+          assert.isTrue(before.keyMade)
+          assert.notInclude(
+            before.missing.map(each => each.part),
+            'key',
+          )
+
+          const removed = yield* kernel.invoke(removeSetup, { everything: true, confirm: true })
+          assert.isTrue(removed.removed)
+          assert.isFalse(yield* fs.exists(support))
         }),
       ),
     20_000,

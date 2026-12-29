@@ -1,0 +1,29 @@
+{
+  "name": "@notrecode/shared-work",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts",
+    "./client": "./src/client.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/work-service-contract": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "shared-work",
+    "name": "Shared work",
+    "description": "Shares selected open Workstream tasks with a maintainer service and takes them from a shared list: review the exact public text, approve it, take a task and hand in its pull request.",
+    "capabilities": {
+      "operations": [
+        "sharedWork.*"
+      ]
+    }
+  }
+}

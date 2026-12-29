@@ -21,6 +21,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/rights": "./src/ui/rights.ts",
+    "./ui/pool-control": "./src/ui/pool-control.ts",
+    "./ui/pool-chip": "./src/ui/pool-chip.ts",
     "./ui/run-chip": "./src/ui/run-chip.ts",
     "./ui/runs": "./src/ui/runs.ts",
     "./run-states": "./src/ui/run-states.ts",

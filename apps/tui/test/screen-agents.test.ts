@@ -102,7 +102,7 @@ describe('the agents screen', () => {
         assert.include(shown.text, '○ reviewer', 'a preset the thread does not run is unmarked')
         assert.include(shown.text, '● planner', 'the preset the open thread follows is marked')
         assert.include(shown.text, 'approvals ask', 'the reviewer row says it asks before every change')
-        assert.include(shown.text, '12 tools', 'each row counts the tools the preset narrows the agent to')
+        assert.include(shown.text, '· 13 tools', 'each row counts the tools the preset narrows the agent to')
         yield* snapshot('agents', shown)
 
         // Enter shows the picked preset: the cursor starts on the first row, `coordinator`; four rows down is `planner`.

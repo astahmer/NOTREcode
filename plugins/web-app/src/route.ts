@@ -1,4 +1,5 @@
 import { processState } from '@notrecode/kernel/process-state'
+import { pageFrameDocument, pageFramePolicies } from '@notrecode/runtime-contracts/page-frame-document'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { DateTime, Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -53,7 +54,7 @@ const frameSecurityHeaders = {
 } as const
 
 /** The frame an agent-made page is drawn in (`PageFrame`): a constant document, with the policy the page's scripts run under. */
-const pageFrameHeaders = { ...frameSecurityHeaders, 'content-security-policy': PageFrame.securityPolicy } as const
+const pageFrameHeaders = { ...frameSecurityHeaders, ...pageFramePolicies } as const
 
 const buildCommand = 'node apps/web/src/build.ts'
 
@@ -197,7 +198,7 @@ const serve = Effect.fn('web-app serve')(function* (
   if (path === PageFrame.path)
     return BuiltFile.respond(request, {
       status: 200,
-      body: new TextEncoder().encode(PageFrame.document),
+      body: new TextEncoder().encode(pageFrameDocument),
       contentType: 'text/html; charset=utf-8',
       headers: pageFrameHeaders,
     })

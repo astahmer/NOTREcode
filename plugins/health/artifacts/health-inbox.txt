@@ -1,3 +1,69 @@
 $ notre inbox   # the third failure notified the inbox once
-<id>	 	*	notification	<time>	usage.record keeps failing (3×)	
-<id>	 	*	finished	<time>	Turn finished	run <id>
+{
+  "items": [
+    {
+      "id": "<id>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": null,
+      "runId": null,
+      "kind": "failed",
+      "needsYou": false,
+      "title": "usage.record keeps failing (3×)",
+      "body": "a model call was not recorded\n\nCheck that NOTRECODE_HOME is writable.\n\nSee every background failure with `notre health list`.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": {
+        "producer": "observability",
+        "kind": "health.finding",
+        "kindVersion": 1,
+        "eventId": "health.finding:usage.record|a model call was not recorded:3",
+        "severity": "failed",
+        "subject": {
+          "kind": "health",
+          "id": "usage.record|a model call was not recorded"
+        },
+        "actions": [],
+        "groupKey": "health.finding:usage.record|a model call was not recorded"
+      },
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    },
+    {
+      "id": "<id>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": "<id>",
+      "runId": "<id>",
+      "kind": "finished",
+      "needsYou": false,
+      "title": "Turn finished",
+      "body": "Completed in “What does notes.txt say?”.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": null,
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    }
+  ]
+}

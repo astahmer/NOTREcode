@@ -217,7 +217,7 @@ export const threadsFactsNotify = defineOperation({
   id: 'threads.factsNotify',
   kind: 'mutation',
   description:
-    "Internal: tells every open list that a thread's derived facts moved (a review opened or was decided), so it reads them again. Nothing a person starts.",
+    "Internal: tells every open list that a thread's derived facts moved (a review opened or was decided), so it reads them again. Runs only when a review opened or was decided.",
   input: Schema.Struct({ thread: Schema.String }),
   output: Schema.Struct({}),
 })

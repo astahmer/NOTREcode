@@ -1,4 +1,4 @@
-import { CompactWindowTrial } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { CompactWindowTrial, OutputCap } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { LaunchPriority } from '@notrecode/host'
 import { Effect, Schema } from 'effect'
@@ -48,6 +48,11 @@ export const AgentRuntimesConfig = Schema.Struct({
       "Let a pattern that matches no file reach the command as written in Claude Code's shell, as bash does. zsh otherwise refuses the command (`no matches found`), so an unquoted `grep --include=*.ts` never runs and the rest of the line answers without it. Applies to turns on this machine; a CLAUDE_ENV_FILE you set yourself is kept instead. Set false for zsh's own behaviour. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  claudeAiSkillsByName: Schema.Boolean.annotate({
+    description:
+      'Claude Code only: list the skills that come from claude.ai (`anthropic-skills:*`) by name, without their descriptions, so every prompt is shorter. Claude Code may then pick one less often by itself; naming a skill still loads it. Our own skills are not changed. A session that is already open keeps the setting it started with. Default true.',
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])).annotate({
     description:
       "The window Claude Code auto-compacts against, in tokens (at least 100000), or 'auto' for the CLI's own (400k on Opus, compacting at ~367k). A smaller window compacts sooner, so each call re-reads fewer cached tokens. Default 200000.",
@@ -55,6 +60,20 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial).annotate({
     description:
       'Compare compaction windows: each new Claude Code session on `model` is given one of `windows` (tokens) at random, keeps it for its whole life and records it in its session marker. Every other session follows claudeCompactWindow. Unset it to end the trial: no more sessions are given one, and those that have one keep it. Off by default.',
+  }),
+  claudeOutputCap: Schema.optionalKey(OutputCap).annotate({
+    description:
+      'Claude Code only: the most characters of one Bash result the model reads in full, from 4000 to 30000; 0 (the default) turns the cap off. A longer result is cut: its start and end are shown, one marker line names the saved full text and how to search or read it. The full text is kept in the session’s folder. Per thread too: a thread’s own value wins over the trial below. A turn reads the value when it starts; a warm session keeps the value it started with until it goes idle.',
+  }),
+  claudeOutputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(OutputCap)).annotate({
+    description:
+      'Compare output caps: each new Claude Code session is given one of these caps (characters, 0 for none) at random, keeps it for its whole life and records it in its session marker. Unset it to end the trial; sessions then go back to no cap. Off by default.',
+  }),
+  claudeOutputCapTrialMinCuts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description: 'The output cap trial stops after this many cut results. Default 50.',
+  }),
+  claudeOutputCapTrialReadShare: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'The output cap trial stops once more than this share of its cut results were read again, in percent. Default 35.',
   }),
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
@@ -69,6 +88,10 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])).annotate({
     description:
       'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. A person’s message moves it after 2 seconds. 0 leaves commands in the foreground until their own timeout. Default 30000.',
+  }),
+  claudeSummaryWords: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 10_000 }))])).annotate({
+    description:
+      'Claude Code only: the word count its compaction summary is held to, in words (300 to 10000). Claude Code writes the summary when a session nears its context limit and continues from it; a short one costs less to write, to cache and to carry. The limit goes in as an instruction, and the rules, limits and refusals the summary must keep are listed first so the short summary does not drop them. A thread sets its own with `notre config set agent-runtimes.claudeSummaryWords N --thread <id>`; 0 leaves the summary to Claude Code, also for a thread that sets 0 while the installation holds it. A turn counts the value it launches with: with warm sessions (`agent-runtimes.claudeSessions`) a turn that starts an idle session reads the new value, while a turn that joins a session still answering or running background work keeps the value that session started with until it goes idle. Default 0 (off) until it is measured on real threads.',
   }),
   piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])).annotate({
     description:
@@ -156,6 +179,10 @@ export const AgentRuntimesConfig = Schema.Struct({
       default: 'allHomes',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed('allHomes' as const))),
+  codexProjectDocBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))).annotate({
+    description:
+      'Codex only: how many bytes of the project AGENTS.md a turn reads, in bytes (at least 1024). Codex keeps the first 32 KiB of a longer file and drops the rest without a word, so a project whose last rules are cut is run with them missing. The default reads a file up to 131072 bytes whole; a longer file is cut at this limit. Isolated turns read none of it, whatever this says. This limit wins over a profile config.toml that sets project_doc_max_bytes. Default 131072.',
+  }),
   globalInstructions: Schema.Boolean.annotate({
     description:
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
@@ -213,7 +240,7 @@ export const agentRuntimesBuiltin = {
   enabledByDefault: false,
   config: AgentRuntimesConfig,
   // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
-  threadSettings: ['quotaResume'],
+  threadSettings: ['quotaResume', 'claudeSummaryWords', 'claudeOutputCap', 'claudeAiSkillsByName'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

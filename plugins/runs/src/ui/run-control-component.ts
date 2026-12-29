@@ -221,8 +221,9 @@ const styles = {
   // Claude Code's and DSH's approval: one quiet card, the action first, then what changes, then the answers. No tone
   // stripe: the timeline row above already says it waits, and the risk phrase carries the one warning colour.
   // A decision card keeps its answers in sight (DESIGN.md, "A sheet holds the scroll"; Vercel's and GitHub's dialogs put
-  // a scrolling body over a fixed footer, and our own clean-up dialog does the same): the copy takes two fifths of the
-  // window, the answers the row under it. A card that fits is shorter than the cap and reads as before.
+  // a scrolling body over a fixed footer, and our own clean-up dialog does the same): the copy takes the room the card
+  // allows (`approvalOne`, `approvalSeveral`), the answers the row under it. A card that fits is shorter than that room
+  // and reads as before.
   approval: css.class({
     boxSizing: 'border-box',
     display: 'grid',
@@ -237,12 +238,18 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   // Several calls behind one answer: the title and what the calls do stay above the scroller, with the answers below it.
-  approvalOne: css.class({ maxHeight: '40dvh', gridTemplateRows: 'minmax(0, 1fr) auto auto' }),
+  // An approval takes 52 % of the window, and on a phone 65 % of the visible height (`--app-height` while the keyboard is
+  // up), so a long command's sentence shows whole; a question keeps the 40 % of the request box (`askCard`). On a short
+  // phone the header, the message box and the tab bar keep 15rem first, so the message box stays whole under the card.
+  approvalOne: css.class({
+    maxHeight: '52dvh',
+    phone: { maxHeight: 'min(calc(var(--app-height, 100dvh) * 0.65), calc(var(--app-height, 100dvh) - 15rem))' },
+    gridTemplateRows: 'minmax(0, 1fr) auto auto',
+  }),
   approvalSeveral: css.class({
-    maxHeight: '40dvh',
+    maxHeight: '52dvh',
+    phone: { maxHeight: 'min(calc(var(--app-height, 100dvh) * 0.65), calc(var(--app-height, 100dvh) - 15rem))' },
     gridTemplateRows: 'auto minmax(0, 1fr) auto auto',
-    // On the message box it grows with its calls first, and scrolls them after that.
-    '[data-part="thread-request"] &': { maxHeight: '52dvh' },
   }),
   /** The title and the effects share a line while both fit it. */
   severalHead: css.class({
@@ -415,7 +422,7 @@ const styles = {
   failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25, overflowWrap: 'anywhere' }),
   failureGlyph: css.class({ display: 'inline-block', width: '14px', height: '14px', marginRight: 0.75, verticalAlign: '-2px', color: 'danger-ink' }),
   actions: css.class(answersRow),
-  // On the message box the card scrolls inside two fifths of the window: a change taller than that keeps its answers at the
+  // On the message box the card scrolls inside its room: a change taller than that keeps its answers at the
   // foot of what shows. The rows fade out above them while more follow; at the end the fade lies on the empty margin.
   changeActions: css.class(answersRow, {
     position: 'sticky',
@@ -1313,6 +1320,8 @@ export const RunControl = RunControlDef.make({
       .children(
         h.div
           .attr('id', id('approval'))
+          // The request box grows its room for this marker only: a question's card (`asks`) keeps the 40 % it has.
+          .attr('data-approval-card', asks ? undefined : '')
           .class(asks ? askCard.card : classes(styles.approval, alike.length > 0 ? styles.approvalSeveral : styles.approvalOne))
           .attr('role', 'group')
           .attr('aria-labelledby', id('approval-title'))

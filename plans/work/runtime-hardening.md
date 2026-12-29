@@ -287,6 +287,7 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] One rule for the approval mode of a subagent. Done with a test that fails first, for a delegated thread and its own subagents ^apm2cbsq
 - [x] A mode a person sets for a thread or a project holds after a settings change and after a restart. It was kept in memory only. Now a thread's is its own `approvals.mode` setting and a project's is a row in the installation's database; one that cannot be read asks, one that cannot be written says so and changes nothing. Proof: `apps/cli/test/approval-mode-restart.test.ts`, red before (2026-12-25) ^apm3kept
 - [ ] One list of what the check that holds a run compares ^apm4fxye
+- [x] `DECIDED` Rejection needs a person just as approval does. Both answer a request left for a person under golden rule 12. A timeout or a stopped run ends its own wait without answering for that person. Standing rules still apply before a request is made.
 - [ ] Only a person changes what is asked: settings carry `person`, operations carry `personOnly`, one core guard and one settings store read the marks, and a walk over all of them is red when one lacks it (`apps/cli/test/person-only.test.ts`, `approval-doors.test.ts`) ^apm5pers
 - [ ] Three questions about the rights of agents, for the owner to decide (asked as one question, nothing built) ^apm6rest
 - [ ] 50 operations refuse every agent and no plan says who decided that (members and roles, budgets, leftovers, provisioned logins, `host.kill`, `disk.reclaim`, `fork.sync` and others; counted by reading the code, 2026-12-26). They stay refused; waits for the owner to look at the list, starts again with an answer per group ^apm8rqst
@@ -323,45 +324,28 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] (ask g0t7g45n) The other CLIs (Codex, OpenCode, Copilot, Pi) are kept to a tool list instead of refusing the turn. Waits because each needs its own proof; starts again when an agent with a list should run on one of them. ^k8n5z3dq
 - [x] (ask g0t7g45n) A turn cut off before its CLI named its session says both things when its agent's preset is gone: "delivery uncertain", because the message may have been acted on, and that the preset is missing, with the one next step (the lead, 2026-12-28). Proof: a test in `tool-list.system.test.ts` that stops the CLI at that point, red on the old code (`21c93c83f3f2ebf5`), green on the new (`2e6a871c01572e8d`). ^tpdnv7qm
 - [ ] (ask 2h8v2vht) `agents.get` and the Agents panel say which part of an agent's system prompt reaches the model: for an agent a CLI runs, only its instructions do, yet the answer opens with our default text, which never gets there. `agents.save` has no field for the system prompt either. Waits because the lead asked for the record alone (2026-12-28); starts again when the owner refines the Orchestrator profile further. ^agsp4rmt
-- [ ] (ask 2h8v2vht) The Orchestrator agent gets the `coordinator` tool preset and four first sentences in its instructions, through `agents.save`, which leaves the other agents alone (the lead, 2026-12-28: "the simple way: no system prompt"). Waits until the tool list is live on Claude Code turns; then the lead reads the current instructions again, shows the owner the text, and the owner runs the command. ^svrch7kt
+- [x] (ask 2h8v2vht) The Orchestrator agent has the `coordinator` tool preset, set through `agents.save` on 2026-12-28; its text and the other agents stayed as they were. Done: read back after saving; its next turn started without a shell and without file editing, and mail, wakes, questions and delegating answered in a live turn. ^svrch7kt
 
-  The last two sentences follow the owner's word of 2026-12-28: no new threads, use subagents.
-
-  The `jq` parts were tried on a copy of the list of 2026-12-28: a second run changes nothing, and the way back restores the instructions and removes the preset. The `notre` calls were not run.
-
-  Set it:
+  The way back, run at once when the owner or the lead asks:
 
   ```sh
-  notre ops run config.get '{"key":"agent-loop.agents"}' | jq '"You lead work, you do not write code. Where another instruction tells you to edit files, run commands or make the change yourself, hand that work to an agent instead. Give it to a subagent by default, also where a line below gives large work its own thread. Start a new thread only when the owner should follow the subject there, or when it must live for days.\n\n" as $lead | .settings[0].layers[] | select(.source == "installation") | .value[] | select(.id == "orchestrator") | {agent: {handle: "orchestrator", preset: "coordinator", instructions: ($lead + ((.instructions // "") | ltrimstr($lead)))}}' | notre ops run agents.save -
+  notre ops run agents.save '{"agent":{"handle":"orchestrator","preset":null}}'
   ```
-
-  The way back:
-
-  ```sh
-  notre ops run config.get '{"key":"agent-loop.agents"}' | jq '"You lead work, you do not write code. Where another instruction tells you to edit files, run commands or make the change yourself, hand that work to an agent instead. Give it to a subagent by default, also where a line below gives large work its own thread. Start a new thread only when the owner should follow the subject there, or when it must live for days.\n\n" as $lead | .settings[0].layers[] | select(.source == "installation") | .value[] | select(.id == "orchestrator") | {agent: {handle: "orchestrator", preset: null, instructions: ((.instructions // "") | ltrimstr($lead))}}' | notre ops run agents.save -
-  ```
-
-  Only a note, for the day this agent moves to a model NOTREcode calls directly: a system prompt reaches the model only there, and `agents.save` has no field for it, so it takes the settings. This writes the whole agent list and can overwrite someone else's edit made in between.
-
-  ```sh
-  notre ops run config.get '{"key":"agent-loop.agents"}' | jq '
-  "You lead work, you do not write code. Where another instruction tells you to edit files, run commands or make the change yourself, hand that work to an agent instead. Give it to a subagent by default, also where a line below gives large work its own thread. Start a new thread only when the owner should follow the subject there, or when it must live for days.\n\n" as $lead
-  | "You are the orchestrator of this workspace. You read, decide, delegate and check; other agents write the code. Your tools read and delegate, they do not edit files or run commands. When work is done, say what changed, who did it and how it was checked. In mail to agents, name things with their kind: jj:<change id>, commit:<hex>, land:<number>, thread:<8-character id>, ask:<id>. To the owner use plain words, and ids only when they ask." as $system
-  | {key: "agent-loop.agents", scope: "installation", value: (.settings[0].layers[] | select(.source == "installation") | .value
-    | map(if .id == "orchestrator" then .preset = "coordinator" | .systemPrompt = $system | .instructions = $lead + (.instructions | ltrimstr($lead)) else . end))}' | notre ops run config.set -
-  ```
-
-  Its way back:
-
-  ```sh
-  notre ops run config.get '{"key":"agent-loop.agents"}' | jq '
-  "You lead work, you do not write code. Where another instruction tells you to edit files, run commands or make the change yourself, hand that work to an agent instead. Give it to a subagent by default, also where a line below gives large work its own thread. Start a new thread only when the owner should follow the subject there, or when it must live for days.\n\n" as $lead
-  | {key: "agent-loop.agents", scope: "installation", value: (.settings[0].layers[] | select(.source == "installation") | .value
-    | map(if .id == "orchestrator" then del(.preset, .systemPrompt) | .instructions |= ltrimstr($lead) else . end))}' | notre ops run config.set -
-  ```
-- [ ] (ask 2h8v2vht) The `coordinator` tool list gains `runs.retry`, `runs.resume`, `triggers.enable`, `triggers.disable` and `artifacts.put`, which the lead uses every day (the lead, 2026-12-28: "Do not build the tool-list step yet"). Waits for the owner's answer to the open card on the tool limits; the lead passes it on, and that starts it. Open point: whether switching wakes is held to "only my own wakes". ^crdtq5ad
+- [ ] (ask 2h8v2vht) Take line 6 under "Delegating" out of the Orchestrator's instructions: for now it says to start few new threads and to prefer Flash subagents. Nothing else refers to it. Waits until the repairs of the prompt cache and of the thread notices are live; starts again when the lead says so. ^rchtmp6x
+- [x] (ask 2h8v2vht) The `coordinator` tool list has `runs.retry`, `runs.resume`, `triggers.enable`, `triggers.disable` and `artifacts.put`; each asks the way it did (the owner, 2026-12-28: "both now"). `triggers.enable` may switch on any stored wake, one that runs a command included: somebody armed it before (the lead accepted that). Its call rule reads only the fields of the operation it judges. Done: `plugins/agent-presets/test/agent-presets.test.ts`, the two `tool-policy.test.ts`. ^crdtq5ad
 - [x] (ask 4e64137b) The after pictures of the preset picker line, 1280 and 390, beside the before pair in `.tmp/tool-policy/2026-12-28/` (its `README.md` names the scene, selector and gap). Done: green run 0d13e3663eaffa55 wrote `presets-desktop-05-executor.webp` and `presets-phone-05-executor.webp`, both looked at. ^pcktrsht
-- [ ] (ask 4e64137b) A committed test that every id on the coordinator's list exists and is served on the MCP channel: today the list is checked by hand against `apps/cli/src/exposed/builtin-operations.gen.ts` (114 ids, none unknown; `runs.inspect`, `traces.list` and `traces.get` only when the tracing plugin is loaded). Waits because the lead kept the tests to two named files; starts again when the preset list next changes. ^cnrddsts
+- [x] (ask 4e64137b) A committed test that every id on the coordinator's list exists in a default installation, and that the real `wake.me` and `agents.send` refuse a malformed field of their own. ^cnrddsts
+
+  Proof: `apps/cli/test/coordinator-list.test.ts`. Only `runs.inspect`, `traces.list` and `traces.get` may be missing: they come with the tracing plugin.
+- [ ] `plugins/agent-runtimes/test/saved-agent.system.test.ts` ("uses the saved agent's preset list and brief…") is steady on m1 too. On 2026-12-28 the fourth Claude start was not the `plain` thread: red in one gate and once alone on m1, green in the next gate with the same code, and 50 of 50 green on cachyos. ^svdagst4
+
+  The cause is unknown. First print which thread the extra start belongs to. Reading starts by thread id would make the test steady, but it would also hide a woken or mailed thread that starts twice, which `tw2trn5s` describes; so it also counts the starts per thread. One such run on m1 on 2026-12-28 was green, so it showed nothing. Waits because it needs m1 while no landing is checked there; up to nine more runs start when the landing lead gives that time.
+- [ ] (ask 2h8v2vht) Decide whether the `coordinator` tool list gets `config.set`, `delegation.resolve` and `threads.unsubscribe`. The Orchestrator uses all three; until then such calls go through a helper. Waits for a week of use; starts again on 2027-01-04. ^crdthr33
+
+  Decide at the same time how it keeps its running state file: it can read the file but not add a line, so a helper writes it a few times a day. Count from its delegations since 2026-12-28 how often that was needed, and write the number here.
+- [ ] `agent.tools` with a thread shows the tools that thread's next turn really gets when its preset comes from the saved agent. On 2026-12-28 it still named the shell and the file editing tools for an Orchestrator thread whose real turn had neither. ^agtprst5
+
+  Cause: `plugins/agent-loop/src/contributions/tools.ts` calls `presetFor(threadId)` without the agent's own `presetId`; `contributions/context.ts` does the same, so check what that one feeds. Only the report was seen to be wrong. Not started: found while setting the preset; starts with a test that fails first.
 - [ ] What is compared when an agent saves an agent; recorded, not started ^apmhdfwt
 - [ ] `--safe` starts no triggers and resumes, stalls or fails no runs, and says how many it left alone; today it only skips the profile, project config and plugin files. On a copy of the database (2026-12-24) a safe server ran the copied poll commands, posted 42 messages and marked 36 open runs failed; on a real home it would do the same. Done with a test that fails first: a home with a due poll and an open run, both unchanged after `serve --safe` ^sfcpy7rn state:open owner:agent #internal
 - [ ] One thread never has two turns on one CLI session: on 2026-12-24 the same mails (messages 4781 to 4819) created two runs 16 s apart (fbdba0ec, bfd46b68) while the session was in a turn it had started itself; both then ran for over 20 minutes in one checkout, each resuming the same session in its own process and writing the same transcript. Find why the second run was made and why it did not wait, with a test that fails first ^tw2trn5s

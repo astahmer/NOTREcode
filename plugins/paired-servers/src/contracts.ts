@@ -1,6 +1,6 @@
 import { AgentEvent } from '@notrecode/agent-loop/contracts'
 import { StreamStopped } from '@notrecode/kernel/errors'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { RedactedString } from '@notrecode/runtime-contracts/redacted-string'
 import { Schema } from 'effect'
 
@@ -177,7 +177,7 @@ export const serversRemove = defineOperation({
     'Forget a paired server and delete the token stored for it; what runs on that machine goes on. Destructive: without `confirm: true` it only says what it would remove. `servers.add` pairs it again. Runs only when the user asked.',
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
-    confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Remove it. Omitted: a preview that changes nothing.' }),
+    confirm: Schema.optionalKey(ConfirmOptIn).annotate({ description: 'Remove it. Omitted: a preview that changes nothing.' }),
   }),
   output: Schema.Struct({
     name: Schema.String,

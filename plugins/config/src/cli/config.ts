@@ -206,20 +206,36 @@ const showSettings = Effect.fn('show settings')(function* (options: {
 })
 
 /**
- * How a running `notre serve` or web app takes the change: it watches the config, so this is said even from a one-shot
- * command. The one-shot command cannot see whether the running process applied the edit, so it says what the watcher does
- * and where a failure shows instead of claiming the change is live: a bundled plugin that failed to load made "applies
- * now" a lie while the previous plugin set kept serving.
+ * What a write says about the running server, in the words of the process that answered. A `--remote` write was applied by
+ * the server that answered, and its `live` result says so. A one-shot command cannot see the running process, so it names
+ * the watcher that picks the saved file up, and where a failure shows, instead of claiming the change is live: a bundled
+ * plugin that failed to load made "applies now" a lie while the previous plugin set kept serving.
  */
 const notAppliedLine = (failed: { readonly message: string; readonly hint: string }) => `Saved, but not applied: ${failed.message}. ${failed.hint}`
 
-const restartLine = (result: SetResult) => {
+export const restartLine = (result: SetResult, remote: boolean) => {
   if (result.live?.failed) return ` ${notAppliedLine(result.live.failed)}`
   if (result.scope === 'thread') return ' Applies to this thread from its next call.'
   if (result.restartRequired)
     return ' A running `notre serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
   if (result.apply === 'reconnect') return ' A running `notre serve` rebinds to it now; connected clients reconnect.'
-  return ' A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
+  if (remote) return result.live === null ? ` ${unconfirmedLine}` : ' Live now.'
+  return ' Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.'
+}
+
+/** A `--remote` write whose server gave no live answer: the change is saved, and nothing claims it is live. */
+const unconfirmedLine = 'Saved on the server. It did not say whether the change is live yet.'
+
+/** The line `notre config edit` prints after a written edit. */
+export const editOutcomeLine = (result: Pick<SetResult, 'live' | 'restartRequired'>, remote: boolean): string => {
+  if (result.live?.failed) return notAppliedLine(result.live.failed)
+  if (remote) {
+    if (result.live === null) return unconfirmedLine
+    return result.restartRequired ? 'Live now; the restart-only settings apply at the next start of `notre serve`.' : 'Live now.'
+  }
+  return result.restartRequired
+    ? 'Saved. A running `notre serve` picks up the rest by itself; the restart-only settings at its next start.'
+    : 'Saved. A running `notre serve` picks them up by itself; add --remote to have it confirm.'
 }
 
 const writeSetting = Effect.fn('setting write')(function* (options: WriteWhere & { readonly key: string; readonly value: string }) {
@@ -235,7 +251,8 @@ const writeSetting = Effect.fn('setting write')(function* (options: WriteWhere &
       if (result.note !== null) yield* out.status(result.note)
       else if (result.effective.source !== result.scope)
         yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
-      yield* out.status(restartLine(result).trim())
+      const running = restartLine(result, caller.remote).trim()
+      if (running !== '') yield* out.status(running)
     }),
   )
 })
@@ -252,7 +269,8 @@ const removeSetting = Effect.fn('setting remove')(function* (options: WriteWhere
           ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
           : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
       )
-      if (result.previous !== null) yield* out.status(restartLine(result).trim())
+      const running = restartLine(result, caller.remote).trim()
+      if (result.previous !== null && running !== '') yield* out.status(running)
     }),
   )
 })
@@ -660,14 +678,7 @@ const editScope = Effect.fn('edit scope')(function* (options: Where) {
         Effect.gen(function* () {
           if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
           for (const change of written.changes) yield* out.line(actionLine(change))
-          const failed = written.live?.failed
-          if (failed) yield* out.status(notAppliedLine(failed))
-          else
-            yield* out.status(
-              written.restartRequired
-                ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
-                : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
-            )
+          yield* out.status(editOutcomeLine(written, caller.remote))
         }),
       )
     }

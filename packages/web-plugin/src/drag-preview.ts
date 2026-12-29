@@ -70,3 +70,24 @@ export const dragPreviewRow = css.class({
   '&[data-drop-edge="before"]::after': { top: '-1px' },
   '&[data-drop-edge="after"]::after': { bottom: '-1px' },
 })
+
+/**
+ * A tile in a grid that stands side by side with others: the same fading and accent line as `dragPreviewRow`, with
+ * the line on the left for `before` and on the right for `after`. This class knows no width and no container: a list
+ * whose columns fold into one turns the line back to top and bottom in its own styles, beside the rule that sets its
+ * columns.
+ */
+export const dragPreviewTile = css.class({
+  position: 'relative',
+  '&[data-dragging]': { opacity: 0.4 },
+  '&[data-drop-edge]::after': {
+    content: '""',
+    position: 'absolute',
+    insetBlock: 0,
+    width: '2px',
+    backgroundColor: 'accent',
+    pointerEvents: 'none',
+  },
+  '&[data-drop-edge="before"]::after': { insetInlineStart: '-1px' },
+  '&[data-drop-edge="after"]::after': { insetInlineEnd: '-1px' },
+})

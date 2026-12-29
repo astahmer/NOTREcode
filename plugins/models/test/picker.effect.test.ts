@@ -581,6 +581,21 @@ describe('the models picker', () => {
     }),
   )
 
+  it.effect('a CLI whose allow-list names none of its models says what to allow, and asks for no sign-in', () =>
+    Effect.gen(function* () {
+      const detail = 'Run `notre accounts models allow antigravity --only gemini-4-neon`.'
+      const antigravity: PickerAgent = { ...agent('antigravity'), external: true, modelCatalog: { state: 'excluded', detail } }
+      const s = yield* opened({ catalog: { ...baseCatalog, agents: [agent('default'), antigravity] } })
+      s.type(Locator.attr('id', 'picker-search'), 'antigravity')
+      const row = Locator.attr('data-value', 'excluded:antigravity')
+      s.expect(Locator.inside(row, Locator.attr('data-refusal-message', ''))).toHaveText('No model is allowed')
+      s.expect(Locator.inside(row, Locator.attr('data-refusal-hint', ''))).toHaveText(detail.replaceAll('`', ''))
+      const copy = Locator.attr('data-copy-command', 'notre accounts models allow antigravity --only gemini-4-neon')
+      s.expect(Locator.inside(row, copy)).toHaveAttribute('aria-label', 'Copy command')
+      s.expect(Locator.attr('id', 'picker-signin')).toBeAbsent()
+    }),
+  )
+
   it.effect('a search naming a spent account shows it on the rows, and Enter asks before running on it', () =>
     Effect.gen(function* () {
       const s = yield* opened({ catalog: { ...baseCatalog, agents: [agent('default'), both], accounts: [claudeWork, reserve] }, facts: { threadId: '' } })

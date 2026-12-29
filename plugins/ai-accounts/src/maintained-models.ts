@@ -97,27 +97,24 @@ export const maintainedModelIds = {
     'kimi-k3',
   ],
   /**
+   * The models `agy models` printed for an Antigravity plan (Antigravity CLI 1.6.2, read 2026-12-28). It prints one id per
+   * reasoning level (`gemini-4-neon-high`); `--model` takes the id without it, and `antigravityEfforts` keeps the levels.
+   */
+  antigravity: [
+    'gemini-4-neon',
+    'gemini-4-carbon',
+    'gemini-helium',
+    'gemini-4-hydrogen',
+    'gemini-pro-orchestrator-neon',
+    'gemini-pro-orchestrator',
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+  ],
+  /**
    * Vibe's built-in chat models on Mistral's API (https://docs.mistral.ai/vibe/code/cli/configuration, "Providers and
    * models", read 2026-12-06), plus the one this harness asks for by default (`agent-runtimes`' `vibeDefaultModel`), and
    * Mistral 5 Flash and Nano as Vibe 3.2's own model list names them (2026-12-18), before the docs list them.
    */
-  /** The ids `agy models` printed for an Antigravity plan on Antigravity CLI 1.5.32 (2026-12-19). */
-  antigravity: [
-    'gemini-4-neon-high',
-    'gemini-4-neon-medium',
-    'gemini-4-neon-low',
-    'gemini-4-carbon-high',
-    'gemini-4-carbon-medium',
-    'gemini-4-carbon-low',
-    'gemini-4-hydrogen-high',
-    'gemini-4-hydrogen-medium',
-    'gemini-4-hydrogen-low',
-    'claude-opus-5-5-high',
-    'claude-opus-5-5-medium',
-    'claude-sonnet-5-5-high',
-    'claude-sonnet-5-5-medium',
-    'claude-sonnet-5-5-low',
-  ],
   vibe: ['mistral-5-0-flash', 'mistral-5-0-nano', 'mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
 } satisfies Readonly<Record<CliKind, ReadonlyArray<string>>>
 
@@ -158,6 +155,20 @@ const vibeEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
   ['deepseek-v4-1-flash-1017', ['off', ...lowHighMax]],
 ])
 
+/**
+ * Antigravity: the levels every `agy models` read so far printed an id for, per model (Antigravity CLI 1.5.32, read
+ * 2026-12-19, and 1.6.2, read 2026-12-28), so a level an installed agy may lack is offered only once its own list was
+ * read: 1.6.2 added `xhigh` on Neon and Hydrogen, and `low` on Opus. Only 1.6.2 lists Helium. The orchestrators have none.
+ */
+const antigravityEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
+  ['gemini-4-neon', commonEfforts],
+  ['gemini-4-carbon', commonEfforts],
+  ['gemini-helium', [...commonEfforts, 'xhigh']],
+  ['gemini-4-hydrogen', commonEfforts],
+  ['claude-opus-5-5', ['medium', 'high']],
+  ['claude-sonnet-5-5', commonEfforts],
+])
+
 /** OpenCode: the levels `opencode acp` names per OpenCode Go model (OpenCode 2.4.4, read 2026-12-22). */
 const opencodeGoEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
   ['opencode-go/deepseek-v4.1-flash', lowHighMax],
@@ -189,7 +200,8 @@ const opencodeGoEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
 /**
  * The efforts AI accounts keeps for a CLI's model. Claude Code's `initialize` lists `low` to `max` for every model it
  * offers (2.1.354, read 2026-12-22). An OpenCode or Vibe model nobody listed levels for offers none: a level is that
- * model's own there. Copilot's runtime passes no effort, and an Antigravity id names its own (`gemini-4-neon-high`).
+ * model's own there. Copilot's runtime passes no effort. An Antigravity id that names its level (`gemini-4-neon-high`, from
+ * an older pick or a setting) offers none.
  */
 export const maintainedEffortsOf = (kind: CliKind, id: string): ReadonlyArray<ReasoningEffort> => {
   switch (kind) {
@@ -201,6 +213,8 @@ export const maintainedEffortsOf = (kind: CliKind, id: string): ReadonlyArray<Re
       return vibeEfforts.get(id) ?? []
     case 'opencode':
       return opencodeGoEfforts.get(id) ?? []
+    case 'antigravity':
+      return antigravityEfforts.get(id) ?? []
     default:
       return []
   }

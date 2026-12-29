@@ -599,7 +599,10 @@ describe('agent presets', () => {
         // The coordinator plans and hands every change to a subagent: it may delegate, never edit or run a command.
         const coordinatorTools = source(trusted, 'coordinator')?.tools
         const coordinatorAllow = coordinatorTools === undefined || coordinatorTools === 'inherit' ? [] : (coordinatorTools.allow ?? [])
-        assert.includeMembers([...coordinatorAllow], ['agent.delegate', 'agent.children', 'workflows.run', 'fs.read'])
+        assert.includeMembers(
+          [...coordinatorAllow],
+          ['agent.delegate', 'agent.children', 'workflows.run', 'fs.read', 'runs.retry', 'runs.resume', 'triggers.enable', 'triggers.disable', 'artifacts.put'],
+        )
         for (const edit of ['fs.write', 'fs.edit', 'fs.applyPatch', 'shell.run']) assert.notInclude(coordinatorAllow, edit)
         assert.notInclude(drawerAllow, 'fs.write')
         assert.notInclude(drawerAllow, 'shell.run')

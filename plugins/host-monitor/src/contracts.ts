@@ -154,6 +154,7 @@ export type HostProcesses = typeof HostProcesses.Type
 export class HostMonitorFailure extends Schema.TaggedError<HostMonitorFailure>()('HostMonitorFailure', {
   message: Schema.String,
   hint: Schema.String,
+  accessChanged: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 export class KillRefused extends Schema.TaggedError<KillRefused>()('KillRefused', {

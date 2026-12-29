@@ -34,6 +34,10 @@ export interface SessionInput {
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Leave the default agent without a model, so a thread nothing picked a model for has nothing to wake on. */
   readonly unrouted?: boolean
+  /** Built-in ids left out of this runtime, as switching that plugin off does. */
+  readonly off?: ReadonlyArray<string>
+  /** Model retry bounds for this session, as `agent-loop.modelRetry` takes them. */
+  readonly modelRetry?: { readonly firstPartTimeoutSeconds?: number; readonly stepTimeoutSeconds?: number }
 }
 
 /**
@@ -57,6 +61,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
       plugins: () => [
         agentLoopPlugin({
           defaultModel: 'scripted/default',
+          ...(input.modelRetry === undefined ? {} : { modelRetry: input.modelRetry }),
           agents: [
             {
               id: 'default',
@@ -69,10 +74,24 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
       ],
     }),
   ]
+  const off = new Set<string>(input.off ?? [])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'thread-notify'), ...extra],
+    builtins: distribution => {
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const entry of distribution) {
+          if (entry.id === 'thread-notify' || off.has(entry.id)) continue
+          if ((entry.manifest?.requires?.plugins ?? []).some(need => off.has(typeof need === 'string' ? need : need.id))) {
+            off.add(entry.id)
+            changed = true
+          }
+        }
+      }
+      return [...distribution.filter(entry => entry.id !== 'thread-notify' && !off.has(entry.id)), ...extra]
+    },
     plugins: [threadNotifyPlugin(input.notify), ...(input.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))

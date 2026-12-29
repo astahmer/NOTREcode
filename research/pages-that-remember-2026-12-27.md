@@ -8,6 +8,9 @@ Claude's artifacts each have it, and it helps one person alone: a tick survives 
 server order the changes, the last one winning per key. Let a page offer a message and never send one. Put who is here
 after that, and leave cursors out.
 
+**Changed the same evening by the owner** (gmcz6735, n0evg2bb): cursors, following a view and prepared messages are wanted, on
+one shared part that any panel uses. The plan holds that order; the references below still stand.
+
 ## References
 
 Every row was read at its source on 2026-12-27 unless marked _(recall)_.

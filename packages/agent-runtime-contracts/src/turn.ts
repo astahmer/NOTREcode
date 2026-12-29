@@ -142,6 +142,20 @@ export const ExternalTurnInput = Schema.Struct({
   sessionCompactWindow: Schema.optionalKey(Count),
   /** The compaction window drawn for a session this turn opens; a turn that only resumes `sessionId` never uses it. */
   newCompactWindow: Schema.optionalKey(Count),
+  /** The words the Claude Code compaction summary is held to this turn (`agent-runtimes.claudeSummaryWords`, the thread's or the installation's); 0 or absent holds nothing. */
+  summaryWords: Schema.optionalKey(Count),
+  /** Whether the claude.ai skills are listed by name for a session this turn opens (`agent-runtimes.claudeAiSkillsByName`, the thread's or the installation's). */
+  skillNamesOnly: Schema.optionalKey(Schema.Boolean),
+  /** Whether the stored session was opened with the skills listed by name (its marker's `skillNamesOnly`); it keeps that for life. */
+  sessionSkillNamesOnly: Schema.optionalKey(Schema.Boolean),
+  /** The thread's own output cap (`agent-runtimes.claudeOutputCap`); when absent the turn decides per session, see `turn.ts`. */
+  outputCap: Schema.optionalKey(Count),
+  /** The output cap the stored session was opened with (the marker's `outputCap`); it keeps it for life. */
+  sessionOutputCap: Schema.optionalKey(Count),
+  /** The caps one is drawn from for a session this turn opens (`claudeOutputCapTrial`); a turn that only resumes never draws. */
+  outputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(Count)),
+  /** The installation's output cap (`claudeOutputCap`), the last fallback of a session; 0 when off. */
+  installationOutputCap: Schema.optionalKey(Count),
   /** Local context budget. It never raises a provider limit. */
   contextCap: Schema.optionalKey(Count),
   /**

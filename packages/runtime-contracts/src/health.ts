@@ -1,13 +1,15 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Cause, Effect, Option, Schema } from 'effect'
+import { redactText } from './redaction.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Source = Schema.NonEmptyString.check(Schema.isMaxLength(120))
 const Problem = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 const Hint = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 
-const HealthState = Schema.Literals(['failing', 'recovered'])
+/** Only a reporter can close a streak. An unconfirmed entry was last seen before this server started. */
+const HealthState = Schema.Literals(['failing', 'unconfirmed', 'recovered'])
 
 /** One background failure, folded by `source` + `problem`: repeated failures raise `count`, never add rows. */
 export const HealthEntry = Schema.Struct({
@@ -37,6 +39,8 @@ export const HealthReportInput = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   /** `recovered` closes a failing streak (the next failure counts from 1 and may notify again). Default `failed`. */
   status: Schema.optionalKey(Schema.Literals(['failed', 'recovered'])),
+  /** How often the check runs. Independent of how often the inbox should be notified. */
+  expectedEveryMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   /**
    * For a check that measured a condition rather than a transient failure (storage past a threshold): the first report
    * notifies at once, whatever `notifyAfter`, and a streak still failing notifies again once this long passed.
@@ -114,6 +118,13 @@ export const openHealth = (isSource: (source: string) => boolean): Effect.Effect
 
 const cut = (text: string) => (text.length > 500 ? `${text.slice(0, 497)}...` : text)
 
+/** Match the whole credential before the cut can turn it into an unrecognizable prefix. */
+export class HealthText {
+  static error(text: string): string {
+    return cut(redactText(text).text)
+  }
+}
+
 const TaggedFailure = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 
 /**
@@ -140,6 +151,7 @@ export const reportHealth = (input: {
   /** The failure: a string, or the error value (a tagged error is shown as `<tag>: <reason or message>`). */
   readonly error?: unknown
   readonly status?: 'failed' | 'recovered'
+  readonly expectedEveryMillis?: number
   /** A measured condition: notify at the first report, and again once this long passed (`HealthReportInput`). */
   readonly notifyEveryMillis?: number
 }): Effect.Effect<void> =>
@@ -152,8 +164,9 @@ export const reportHealth = (input: {
       problem: cut(input.problem),
       hint: cut(input.hint),
     }
-    if (error !== undefined) report.error = cut(error)
+    if (error !== undefined) report.error = HealthText.error(error)
     if (input.status !== undefined) report.status = input.status
+    if (input.expectedEveryMillis !== undefined) report.expectedEveryMillis = input.expectedEveryMillis
     if (input.notifyEveryMillis !== undefined) report.notifyEveryMillis = input.notifyEveryMillis
     yield* kernel.value.invoke(healthReport, report)
   }).pipe(
@@ -161,3 +174,99 @@ export const reportHealth = (input: {
       Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logDebug('health.report is unavailable; the failure stays in the log only', cause),
     ),
   )
+
+/** The target a started thread is linked under: a failing health row, by its key, or a doctor check, by its name. */
+export class HealthTarget {
+  static row(key: string): string {
+    return `row:${key}`
+  }
+
+  static check(check: string): string {
+    return `check:${check}`
+  }
+}
+
+/** A thread started from a health row or a doctor check cannot be made: the reason and the next step to take. */
+export class HealthStartError extends Schema.TaggedError<HealthStartError>()('HealthStartError', {
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Exactly one of the two fields: a row's `key` from `health.list`, or a doctor finding's `check` from `installation.doctor`. */
+const StartTarget = Schema.Struct({
+  key: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The key of one failing health row, as health.list gives it.' })),
+  check: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({ description: 'The check of one warning or failing doctor finding, as installation.doctor gives it.' }),
+  ),
+})
+
+export const healthStartThread = defineOperation({
+  id: 'health.startThread',
+  kind: 'mutation',
+  asksAs: 'starts a thread with an unsent draft about a Health finding',
+  exposure: ['default'],
+  description:
+    'Start a thread for one failing row (`key`) or one warning or failing check (`check`): its message is written, not sent; an open one is returned (`existed`). Runs only when the user asked.',
+  input: StartTarget,
+  output: Schema.Struct({
+    threadId: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    existed: Schema.Boolean,
+  }),
+  error: Schema.Union([HealthStoreError, HealthStartError]),
+})
+
+/** The threads already started from health rows and doctor checks that are not archived; `target` is `row:<key>` or `check:<check>`. */
+export const healthThreads = defineOperation({
+  id: 'health.threads',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The threads started from failing health rows and doctor checks that are not archived, by target (`row:<key>` or `check:<check>`). `available` is false while the threads plugin is off. Reads only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    available: Schema.Boolean,
+    links: Schema.Array(Schema.Struct({ target: Schema.String, threadId: Schema.String, title: Schema.String })),
+  }),
+  error: HealthStoreError,
+})
+
+const name = Schema.String.check(Schema.isPattern(/^[\w.-]{0,80}$/u))
+const freeze = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u)),
+  at: Count,
+  durationMs: Count,
+  build: name,
+  view: name,
+  command: name,
+  panels: Count,
+  actions: Count,
+  frame: Schema.NullOr(
+    Schema.Struct({
+      ms: Count,
+      script: Schema.String.check(Schema.isPattern(/^(?:[\w-]{1,120}\.js)?$/u)),
+      fn: Schema.String.check(Schema.isPattern(/^[\w$]{0,80}$/u)),
+    }),
+  ),
+})
+
+export const pageStall = defineOperation({
+  id: 'health.pageStall',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description: 'Save the enabled page recorder’s timing and script attribution on this installation when the page recovers.',
+  input: freeze,
+  output: Schema.Struct({}),
+  error: HealthStoreError,
+})
+
+export const pageStalls = defineOperation({
+  id: 'health.pageStalls',
+  kind: 'query',
+  exposure: ['default'],
+  description: 'Read the newest 50 page freeze diagnostics on this installation, newest first.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ reports: Schema.Array(freeze) }),
+  error: HealthStoreError,
+})

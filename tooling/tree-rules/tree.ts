@@ -24,7 +24,7 @@ import { serveOwner } from './rules/serve-owner.ts'
 import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { signalWatches } from './rules/signal-watches.ts'
-import { hoverRules, paneRecipes } from './rules/styles.ts'
+import { hoverRules, pageWideHasRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
 import { readMarks } from './rules/read-marks.ts'
 import { urlState } from './rules/url-state.ts'
@@ -52,6 +52,7 @@ const rules: ReadonlyArray<TreeRule> = [
   godPlugins,
   maskNames,
   hoverRules,
+  pageWideHasRules,
   migrations,
   notices,
   oldProductName,

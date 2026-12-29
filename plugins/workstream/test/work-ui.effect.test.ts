@@ -4,6 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
@@ -15,7 +17,9 @@ import workIsland, {
   CopyLink,
   CopyValue,
   LoadBoard,
+  LoadCommits,
   LoadHistory,
+  LoadSources,
   MoveItem,
   ReadOpening,
   ResolveAsk,
@@ -108,8 +112,8 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const board: BoardView = {
   projects: [
-    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null },
-    { root: '/dev/other', name: 'other', repository: null, error: null },
+    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null, commits: 'current' },
+    { root: '/dev/other', name: 'other', repository: null, error: null, commits: 'current' },
   ],
   threads: [
     { id: 't-1', title: 'Wrap lines', nodes: ['/dev/notrecode:tm000002'] },
@@ -181,8 +185,11 @@ const focusing = (pending: ReadonlyArray<{ readonly command: { readonly args: un
 const workScene = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(WorkNoDeps, {})
+    // No other plugin adds rows here: the list by stage. work-joined.effect.test.ts has the joined list.
+    s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        while (s.pending.some(entry => entry.command.name === 'work-island/LoadSources')) s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
         while (s.pending.some(entry => entry.command.name === 'work-island/LoadHistory'))
           s.resolve(LoadHistory, WorkMessage.HistoryLoaded({ key: '', entries: [] }))
       }),
@@ -235,6 +242,25 @@ describe('Workstreams panel', () => {
       scoped.resolve(workUrl.writing, undefined)
       scoped.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
       every.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
+    }),
+  )
+
+  // The changelog shows the note of a project whose commits are behind too: the commits it lists are the ones still being read.
+  it.effect('the changelog says which project’s commits it still reads, as the joined list does', () =>
+    Effect.gen(function* () {
+      const behindAll: BoardView = { ...board, projects: board.projects.map(project => ({ ...project, commits: 'behind' as const })) }
+      const s = yield* workScene()
+      s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'changelog' })
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p3' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: behindAll, now }))
+        .expectHas(LoadCommits.make({ window: workUrl.defaults.window, moves: 0 }))
+        .expect(Locator.attr('data-work-note', 'reading-commits:NOTREcode'))
+        .toHaveText('Reading new commits of NOTREcode…')
+        .resolve(LoadCommits, WorkMessage.Loaded({ board: behindAll, now, settled: true, moves: 0 }))
+        .expect(Locator.attr('data-work-note', 'last-known-NOTREcode'))
+        .toHaveText(/Could not refresh “NOTREcode”\. Showing its last known stages\./)
+        .expectMount(WatchDays({}))
+      while (s.pending.some(entry => entry.command.name === 'work-island/LoadSources')) s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
     }),
   )
 
@@ -562,7 +588,11 @@ describe('Workstreams panel', () => {
         .resolve(MoveItem, WorkMessage.MoveFailed({ message: 'the asks file could not be read or written' }))
         .expect(placeOf('qa000003'))
         .toHaveText('#3')
-        .expect(Locator.attr('role', 'alert'))
+        .expect(Locator.attr('data-work-notice', ''))
+        .toHaveText(/could not be read or written/u)
+        // The failed move reads the board again; the reason it failed stays on screen until the next drop or Refresh.
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
+        .expect(Locator.attr('data-work-notice', ''))
         .toHaveText(/could not be read or written/u)
         // A row of another stage is no drop target: only a queued row reorders.
         .expect(dragOf('tm000002'))
@@ -747,6 +777,44 @@ describe('Workstreams panel', () => {
         .expect(Locator.inside(Locator.attr('data-work-row', 'tm000001'), Locator.attr('data-work-age')))
         .toHaveText('1d')
     }),
+  )
+
+  it.effect('scene: another plugin draws its part in an item sheet and may open a panel, and nothing is left of it once it is off', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let on = true
+      const asked: Array<Readonly<Record<string, string>>> = []
+      pageSlots.provide({
+        ordered: (slot, params) => {
+          if (slot !== 'workstream.item' || !on) return []
+          asked.push(params)
+          return [{ id: 'demo.item' }]
+        },
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const place = Locator.attr('data-work-item-slot')
+      const s = yield* opened()
+      s.expect(place).toBeAbsent()
+      s.click(Locator.attr('data-work-row', 'tm000002')).resolve(workUrl.writing, undefined)
+      s.expect(Locator.inside(place, Locator.attr('data-slot-item', 'demo.item'))).toExist()
+      const params = { id: 'tm000002', project: '/dev/notrecode', kind: 'item' }
+      assert.deepStrictEqual(asked.at(-1), params)
+
+      const child = slotItemChild('workstream.item', 'demo.item', params)
+      const key = 'place:/dev/notrecode:tm000002:demo.item'
+      const open = IslandEvents.OpenPanel({ kind: 'demo', params: { id: 'tm000002' } })
+      // The panel's title stays its own.
+      s.childEmit(child, key, IslandEvents.TitleChanged({ title: 'Mine' }))
+      s.childEmit(child, key, open).emitted(open)
+
+      on = false
+      s.subscription('registry', WorkMessage.RegistryChanged({ version: 2 }))
+      s.expect(place).toBeAbsent()
+      s.expect(Locator.attr('data-work-section', 'threads')).toExist()
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: the detail is a full-height sheet whose property strip leaves out what nobody knows', () =>
@@ -974,6 +1042,7 @@ describe('Workstreams panel', () => {
         // The lane's DOM keeps its scrollTop through a read and a keystroke: so does its count.
         .click(Locator.attr('data-work-action', 'refresh'))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+        .resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
       measured(s, 1, 10)
         .expect(Locator.attr('data-work-lane-rest'))
         .toBeAbsent()

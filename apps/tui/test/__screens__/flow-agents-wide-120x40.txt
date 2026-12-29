@@ -8,14 +8,14 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Agents · 8 ───────────────────────────────────────────────────────────────────────────┐              │
-│              │   ○ coordinator model inherit · approvals inherit · 15 tools                           │              │
+│              │   ○ coordinator model inherit · approvals inherit · 117 tools                          │              │
 │              │   ○ designer    model inherit · approvals inherit · all tools · 41 call rules          │              │
-│              │   ○ drawer      model inherit · approvals inherit · 18 tools                           │              │
+│              │   ○ drawer      model inherit · approvals inherit · 19 tools                           │              │
 │              │   ○ executor    model inherit · approvals inherit · all tools · 35 call rules          │              │
-│              │   ○ planner     model inherit · approvals inherit · 12 tools                           │              │
+│              │   ○ planner     model inherit · approvals inherit · 13 tools                           │              │
 │              │   ○ qa-tester   model inherit · approvals inherit · all tools · 38 call rules          │              │
-│              │   ○ researcher  model inherit · approvals inherit · 16 tools · 2 call rules            │              │
-│              │ › ● reviewer    model inherit · approvals ask · 12 tools · this thread                 │              │
+│              │   ○ researcher  model inherit · approvals inherit · 17 tools · 2 call rules            │              │
+│              │ › ● reviewer    model inherit · approvals ask · 13 tools · this thread                 │              │
 │              │                                                                                        │              │
 │              │ [⏎] Show  [u] Use  [esc] close                                                         │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

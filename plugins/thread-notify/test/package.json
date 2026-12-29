@@ -18,6 +18,8 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/thread-notify": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "effect": "catalog:"
   }
 }

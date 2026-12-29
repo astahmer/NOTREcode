@@ -11,7 +11,7 @@ import type { backlogUpdate, FieldChange, Item } from './contracts.ts'
  * The item fields a version follows: the ones a person reads and would want back. Anything else a write touches — its
  * revision, a claim, a link, its attention — is that activity's own line, never a version.
  */
-const versionedFields = ['title', 'body', 'status', 'priority', 'tags', 'assignee', 'parent', 'estimate', 'dueOn'] as const
+const versionedFields = ['title', 'body', 'status', 'priority', 'tags', 'assignee', 'parent', 'project', 'estimate', 'dueOn'] as const
 
 /**
  * What the panel calls each field: one word for the row, the operation's own words and the success line, so the screen
@@ -33,6 +33,8 @@ const label = (field: string): string => {
       return 'Assignee'
     case 'parent':
       return 'Parent'
+    case 'project':
+      return 'Project'
     case 'estimate':
       return 'Estimate'
     case 'dueOn':
@@ -85,6 +87,8 @@ const asText = (field: string, item: Item): string | null => {
       return item.assignee === null ? null : `${item.assignee.kind}:${item.assignee.id}`
     case 'parent':
       return item.parent
+    case 'project':
+      return item.project
     case 'estimate':
       return item.estimate === null ? null : String(item.estimate)
     case 'dueOn':
@@ -131,6 +135,8 @@ const writeOf = (field: string, text: string | null): Partial<typeof backlogUpda
     }
     case 'parent':
       return { parent: text }
+    case 'project':
+      return { project: text }
     case 'estimate': {
       if (text === null) return { estimate: null }
       const points = Number(text)

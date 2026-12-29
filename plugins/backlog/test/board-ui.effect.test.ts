@@ -10,6 +10,7 @@ import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-p
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
+import { BoardViews } from '../src/board-view.ts'
 import { Column, Item, type ItemDetail } from '../src/contracts.ts'
 import {
   AnswerTriage,
@@ -275,6 +276,126 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  describe('one project at a time', () => {
+    const app = item({ id: 'a1', title: 'App item', status: 'todo', project: '/work/app' })
+    const lib = item({ id: 'b2', title: 'Lib item', status: 'todo', project: '/work/lib' })
+    const loose = item({ id: 'c3', title: 'Loose item', status: 'todo' })
+    const board = { columns: [todo], items: [app, lib, loose] }
+    const draft = PluginComposer.Completion({ editor: 'backlog-dump' })
+    const chip = Locator.attr('data-item-project', '/work/app')
+    const toProject = (project: string) => boardUrl.save(BoardViews.toParams({ ...BoardViews.defaultView, project }))
+
+    it.effect('the header filters by a project, writes it to the link and the panel, and the next capture belongs to it', () =>
+      Effect.gen(function* () {
+        const field = Locator.attr('id', 'backlog-dump')
+        const s = yield* boardScene
+        s.subscription('board:0', loaded(board))
+          .expectMount(draft)
+          .expect(chip)
+          .toExist()
+          .childEmit(SelectField, 'backlog-project', SelectFieldEvents.Changed({ value: '/work/app' }))
+          .expectExact(toProject('/work/app'))
+          .emitted(IslandEvents.PanelMoved({ params: { project: '/work/app' } }))
+          .resolve(boardUrl.writing, undefined)
+          .expect(cardAt('a1'))
+          .toExist()
+          .expect(cardAt('b2'))
+          .toBeAbsent()
+          .expect(cardAt('c3'))
+          .toBeAbsent()
+          // The header names the project: its cards do not repeat it.
+          .expect(chip)
+          .toBeAbsent()
+          .fireElement(PluginComposer.Editor, field, 'draft-input', { value: 'Next' })
+          .keydown(field, 'Enter')
+          .resolve(HtmlCommand.Focus, { found: true })
+          .expectExact(CaptureItems.make({ text: 'Next', status: 'todo', project: '/work/app' }))
+          .resolve(CaptureItems, loaded(board))
+          .childEmit(SelectField, 'backlog-project', SelectFieldEvents.Changed({ value: BoardViews.noProject }))
+          .emitted(IslandEvents.PanelMoved({ params: { project: '' } }))
+          .resolve(boardUrl.writing, undefined)
+          .expect(cardAt('c3'))
+          .toExist()
+          .expect(cardAt('a1'))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('a board where no item has a project draws no filter', () =>
+      Effect.gen(function* () {
+        const s = yield* boardScene
+        s.subscription('board:0', loaded({ items: [loose] }))
+          .expectMount(draft)
+          .expect(cardAt('c3'))
+          .toExist()
+          .expect(Locator.attr('id', 'backlog-project'))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect("a board opened in the page's project filters by it once: what the person picks next stays through later reads", () =>
+      Effect.gen(function* () {
+        const opened = BacklogMessage.Loaded({ ...board, project: '/work/app', live: true })
+        const s = yield* boardScene
+        s.subscription('board:0', opened)
+          .expectMount(draft)
+          .expectExact(toProject('/work/app'))
+          .resolve(boardUrl.writing, undefined)
+          .expect(cardAt('b2'))
+          .toBeAbsent()
+          .childEmit(SelectField, 'backlog-project', SelectFieldEvents.Changed({ value: '' }))
+          .emitted(IslandEvents.PanelMoved({ params: { project: '' } }))
+          .resolve(boardUrl.writing, undefined)
+          .subscription('board:0', opened)
+          .expect(cardAt('b2'))
+          .toExist()
+      }),
+    )
+
+    it.effect("a link's project stays over the panel's own, unless someone opened the board on that one just now", () =>
+      Effect.gen(function* () {
+        const link = { ...boardUrl.defaults, project: '/work/lib' }
+        const restored = (yield* pendingScene).resolve(boardUrl.reading, link)
+        restored
+          .subscription('board:0', BacklogMessage.Loaded({ ...board, project: '/work/app', live: true }))
+          .expectMount(draft)
+          .expect(cardAt('b2'))
+          .toExist()
+          .expect(cardAt('a1'))
+          .toBeAbsent()
+        const asked = (yield* pendingScene).resolve(boardUrl.reading, link)
+        asked
+          .subscription('board:0', BacklogMessage.Loaded({ ...board, project: '/work/app', asked: true, live: true }))
+          .expectMount(draft)
+          .expectExact(toProject('/work/app'))
+          .resolve(boardUrl.writing, undefined)
+          .expect(cardAt('a1'))
+          .toExist()
+          .expect(cardAt('b2'))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect("the item page's Project row moves the item to a folder, and out of its project", () =>
+      Effect.gen(function* () {
+        const s = yield* boardScene
+        s.subscription('board:0', loaded(board))
+          .expectMount(draft)
+          .click(cardAt('a1'))
+          .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(app) }))
+          .expectMount(PluginComposer.Completion({}))
+          .childEmit(ProjectPicker, 'item-project', ProjectPickerEvents.Chose({ project: '/work/lib' }))
+          .expectExact(WriteItems.make({ writes: [{ id: 'a1', change: { _tag: 'Project', project: '/work/lib' } }], reorder: null }))
+          .resolve(WriteItems, loaded(board))
+          .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(app) }))
+          .childEmit(ProjectPicker, 'item-project', ProjectPickerEvents.Chose({ project: '' }))
+          .expectExact(WriteItems.make({ writes: [{ id: 'a1', change: { _tag: 'Project', project: null } }], reorder: null }))
+          .resolve(WriteItems, loaded(board))
+          .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(app) }))
+      }),
+    )
+  })
+
   it.effect("the composer's project chip starts on the project the board is in, and captures that project until it is cleared", () => {
     const page = globalThis.document.documentElement
     page.setAttribute(scopedProjectAttribute, '/work/app')
@@ -479,6 +600,38 @@ describe('the backlog board on Effect UI', () => {
         .childEmit(Menu, 'overflow', MenuEvents.Picked({ value: 'reconcile' }))
         .expectExact(ReconcileBoard.make())
         .resolve(ReconcileBoard, loaded({ items: [] }))
+    }),
+  )
+
+  it.effect('the More menu offers Show me around, which runs the walkthrough page command on the board, and nothing runs it on load', () =>
+    Effect.gen(function* () {
+      const scene = yield* boardScene
+      scene
+        .subscription('board:0', loaded({ items: [] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .expectNone()
+        .childEmit(Menu, 'overflow', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-more' }))
+        .expect(Locator.attr('data-menu-item', 'walkthrough'))
+        .toHaveText('Show me around')
+        .childEmit(Menu, 'overflow', MenuEvents.Picked({ value: 'walkthrough' }))
+        .emitted(IslandEvents.RunCommand({ command: 'walkthrough.start', input: { id: 'backlog.board' } }))
+    }),
+  )
+
+  it.effect('the layout switch is one group that holds the Board, List and Feed segments', () =>
+    Effect.gen(function* () {
+      const scene = yield* boardScene
+      scene
+        .subscription('board:0', loaded({ items: [] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .expect(Locator.attr('data-backlog-layout-switch'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'board')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'list')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'feed')))
+        .toExist()
     }),
   )
 

@@ -599,6 +599,42 @@
       "verdict": "keep",
       "concerns": ["the ask a person answers by fingerprint", "setting a machine up over ssh and the installer it prints"],
       "reason": "The ask owns the signed request, the one-use number and the waiting a second request meets, and it answers in the words the helper and the window both read. Preparing a machine writes exactly the files, names and version that ask expects, and removal undoes the same names, so a split would copy that one contract into two packages that must change together."
+    },
+    {
+      "plugin": "plugins/thread-notify",
+      "verdict": "keep",
+      "concerns": ["thread notices"],
+      "reason": "One record, the subscription: the watcher that writes a notice, the typed data it carries, and the card and row that draw it share one lifecycle, and the row is about a quarter of the source with no second implementation."
+    },
+    {
+      "plugin": "plugins/health",
+      "verdict": "keep",
+      "concerns": ["health rows and doctor checks", "threads started from a row or a check"],
+      "reason": "One report: a failing row or a doctor warning is read from the same store, and a thread started from it (health.startThread, health.threads) is made through threads.create's own rights and reads the same rows, so the two concerns share one lifecycle and one failure mode. The panel is most of the 1,519 lines (ui/health.ts, 751) and is the view of that report; no second adapter of the report store exists, and the start text is a small module of its own (start-thread-text.ts, 86 lines)."
+    },
+    {
+      "plugin": "plugins/pr-cockpit",
+      "verdict": "keep",
+      "concerns": ["pull request forge reads and writes", "thread pull-request links and badges", "pull request panels"],
+      "reason": "One pull-request cockpit over one forge registry and one thread-link store: the operations are the panel contracts for that same model, and most of the source is the Effect UI views and their scene tests. Splitting the list, detail and thread panels out would copy the pull-request model and the forge reads each one draws."
+    },
+    {
+      "plugin": "plugins/device-cockpit",
+      "verdict": "keep",
+      "concerns": ["simulator and emulator control", "device panel, setup and agent access"],
+      "reason": "The iOS and Android platforms, the device hub and tool setup all serve one device service and one live-session lifecycle; the panel, setup, settings and agent tools are views and exposures over that same service, so none of them has a separate lifecycle to cut."
+    },
+    {
+      "plugin": "plugins/shared-work",
+      "verdict": "keep",
+      "concerns": ["connection and membership", "reviewed public text", "claims and hand-in"],
+      "reason": "All three speak to one shared work service over one connection and one token: the connection and who is a member, the public text of the tasks a person reviewed (read from the Workstream board through workstream.board), and the claims a member takes and hands in. Each one needs the same connection, so a split would give three clients of one token and one membership with no lifecycle of its own that another could replace."
+    },
+    {
+      "plugin": "plugins/terminal",
+      "verdict": "keep",
+      "concerns": ["terminal sessions", "terminal panel and its emulator"],
+      "reason": "One shell session per key, kept by processes: the operations that open, follow and type into it, and the panel whose emulator draws it. Past the line threshold by the panel and the emulator's own care for a page that stays usable, with one emulator and one session store."
     }
   ]
 }

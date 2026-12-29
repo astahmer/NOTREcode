@@ -103,7 +103,7 @@ import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
 import { keepLists, listStorage } from './shared-values.ts'
 import { type ListForm, runsArchiveSteps, runsCompactDatabase, runsReclaimSpace, runsStoreLists } from './storage-contracts.ts'
-import { elsewherePanel, elsewhereStatusItem, rightsPanel, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
+import { elsewherePanel, elsewhereStatusItem, rightsPanel, poolChip, runChip, runRowKind, runsPanel, runsSettings, runsStatusItem } from './ui-metadata.ts'
 import { WaitRequests } from './wait-requests.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -4573,7 +4573,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               Effect.succeed(
                 input.slot === undefined
-                  ? [...entries, runsPanel, elsewherePanel, rightsPanel, runRowKind, runsStatusItem, elsewhereStatusItem, runChip]
+                  ? [...entries, runsPanel, elsewherePanel, rightsPanel, runRowKind, runsStatusItem, runsSettings, poolChip, elsewhereStatusItem, runChip]
                   : input.slot === runChip.slot
                     ? [...entries, runChip]
                     : entries,

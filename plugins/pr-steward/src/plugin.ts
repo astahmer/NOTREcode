@@ -1,3 +1,4 @@
+import { makeGithubGh } from '@notrecode/host/github-cli'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -9,7 +10,6 @@ import { migrate } from '@notrecode/storage'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersEnable } from '@notrecode/triggers/contracts'
 import { Effect, Option, Semaphore } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
 import {
   MergeRefused,
   prStewardCheck,
@@ -61,10 +61,10 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'pr-steward', migrations })
       const store = yield* makeStore
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const gh = yield* makeGithubGh()
       // One check at a time per process: a trigger fire and a manual check must not act on the same change twice.
       const checking = yield* Semaphore.make(1)
-      const ghOf = (config: StewardConfig) => makeGh(spawner, { gh: config.gh ?? options.gh ?? 'gh', repo: config.repo, number: config.number })
+      const ghOf = (config: StewardConfig) => makeGh(gh, { gh: config.gh ?? options.gh ?? 'gh', repo: config.repo, number: config.number })
 
       const load = (id: string) =>
         Effect.flatMap(

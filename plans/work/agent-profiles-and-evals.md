@@ -586,3 +586,5 @@ copied, moved or linked.
 ### Earlier decisions
 
 - OQ5. Agents model: harnesses apart from agent profiles, editable tool profiles, no harness default model, fallback picker — this row (in flight r51-agents), `DECIDED` (owner 23:50)
+
+- [x] Saving a new tool preset named None or Inherit chooses the first free numeric suffix. The bounded regression in plugins/agents/test/agents-ui.effect.test.ts failed on the third lookup before the fix and passed afterward (2bd8b366). ^prst9fx2

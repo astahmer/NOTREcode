@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentShortName, modelShortName } from '../src/ui/model-short-name.ts'
+import { agentShortName, modelShortName } from '@notrecode/web-plugin/model-short-name'
 
 describe('a thread row names its model short', () => {
   it('drops the runtime and the maker, and reads the version as one', () => {

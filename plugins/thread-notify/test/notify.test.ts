@@ -10,8 +10,9 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { turnUserOf } from '@notrecode/runs/turn-user'
 import { messagesSend, threadsCreate, threadsGet, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
-import { Effect, Logger, Option } from 'effect'
+import { Effect, Logger, Option, Schema } from 'effect'
 import { threadsSubscriptions, threadsUnsubscribe } from '../src/index.ts'
+import { threadNoticeExtension, ThreadNotice } from '../src/notice-data.ts'
 import { WatchModel } from '../src/watch-model.ts'
 import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, settled, textOf } from './harness.ts'
 
@@ -58,8 +59,14 @@ describe('thread-notify', () => {
             assert.include(textOf(first), 'status: completed')
             assert.include(textOf(first), 'answer: parser fixed')
             assert.include(textOf(first), 'threads.unsubscribe')
-            const extension = first.parts.find(part => part._tag === 'Extension' && part.kind === 'thread-notify.turn')
-            assert.isDefined(extension, 'the notice carries its typed payload')
+            const part = first.parts.find(part => part._tag === 'Extension' && part.kind === threadNoticeExtension)
+            assert.isDefined(part, 'the notice carries its typed payload')
+            const payload = Schema.decodeUnknownSync(ThreadNotice)(part !== undefined && part._tag === 'Extension' ? part.data : undefined)
+            assert.strictEqual(payload._tag, 'Turn')
+            if (payload._tag !== 'Turn') return assert.fail('expected a turn notice')
+            assert.strictEqual(payload.title, 'Fix the parser')
+            assert.strictEqual(payload.status, 'completed')
+            assert.deepStrictEqual(payload.answer, { text: 'parser fixed', cut: false })
             // The notice is not just posted: the creator's thread is woken to read it.
             const wake = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
             assert.isAtLeast(wake.length, 1, 'the creator thread got a turn to read the notice')

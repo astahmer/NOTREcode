@@ -45,6 +45,7 @@ const facts = (items: ReadonlyArray<Item>): TimelineFacts => ({
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 })
 
 describe('the author line of a co-typed message (M41)', () => {

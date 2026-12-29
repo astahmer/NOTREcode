@@ -8,6 +8,7 @@
     "@cloudflare/workers-types": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/shared-work": "workspace:*",
     "@notrecode/work-service": "workspace:*",
     "@notrecode/work-service-contract": "workspace:*",
     "effect": "catalog:",

@@ -291,6 +291,18 @@ and says which of its own lines it retracts.
       Starts again: one kind at a time, its docs and a scratch profile. ^pm2w8nqf
 - [ ] API-key providers get a provider-level list, in the models plugin (step 7, OpenRouter/LiteLLM shape). Waits: it is a
       second system for one concern until step 6 lands. Starts again: after step 6, with `plans/31-deferred.md`. ^pm5c1jyd
+- [ ] The model picker names the ids an allow-list leaves out when the list matches only in part. Today it shows the models
+      that match, and the ids that match nothing are counted only in the catalogue detail; the picker's text with the
+      command to copy comes only when no id matches. Waits: found in the review of pull request 166, kept for later by
+      the orchestrator. Starts again: `ProviderLists.noneListed` and the `notice` row of `picker-rows.ts`, with a render
+      test and pictures. ^pm4v7rkx
+- [ ] Take the Opus 5.6 pins off the two threads that kept them when Opus 5.5 became the default (ask cm2zb9t5,
+      thread ae2be877, 2026-12-29: "ok then lets just default to opus 5.5"). The `claude-work` profile moved to Opus 5.5;
+      the landing lead and one more thread named no model of their own and had a warm cache, so each got its own
+      `agent-loop.modelRoute` of `claude-code/claude-opus-5-6`. Waits: those threads still run, a switch would throw
+      their cache away. Starts again: no turn on that thread for 4 hours; then
+      `notre config unset agent-loop.modelRoute --scope thread --thread <id> --remote` for each id in
+      `.tmp/opus-default/2026-12-29/claude-work-pinned-5-6.txt` of the orchestrator's folder. ^pm6w3k2q
 
 ## Can one model have defaults across providers and harnesses? (6e1e5tze)
 
@@ -311,3 +323,13 @@ retain their own compaction behavior. No CLI profile is edited.
 **Not wanted unless asked.** A second fallback list. `models.fallbacks` already crosses providers.
 
 - [x] 6e1e5tze — Shared effort and context caps with a source per value. Red f1bfc6833c4d8bf2, green 6b61e313bc4a8fcb. The scratch form saved a new group and provider cap through reload.
+- [ ] A thread shows a loud warning chip when an allowed but different model answered (fast mode, or
+      `switchModelsOnFlag` on a flagged request), and usage is recorded under the model that answered (ask bmvcg83n,
+      2026-12-29). Waits: the first half of that ask turns the switch off; an allowed model is still adopted in silence.
+      Starts again: the `Model` event per answer already reaches `turn.ts`; a chip kind beside the model-change line and
+      the `Usage` model of `result` are the two places. ^pmw4rnch
+- [ ] The watchtower tracks the Claude Code settings keys that switch a session's model by themselves (`fastMode`,
+      `switchModelsOnFlag`, and any new one in a release), so a new one is written off in the managed profiles before it
+      moves a thread (ask bmvcg83n, 2026-12-29). Waits: the first half of that ask comes first. Starts again: a watchtower
+      source that reads the settings reference of each Claude Code release and the key names in its binary, and a row
+      per new key. ^pmsk7tfx

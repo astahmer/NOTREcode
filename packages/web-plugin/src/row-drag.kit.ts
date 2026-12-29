@@ -1,6 +1,16 @@
+import { css } from '@notrecode/design/css'
+import { dragPreviewTile } from './drag-preview.ts'
 import { gripGlyph } from './grip.ts'
 import { type KitEntry, kitLayout } from './kit.ts'
 import { rowGrip } from './row-drag.ts'
+
+const tileGrid = css.class({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  gap: 1,
+  width: '100%',
+})
+const tiles = ['a', 'b', 'c', 'd'] as const
 
 export const rowDragKit: KitEntry = {
   id: 'row-drag',
@@ -24,6 +34,24 @@ export const rowDragKit: KitEntry = {
           .class(kitLayout.row)
           .attr('data-row', 'a')
           .children(h.span.class(rowGrip).attr('data-grip', '').children(h.span.class(gripGlyph).attr('aria-hidden', 'true')), 'Drag me'),
+    },
+    {
+      id: 'grid',
+      label: 'Two columns of tiles',
+      states: ['default'],
+      code: "h.div.class(tileGrid).children(h.div.class(kitLayout.row, dragPreviewTile).attr('data-row', 'a').children(h.span.class(rowGrip).attr('data-grip', '').children(h.span.class(gripGlyph).attr('aria-hidden', 'true')), 'Tile a'))",
+      render: h =>
+        h.div.class(tileGrid).children(
+          ...tiles.map((id, index) =>
+            h.div
+              .key(id)
+              .class(kitLayout.row, dragPreviewTile)
+              .attr('data-row', id)
+              .attr('data-dragging', index === 2 ? '' : undefined)
+              .attr('data-drop-edge', index === 1 ? 'before' : undefined)
+              .children(h.span.class(rowGrip).attr('data-grip', '').children(h.span.class(gripGlyph).attr('aria-hidden', 'true')), `Tile ${id}`),
+          ),
+        ),
     },
   ],
 }

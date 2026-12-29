@@ -17,7 +17,7 @@ never an overwrite. The sync runs from the main line after a landing, never from
 
 ## How it talks to GitHub
 
-Through the official `gh` CLI, reusing the backlog tracker's runner (`@notrecode/backlog/trackers/github`): the user's
+Through the official `gh` CLI, through the shared runner (`@notrecode/host/github-cli`): the user's
 own login, no extracted token. `command` and `args` let a test point at a fake `gh` script, so the adapter's tests run
 entirely offline.
 
@@ -60,7 +60,7 @@ workspace plugin's exposure row, the operation's owner.
 2. Pick the remote: the one named, else `origin`, else the only one. Its configured URL (not the `insteadOf`
    rewrite) must name a GitHub repository; `gh` gets it as `--repo owner/name` (or `host/owner/name` on Enterprise).
 3. `gh pr view <n> --repo … --json number,title,url,state,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner`,
-   through the backlog tracker's runner (`makeGithubGh`), so every GitHub call shares one runner.
+   through the shared runner (`makeGithubGh` in `@notrecode/host/github-cli`), so every GitHub call shares one runner.
 4. The workspace plugin's fetch (`@notrecode/workspace/pull-request-fetch`): one `git fetch --no-tags --no-write-fetch-head <remote> +refs/pull/<n>/head:refs/pr/<n>/head +refs/heads/<base>:refs/pr/<n>/base`.
    No branch, bookmark, tag or working copy moves. A deleted base branch falls back to `baseRefOid` when that commit
    is already present.

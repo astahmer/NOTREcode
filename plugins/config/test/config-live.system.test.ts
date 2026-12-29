@@ -34,7 +34,10 @@ describe('notre config against a running notre serve', () => {
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
-          JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
+          // `config.json` exposes `config.set` to the token, so the `--remote-url` write below is served over HTTP, not refused.
+          JSON.stringify({
+            server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }], expose: ['@default', 'config.set'] },
+          }),
         )
         const child = yield* spawner.spawn(
           ChildProcess.make('node', [yield* builtCli, 'serve', '--no-hot', '--port', '0'], {
@@ -87,6 +90,25 @@ describe('notre config against a running notre serve', () => {
         const approvals = yield* client.invoke(runtimeInfo, {})
         transcript.push(`${show(approvals)}  (generation ${generation}, no restart)`)
         assert.strictEqual(approvals.approvals, 'auto-edit')
+
+        // A `--remote` write is applied by the server that answers, so its line says the change is live. The address is
+        // `serve` prints its `ws://host:port`; `--remote-url` takes the same host and port as `http://` (`remote.ts`), so the
+        // scheme is the one thing that changes. The token secret is this process's environment.
+        const url = (yield* Deferred.await(wsUrl)).replace(/^ws:/, 'http:')
+        const remote = yield* runNotre({
+          bundle: yield* builtCli,
+          home,
+          cwd: home,
+          env: { NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
+          args: ['config', 'set', 'runs.pollIntervalMillis', '250', '--remote-url', url],
+        })
+        transcript.push(
+          `$ notre config set runs.pollIntervalMillis 250 --remote-url <the address notre serve printed>\n${remote.stdout}${remote.stderr}`.trimEnd(),
+        )
+        assert.strictEqual(remote.code, 0, remote.stderr)
+        assert.include(remote.stderr, 'Live now.')
+        assert.notInclude(remote.stderr, 'picks it up')
+        generation = (yield* generationNow).id
 
         yield* notre(['config', 'set', 'inbox.enabled', 'false'])
         generation = (yield* nextGeneration(generation)).id

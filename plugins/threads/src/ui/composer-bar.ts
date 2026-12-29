@@ -84,14 +84,31 @@ const styles = {
     paddingInline: 1.5,
     fontSize: 'sm',
     fontWeight: 'medium',
-    // A phone or a touch screen keeps the round 44 px arrow (the composer row has no room for the word); the label stays for screen readers.
+    // A phone, a touch screen and a narrow pane keep the round arrow (the row has no room for the word), 44 px where a finger
+    // presses it; the label stays for screen readers.
     phone: { width: '44px', paddingInline: 0 },
-    touch: { width: '44px', paddingInline: 0 },
+    touch: { width: '44px', paddingInline: 0, composerCramped: { width: '44px' }, composerPaneCramped: { width: '44px' } },
+    composerCramped: { width: '32px', paddingInline: 0 },
+    composerPaneCramped: { width: '32px', paddingInline: 0 },
   }),
-  sendWord: css.class({ phone: { display: 'none' }, touch: { display: 'none' } }),
-  note: css.class({ margin: 0, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
-  // A desk reads the word on the button itself.
-  notePhone: css.class({ display: 'none', phone: { display: 'block' }, touch: { display: 'block' } }),
+  sendWord: css.class({
+    phone: { display: 'none' },
+    touch: { display: 'none' },
+    composerCramped: { display: 'none' },
+    composerPaneCramped: { display: 'none' },
+  }),
+  // As wide as the row under it and with its inset, so both measure the same width.
+  noteSeat: css.class({ containerType: 'inline-size', paddingInline: 1 }),
+  note: css.class({ margin: 0, paddingInline: 0.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
+  // A desk reads the word on the button itself, down to the width that takes the word off it (`composerCramped`, in plan mode
+  // `composerPaneCramped`).
+  noteFolded: css.class({
+    display: 'none',
+    phone: { display: 'block' },
+    touch: { display: 'block' },
+    '@container (inline-size < 29rem)': { display: 'block' },
+    '@container (inline-size < 36rem)': { '[data-part="composer-card"]:has([data-part="composer-bar"] [data-mode="plan"]) &': { display: 'block' } },
+  }),
 }
 
 interface ButtonSpec {
@@ -149,8 +166,8 @@ const drawsEverySend = (model: ThreadViewModel) => model.busy && !model.answerWa
 const pressedStop = (model: ThreadViewModel) => (model.busy && model.stopping !== null && model.stopping.runId === model.runId ? model.stopping : null)
 
 /**
- * The line above the composer's controls while a turn is asked to stop: a phone's row has no room for the button's word,
- * and no pointer to read a tooltip. Once Force stop is offered it says, on every width, what a press ends and what it
+ * The line above the composer's controls while a turn is asked to stop: the row of a phone or a narrow pane has no room
+ * for the button's word, and a finger reads no tooltip. Once Force stop is offered it says, on every width, what a press ends and what it
  * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read. A guest may not force a stop, so their line says who can.
  */
 const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
@@ -159,8 +176,8 @@ const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
   const { also } = pressed
   const agent = model.agent.id === '' ? model.threadAgent : model.agent.id
   const external = agent !== '' && !model.profiles.includes(agent)
-  return h.p
-    .class(classes(styles.note, !pressed.force && styles.notePhone))
+  const line = h.p
+    .class(classes(styles.note, !pressed.force && styles.noteFolded))
     .attr('data-part', 'stop-note')
     .attr('role', 'status')
     .children(
@@ -170,6 +187,7 @@ const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
           ? 'Still stopping. Ask the thread’s owner to force it.'
           : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? " and the thread's background commands." : `. ${also}`.trimEnd()}`,
     )
+  return h.div.class(styles.noteSeat).children(line)
 }
 
 /**

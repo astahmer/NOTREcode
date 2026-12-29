@@ -518,3 +518,50 @@ describe('waiting on a question already left with the person', () => {
     )
   }
 })
+
+describe('a question an MCP client asked without waiting, from no run', () => {
+  const program = (thread: string) => agent('mcp:program', { onBehalfOf: alice.participant, scope: { thread }, correlationId: 'mcp-call' })
+
+  it.live('is in its thread at once as one answers record, which wakes that thread once, and a second press tells nothing again', () =>
+    Effect.gen(function* () {
+      const { kernel, starts } = yield* server(yield* temporaryDatabaseFile('mcp.db'))
+      const thread = yield* newThread(kernel)
+      const asked = yield* kernel.invoke(questionsAsk, { questions: [once], threadId: thread, wait: false }).pipe(withInvocation(program(thread)))
+
+      yield* kernel.invoke(questionsAnswer, { id: asked.questionId, selected: ['yes'] }).pipe(withInvocation(alice))
+
+      // Before, nothing was in the thread until the sweep a minute later.
+      const said = yield* answersIn(kernel, thread)
+      assert.strictEqual(said.length, 1)
+      assert.include(said[0], 'yes')
+      const records = (yield* kernel.invoke(messagesList, { thread, limit: 50 }).pipe(withInvocation(alice))).messages.filter(message =>
+        message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent-loop.answers'),
+      )
+      assert.strictEqual(records.length, 1)
+      assert.strictEqual(records[0]?.author.kind, 'human')
+      assert.strictEqual(yield* Queue.take(starts), thread)
+
+      yield* kernel.invoke(questionsAnswer, { id: asked.questionId, selected: ['yes'] }).pipe(withInvocation(alice))
+      assert.strictEqual((yield* answersIn(kernel, thread)).length, 1)
+      // The next start is another thread's: this one was woken once.
+      const other = yield* answeredAfterStop(kernel)
+      assert.strictEqual(yield* Queue.take(starts), other)
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('that waits for its answer gets it from its call, with no record in the thread', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* server(yield* temporaryDatabaseFile('mcp-waits.db'))
+      const thread = yield* newThread(kernel)
+      const asking = yield* kernel.invoke(questionsAsk, { questions: [once], threadId: thread }).pipe(withInvocation(program(thread)), Effect.forkScoped)
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the call's insert, yielding between reads
+      while ((yield* kernel.invoke(questionsList, { threadId: thread }).pipe(withInvocation(alice))).length === 0) yield* Effect.yieldNow
+      const [question] = yield* kernel.invoke(questionsList, { threadId: thread }).pipe(withInvocation(alice))
+
+      yield* kernel.invoke(questionsAnswer, { id: question?.id ?? '', selected: ['no'] }).pipe(withInvocation(alice))
+
+      assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['no'])
+      assert.deepStrictEqual(yield* answersIn(kernel, thread), [])
+    }).pipe(Effect.scoped),
+  )
+})

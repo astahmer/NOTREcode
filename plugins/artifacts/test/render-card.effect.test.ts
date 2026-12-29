@@ -4,8 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
-import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
-import { Effect } from 'effect'
+import { type PageStatePort, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { Effect, Option, Schema } from 'effect'
 import { renderCardSlot } from '../src/ui-metadata.ts'
 import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps } from '../src/ui/render-card.ts'
 
@@ -126,6 +126,73 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(inlineFrame('<h1>One</h1>'))
         .expect(Locator.attr('data-artifact-fullscreen'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('a page that keeps what people set has one port, inline and in full screen, and its notice below the frame', () =>
+    Effect.gen(function* () {
+      const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const shown = { label: 'plan.html', html: source, state: port }
+      const notice = Locator.attr('data-artifact-notice')
+      const s = yield* HtmlScene.make(RenderCardNoDeps, {})
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
+        .expectMount(SandboxedPage.drawn({ ...shown, fit: { min: 48, max: 360 } }))
+        .expect(notice)
+        .toBeAbsent()
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Changes here are not saved.' }))
+        .expect(notice)
+        .toHaveText('Changes here are not saved.')
+        .expect(notice)
+        .toHaveAttribute('role', 'status')
+      s.click(Locator.attr('data-artifact-open-fullscreen'))
+        .expectMount(SandboxedPage.drawn(shown))
+        .expect(Locator.inside(Locator.attr('data-artifact-fullscreen'), notice))
+        .toHaveText('Changes here are not saved.')
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: null }))
+        .expect(notice)
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a line that names a command has its button, inline and in full screen, and a line that names none has no button', () =>
+    Effect.gen(function* () {
+      const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const shown = { label: 'plan.html', html: source, state: port }
+      const button = Locator.attr('data-hint-action')
+      const forOwner = 'The plugin that saves them is off. Turn it on with `notre plugins enable shared-panels`.'
+      const s = yield* HtmlScene.make(RenderCardNoDeps, {})
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
+        .expectMount(SandboxedPage.drawn({ ...shown, fit: { min: 48, max: 360 } }))
+        .expect(button)
+        .toBeAbsent()
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: forOwner }))
+        .expect(Locator.attr('data-artifact-notice'))
+        .toHaveText('The plugin that saves them is off. Turn it on with notre plugins enable shared-panels.')
+        .expect(Locator.inside(Locator.attr('data-artifact-notice'), Locator.tag('code')))
+        .toHaveText('notre plugins enable shared-panels')
+        .expect(button)
+        .toHaveText('Enable shared-panels')
+      s.click(Locator.attr('data-artifact-open-fullscreen'))
+        .expectMount(SandboxedPage.drawn(shown))
+        .expect(Locator.inside(Locator.attr('data-artifact-fullscreen'), button))
+        .toHaveText('Enable shared-panels')
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Not saved now. Ask its owner to turn on the plugin `shared-panels`.' }))
+        .expect(button)
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a new build of the card starts it again rather than hand it the port of a session that has ended', () =>
+    Effect.sync(() => {
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const card = { kind: 'html', title: 'plan.html', source: '<p>Checklist</p>', truncated: false } as const
+      const rest = { loading: false, error: '', fullScreen: false, registry: 0, notice: null }
+      // How `notre serve --hot` and the dev server both keep a card's state: written as JSON, or not kept at all.
+      const kept = Schema.encodeOption(Schema.toCodecJson(RenderCardNoDeps.model))
+      assert.isTrue(Option.isSome(kept({ ...rest, card })))
+      assert.isTrue(Option.isNone(kept({ ...rest, card: { ...card, state: port } })))
     }),
   )
 })

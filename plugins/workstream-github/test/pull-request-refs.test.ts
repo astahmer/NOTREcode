@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { TrackerFailure } from '@notrecode/backlog/contracts'
+import { GithubCliFailed } from '@notrecode/host/github-cli'
 import { Effect } from 'effect'
 import { GithubPullRequest } from '../src/pull-request-refs.ts'
 
@@ -42,7 +42,7 @@ type GhJson = { readonly [K in keyof typeof sameRepository]?: (typeof sameReposi
 /** gh's JSON as printed: the fixtures are plain objects, so the test feeds the decoder their text. */
 const decoded = (value: GhJson) => decodeGhPullRequest(JSON.stringify(value))
 
-const failure = (message: string) => new TrackerFailure({ source: 'github-pull-request', message, hint: 'unused' })
+const failure = (message: string) => new GithubCliFailed({ reason: 'Exited', command: 'gh', verb: 'pr view', detail: '', message, hint: '' })
 
 describe('vcs.pullRequest.refs on GitHub, pure parts', () => {
   it.effect('decodes gh pr view into what the fetch takes, ignoring the fields gh adds', () =>

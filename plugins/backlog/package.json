@@ -24,6 +24,7 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/fleet": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/plans": "workspace:*",
@@ -35,6 +36,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

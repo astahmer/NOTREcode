@@ -1151,10 +1151,10 @@ describe('web.floatingPhoneLook in the shell model', () => {
 })
 
 describe('web.phoneBar and web.search in the shell model', () => {
-  it('start unset (today’s bar, the palette) and ReceivedPhoneBar stores both values', () => {
+  it('start unset (today’s bar, the search screen) and ReceivedPhoneBar stores both values', () => {
     const initial = shell.init('').model
     assert.isTrue(Option.isNone(initial.phoneBar))
-    assert.strictEqual(initial.search, 'palette')
+    assert.strictEqual(initial.search, 'screen')
     const phoneBar = {
       places: ['threads', 'new', 'projects', 'search'],
       badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },

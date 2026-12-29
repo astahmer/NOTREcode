@@ -52,40 +52,71 @@
   }
 })()
 
-// iPhone soft keyboard (Safari tab or home-screen app): iOS leaves the layout viewport at full height and scrolls the
-// page to show the caret, which pushes the top bar off screen and hides a fixed menu under the keys. While the keyboard
-// is up the shell is sized to what the person can see (`--app-height`, `data-keyboard`) and the page scroll is undone.
+// Soft keyboard on a touch screen: `<html>` carries `data-keyboard` while the visible part is much shorter than it is
+// at this width, and `data-keyboard-down` while the keyboard is known to be away. iOS focuses a field the page picked
+// (New's composer) with no keyboard, and the phone bar must stay on screen then (`phone-nav.ts`). iPhone Safari leaves
+// the layout viewport at full height and scrolls the page to show the caret, so there the shell is sized to what the
+// person can see (`--app-height`, `--app-top`) and the page scroll is undone; Android resizes the page itself. A pinch
+// zoom shrinks the visible part too without being a keyboard, so heights and width compare at scale 1.
 ;(() => {
   try {
     // oxlint-disable-next-line antislop/no-passthrough-variable -- narrowing: the listeners below close over the non-null viewport
     const view = visualViewport
-    if (!/iPhone|iPod/.test(navigator.userAgent) || !view) return
+    const iphone = /iPhone|iPod/.test(navigator.userAgent)
+    if (!view || ((navigator.maxTouchPoints ?? 0) === 0 && !iphone)) return
     const root = document.documentElement
     // Safari tab and home-screen app differ: the tab's innerHeight shrinks with the keyboard, the app's may not. The
     // tallest visible height seen at this width is the keyboard-free one.
-    let full = view.height
-    let width = view.width
+    let full = view.height * view.scale
+    let width = Math.round(view.width * view.scale)
+    // A turn of the phone while the keyboard is up: the first height at the new width is the short one, so the
+    // keyboard-free height is unknown until the page grows by more than 150 there.
+    let unknown = 0
     const sync = () => {
-      if (view.width !== width) {
-        width = view.width
-        full = view.height
+      const height = view.height * view.scale
+      const screenWidth = Math.round(view.width * view.scale)
+      if (screenWidth !== width) {
+        width = screenWidth
+        full = height
+        unknown = root.dataset.keyboard !== undefined || unknown !== 0 ? height : 0
+      } else if (unknown !== 0 && height - unknown > 150) {
+        unknown = 0
+        full = height
       }
-      full = Math.max(full, view.height)
-      const open = full - view.height > 150
+      if (unknown !== 0) {
+        delete root.dataset.keyboard
+        delete root.dataset.keyboardDown
+        if (iphone) {
+          root.style.removeProperty('--app-height')
+          root.style.removeProperty('--app-top')
+        }
+        return
+      }
+      full = Math.max(full, height)
+      const open = full - height > 150
       if (open) {
         root.dataset.keyboard = ''
-        root.style.setProperty('--app-height', `${Math.round(view.height)}px`)
-        // The page cannot scroll, but iOS still pans the visible area inside it: the shell follows that pan.
-        root.style.setProperty('--app-top', `${Math.round(view.offsetTop)}px`)
-        if (scrollY !== 0) scrollTo(0, 0)
+        delete root.dataset.keyboardDown
+        if (iphone) {
+          root.style.setProperty('--app-height', `${Math.round(view.height)}px`)
+          // The page cannot scroll, but iOS still pans the visible area inside it: the shell follows that pan.
+          root.style.setProperty('--app-top', `${Math.round(view.offsetTop)}px`)
+          if (scrollY !== 0) scrollTo(0, 0)
+        }
       } else {
         delete root.dataset.keyboard
-        root.style.removeProperty('--app-height')
-        root.style.removeProperty('--app-top')
+        root.dataset.keyboardDown = ''
+        if (iphone) {
+          root.style.removeProperty('--app-height')
+          root.style.removeProperty('--app-top')
+        }
       }
     }
     view.addEventListener('resize', sync)
     view.addEventListener('scroll', sync)
+    // The keyboard can go while the page is hidden, with no resize told to it.
+    addEventListener('pageshow', sync)
+    document.addEventListener('visibilitychange', sync)
     sync()
   } catch {
     // An old WebKit without these APIs keeps the default behaviour.

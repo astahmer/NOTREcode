@@ -30,6 +30,24 @@ describe('stylesheet rules', () => {
     ])
   })
 
+  it('a rule never asks an ancestor what it holds from inside :is(), :not() or :where()', () => {
+    const good = `const styles = {
+      // \`&:is(:root:has(#bar) *)\` restyles the page.
+      menu: css.class({ '&:is(:root[data-bar] *)[popover]::backdrop': { color: 'fg' }, '&:not(:has(> button))': { display: 'none' } }),
+      row: css.class({ '[data-row]:not([data-full], :has([data-plan])) &': { minWidth: '1px' }, ':not(:has(> p)) > &': { top: 0 } }),
+      list: css.class({ '&:is(:hover, :has(> button)):has([data-x], [data-y])': { top: 0 } }),
+    }`
+    assert.deepStrictEqual(StyleScan.pageWideHasOffenders({ path: 'good.ts', text: good }), [])
+    const bad = `const styles = {
+      menu: css.class({ '&:is(:root:has(#bar) *)[popover]::backdrop': { color: 'fg' } }),
+      chip: css.class({ '&:not([data-row][data-full] *):not([data-row]:has([data-mode="plan"]) *)': { top: 0 } }),
+    }`
+    assert.deepStrictEqual(StyleScan.pageWideHasOffenders({ path: 'bad.ts', text: bad }), [
+      `bad.ts:2: '&:is(:root:has(#bar) *)[popover]::backdrop' restyles the whole page`,
+      `bad.ts:3: '&:not([data-row][data-full] *):not([data-row]:has([data-mode="plan"]) *)' restyles the whole page`,
+    ])
+  })
+
   // A good recipe (container query, duration token, 44 px touch seat) is clean and a bad one is counted, so a rule that
   // stopped matching cannot pass as "no debt".
   it('a pane recipe sizes to its own box and spends a duration token', () => {

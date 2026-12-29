@@ -29,6 +29,18 @@ export const workPanel = {
   source: { _tag: 'Island', module: '@notrecode/workstream/ui/work' },
 } satisfies UiContribution
 
+/** The rail's own button, above the Board's (owner, 2026-12-27): the list every plugin's work joins is one press from anywhere. */
+export const workLauncher = {
+  _tag: 'SlotItem',
+  plugin: 'workstream',
+  slot: 'shell.rail-foot',
+  id: 'open-workstreams',
+  title: 'Workstreams',
+  icon: 'listChecks',
+  rank: 90,
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'workstream.work' } },
+} satisfies UiContribution
+
 /**
  * Open Workstreams (daily-driver report 2026-12-08, H2): the palette's "Open Workstreams" row is the plugin's own, declared next to the
  * panel it opens, rather than the shell's generic opener wording one for it. The panel is this page's view inside the

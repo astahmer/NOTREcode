@@ -140,7 +140,7 @@ const textOf = (mail: Pick<Mail, 'id' | 'from' | 'replyTo' | 'body' | 'reply'>) 
     '',
     mail.body,
     '',
-    `Answer it with agents_send { ${Option.match(Option.fromNullishOr(mail.reply), { onNone: () => '', onSome: ({ thread }) => `"to": "${thread}", ` })}"replyTo": "${mail.id}", "body": "…" }.`,
+    `Answer it with agents_send { ${Option.match(Option.fromNullishOr(mail.reply), { onNone: () => '', onSome: ({ thread }) => `"to": "${thread}", ` })}"replyTo": "${mail.id}", "body": "…" }. A thanks or a plain status goes with "wake": false.`,
   ].join('\n')
 
 /** What the recipient's turn does when the mail lands, so the follower knows which event means "read". */

@@ -259,7 +259,7 @@
         {
           "kind": "system",
           "file": "plugins/delegation/test/row-subagents.system.test.ts",
-          "test": "the thread list draws the running turn's delegated child and CLI subagent under the row, and drops them once it ends"
+          "test": "the thread list draws the running turn's delegated child and CLI subagent under the row, and keeps the parent open when it ends"
         },
         {
           "kind": "unit",

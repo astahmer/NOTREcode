@@ -32,27 +32,52 @@ const drawn = Effect.callback<void>(resume => {
  * upwards). A list whose flick carries further passes its own `screens`, leaving the shared rule for the others. An
  * observer reports a change of reach, not reach itself: key the sentinel by what is loaded (the count, the oldest row),
  * so each page mounts a fresh observer that reports at once when the page that arrived still leaves the edge in reach.
+ * A list that would otherwise read page after page by itself passes `untilScroll`: the edge is then read only while it
+ * is really in view, and the first scroll of its box (the window when there is none) puts the usual read-ahead back,
+ * on a fresh observer that reports at once if the edge is in reach. Without `untilScroll` nothing changes.
  */
 export const ReachEdge = Mount.makeStream(
   'ReachEdge',
-  { args: { edge: Schema.Literals(['start', 'end']), screens: Schema.optionalKey(Schema.Number) } },
-  (node: Element, { edge, screens }) =>
+  {
+    args: {
+      edge: Schema.Literals(['start', 'end']),
+      screens: Schema.optionalKey(Schema.Number),
+      untilScroll: Schema.optionalKey(Schema.Boolean),
+    },
+  },
+  (node: Element, { edge, screens, untilScroll }) =>
     Stream.callback<void>(queue =>
       drawn.pipe(
         Effect.andThen(
           Effect.acquireRelease(
             Effect.sync(() => {
               const ahead = `${(screens ?? prefetchScreens) * 100}%`
-              const observer = new IntersectionObserver(
-                entries => {
-                  if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
-                },
-                { root: scrollBox(node), rootMargin: edge === 'end' ? `0px 0px ${ahead} 0px` : `${ahead} 0px 0px 0px` },
-              )
+              const box = scrollBox(node)
+              const margin = (ahead: string) => (edge === 'end' ? `0px 0px ${ahead} 0px` : `${ahead} 0px 0px 0px`)
+              const observed = (rootMargin: string) =>
+                new IntersectionObserver(
+                  entries => {
+                    if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+                  },
+                  { root: box, rootMargin },
+                )
+              let observer = observed(untilScroll === true ? '0px' : margin(ahead))
               observer.observe(node)
-              return observer
+              const target: EventTarget = box ?? globalThis
+              const capture = box === null
+              const onScroll = () => {
+                target.removeEventListener('scroll', onScroll, capture)
+                observer.disconnect()
+                observer = observed(margin(ahead))
+                observer.observe(node)
+              }
+              if (untilScroll === true) target.addEventListener('scroll', onScroll, { capture, passive: true })
+              return () => {
+                target.removeEventListener('scroll', onScroll, capture)
+                observer.disconnect()
+              }
             }),
-            observer => Effect.sync(() => observer.disconnect()),
+            dispose => Effect.sync(dispose),
           ),
         ),
         Effect.andThen(Effect.never),

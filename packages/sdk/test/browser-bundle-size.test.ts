@@ -105,6 +105,7 @@ const pageStep = new URL('../../../apps/web/src/pure-contract-calls.ts', import.
 // leaves from (the line itself is `transport/read-line`, which this client does not import). On the M4 main is 84 158 and
 // this 84 379; the m1 gate read 84 468. No new module in the chunk, and the client decodes both frames, so no lazy split
 // applies: ~130 B headroom.
+// The host's zlib moves the result by 85 B for the same bundle: Node's own zlib gives more than the zlib 1.4 of Nix's Node.
 // This is the published client, bundled without the step of our page: a page of somebody else carries the help texts.
 const budgetGzipBytes = 84_600
 

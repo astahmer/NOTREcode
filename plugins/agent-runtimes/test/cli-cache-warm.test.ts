@@ -16,7 +16,7 @@ const counting = (answers: ReadonlyArray<PingUsage>) =>
 
 const passMinutes = (minutes: number) => TestClock.adjust(Duration.minutes(minutes))
 
-const warm = { lifetimeMs: claudeCacheLifetimeMs, durationMs: claudeCacheWarmDefaultMs, promptTokens: 80_000 }
+const warm = { lifetimeMs: claudeCacheLifetimeMs, durationMs: claudeCacheWarmDefaultMs, promptTokens: 80_000, compactAt: 167_000 }
 
 describe('cli cache warmer', () => {
   it.effect('says when a ping renewed the cache, until the next turn starts', () =>
@@ -43,13 +43,24 @@ describe('cli cache warmer', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const warmer = yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: 50_000 })
-        const [near, below, unknown] = yield* Effect.all([counting([hit]), counting([hit]), counting([hit])])
-        const compactAt = 167_000
-        yield* warmer.arm({ threadId: 'near', ping: near.ping, ...warm, promptTokens: 163_000, compactAt })
-        yield* warmer.arm({ threadId: 'below', ping: below.ping, ...warm, promptTokens: 155_000, compactAt })
-        yield* warmer.arm({ threadId: 'unknown', ping: unknown.ping, ...warm, promptTokens: 163_000 })
+        const [near, below] = yield* Effect.all([counting([hit]), counting([hit])])
+        yield* warmer.arm({ threadId: 'near', ping: near.ping, ...warm, promptTokens: 160_000 })
+        yield* warmer.arm({ threadId: 'below', ping: below.ping, ...warm, promptTokens: 155_000 })
         yield* passMinutes(54)
-        assert.deepStrictEqual(yield* Effect.all([Ref.get(near.sent), Ref.get(below.sent), Ref.get(unknown.sent)]), [0, 1, 1])
+        assert.deepStrictEqual(yield* Effect.all([Ref.get(near.sent), Ref.get(below.sent)]), [0, 1])
+      }),
+    ),
+  )
+
+  it.effect('sends none when the session’s limit or its size is not known, also with no minimum size', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const warmer = yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: 0 })
+        const [noLimit, noSize] = yield* Effect.all([counting([hit]), counting([hit])])
+        yield* warmer.arm({ threadId: 'no-limit', ping: noLimit.ping, ...warm, compactAt: undefined })
+        yield* warmer.arm({ threadId: 'no-size', ping: noSize.ping, ...warm, promptTokens: 0 })
+        yield* passMinutes(54)
+        assert.deepStrictEqual(yield* Effect.all([Ref.get(noLimit.sent), Ref.get(noSize.sent)]), [0, 0])
       }),
     ),
   )

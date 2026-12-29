@@ -5,6 +5,7 @@ import { bufferedOutput } from '../../apps/cli/src/output.ts'
 import type { Contributors, ExposedOperation } from '../../apps/cli/src/exposed/manifest.ts'
 import type { BuiltinGroup, BuiltinPlacement } from '../../apps/cli/src/exposed/plugin-state.ts'
 import { cliBootSetsFile, cliExposedFile, cliPlacementsFile } from '@notrecode/runtime-contracts/generated-paths'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { comparedReads, comparedWrites, requireComparedSets } from './compared.ts'
 import { requireBuiltinOperations } from './coverage.ts'
 
@@ -208,8 +209,19 @@ const snapshot = Effect.gen(function* () {
         }),
     })
     const { operations, contributors, registered } = yield* withCliRuntime(({ kernel }) =>
-      Effect.all({ recorded: exposedManifest.record(kernel, Effect.succeed(compared)), registered: kernel.operations }).pipe(
-        Effect.map(({ recorded, registered }) => ({ ...recorded, registered: registered.map(({ id, exposure }) => ({ id, exposure })) })),
+      Effect.all({
+        recorded: exposedManifest.record(kernel, Effect.succeed(compared)),
+        registered: kernel.operations,
+        classified: kernel.invoke(toolsExposed, {}),
+      }).pipe(
+        Effect.map(({ recorded, registered, classified }) => {
+          // An `Internal` seam or a `View` reaches no channel at all: the boot's own word on which of its operations are no tool.
+          const noTool = new Set(classified.flatMap(entry => (entry._tag === 'Internal' || entry._tag === 'View' ? [entry.operation] : [])))
+          return {
+            ...recorded,
+            registered: registered.map(({ id, exposure }) => ({ id, exposure, noTool: noTool.has(id) })),
+          }
+        }),
       ),
     )
 

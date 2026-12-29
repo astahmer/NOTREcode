@@ -41,6 +41,7 @@ describe('the model allow-list written into a Claude profile', () => {
           availableModels: allowed,
           enforceAvailableModels: true,
           fastMode: false,
+          switchModelsOnFlag: false,
         })
         // The person's own Claude settings are theirs: same bytes before and after (or still absent).
         assert.strictEqual(Option.getOrNull(yield* Effect.option(fs.readFileString(own))), ownBefore, 'nothing is written into the owner’s own ~/.claude')
@@ -86,8 +87,8 @@ describe('the model allow-list written into a Claude profile', () => {
         for (const id of ['claude-a', 'claude-b'])
           assert.deepStrictEqual(
             yield* eventually(id),
-            { availableModels: allowed, enforceAvailableModels: true, fastMode: false },
-            `${id} carries the list and fast mode off with no turn started`,
+            { availableModels: allowed, enforceAvailableModels: true, fastMode: false, switchModelsOnFlag: false },
+            `${id} carries the list, fast mode off and no flagged-turn fallback with no turn started`,
           )
         assert.isFalse(yield* fs.exists(settings('claude-off')), 'a disabled account keeps no file')
         assert.strictEqual(Option.getOrNull(yield* Effect.option(fs.readFileString(own))), ownBefore, 'a start writes nothing into the owner’s own ~/.claude')
@@ -139,6 +140,7 @@ describe('the model allow-list written into a Claude profile', () => {
             availableModels: { kind: 'held', present: true, value: ['claude-sonnet-9'] },
             enforceAvailableModels: { kind: 'held', present: true, value: false },
             fastMode: { kind: 'held', present: false },
+            switchModelsOnFlag: { kind: 'held', present: false },
           },
           'the earlier values are the person’s, whatever order the two passes ran in',
         )
@@ -146,6 +148,7 @@ describe('the model allow-list written into a Claude profile', () => {
           availableModels: allowed,
           enforceAvailableModels: true,
           fastMode: false,
+          switchModelsOnFlag: false,
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,

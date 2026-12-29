@@ -8,11 +8,11 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Layer, Stream } from 'effect'
 import { AccountNames } from '../account-names.ts'
 import type { AccountView } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
+import { AccountMenu, type AccountMenuEntry } from './account-menu.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { AccountList } from './panel-list.ts'
 import { ProviderModelsRow } from './provider-models-row.ts'
@@ -168,14 +168,7 @@ const selection = (target: string, showDetail: boolean) => ({
   recoveryOpen: false,
 })
 
-interface MenuEntry {
-  readonly value: string
-  readonly label: string
-  readonly icon: keyof typeof iconMasks
-  readonly disabled?: boolean
-}
-
-const menuEntries = (model: PanelModel): ReadonlyArray<MenuEntry> => {
+const menuEntries = (model: PanelModel): ReadonlyArray<AccountMenuEntry> => {
   const target = model.menu?.target ?? ''
   if (target === 'list')
     return [
@@ -202,20 +195,14 @@ const menuEntries = (model: PanelModel): ReadonlyArray<MenuEntry> => {
   const account = target === 'header' ? accountOf(model.selected) : accountOf(target)
   const peers = model.accounts.filter(view => view.account.kind === model.accounts.find(each => each.account.id === account)?.account.kind)
   const at = peers.findIndex(view => view.account.id === account)
-  return [
-    { value: 'rename', label: 'Rename account', icon: 'pencil' },
-    { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', icon: 'refresh', disabled: model.checking !== '' },
-    { value: 'usage', label: 'Show usage', icon: 'chart' },
-    ...(peers[at]?.launchCommand ? [{ value: 'copy-command', label: 'Copy CLI command', icon: 'terminal' as const }] : []),
-    ...(peers[at]?.account.profileDir ? [{ value: 'copy-folder', label: 'Copy folder path', icon: 'folder' as const }] : []),
-    ...(target === 'header'
-      ? [{ value: 'catalog', label: 'Refresh model catalog', icon: 'model' as const }]
-      : [
-          { value: 'earlier', label: 'Move earlier', icon: 'arrowUp' as const, disabled: at <= 0 },
-          { value: 'later', label: 'Move later', icon: 'arrowDown' as const, disabled: at === -1 || at >= peers.length - 1 },
-        ]),
-    { value: 'remove', label: 'Remove profile…', icon: 'trash' },
-  ]
+  return AccountMenu.entries({
+    place: target === 'header' ? 'header' : 'row',
+    checking: model.checking !== '',
+    launchCommand: peers[at]?.launchCommand,
+    profileDir: peers[at]?.account.profileDir,
+    at,
+    count: peers.length,
+  })
 }
 
 const matches = (view: AccountView, query: string) => {
@@ -428,11 +415,14 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const view = $.model.accounts.find(each => each.account.id === account)
       if (view === undefined) return closed
       if (value === 'copy-command' || value === 'copy-folder') {
-        const command = value === 'copy-command'
-        const text = command ? view.launchCommand : view.account.profileDir
-        if (!text) return closed
-        const host = view.account.host === 'local' ? '' : ` for ${view.account.host}`
-        return closed.run(CopyProfile.make({ text, notice: `Copied ${command ? 'CLI command' : 'folder path'}${host}.` }))
+        const copied = AccountMenu.copyOf({
+          value,
+          launchCommand: view.launchCommand,
+          profileDir: view.account.profileDir,
+          host: view.account.host,
+        })
+        if (copied === null) return closed
+        return closed.run(CopyProfile.make(copied))
       }
       if (value === 'rename')
         return closed
@@ -634,16 +624,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
           parts
             .popup(h.div.class(headerChip.popup))
             .attr('data-panel-menu', model.menu?.target ?? '')
-            .children(
-              ...menuEntries(model).map(entry =>
-                parts
-                  .item({ element: h.div, value: entry.value })
-                  .class(headerChip.entry)
-                  .attr('data-menu-item', entry.value)
-                  .attr('aria-disabled', entry.disabled === true ? 'true' : undefined)
-                  .children(h.span.class(iconMasks[entry.icon], styles.menuIcon).attr('data-menu-icon', entry.icon).attr('aria-hidden', 'true'), entry.label),
-              ),
-            ),
+            .children(...AccountMenu.rows(h, parts, menuEntries(model))),
         ),
     })
     return h.div

@@ -4,12 +4,13 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
+import { CallerTools } from '@notrecode/runtime-contracts/caller-tools'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Match, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
 import { declarationsCache } from './declarations.ts'
-import { type JournalEntry, makeJournal, makeReplay, type ProgramKey } from './journal.ts'
+import { type JournalEntry, makeJournal, makeReplay, type PausedProgram, type ProgramKey } from './journal.ts'
 import type { CallReply, ResolvedLimits, Sandbox } from './sandbox.ts'
 import { searchCall, searchDeclarations, searchProgram } from './search-inside.ts'
 
@@ -44,6 +45,13 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
   return { ok: false, error: { tag: error._tag, operationId, message, data: encoded } }
 }
 
+/** The reply for a wire error from the MCP caller's own path, encoded the same way as a kernel error. */
+const errorReply = Effect.fn('codemode error reply')(function* (operationId: string, error: WireError) {
+  const encoded = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
+
+  return replyFor(operationId, error, encoded)
+})
+
 /** The input a grant covers: the decoded input, as the kernel's guard sees it; an undecodable one never matches. */
 const grantInputOf = (operation: AnyOperation, input: Json) =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): Json => input))
@@ -54,7 +62,9 @@ const grantInputOf = (operation: AnyOperation, input: Json) =>
  */
 const exposedTo = Effect.fn('exposed to')(function* (caller: string, operations: ReadonlyArray<AnyOperation>) {
   const kernel = yield* Kernel
-  if (caller === 'agent' || Option.isNone(yield* Effect.option(kernel.operation(toolsExposed.id)))) return operations
+  if (caller === 'agent') return operations
+  // An MCP caller with no exposure catalog gets no operation at all, never the internal ones.
+  if (Option.isNone(yield* Effect.option(kernel.operation(toolsExposed.id)))) return caller === 'mcp' ? [] : operations
   const exposed = new Set((yield* kernel.invoke(toolsExposed, {})).flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
 
   return operations.filter(operation => exposed.has(operation.id))
@@ -82,15 +92,28 @@ export const makeProgramRunner = (options: {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
       const grant = yield* CurrentApproval
+      const callerTools = yield* CallerTools
       const reachable = yield* allowedOperations(undefined)
-      const allowed = options.searchInside ? { operations: yield* exposedTo(invocation.participant.kind, reachable.operations) } : reachable
+      const allowed =
+        callerTools === undefined
+          ? { ...reachable, operations: yield* exposedTo(invocation.participant.kind, reachable.operations) }
+          : yield* Effect.gen(function* () {
+              const listed = new Set(yield* callerTools.list)
+              const operations = reachable.operations.filter(operation => listed.has(operation.id))
+
+              return { operations, declared: operations, skipped: [] }
+            })
       const byId = new Map(allowed.operations.map(operation => [operation.id, operation]))
-      const code = options.searchInside ? searchProgram(input.code) : input.code
+      const searchInside = options.searchInside || callerTools !== undefined
+      const journaling = callerTools === undefined
+      const code = searchInside ? searchProgram(input.code) : input.code
       const key: ProgramKey = { participant: invocation.participant.id, correlation: invocation.correlationId, code: input.code }
-      const paused = yield* options.journal.load(key)
+      const paused = journaling ? yield* options.journal.load(key) : Option.none<PausedProgram>()
       const replay = makeReplay(paused)
       // Only a genuine grant for this exact program counts: a hand-built one in context must not unlock its pending call.
-      const approver = options.approvals?.approverOf(grant, { operationId: codeRun.id, input, change: Option.getOrUndefined(paused)?.pending.change })
+      const approver = journaling
+        ? options.approvals?.approverOf(grant, { operationId: codeRun.id, input, change: Option.getOrUndefined(paused)?.pending.change })
+        : undefined
       let approved = approver === undefined ? undefined : Option.getOrUndefined(Option.map(paused, program => program.pending))
       const completed: Array<JournalEntry> = []
       const calls: Array<ProgramCall> = []
@@ -105,7 +128,7 @@ export const makeProgramRunner = (options: {
               if (error._tag === 'SchemaError') return yield* Effect.die(error)
               if (error._tag === 'ApprovalRequired') return yield* error
 
-              return replyFor(operation.id, error, yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)))
+              return yield* errorReply(operation.id, error)
             }),
           ),
         )
@@ -114,24 +137,32 @@ export const makeProgramRunner = (options: {
       const call = (operationId: string, operationInput: Json) =>
         Effect.gen(function* () {
           const inputText = JSON.stringify(operationInput)
-          const replayed = replay.take(operationId, inputText)
-          if (replayed !== undefined) {
-            completed.push({ operationId, input: inputText, reply: replayed })
-            calls.push({ operationId, ok: replayed.ok, replayed: true })
-            return replayed
+          if (journaling) {
+            const replayed = replay.take(operationId, inputText)
+            if (replayed !== undefined) {
+              completed.push({ operationId, input: inputText, reply: replayed })
+              calls.push({ operationId, ok: replayed.ok, replayed: true })
+              return replayed
+            }
           }
-          if (options.searchInside && operationId === searchCall) {
+          if (searchInside && operationId === searchCall) {
             const reply: CallReply = {
               ok: true,
               value: yield* searchDeclarations(operationInput, allowed.operations, declarations).pipe(Effect.provideService(Kernel, kernel)),
             }
-            completed.push({ operationId, input: inputText, reply })
+            if (journaling) completed.push({ operationId, input: inputText, reply })
             calls.push({ operationId, ok: true, replayed: false })
             return reply
           }
           const operation = byId.get(operationId)
           if (operation === undefined)
             return { ok: false, error: { tag: 'NotAllowed', operationId, message: `${operationId} is not allowed`, data: null } } satisfies CallReply
+          if (callerTools !== undefined) {
+            const result = yield* Effect.result(callerTools.call(operationId, operationInput))
+            const reply: CallReply = result._tag === 'Success' ? { ok: true, value: result.success } : yield* errorReply(operationId, result.failure)
+            calls.push({ operationId, ok: reply.ok, replayed: false })
+            return reply
+          }
           let grantFor: ApprovalGrant | undefined
           if (
             options.approvals !== undefined &&
@@ -176,11 +207,11 @@ export const makeProgramRunner = (options: {
       const timeoutMs = Math.min(input.timeoutMs ?? options.limits.timeoutMs, options.limits.timeoutMs)
       const outcome = yield* options.sandbox.execute({
         code,
-        operations: [...allowed.operations.map(operation => operation.id), ...(options.searchInside ? [searchCall] : [])],
+        operations: [...allowed.operations.map(operation => operation.id), ...(searchInside ? [searchCall] : [])],
         limits: { ...options.limits, timeoutMs },
         call,
       })
-      yield* options.journal.clear(key)
+      if (journaling) yield* options.journal.clear(key)
 
       const output: CodeRunOutput = { ...outcome, calls }
       return output

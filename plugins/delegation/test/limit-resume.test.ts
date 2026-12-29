@@ -559,6 +559,98 @@ describe('a child whose turn hit a limit is started again by a new message', () 
   )
 
   it.live(
+    'a brief whose turn stops on a limit before writing says it wrote nothing, and marks an older answer as older',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-nothing-' })
+        const pears = 'Now count the pears.'
+        const answersApplesThenFails = (request: ModelRequest): ScriptedTurn => {
+          if (request.system?.includes('WORKER') === true) return textOf(request).includes(pears) ? { fail: 'quota' } : { text: ['apples: 3'] }
+          return router(request)
+        }
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            const first = yield* messageWithin(parent.id, text => text.includes('### apples — completed'))
+            assert.isTrue(Option.isSome(first), 'the first answer was never reported')
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            const invocation = yield* CurrentInvocation
+            yield* kernel.invoke(agentsSend, { to: `thread:${apples.threadId}`, body: pears }).pipe(
+              withInvocation({
+                ...invocation,
+                participant: { id: 'agent:coordinator', kind: 'agent' },
+                scope: { thread: parent.id },
+                correlationId: 'brief-pears',
+              }),
+            )
+            const told = yield* messageWithin(parent.id, text => text.includes('### apples — failed'))
+            assert.isTrue(Option.isSome(told), 'the stopped brief was never reported')
+            const report = Option.getOrThrow(told)
+            assert.include(report, '(wrote nothing before it stopped)')
+            const older = report.indexOf('Its last answer is older, from ')
+            assert.isAtLeast(older, 0, 'the older answer is not marked as older')
+            assert.isAbove(report.indexOf('apples: 3'), older, 'the older answer appears before its older mark')
+          }),
+          [],
+          0,
+          answersApplesThenFails,
+          false,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'a brief whose turn wrote text before it stopped reports that new text, not that it wrote nothing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-wrote-' })
+        const pears = 'Now count the pears.'
+        const answersApplesThenWritesAndFails = (request: ModelRequest): ScriptedTurn => {
+          if (request.system?.includes('WORKER') === true) {
+            return textOf(request).includes(pears) ? { text: ['pears: half'], failAfterParts: 'quota' } : { text: ['apples: 3'] }
+          }
+          return router(request)
+        }
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            const first = yield* messageWithin(parent.id, text => text.includes('### apples — completed'))
+            assert.isTrue(Option.isSome(first), 'the first answer was never reported')
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            const invocation = yield* CurrentInvocation
+            yield* kernel.invoke(agentsSend, { to: `thread:${apples.threadId}`, body: pears }).pipe(
+              withInvocation({
+                ...invocation,
+                participant: { id: 'agent:coordinator', kind: 'agent' },
+                scope: { thread: parent.id },
+                correlationId: 'brief-pears',
+              }),
+            )
+            const told = yield* messageWithin(parent.id, text => text.includes('### apples — failed'))
+            assert.isTrue(Option.isSome(told), 'the stopped brief was never reported')
+            const report = Option.getOrThrow(told)
+            assert.include(report, 'pears: half')
+            assert.notInclude(report, 'wrote nothing before it stopped')
+          }),
+          [],
+          0,
+          answersApplesThenWritesAndFails,
+          false,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     'with the resume switched off the report stays failed and nothing starts the child again',
     () =>
       Effect.gen(function* () {

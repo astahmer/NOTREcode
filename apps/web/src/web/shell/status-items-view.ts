@@ -12,7 +12,7 @@ import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-com
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
-import { RegionPrefs } from './shell-model.ts'
+import { RegionPrefs } from './region-prefs.ts'
 import { StatusItems } from './status-items.ts'
 
 /**

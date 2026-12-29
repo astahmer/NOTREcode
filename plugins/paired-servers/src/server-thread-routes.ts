@@ -414,19 +414,25 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
   const questionChangesThere = watch(questionsWatch, questionFailure, questionKeys)
   const boardRead = forward(questionsBoard, questionFailure)
   /** A row's id is `<kind>:<id there>`: the answer pressed on it finds its way back by the server's name in it. */
-  const boardThere = (server: WebServer, input: typeof questionsBoard.input.Type) =>
-    Effect.map(boardRead(server, input), (board): QuestionBoard => {
-      const here = (row: QuestionRow): QuestionRow => ({ ...row, id: row.id.replace(/^(?:[aq]:)?/u, kind => `${kind}${ServerThreadIds.of(server.name, '')}`) })
+  const boardThere = (server: WebServer, input: typeof questionsBoard.input.Type) => {
+    // A row id this machine gave (`q:server:<name>/<id>`) names the server's own row (`q:<id>`) there; the others pass as they are.
+    const rowThere = (row: string): string => {
+      const parts = /^([aq]):(server:.*)$/u.exec(row)
+      const parsed = parts === null ? undefined : ServerThreadIds.parse(parts[2] ?? '')
+      return parts === null || parsed?.server !== server.name ? row : `${parts[1]}:${parsed.id}`
+    }
+    const here = (row: QuestionRow): QuestionRow => ({ ...row, id: row.id.replace(/^(?:[aq]:)?/u, kind => `${kind}${ServerThreadIds.of(server.name, '')}`) })
 
-      return {
-        ...board,
-        rows: board.rows.map(here),
-        card: board.card.map(here),
-        listed: board.listed.map(here),
-        unanswered: board.unanswered.map(here),
-        answered: board.answered.map(here),
-      }
-    })
+    return Effect.map(boardRead(server, input.row === undefined ? input : { ...input, row: rowThere(input.row) }), (board): QuestionBoard => ({
+      ...board,
+      rows: board.rows.map(here),
+      card: board.card.map(here),
+      listed: board.listed.map(here),
+      unanswered: board.unanswered.map(here),
+      answered: board.answered.map(here),
+      opened: board.opened === null ? null : here(board.opened),
+    }))
+  }
   /** An answer's files are kept on this machine, and that server would store a link to nothing: said before it leaves. */
   const wordsOnly = (server: WebServer, answers: ReadonlyArray<typeof questionsAnswer.input.Type>) =>
     answers.some(answer => (answer.attachments ?? []).length > 0)

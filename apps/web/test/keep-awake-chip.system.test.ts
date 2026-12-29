@@ -58,7 +58,7 @@ const reload = (page: Page) =>
 const openStatusRow = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     if (phone(viewport)) {
-      // The bar steps aside while a field has the caret (the keyboard is up): put it down first, as a tap outside does.
+      // Put the caret down first, as a tap outside does, so the bar's drawer opens cleanly.
       yield* Effect.promise(() =>
         page.evaluate(() => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()

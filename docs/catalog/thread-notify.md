@@ -3,7 +3,9 @@ readme: plugins/thread-notify/README.md
 ---
 
 An agent that starts another thread does not have to poll it: when that thread finishes a turn, its creator hears the
-status and a short answer, and is woken to act on it. Delegated subagents keep delegation's own report.
+status and a short answer. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your
+next turn; you are woken for it only when nothing else will wake you. Delegated subagents keep delegation's own
+report.
 
 ## Use cases
 

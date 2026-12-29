@@ -727,6 +727,9 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'radial-gradient(circle closest-side, transparent calc(100% - 1.75px), black calc(100% - 1.25px))',
     count: 1,
   },
+  // The desktop selection bar borrows 6 px from each gutter to fit the label on one line without shrinking the buttons.
+  // The preset's smallest negative step is -8 px, which would take the whole gutter.
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.selectionBar', property: 'marginInline', value: '-6px', count: 1 },
   // The thread list's rows lay several classes on one element; these escapes override the row's own values, which a
   // token class can lose to by stylesheet order (atomic classes resolve by sheet order, not by class order).
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.detail', property: 'marginTop', value: '-4px', count: 1 },

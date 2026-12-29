@@ -20,6 +20,7 @@ import { delegationChain } from '@notrecode/kernel/delegation'
 import { InvalidInput, type InvokeError } from '@notrecode/kernel/errors'
 import { callerIsPerson, CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { runsList } from '@notrecode/runs/contracts'
 import { onlyReadsFork } from './only-reads-fork.ts'
 import { replayApprovals } from './replay-approvals.ts'
 import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
@@ -32,7 +33,7 @@ import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contra
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
 import { repeatPass } from '@notrecode/storage/repeated-pass'
-import { Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Array, Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -215,6 +216,47 @@ const resolveStartedByMe = Effect.fn('threads started-by resolve me')(function* 
 /** The creators the store narrows by: `@me` is resolved before it reaches here, and one that is not names nobody. */
 const storedStartedBy = (startedBy: ReadonlyArray<StartedByCreator> | undefined): ReadonlyArray<StartedByRef> | undefined =>
   startedBy === undefined ? undefined : StartedBy.refs(startedBy)
+
+/** The most ids one `runs.list` or `threads.placementFacts` read takes: their input limit. */
+const failedReadIds = 1000
+
+const failedRead = (what: string, error: { readonly _tag: string }) =>
+  new ThreadsStorageFailure({
+    message: `${what} could not be read (${error._tag})`,
+    hint: 'Reload the thread list in a moment; the subagents that failed are drawn once that read works.',
+  })
+
+/**
+ * The children `filters` keeps (`threads.list` with `parent`) whose last turn failed and that nobody marked done, the
+ * ids a `failed` page holds. The runs say which children ever failed, so a parent of hundreds of children reads the
+ * placement facts of the few that failed, and "failed" and "done" mean what the row means: the facts the row reads.
+ * Without a runs plugin nothing ever failed, so the answer is empty; any other failure of the read fails the list.
+ */
+const failedChildIds = Effect.fn('failed subagents list')(function* (store: ThreadsStore, filters: Parameters<ThreadsStore['filteredChildIds']>[0]) {
+  const kernel = yield* Kernel
+  const children = yield* store.filteredChildIds(filters)
+  const everFailed = new Set<string>()
+  for (const threadIds of Array.chunksOf(children, failedReadIds)) {
+    const runs = yield* kernel
+      .invoke(runsList, { threadIds, perThread: 1, states: ['failed'], limit: failedReadIds })
+      .pipe(
+        Effect.catch(error =>
+          error._tag === 'ResolutionError' && error.kind === 'UnknownOperation' && error.operationId === runsList.id
+            ? Effect.succeed([])
+            : Effect.fail(failedRead('the runs of the subagents', error)),
+        ),
+      )
+    for (const run of runs) if (run.threadId !== null) everFailed.add(run.threadId)
+  }
+
+  const kept: Array<string> = []
+  for (const threads of Array.chunksOf([...everFailed], failedReadIds)) {
+    const { facts } = yield* kernel.invoke(threadsPlacementFacts, { threads }).pipe(Effect.mapError(error => failedRead('the state of the subagents', error)))
+    for (const fact of facts) if (fact.state === 'failed' && !fact.done) kept.push(fact.thread)
+  }
+
+  return kept
+})
 
 /**
  * What reads or changes the thread's folder: its file and shell tools, and `workspace.root` itself, which the prompt's
@@ -507,9 +549,8 @@ export const makePortableThreadsPlugin = (
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      // Before any search answers: the entries of service messages hold the words a reader is shown. `noteInserted` comes first, so the hold reaches every one of them.
-      yield* ThreadSearchIndex.noteInserted(sql)
-      yield* ThreadSearchIndex.holdShownWords(sql)
+      // Before any search answers: the entries of service messages hold the words a reader is shown. Once per database; a later start only reads the mark.
+      yield* ThreadSearchIndex.holdShownWordsOnce(sql)
       const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
       const wordsComing = yield* Ref.make(false)
       // Search takes the index the moment it is whole; until then it reads the entries' text.
@@ -1362,7 +1403,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               // Read before the rows: a change revised after this mark may be newer than the page's copy of its thread.
               const since = changes.cursorOf(yield* changes.head)
-              const page = yield* store.listThreadsPage({
+              const filters = {
                 project: input.project,
                 projects: input.projects,
                 includeArchived: input.includeArchived,
@@ -1372,6 +1413,12 @@ export const makePortableThreadsPlugin = (
                 roots: input.roots,
                 rootsPerProject: input.rootsPerProject,
                 startedBy: storedStartedBy(input.startedBy),
+              }
+              // `failed` needs a parent: without one it has no meaning and is ignored.
+              const ids = input.failed === true && input.parent !== undefined ? yield* failedChildIds(store, { ...filters, parent: input.parent }) : undefined
+              const page = yield* store.listThreadsPage({
+                ...filters,
+                ids,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })

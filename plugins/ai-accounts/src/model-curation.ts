@@ -18,7 +18,7 @@ import { defaultModelSettings, type Store, type StoredModelSettings } from './st
 /** What one catalog read gave for an account: the model ids, and the efforts and windows known for each. */
 export interface AccountCatalog {
   readonly models: ReadonlyArray<{ readonly id: string; readonly contextWindow: number | null; readonly efforts: ReadonlyArray<ReasoningEffort> }>
-  readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
+  readonly state: 'discovered' | 'configured' | 'unread' | 'excluded' | 'unavailable'
   readonly detail: string
 }
 

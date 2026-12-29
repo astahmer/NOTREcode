@@ -1,0 +1,3 @@
+$ notre shared-work list
+error: Cannot read shared work.
+hint: Check the address, workspace and secret alias, then connect again.

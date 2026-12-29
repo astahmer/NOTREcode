@@ -2,7 +2,7 @@
 │/┌─ agentPresets.show ──────────────────────────────────────────────────────┐ │
 │●│ planner · Planner · builtin                                              │ │
 │ │ Explores the code and answers with a step-by-step plan; never edits.     │ │
-│ │ model inherit · approvals inherit · 12 tools · steps 30                  │ │
+│ │ model inherit · approvals inherit · 13 tools · steps 30                  │ │
 │ │ tags plan, read-only                                                     │ │
 │ │                                                                          │ │
 │ │ You are planning, not building. Explore what you need, then answer with  │ │

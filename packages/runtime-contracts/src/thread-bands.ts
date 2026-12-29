@@ -1,6 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { AnswerData, ContextCards } from './context-cards.ts'
+import { AnswerData, cardStillReading, type ContextCard, ContextCards } from './context-cards.ts'
 import { FieldPath } from './ui.ts'
 
 /**
@@ -139,13 +139,66 @@ const input = (band: ThreadBand, threadId: string) => AnswerData.inputOf(band.qu
 /** How long one band's query may take before the line leaves it out: a hung plugin never holds the line. */
 const bandTimeout = '5 seconds'
 
+/** Which part of the line one read answers: the bands, or the context cards that need the person (both when left out). */
+const ThreadBandPart = Schema.Literals(['bands', 'cards'])
+type ThreadBandPart = typeof ThreadBandPart.Type
+
+/** Whether a view is the quiet fact of a card that has not answered yet (`ThreadBandPart` `cards`). */
+const isStillReading = (view: ThreadBandView): boolean => view.state === 'quiet' && view.text === cardStillReading(view.title)
+
+/** Every band of the thread with something to say, each read on its own; a band that fails or runs late is left out. */
+const bandViews = (
+  invoke: (operation: string, payload: Schema.Json) => Effect.Effect<unknown, unknown>,
+  threadId: string,
+  declared: ReadonlyArray<ThreadBand>,
+): Effect.Effect<ReadonlyArray<ThreadBandView>> =>
+  Effect.forEach(
+    declared,
+    band =>
+      invoke(band.query.operation, input(band, threadId)).pipe(
+        Effect.flatMap(value => Schema.decodeUnknownEffect(Schema.Json)(value)),
+        Effect.map(value => view(band, value)),
+        Effect.timeout(bandTimeout),
+        Effect.catchCause(() => Effect.succeed(null)),
+        // The wait, not the query: a read another caller already started has no span in this trace.
+        Effect.withSpan('thread band read', { attributes: { band: `${band.plugin}.${band.id}` } }),
+      ),
+    { concurrency: 'unbounded' },
+  ).pipe(Effect.map(views => views.filter(band => band !== null)))
+
 /**
- * Every band of a thread with something to say, then what the context cards need from the person, so a pane too narrow
- * for the column still says it. A band whose query fails or runs late is left out: the line is never an error.
+ * The cards that need the person, in the column's order; a card that is still reading at its cut-off is one quiet fact
+ * before them, the first of the line's counts, so the line says it is waiting and never that it failed.
+ */
+const cardViews = (
+  invoke: (operation: string, payload: Schema.Json) => Effect.Effect<unknown, unknown>,
+  threadId: string,
+  asking: ReadonlyArray<ContextCard>,
+): Effect.Effect<ReadonlyArray<ThreadBandView>> =>
+  ContextCards.read((operation, payload) => (operation === 'ui.contributions' ? Effect.succeed(asking) : invoke(operation, payload)), {
+    threadId,
+    since: null,
+  }).pipe(
+    Effect.map((cards): ReadonlyArray<ThreadBandView> =>
+      cards.flatMap((card): ReadonlyArray<ThreadBandView> => {
+        if (card.needs !== null) return [{ id: card.id, title: card.title, state: 'needs', text: `${card.title}: ${card.needs}` }]
+        if (card.unread === true) return [{ id: card.id, title: card.title, state: 'quiet', text: cardStillReading(card.title) }]
+        return []
+      }),
+    ),
+    Effect.withSpan('thread band cards read', { attributes: { cards: asking.length } }),
+  )
+
+/**
+ * The line's facts. Without `part`, every band with something to say, then what the context cards need from the person, so
+ * a pane too narrow for the column still says it: the answer the CLI, agents and MCP get. With `part`, only that part:
+ * the page asks both at once and draws each as it answers. A band whose query fails or runs late is left out: the line is
+ * never an error.
  */
 const read = <E>(
   invoke: (operation: string, payload: Schema.Json) => Effect.Effect<unknown, E>,
   threadId: string,
+  part?: ThreadBandPart,
 ): Effect.Effect<ReadonlyArray<ThreadBandView>> =>
   Effect.gen(function* () {
     const answer = yield* invoke('ui.contributions', {})
@@ -154,36 +207,14 @@ const read = <E>(
     const own = new Set(declared.map(band => band.plugin))
     // A card whose plugin has a band says its need there; one a run card answers in place is already on the composer.
     const asking = ContextCards.of(contributions).filter(card => card.needs !== undefined && card.answeredInPlace === undefined && !own.has(card.plugin))
+    if (part === 'bands') return yield* bandViews(invoke, threadId, declared)
+    if (part === 'cards') return yield* cardViews(invoke, threadId, asking)
     // Beside each other: the line waits for its slowest query, never for a slow band and then for a slow card.
-    const [bands, cards] = yield* Effect.all(
-      [
-        Effect.forEach(
-          declared,
-          band =>
-            invoke(band.query.operation, input(band, threadId)).pipe(
-              Effect.flatMap(value => Schema.decodeUnknownEffect(Schema.Json)(value)),
-              Effect.map(value => view(band, value)),
-              Effect.timeout(bandTimeout),
-              Effect.catchCause(() => Effect.succeed(null)),
-              // The wait, not the query: a read another caller already started has no span in this trace.
-              Effect.withSpan('thread band read', { attributes: { band: `${band.plugin}.${band.id}` } }),
-            ),
-          { concurrency: 'unbounded' },
-        ),
-        ContextCards.read((operation, payload) => (operation === 'ui.contributions' ? Effect.succeed(asking) : invoke(operation, payload)), {
-          threadId,
-          since: null,
-        }).pipe(Effect.withSpan('thread band cards read', { attributes: { cards: asking.length } })),
-      ],
-      { concurrency: 'unbounded' },
-    )
+    const [bands, cards] = yield* Effect.all([bandViews(invoke, threadId, declared), cardViews(invoke, threadId, asking)], {
+      concurrency: 'unbounded',
+    })
 
-    return [
-      ...bands.filter(band => band !== null),
-      ...cards.flatMap(card =>
-        card.needs === null ? [] : [{ id: card.id, title: card.title, state: 'needs' as const, text: `${card.title}: ${card.needs}` }],
-      ),
-    ]
+    return [...bands, ...cards.filter(card => !isStillReading(card))]
   }).pipe(Effect.catchCause(() => Effect.succeed([])))
 
 /** A band's id each time its watch reports a change; an opening event for the state now, which the line has read, is left out. */
@@ -217,7 +248,8 @@ interface ThreadLine {
 
 /**
  * The host's pick: failed, then needs, then live, `room` of them at most; quiet bands are only counted. A band whose id
- * is in `leaveOut` (it already stands as a button in the jump row) says nothing in the line.
+ * is in `leaveOut` (it already stands as a button in the jump row) says nothing in the line. Within one state the order of
+ * `views` holds: the line passes the cards still reading first (the first count), then the bands, then the cards that answered.
  */
 const pick = (views: ReadonlyArray<ThreadBandView>, room: number, leaveOut: ReadonlyArray<string> = []): ThreadLine => {
   const kept = leaveOut.length === 0 ? views : views.filter(each => !leaveOut.includes(each.id))
@@ -238,6 +270,7 @@ export class ThreadBands {
   static readonly read = read
   static readonly changes = changes
   static readonly pick = pick
+  static readonly isStillReading = isStillReading
 }
 
 const Thread = Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) })
@@ -249,8 +282,16 @@ export const uiThreadBands = defineOperation({
   callsOthersById: true,
   exposure: ['ui'],
   description:
-    'What the bands above a thread\'s composer say while they are folded into one line (`ThreadBand` in `ui.contributions`): each with its state (`failed`, `needs` you, `live`, or `quiet`) and its words, such as "1 goal paused" or "3 queued". A band with nothing to say is left out. Read-only.',
-  input: Thread,
+    'What the bands above a thread\'s composer say while they are folded into one line (`ThreadBand` in `ui.contributions`): each with its state (`failed`, `needs` you, `live`, or `quiet`) and its words, such as "1 goal paused" or "3 queued". A band with nothing to say is left out. `part` reads only the bands or only the context cards that need you (the page asks both apart). Read-only.',
+  input: Schema.Struct({
+    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+    part: Schema.optionalKey(
+      ThreadBandPart.annotate({
+        description:
+          'Which part to read: `bands` (what each band says) or `cards` (what the context cards need, a card still reading at its cut-off as a quiet fact). Omit for both.',
+      }),
+    ),
+  }),
   output: Schema.Array(ThreadBandView),
 })
 

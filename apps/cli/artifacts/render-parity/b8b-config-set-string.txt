@@ -1,4 +1,4 @@
 $ notre config set approvals.mode auto-edit
 approvals.mode = auto-edit  [installation: <root>/home/config.json]
-A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.
 

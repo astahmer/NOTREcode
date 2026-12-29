@@ -6,6 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Stream } from 'effect'
+import { lineCards } from '../src/ui/line-views.ts'
 import { ThreadLine, ThreadLineEvents, ThreadLineMessage } from '../src/ui/thread-line.ts'
 
 /**
@@ -254,6 +255,147 @@ describe("the thread's one line", () => {
       const s = yield* scene('t-again')
 
       s.expect(line).toExist()
+    }),
+  )
+})
+
+/**
+ * The bands and the context cards read apart (orchestrator's decision, 2026-12-28): each is drawn as it answers, a card's need leads
+ * the line as a band's need does, a card still reading is a quiet fact, and a refresh keeps what was drawn until its answer comes.
+ */
+describe("the line's two parts", () => {
+  const read = (threadId: string, views: ReadonlyArray<ThreadBandView>) => ThreadLineMessage.Read({ threadId, views })
+  const cards = (threadId: string, views: ReadonlyArray<ThreadBandView>) => ThreadLineMessage.CardsRead({ threadId, views })
+  const checksNeed: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'needs', text: 'Checks: 2 red' }
+  const stillReading: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'quiet', text: 'Checks: still reading' }
+  const process = band('processes.processes', 'live', '1 process running')
+
+  // Case c: a late need leads the line, and the bands keep their order among themselves.
+  it.effect('a late need leads the line, and the bands keep their order among themselves', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-late', false)
+      s.subscription(Subscription.keyOf('read', ['t-late', '0', 0] as const), read('t-late', [process]))
+      s.expect(wide).toHaveText('1 process running')
+      s.subscription(Subscription.keyOf('readCards', ['t-late', '0', 0] as const), cards('t-late', [checksNeed]))
+      s.expect(wide).toHaveText('Checks: 2 red1 process running')
+    }),
+  )
+
+  // Phone width: one live band and one card need, and the need is the fact drawn, never hidden behind a count of needs.
+  it.effect('at phone width a card need is the fact drawn beside one live band', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-phone-need', false)
+      s.subscription(Subscription.keyOf('read', ['t-phone-need', '0', 0] as const), read('t-phone-need', [process]))
+      s.subscription(Subscription.keyOf('readCards', ['t-phone-need', '0', 0] as const), cards('t-phone-need', [checksNeed]))
+      s.expect(narrow).toHaveText('Checks: 2 red1 more')
+    }),
+  )
+
+  // Case a: the card never answers: the bands are drawn, and the card says it is still reading, as the first count, with no count or red.
+  it.effect('a card that never answers says it is still reading as the first count, and the bands are not held for it', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-quiet', false)
+      s.subscription(Subscription.keyOf('read', ['t-quiet', '0', 0] as const), read('t-quiet', views))
+      s.expect(Locator.attr('data-part', 'line-counts')).toHaveText('3 queued2 automations1 goal paused')
+      s.subscription(Subscription.keyOf('readCards', ['t-quiet', '0', 0] as const), cards('t-quiet', [stillReading]))
+      s.expect(Locator.attr('data-part', 'line-counts')).toHaveText('3 queued2 automations1 goal pausedChecks: still reading')
+      s.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed, 1 process running, Checks: still reading, 1 goal paused, 2 automations, 3 queued')
+    }),
+  )
+
+  // The still-reading card is the first count: the queue is the last one the line keeps when it is narrow (RM-3).
+  it.effect('a card still reading is the first count, so the queue is the last count the line keeps', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-count-order', false)
+      s.subscription(Subscription.keyOf('read', ['t-count-order', '0', 0] as const), read('t-count-order', views))
+      s.subscription(Subscription.keyOf('readCards', ['t-count-order', '0', 0] as const), cards('t-count-order', [stillReading]))
+      s.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed, 1 process running, Checks: still reading, 1 goal paused, 2 automations, 3 queued')
+    }),
+  )
+
+  // Case d: a refresh keeps what was drawn until its answer comes, and a band's change re-reads the bands alone.
+  it.effect('a refresh keeps the last drawn part until its new answer, and a band change leaves the cards to their own clock', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-keep', false)
+      s.subscription(Subscription.keyOf('read', ['t-keep', '0', 0] as const), read('t-keep', [process]))
+      s.subscription(Subscription.keyOf('readCards', ['t-keep', '0', 0] as const), cards('t-keep', [checksNeed]))
+      s.expect(wide).toHaveText('Checks: 2 red1 process running')
+      s.subscription(Subscription.keyOf('watched', 't-keep'), ThreadLineMessage.BandsChanged())
+      assert.include([...s.subscriptions], Subscription.keyOf('read', ['t-keep', '0', 1] as const))
+      assert.include([...s.subscriptions], Subscription.keyOf('readCards', ['t-keep', '0', 0] as const))
+      s.expect(wide).toHaveText('Checks: 2 red1 process running')
+      s.subscription(Subscription.keyOf('watched', 't-keep'), ThreadLineMessage.Refresh())
+      assert.include([...s.subscriptions], Subscription.keyOf('readCards', ['t-keep', '0', 1] as const))
+    }),
+  )
+
+  // Case e: two panels on two threads keep their own parts, and a thread left draws none of the other's.
+  it.effect('two panels keep their own parts, and a thread left draws none of the one it had', () =>
+    Effect.gen(function* () {
+      const first = yield* scene('t-panel-a', false)
+      first.subscription(Subscription.keyOf('read', ['t-panel-a', '0', 0] as const), read('t-panel-a', [process]))
+      const second = yield* scene('t-panel-b', false)
+      second.subscription(Subscription.keyOf('readCards', ['t-panel-b', '0', 0] as const), cards('t-panel-b', [checksNeed]))
+      first.expect(wide).toHaveText('1 process running')
+      second.expect(wide).toHaveText('Checks: 2 red')
+      first.props(current => ({ ...current, threadId: 't-panel-c' }))
+      first.expect(line).toBeAbsent()
+    }),
+  )
+})
+
+describe('a card still reading keeps what it answered before, and alone it opens no line', () => {
+  const read = (threadId: string, views: ReadonlyArray<ThreadBandView>) => ThreadLineMessage.Read({ threadId, views })
+  const cards = (threadId: string, views: ReadonlyArray<ThreadBandView>) => ThreadLineMessage.CardsRead({ threadId, views })
+  const checksNeed: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'needs', text: 'Checks: 2 red' }
+  const stillReading: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'quiet', text: 'Checks: still reading' }
+  const process = band('processes.processes', 'live', '1 process running')
+
+  // A card that answered with no need is absent from its answer: a busy moment does not bring "still reading" back to it.
+  it.effect('a card that answered with no need keeps nothing on a busy moment', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-no-need', false)
+      s.subscription(Subscription.keyOf('read', ['t-no-need', '0', 0] as const), read('t-no-need', [process]))
+      s.subscription(Subscription.keyOf('readCards', ['t-no-need', '0', 0] as const), cards('t-no-need', []))
+      s.subscription(Subscription.keyOf('watched', 't-no-need'), ThreadLineMessage.Refresh())
+      s.subscription(Subscription.keyOf('readCards', ['t-no-need', '0', 1] as const), cards('t-no-need', [stillReading]))
+      assert.deepStrictEqual([...lineCards.of('t-no-need').current()], [])
+      s.expect(wide).toHaveText('1 process running')
+    }),
+  )
+
+  // A card that had a need keeps it while its next read is still reading.
+  it.effect('a card that had a need keeps the need while it reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-need-keep', false)
+      s.subscription(Subscription.keyOf('read', ['t-need-keep', '0', 0] as const), read('t-need-keep', [process]))
+      s.subscription(Subscription.keyOf('readCards', ['t-need-keep', '0', 0] as const), cards('t-need-keep', [checksNeed]))
+      s.subscription(Subscription.keyOf('watched', 't-need-keep'), ThreadLineMessage.Refresh())
+      s.subscription(Subscription.keyOf('readCards', ['t-need-keep', '0', 1] as const), cards('t-need-keep', [stillReading]))
+      assert.deepStrictEqual([...lineCards.of('t-need-keep').current()], [checksNeed])
+      s.expect(wide).toHaveText('Checks: 2 red1 process running')
+    }),
+  )
+
+  // A thread in the background stores the kept answer, not the raw one, over the answer it kept.
+  it.effect('a card still reading in a thread in the background keeps the answer its thread kept', () =>
+    Effect.gen(function* () {
+      const kept = yield* scene('t-bg-kept', false)
+      kept.subscription(Subscription.keyOf('read', ['t-bg-kept', '0', 0] as const), read('t-bg-kept', [process]))
+      kept.subscription(Subscription.keyOf('readCards', ['t-bg-kept', '0', 0] as const), cards('t-bg-kept', [checksNeed]))
+      const other = yield* scene('t-bg-other', false)
+      other.subscription(Subscription.keyOf('readCards', ['t-bg-other', '0', 0] as const), cards('t-bg-kept', [stillReading]))
+      assert.deepStrictEqual([...lineCards.of('t-bg-kept').current()], [checksNeed])
+    }),
+  )
+
+  // No band and one late card: the line stays hidden, as it has no height for a quiet fact alone.
+  it.effect('a late card that is still reading alone opens no line', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('t-alone', false)
+      s.subscription(Subscription.keyOf('read', ['t-alone', '0', 0] as const), read('t-alone', []))
+      s.subscription(Subscription.keyOf('readCards', ['t-alone', '0', 0] as const), cards('t-alone', [stillReading]))
+      s.expect(line).toBeAbsent()
     }),
   )
 })

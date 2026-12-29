@@ -18,7 +18,7 @@ describe('a picked project with no list head', () => {
     Effect.gen(function* () {
       // The list opens on the project, as a link or the rail leaves it.
       ListUrl.write({ project: '/h/dev/notrecode' })
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -47,7 +47,7 @@ describe("an item in the list's head", () => {
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
       ListUrl.write({ project })
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -79,12 +79,12 @@ describe("an item in the list's toolbar", () => {
         subscribe: () => () => undefined,
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(toolbar('demo-ring')).toExist()
-      const landing = (yield* HtmlScene.make(ThreadListLandingNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const landing = (yield* HtmlScene.make(ThreadListLandingNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
       landing.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       landing.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       landing.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))

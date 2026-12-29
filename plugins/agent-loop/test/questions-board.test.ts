@@ -10,7 +10,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Fiber, type Scope, Stream } from 'effect'
+import { Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
 import { answerRow, QuestionsMessage } from '../src/ui/questions.ts'
 import {
   questionOperations,
@@ -40,7 +40,7 @@ const questionsUnderTest = (options: QuestionsOptions) =>
 
 const agentIn = (thread: string, runId: string): Invocation => agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
-const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope>) =>
+const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernelWithBus([threadsPlugin, questionsUnderTest(options)])
     return yield* body(kernel)
@@ -184,7 +184,7 @@ describe('questions.board: the questions list without the workstream', () => {
 
         // `me-asked` reads what the person asked for: with no workstream there is nothing on that side.
         assert.deepStrictEqual((yield* kernel.invoke(questionsBoard, { threadId: thread.id, direction: 'me-asked' }).pipe(withInvocation(alice))).rows, [])
-        assert.strictEqual((yield* kernel.invoke(questionsBoard, { threadId: thread.id, status: 'answered' }).pipe(withInvocation(alice))).rows.length, 1)
+        assert.strictEqual((yield* kernel.invoke(questionsBoard, { threadId: thread.id, group: 'answered' }).pipe(withInvocation(alice))).rows.length, 1)
         yield* kernel.invoke(questionsAnswer, { id: first.question.id, selected: ['no'] }).pipe(withInvocation(alice))
         yield* Fiber.join(first.asking)
       }),
@@ -239,6 +239,175 @@ describe('questions.board: the questions list without the workstream', () => {
         const board = yield* kernel.invoke(questionsBoard, { threadId: thread.id }).pipe(withInvocation(alice))
         assert.deepStrictEqual([board.counts.withdrawn, board.counts.history, board.card.length], [1, 1, 0])
         assert.strictEqual(board.rows[0]?.detail, 'Withdrawn')
+      }),
+    ),
+  )
+})
+
+/**
+ * Ask 8f99xdm8 (`.tmp/questions-list/2026-12-28/plan.md`, Tests 2): counts and pages without the workstream, search,
+ * reviews, a bad cursor, one thread's list and another person's questions neither counted nor sent.
+ */
+describe('questions.board: groups, pages, search and the opened row', () => {
+  const bob = human('bob')
+
+  /** The agent asks as the person behind `reader`, in `thread`; the answer (if any) is the person's. */
+  const askFor = (kernel: KernelShape, reader: typeof alice, thread: string, question: string, runId: string) =>
+    kernel
+      .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'yes' }] }] })
+      .pipe(withInvocation(agent('agent:coder', { onBehalfOf: reader.participant, scope: { thread }, correlationId: runId })), Effect.forkScoped)
+
+  /** The agent asks and the person answers: the row is answered. */
+  const settled = (kernel: KernelShape, thread: string, question: string, runId: string) =>
+    Effect.gen(function* () {
+      const found = yield* asked(kernel, thread, question, runId)
+      yield* kernel.invoke(questionsAnswer, { id: found.question.id, selected: ['yes'] }).pipe(withInvocation(alice))
+      yield* Fiber.join(found.asking)
+
+      return found.question
+    })
+
+  it.live('counts every row of a thread, sends only the page asked for, and pages on with a cursor', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* settled(kernel, thread.id, 'Ship the notes?', 'run-1')
+        yield* settled(kernel, thread.id, 'Tag the release?', 'run-2')
+        yield* settled(kernel, thread.id, 'Rename the package?', 'run-3')
+        yield* asked(kernel, thread.id, 'Which style?', 'run-4')
+        yield* asked(kernel, thread.id, 'Keep the logs?', 'run-5')
+        const gone = yield* asked(kernel, thread.id, 'Drop the old API?', 'run-6')
+        yield* kernel.invoke(questionsWithdraw, { id: gone.question.id }).pipe(withInvocation(agentIn(thread.id, 'run-6')))
+        yield* Fiber.join(gone.asking)
+
+        // A grouped page: the tab's three answers, two to a page; the groups still count every row of the thread.
+        const paged = yield* kernel.invoke(questionsBoard, { threadId: thread.id, group: 'answered', limit: 2 }).pipe(withInvocation(alice))
+        assert.strictEqual(paged.rows.length, 2, 'the page holds two rows')
+        assert.deepStrictEqual(paged.groups, { open: 2, answered: 3, history: 1, needs: 2 }, 'the groups count all six rows, never the page')
+        assert.notStrictEqual(paged.next, null, 'a cursor reads on')
+        assert.deepStrictEqual([paged.card, paged.listed], [[], []], 'a paged read names no card and no list')
+      }),
+    ),
+  )
+
+  it.live('searches every word in the question, its id and its answer, and counts only what matches', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* settled(kernel, thread.id, 'Ship the notes?', 'run-1')
+        yield* asked(kernel, thread.id, 'Which style?', 'run-2')
+        const board = yield* kernel.invoke(questionsBoard, { threadId: thread.id, search: 'SHIP  notes' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          board.rows.map(row => row.text),
+          ['Ship the notes?'],
+          'every word must match, case aside',
+        )
+        assert.deepStrictEqual(board.groups, { open: 0, answered: 1, history: 0, needs: 0 })
+      }),
+    ),
+  )
+
+  it.live('reads the visual reviews with the reviews direction, and an empty list when there are none', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* asked(kernel, thread.id, 'Which style?', 'run-2')
+        const reviews = yield* kernel.invoke(questionsBoard, { threadId: thread.id, direction: 'reviews' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual([reviews.rows, reviews.groups.open], [[], 0])
+      }),
+    ),
+  )
+
+  it.live('refuses a cursor it did not give, with a message that says to read from the start', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* asked(kernel, thread.id, 'Which style?', 'run-2')
+        const refused = yield* Effect.exit(
+          kernel.invoke(questionsBoard, { threadId: thread.id, group: 'open', after: 'not-a-cursor' }).pipe(withInvocation(alice)),
+        )
+        assert.strictEqual(refused._tag, 'Failure')
+      }),
+    ),
+  )
+
+  it.live('opens a row whatever its group, and counts another person’s questions neither in the groups nor in the rows', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const done = yield* settled(kernel, thread.id, 'Ship the notes?', 'run-1')
+        const opened = yield* kernel.invoke(questionsBoard, { group: 'open', row: `q:${done.id}` }).pipe(withInvocation(alice))
+        assert.strictEqual(opened.opened?.status, 'answered', 'the answered row opens in the open tab')
+        assert.deepStrictEqual(opened.rows, [], 'and the open tab holds no other row')
+
+        const bobThread = (yield* kernel.invoke(threadsCreate, { title: 'Bob' }).pipe(withInvocation(bob))).id
+        yield* askFor(kernel, bob, bobThread, 'Bob only?', 'run-bob')
+        const mine = yield* kernel.invoke(questionsBoard, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          mine.rows.map(row => row.text),
+          ['Ship the notes?'],
+          'bob’s open question is not in alice’s list',
+        )
+        assert.strictEqual(mine.groups.open, 0)
+      }),
+    ),
+  )
+
+  it.live('finds a word with a non-ASCII letter whatever the capital it is written with', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* asked(kernel, thread.id, 'Écris la note?', 'run-1')
+        yield* asked(kernel, thread.id, 'ÉCRIS la suite?', 'run-2')
+        yield* asked(kernel, thread.id, 'Which style?', 'run-3')
+        // SQLite's lower() changes ASCII letters only: “Écris” keeps its É, so the word must match in both spellings.
+        const board = yield* kernel.invoke(questionsBoard, { threadId: thread.id, search: 'écris' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(board.rows.map(row => row.text).toSorted(), ['ÉCRIS la suite?', 'Écris la note?'])
+        assert.deepStrictEqual(board.groups, { open: 2, answered: 0, history: 0, needs: 2 }, 'the groups count what matches, not the thread')
+      }),
+    ),
+  )
+
+  it.live('opens a row exactly as its tab’s page shows it, the settled question read in the past', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const older = yield* settled(kernel, thread.id, 'codex asks: Ship the notes?', 'run-1')
+        yield* settled(kernel, thread.id, 'Tag the release?', 'run-2')
+        const page = yield* kernel.invoke(questionsBoard, { threadId: thread.id, group: 'answered' }).pipe(withInvocation(alice))
+        const shown = page.rows.find(row => row.id === `q:${older.id}`)
+        const opened = yield* kernel.invoke(questionsBoard, { threadId: thread.id, group: 'open', row: `q:${older.id}` }).pipe(withInvocation(alice))
+        assert.strictEqual(opened.opened?.text, 'codex asked: Ship the notes?', 'the words of the list, not the raw stored text')
+        assert.deepStrictEqual(opened.opened, shown, 'the same row its tab shows: age, card words and all')
+      }),
+    ),
+  )
+
+  it.live('across threads, a project keeps the rows of its threads, and counts only them', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        // A thread's absolute project is a folder that exists: two scratch ones, removed with the test.
+        const fs = yield* FileSystem.FileSystem
+        const docsFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'docs-' })
+        const appFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'app-' })
+        const docs = yield* kernel.invoke(threadsCreate, { title: 'Docs', project: docsFolder }).pipe(withInvocation(alice))
+        const app = yield* kernel.invoke(threadsCreate, { title: 'App', project: appFolder }).pipe(withInvocation(alice))
+        yield* asked(kernel, docs.id, 'Publish the guide?', 'run-1')
+        yield* asked(kernel, app.id, 'Ship the build?', 'run-2')
+        const board = yield* kernel.invoke(questionsBoard, { project: docsFolder }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          board.rows.map(row => row.text),
+          ['Publish the guide?'],
+        )
+        assert.strictEqual(board.groups.open, 1, 'the tab counts the project’s rows only')
+        const none = yield* kernel.invoke(questionsBoard, { project: `${docsFolder}-nowhere` }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(none.rows, [], 'a project without threads has no row')
+        const pinned = yield* kernel.invoke(questionsBoard, { threadId: app.id, project: docsFolder }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          pinned.rows.map(row => row.text),
+          ['Ship the build?'],
+          'a thread named outright is read whole',
+        )
       }),
     ),
   )

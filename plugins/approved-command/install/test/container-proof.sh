@@ -25,7 +25,7 @@ FOLDER=/home/demo/notrecode-approved-command-install.PROOF01
 TAMPERED=/home/demo/notrecode-approved-command-install.PROOF02
 UNITS="--unit demo.service"
 
-# What `approved-command.prepare` copies into that private folder on the machine.
+# What `approvedCommand.prepare` copies into that private folder on the machine.
 copy_files() {
     target=$1
     mkdir -m 0700 "$target"

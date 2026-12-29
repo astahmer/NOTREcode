@@ -492,7 +492,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       loaded: [],
       failed: {},
       gesture: idleGesture,
-      phone: false,
+      // Known before the first frame: a phone drew one frame of the wide layout until `ChangedViewport` answered.
+      phone: globalThis.matchMedia?.(phoneQuery).matches ?? false,
       menu: null,
       menuPoint: null,
       restored: false,
@@ -1365,7 +1366,6 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step({ ...model, menu: null }, [ApplyPreset.make({ ...target, ...leave })])
       },
       PresetDone: message => step({ ...model, notice: message.notice }),
-      MovedFloating: message => commit(model, Layouts.moveFloating(model.layout, { group: message.group, rect: message.rect })),
       ChangedViewport: message => {
         const mode = model.phone === message.phone ? model : { ...model, phone: message.phone, menu: null, gesture: idleGesture }
         // A narrower window moves a strip's edge without a new layout: the shown tab goes back into view, and the

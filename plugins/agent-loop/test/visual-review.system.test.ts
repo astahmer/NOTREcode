@@ -402,7 +402,7 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   assert.strictEqual(yield* Effect.sync(() => new URL(page.url()).searchParams.get('p.agent-loop.review')), null, 'the address no longer names it')
   if (viewport === phone) {
     // A phone keeps its keyboard shut, as the shell's own focus moves do: no caret in the message box, and its bottom bar
-    // stays where the person left it (it steps aside while a field in the thread holds the caret).
+    // stays where the person left it (it steps aside only while the keyboard is up).
     yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id !== 'message-draft', undefined, { timeout: 15_000 }))
     yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 15_000 }))
   } else {

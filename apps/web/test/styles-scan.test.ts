@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Path } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { StylesheetSources, webViteConfig } from '../src/vite-config.ts'
@@ -37,6 +37,27 @@ describe('web styles: the source scan', () => {
       // two idle cores (taskset -c 6,7), 8.7 s on one, 19.6 s on one core shared with a busy loop; macOS M-series at load
       // 40: 9.3-11.6 s. CI's 2-core VM runs two workers and timed out at 10 s.
       30_000,
+    )
+
+    // The page's stylesheet scans plugins only under src/ui or src/web (plus docklayout's src): a plugin file elsewhere
+    // that imports the design css() helper ships no rule and breaks its view on the real page.
+    it.effect('scans every built-in plugin file that imports the design css() helper', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '../../..')
+        const files = yield* fs.glob('plugins/*/src/**/*.ts', { root })
+        const outside = yield* Effect.forEach(files, file =>
+          Effect.map(fs.readFileString(path.join(root, file)), source =>
+            /\bfrom\s+['"]@notrecode\/design\/css['"]/u.test(source) && !/^plugins\/(?:[^/]+\/src\/(?:ui|web)\/|docklayout\/src\/)/u.test(file) ? [file] : [],
+          ),
+        )
+        assert.deepStrictEqual(
+          outside.flat(),
+          [],
+          'a plugin file that imports @notrecode/design/css must live under src/ui or src/web so the stylesheet scan finds it',
+        )
+      }),
     )
 
     // Guards yumcss's HMR scoping with the shell's extractor (scan rooted at the repository): before yumcss 0.1.0, a

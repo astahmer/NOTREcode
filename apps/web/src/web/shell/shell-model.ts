@@ -1,6 +1,8 @@
 import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
+import { KnownPhoneBar } from './phone-bar-cache.ts'
+import { RegionPrefs } from './region-prefs.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
@@ -95,20 +97,28 @@ export const askedOf = (asked: RunAskedEvent, id: number): RunAsked => ({
 /** The first-run card's state the shell gates on: open while it holds the starter tasks back, and once dismissed. */
 const FirstRunState = Schema.Struct({ open: Schema.Boolean, dismissed: Schema.Boolean })
 
-/**
- * One region's `web.regions` entry: the item ids it hides, the ids it draws first in that order, and the items offered
- * hidden (`SlotItem.hiddenByDefault`) that a person added.
- */
-export const RegionPrefs = Schema.Struct({
-  hidden: Schema.optionalKey(Schema.Array(Schema.String)),
-  order: Schema.optionalKey(Schema.Array(Schema.String)),
-  shown: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export type RegionPrefs = typeof RegionPrefs.Type
-
 /** `web.regions`: what a person set per region, by its slot name. */
 export const RegionLayout = Schema.Record(Schema.String, RegionPrefs)
 export type RegionLayout = typeof RegionLayout.Type
+
+const WalkthroughStepState = Schema.Struct({
+  target: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+  phoneText: Schema.optionalKey(Schema.String),
+})
+const WalkthroughState = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** The panel kind the walkthrough points at. */
+  panel: Schema.String,
+  /** The panel instance it stays with from its first draw until closed or that panel is gone. */
+  panelId: Schema.String,
+  steps: Schema.Array(WalkthroughStepState),
+  step: Schema.Int,
+  /** Counts the starts of this walkthrough: starting it again while it is open mounts a new card at step 1. */
+  run: Schema.Int,
+})
 
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
 
@@ -135,6 +145,20 @@ const SettingsIndexSchema = Schema.Struct({
 /** The replace sheet `page.quickactions.add` opens when four quick actions are bound: the command to bind and the slot pre-selected (least recently used). */
 const QuickActionReplace = Schema.Struct({ command: QuickAction, selected: Schema.Number })
 type QuickActionReplace = typeof QuickActionReplace.Type
+
+/**
+ * Where a view's draft command was sent from, and what the person had open then. The page settles by itself after the
+ * press (it moves the focus to the panel the press came from, and restores Settings), so only a change the person makes
+ * counts: the focus goes to a panel other than `sender`, `panel` or `thread` changes, the palette opens, or Settings does.
+ */
+export const PageRunPlace = Schema.Struct({
+  sender: Schema.String,
+  panel: Schema.String,
+  thread: Schema.String,
+  palette: Schema.Boolean,
+  settings: Schema.Boolean,
+})
+export type PageRunPlace = typeof PageRunPlace.Type
 
 export const ShellModel = Schema.Struct({
   status: Schema.String,
@@ -182,6 +206,7 @@ export const ShellModel = Schema.Struct({
     }),
   ),
   /** The next toast's number: an older timer never takes a newer toast away. */
+  stallNotice: Schema.NullOr(Schema.Struct({ text: Schema.String, expanded: Schema.Boolean })),
   toastSeq: Schema.Int,
   /** The page's number for the question an island asked: each answer names the one it settles. */
   askSeq: Schema.Int,
@@ -264,6 +289,11 @@ export const ShellModel = Schema.Struct({
   pageRun: Schema.NullOr(PaletteCommand),
   /** The palette was opened after `pageRun` was asked for, so that command runs behind it. */
   pageRunBehind: Schema.Boolean,
+  /**
+   * A view's draft command (`RunCommand` with `draft`) waits with the place it was sent from; `null` for every other
+   * command. A person who went elsewhere before the chunk came drops that command as a whole (`ranPage`).
+   */
+  pageRunPlace: Schema.NullOr(PageRunPlace),
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
@@ -315,6 +345,8 @@ export const ShellModel = Schema.Struct({
    * them until the plugins' UI registered, never its raw kind id.
    */
   knownKinds: KnownKinds,
+  /** The phone bar as this device last drew it (`phone-bar-cache.ts`): its plugin places until the plugins' UI loaded. */
+  knownPhoneBar: KnownPhoneBar,
   /**
    * Whether the plugins' UI has loaded: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the
@@ -328,6 +360,11 @@ export const ShellModel = Schema.Struct({
    * all: it is a lazy child, and its chunk loads with the first open (`test/bundle-budget.test.ts`).
    */
   settingsShown: Schema.Boolean,
+  /**
+   * The walkthrough the person started (menu entry or palette), or `null`. Page state only: never stored, so loading,
+   * reloading or opening another board never starts one or brings one back. `step` is the index in `steps`.
+   */
+  walkthrough: Schema.NullOr(WalkthroughState),
   /** The question the page dialog asks now (`page-dialog.ts`), or `null`: what the snapshot lists as overlay `dialog`. */
   dialog: Schema.NullOr(PendingDialog),
   /**
@@ -373,6 +410,20 @@ export type ShellModel = typeof ShellModel.Type
 export const ShellMessage = UiSchema.TaggedEnum({
   /** The page dialog opened or settled: `dialog` is what it shows now. */
   DialogChanged: { dialog: Schema.NullOr(PendingDialog) },
+  /** A walkthrough was started (`page.walkthrough.start`): carried as data, so the shell draws it with no plugin call. */
+  WalkthroughStarted: {
+    id: Schema.String,
+    title: Schema.String,
+    panel: Schema.String,
+    panelId: Schema.optionalKey(Schema.String),
+    steps: Schema.Array(WalkthroughStepState),
+  },
+  /** The walkthrough moved to another step (Next, Back, an arrow), or skipped one whose control is not visible. */
+  WalkthroughStepped: { step: Schema.Int },
+  /** Esc, ✕, Done, or anything else closed the walkthrough: final until the person starts it again. */
+  WalkthroughClosed: {},
+  /** No step's control is on screen: nothing opened, and the page's toast says so in plain words. */
+  WalkthroughEmpty: {},
   /** An answer to the open dialog; `by` is who answered, set by the command or the click, never by the request. */
   AnsweredDialog: { id: Schema.String, choice: Schema.String, by: Schema.Literals(['human', 'agent']) },
   /** The host took the answer, or said why not (the dialog closed meanwhile). */
@@ -385,6 +436,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The page could not ask (another question was open): `message` says why, and the question is dropped. */
   AskRefused: { message: Schema.String },
   /** A toast was raised (`toasts.show`): the page's one, drawn by the shell. */
+  FoundStall: { text: Schema.String },
+  ToggledStall: {},
+  DismissedStall: {},
   Toasted: { aboveSheet: Schema.optionalKey(Schema.Boolean), message: Schema.String, action: Schema.NullOr(ToastAction) },
   /** A toast's time ran out: `id` names the toast the timer was started for. */
   ToastExpired: { id: Schema.Int },
@@ -580,6 +634,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PaletteRan: { action: PaletteAction },
   /** Text for the message box of the thread tab the chrome acts on once what was asked before is shown (New thread's draft). */
   WroteDraft: { text: Schema.String },
+  /**
+   * The text a view asked the thread `threadId` to open with (`thread.open` with `draft`): it goes into that thread's
+   * message box once the thread is shown, and only when the box is empty. Nothing is sent.
+   */
+  OpenedDraftedThread: { threadId: Schema.String, text: Schema.String },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */
   PaletteCommandRan: { command: PaletteCommand },
   /**

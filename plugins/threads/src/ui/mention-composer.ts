@@ -23,6 +23,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
+import { DoneCheck } from './done-check.ts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { menuPresses } from '@notrecode/threads/web/menu-presses'
@@ -599,8 +600,11 @@ export const compose = (host: Host) =>
         if (run._tag === 'Page') return Effect.sync(() => composerRequest({ _tag: 'RunPage', command: { id: run.command, input: run.input } }))
         const threadId = mode.dataset.thread ?? ''
         const input = Record.map(run.input, value => (value === '{threadId}' ? threadId : value))
-        return KernelClient.use(client => client.invokeById(run.operation, input)).pipe(
-          Effect.tap(() => Effect.sync(() => composerRequest({ _tag: 'Ran', threadId, operation: run.operation }))),
+        return Effect.gen(function* () {
+          if (run.operation === 'threads.mark' && input.done === true && !(yield* DoneCheck.confirm([threadId]))) return
+          yield* KernelClient.use(client => client.invokeById(run.operation, input))
+          composerRequest({ _tag: 'Ran', threadId, operation: run.operation })
+        }).pipe(
           Effect.catch(error => Queue.offer(events, { _tag: 'RunFailed', error: describeError(error) })),
           Effect.asVoid,
           Effect.forkScoped,

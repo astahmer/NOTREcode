@@ -6,6 +6,7 @@ import { Effect, FileSystem, Logger, Option, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { embeddedWebAssets, loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
+import { pageFrameDocument } from '@notrecode/runtime-contracts/page-frame-document'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { webAppRoute } from '../src/route.ts'
 
@@ -122,6 +123,7 @@ describe('web app route', () => {
       assert.include(page.body, '<meta name="notrecode-served" content="1">')
       assert.include(page.body, '<script type="module" src="/assets/index-abc123.js">', 'the page is the server build, unchanged')
       assert.strictEqual(page.headers['cache-control'], 'no-store')
+      assert.isUndefined(page.headers['connection-allowlist'])
       const csp = page.headers['content-security-policy'] ?? ''
       assert.include(csp, "default-src 'self'")
       assert.include(csp, "script-src 'self' data: 'wasm-unsafe-eval';", 'a plugin UI module arrives as a data: module and may carry WebAssembly')
@@ -241,6 +243,7 @@ describe('web app route', () => {
       assert.strictEqual(frame.headers['cache-control'], 'no-store')
       assert.strictEqual(frame.headers['x-content-type-options'], 'nosniff')
       assert.strictEqual(frame.headers['referrer-policy'], 'no-referrer')
+      assert.isUndefined(frame.headers['connection-allowlist'])
       const csp = frame.headers['content-security-policy'] ?? ''
       assert.include(csp, "default-src 'none'")
       assert.include(csp, "script-src 'self'", 'the frame script is a served file, same origin')
@@ -271,10 +274,19 @@ describe('web app route', () => {
       assert.strictEqual(frame.status, 200)
       assert.include(frame.headers['content-type'] ?? '', 'text/html')
       assert.strictEqual(frame.headers['cache-control'], 'no-store')
+      assert.strictEqual(frame.headers['connection-allowlist'], '()')
       const directives = (frame.headers['content-security-policy'] ?? '').split('; ')
-      for (const directive of ['sandbox allow-scripts', "default-src 'none'", "script-src 'unsafe-inline'", "connect-src 'none'", "frame-ancestors 'self'"])
+      for (const directive of [
+        'sandbox allow-scripts',
+        "default-src 'none'",
+        "script-src 'unsafe-inline'",
+        "connect-src 'none'",
+        "frame-ancestors 'self'",
+        "require-trusted-types-for 'script'",
+        'trusted-types default',
+      ])
         assert.include(directives, directive)
-      assert.strictEqual(frame.body, PageFrame.document)
+      assert.strictEqual(frame.body, pageFrameDocument)
     }),
   )
 

@@ -189,6 +189,7 @@ export type {
   ToolApproval,
   ToolView,
   UiContribution,
+  Walkthrough,
 } from './ui-contribution.ts'
 
 export const uiOperations = defineOperation({

@@ -2,11 +2,12 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import { WorkstreamBoard } from '../src/board.ts'
 import type { BoardRow, BoardView } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
+import type { SourceRow, WorkRows, WorkSource } from '../src/sources.ts'
 
 /**
  * The Workstreams panel (`plugins/workstream/src/ui/work.ts`): no work file yet, the read in flight, a repository jj cannot read,
  * and two projects' items and asks across the five stages with one ask waiting for the person's close and one for a
- * decision, on a desktop and on a phone.
+ * decision, on a desktop and on a phone; then the same rows joined with the backlog's, whose shared tasks could not be read.
  */
 
 const at = 1_796_490_000_000
@@ -107,8 +108,8 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const populated: BoardView = {
   projects: [
-    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null },
-    { root: '/dev/site', name: 'site', repository: null, error: null },
+    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null, commits: 'current' },
+    { root: '/dev/site', name: 'site', repository: null, error: null, commits: 'current' },
   ],
   threads: [],
   rows,
@@ -144,7 +145,7 @@ const populated: BoardView = {
 }
 
 const empty: BoardView = {
-  projects: [{ root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null }],
+  projects: [{ root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null, commits: 'current' }],
   threads: [],
   rows: [],
   groups: [],
@@ -153,27 +154,75 @@ const empty: BoardView = {
   since: at - 7 * 24 * hour,
 }
 
-const board = (output: BoardView) => ({ operation: 'workstream.board', reply: { ok: true as const, output } })
+const sourcesAre = (output: ReadonlyArray<WorkSource>) => ({ operation: 'workstream.sources', reply: { ok: true as const, output } })
+/** The board alone: no other plugin adds rows, so the list reads by stage. */
+const board = (output: BoardView) => [sourcesAre([]), { operation: 'workstream.board', reply: { ok: true as const, output } }]
+
+const card = (over: Pick<SourceRow, 'id' | 'title' | 'state' | 'word' | 'at'> & Partial<SourceRow>): WorkRows['rows'][number] => ({
+  ref: `b:${over.id}`,
+  attention: null,
+  owner: null,
+  open: { kind: 'backlog.board', params: { item: over.id } },
+  ...over,
+  source: 'backlog',
+  lines: [],
+})
+
+const cards: WorkRows = {
+  sources: [{ id: 'backlog', title: 'Backlog', state: 'complete', reason: '' }],
+  rows: [
+    card({ id: 'k3f9', title: 'Pasted pictures lose their order', state: 'active', word: 'Doing', owner: 'Mona', at: at - hour }),
+    card({ id: 'p2x1', title: 'Rename the export button', state: 'review', word: 'Review', attention: 'Needs your review', at: at - 3 * hour }),
+    card({ id: 'w7d4', title: 'Draw the empty search state', state: 'to-do', word: 'To do', at: at - 26 * hour }),
+  ],
+  unplaced: [],
+}
+
+const unread: WorkRows = {
+  sources: [{ id: 'task-collab', title: 'Shared tasks', state: 'failed', reason: 'Could not read Shared tasks. Try again.' }],
+  rows: [],
+  unplaced: [],
+}
+
+const rowsOf = (source: string, output: WorkRows) => ({ operation: 'workstream.rows', input: { source }, reply: { ok: true as const, output } })
+
+const joined = [
+  sourcesAre([
+    { id: 'backlog', title: 'Backlog', icon: 'kanban', watch: null },
+    { id: 'task-collab', title: 'Shared tasks', icon: 'users', watch: null },
+  ]),
+  rowsOf('backlog', cards),
+  rowsOf('task-collab', unread),
+  ...board(populated).slice(1),
+]
 
 export default defineScenes({
   plugin: 'workstream',
   scenes: [
-    { id: 'workstream-work-empty', label: 'No work file lists an item or an ask yet', state: 'empty', viewport: 'desktop', fixtures: [board(empty)] },
-    { id: 'workstream-work-loading', label: 'The board is still being read', state: 'loading', viewport: 'desktop', fixtures: [] },
+    { id: 'workstream-work-empty', label: 'No work file lists an item or an ask yet', state: 'empty', viewport: 'desktop', fixtures: board(empty) },
+    { id: 'workstream-work-loading', label: 'The board is still being read', state: 'loading', viewport: 'desktop', fixtures: [sourcesAre([])] },
     {
       id: 'workstream-work-error',
       label: 'The repository could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'workstream.board', reply: { ok: false, error: 'WorkstreamFailure: jj could not run' } }],
+      fixtures: [sourcesAre([]), { operation: 'workstream.board', reply: { ok: false, error: 'WorkstreamFailure: jj could not run' } }],
     },
     {
       id: 'workstream-work-populated',
       label: 'Two projects across the five stages, two asks waiting for the person',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [board(populated)],
+      fixtures: board(populated),
     },
-    { id: 'workstream-work-phone', label: 'The same work on a phone', state: 'phone', viewport: 'phone', fixtures: [board(populated)] },
+    { id: 'workstream-work-phone', label: 'The same work on a phone', state: 'phone', viewport: 'phone', fixtures: board(populated) },
+    {
+      id: 'workstream-work-joined',
+      label: 'The backlog’s items among the work files’ and asks, by state; shared tasks could not be read',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: joined,
+    },
+    { id: 'workstream-work-joined-phone', label: 'The joined list on a phone', state: 'phone', viewport: 'phone', fixtures: joined },
   ],
 })

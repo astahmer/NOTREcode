@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./sources": "./src/sources.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/ask-chip": "./src/ui/ask-chip.ts",
     "./ui/thread-work-banner": "./src/ui/thread-work-banner.ts",
@@ -36,6 +37,9 @@
   },
   "notrecode": {
     "id": "workstream",
+    "extends": [
+      "./sources"
+    ],
     "name": "Workstreams",
     "description": "Workstreams, phases, plans and checklist items in markdown: a recap and a changelog computed from what landed, the check plans:check runs, and the work each thread is on.",
     "capabilities": {

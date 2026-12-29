@@ -1,10 +1,13 @@
 import { Host } from '@notrecode/host'
 import type { ApprovalRequired } from '@notrecode/kernel/errors'
-import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
+import { ApprovalWait } from '@notrecode/runtime-contracts/caller-tools'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
+import { Clock, Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
 import { type CodemodeBackend, ProgramError, SandboxUnavailable } from './contracts.ts'
 import { type IdleChild, makePrestart } from './prestart.ts'
+import { resolveSandboxRunner } from './runner-file.ts'
 
 export interface ResolvedLimits {
   readonly timeoutMs: number
@@ -74,9 +77,6 @@ const failed = (name: string, message: string, logs: ReadonlyArray<string> = [])
 })
 
 const refuse = (operationId: string, tag: string, message: string): CallReply => ({ ok: false, error: { tag, operationId, message, data: null } })
-
-/** The sandbox runner, resolved next to this module: the parent only ever passes its path to `node`. */
-const runnerUrl = new URL('./sandbox-runner.ts', import.meta.url)
 
 /** What an interpreter child may read, and the runner arguments that name it and its entries. */
 interface InterpreterFiles {
@@ -158,27 +158,30 @@ export interface SandboxOptions {
 export const makeSandbox = Effect.fn('sandbox make')(function* (options: SandboxOptions = {}) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const path = yield* Path.Path
-  const runner = yield* path.fromFileUrl(runnerUrl)
+  const fs = yield* FileSystem.FileSystem
   const node = options.nodePath ?? (yield* Host).execPath
   const wrapper = options.wrapper ?? []
   const backend = options.backend ?? 'process'
-  const fs = yield* FileSystem.FileSystem
+  const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
+  const directory = locations === null ? undefined : path.join(locations.dataDir, 'codemode-child')
+  // Resolved on the first program, so a boot that runs none reads no file and writes none out.
+  const runner = yield* Effect.cached(resolveSandboxRunner({ fs, path, directory }))
   const interpreterFiles =
     backend === 'psychoscript'
-      ? yield* Effect.cached(resolvePsychoscript({ fs, path, runner }))
+      ? yield* Effect.cached(Effect.flatMap(runner, file => resolvePsychoscript({ fs, path, runner: file })))
       : backend === 'quickjs'
-        ? yield* Effect.cached(resolveQuickjs({ fs, path, runner }))
+        ? yield* Effect.cached(Effect.flatMap(runner, file => resolveQuickjs({ fs, path, runner: file })))
         : undefined
 
-  const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined) => {
-    const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
+  const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined, file: string) => {
+    const reads = interpreter === undefined ? [file] : [file, ...interpreter.reads]
     const nodeArgs = [
       '--permission',
       ...reads.map(read => `--allow-fs-read=${read}`),
       '--disallow-code-generation-from-strings',
       '--no-warnings',
       `--max-old-space-size=${limits.maxMemoryMb}`,
-      runner,
+      file,
       ...(interpreter === undefined ? [] : [...interpreter.args, String(limits.maxMemoryMb)]),
     ]
     const [program, ...prefix] = wrapper
@@ -188,7 +191,8 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
   /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
   const spawnChild = (limits: ResolvedLimits) =>
     Effect.gen(function* () {
-      const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles)
+      const file = yield* runner
+      const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles, file)
       return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
         Effect.mapError(
           error =>
@@ -229,6 +233,22 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
       const permits = yield* Semaphore.make(8)
       let calls = 0
       let transferred = 0
+      // Waiting for a person's approval pauses the time limit; everything else counts.
+      const pendingApprovals = yield* Ref.make(0)
+      const approvalsChanged = yield* Queue.sliding<void>(1)
+      const markApproval = (delta: number) =>
+        Effect.gen(function* () {
+          yield* Ref.update(pendingApprovals, count => count + delta)
+          yield* Queue.offer(approvalsChanged, undefined)
+        })
+      const approvalWait = {
+        wait: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.acquireUseRelease(
+            markApproval(1),
+            () => effect,
+            () => markApproval(-1),
+          ),
+      }
 
       const answer = (id: number, reply: CallReply) => Effect.asVoid(Queue.offer(outbox, JSON.stringify({ t: 'reply', id, ...reply })))
 
@@ -242,6 +262,7 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
             refuse(message.operationId, 'CallLimit', `the program made more than ${request.limits.maxCalls} operation calls; do less per program`),
           )
         return request.call(message.operationId, message.input).pipe(
+          Effect.provideService(ApprovalWait, approvalWait),
           permits.withPermit,
           Effect.flatMap(reply => answer(message.id, reply)),
           Effect.catch(approval => Deferred.fail(done, approval)),
@@ -296,7 +317,33 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
           limits: { maxLogBytes: request.limits.maxLogBytes, maxResultBytes: request.limits.maxResultBytes },
         }),
       )
-      const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
+      const timeoutAfter = Effect.gen(function* () {
+        let remaining = request.limits.timeoutMs
+        let activeSince: number | undefined = yield* Clock.currentTimeMillis
+        for (;;) {
+          const pending = yield* Ref.get(pendingApprovals)
+          const now = yield* Clock.currentTimeMillis
+          if (activeSince !== undefined) {
+            remaining -= now - activeSince
+            activeSince = undefined
+          }
+          if (remaining <= 0) return 'timeout' as const
+          if (pending > 0) {
+            yield* Queue.take(approvalsChanged)
+            continue
+          }
+          activeSince = now
+          const woke = yield* Effect.raceFirst(
+            Effect.sleep(Duration.millis(remaining)).pipe(Effect.as('timeout' as const)),
+            Queue.take(approvalsChanged).pipe(Effect.as('changed' as const)),
+          )
+          if (woke === 'timeout') return 'timeout' as const
+        }
+      })
+      const outcome = yield* Effect.raceFirst(
+        Deferred.await(done).pipe(Effect.map(Option.some)),
+        timeoutAfter.pipe(Effect.map(() => Option.none<ProgramOutcome>())),
+      )
       yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
 
       return Option.getOrElse(outcome, () =>

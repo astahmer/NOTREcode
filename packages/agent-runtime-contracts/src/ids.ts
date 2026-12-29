@@ -50,6 +50,9 @@ export class TurnMessageId {
 /** Marks a notice of the runtime (why a thread's input waits, a session that cannot be saved): neither an answer nor new input. */
 export const unreadNoticeKind = 'agent.external.unread-notice'
 
+/** Marks the notice that the long-output trial stopped drawing new caps for this installation: neither an answer nor new input. */
+export const outputCapStoppedKind = 'agent.external.output-cap-stopped'
+
 /** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */
 export const subagentPartKind = 'agent.subagent'
 /**

@@ -42,13 +42,36 @@ const runOf = (message: Message) =>
     return stamp._tag === 'Some' ? [stamp.value.runId] : []
   })
 
-const firstLine = (text: string) =>
-  (
+/** A fence, a rule or a table's divider: lines that say nothing in a one-line quote. */
+const markupOnly = /^(?:```|~~~|[-*_](?:\s*[-*_]){2,}\s*$|\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$)/u
+
+/**
+ * A Markdown line as the text a person reads in one row (owner 2026-12-29: the row printed `[label](artifact:…)`): a
+ * link or picture as its label, a bare `<url>` as the url, no emphasis or code marks, no heading, quote or list marker.
+ */
+const plainLine = (line: string): string =>
+  line
+    .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)+/u, '')
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, '$1')
+    .replace(/<((?:https?|mailto):[^\s<>]+)>/gu, '$1')
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/gu, '$2')
+    .replace(/(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])/gu, '$1')
+    .replace(/(?<![\w_])_(?=\S)(.+?)(?<=\S)_(?![\w_])/gu, '$1')
+    .replace(/~~(?=\S)(.+?)(?<=\S)~~/gu, '$1')
+    .replace(/`+([^`\n]*?)`+/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim()
+
+/** The first line that reads as text, plain, cut to `answerCut` with an ellipsis where it was cut. */
+const firstLine = (text: string) => {
+  const line =
     text
       .split('\n')
-      .map(line => line.trim())
+      .filter(line => !markupOnly.test(line.trim()))
+      .map(plainLine)
       .find(line => line !== '') ?? ''
-  ).slice(0, answerCut)
+  return line.length > answerCut ? `${line.slice(0, answerCut - 1).trimEnd()}…` : line
+}
 
 /** An agent turn's answer: a message its steps stamped. A trigger's report (the subagents' results) is not one. */
 const answerOf = (message: Message) =>

@@ -46,7 +46,7 @@ const commandable = failure({
   key: 'usage.record|the usage write failed',
   source: 'usage.record',
   problem: 'the usage write failed',
-  hint: 'Run `notre doctor --fix`, then retry the write from Settings › Health.',
+  hint: 'For `node` programs, run `notre doctor --fix`, then retry the write from Settings › Health.',
   state: 'failing',
   count: 2,
 })
@@ -56,16 +56,12 @@ const proseOnly = failure({
   key: 'tracing.otlp|the export failed',
   source: 'tracing.otlp',
   problem: 'the export failed',
-  hint: 'Set an OTLP endpoint in Settings › Tracing, then retry the export.',
+  hint: 'Set an `OTLP` endpoint in Settings › Tracing, then retry the export.',
   state: 'recovered',
   count: 1,
 })
 
-const commandOf = (entry: HealthEntry): string => {
-  const found = /`([^`]+)`/.exec(entry.hint)?.[1] ?? ''
-  assert.notStrictEqual(found, '', `${entry.key} names a command`)
-  return found
-}
+const command = 'notre doctor --fix'
 
 const report = (findings: ReadonlyArray<{ check: string; status: 'ok' | 'warn' | 'fail' | 'skipped'; summary: string; hint: string | null }>) =>
   Schema.decodeUnknownSync(DoctorReport)({ worst: 'fail', findings: [...findings] })
@@ -75,7 +71,6 @@ const inEntry = (key: string, locator: Locator.Locator) => Locator.inside(Locato
 describe('Health actions', () => {
   it.effect('a hint that names a command draws a copy button holding exactly that command', () =>
     Effect.gen(function* () {
-      const command = commandOf(commandable)
       const s = yield* HtmlScene.make(HealthNoDeps, {})
       s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable], now: at }))
         .expect(inEntry(commandable.key, Locator.attr('data-copy-hint', command)))
@@ -95,7 +90,7 @@ describe('Health actions', () => {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
       s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [proseOnly], now: at }))
         .click(Locator.attr('data-health-toggle', proseOnly.key))
-        .expect(inEntry(proseOnly.key, Locator.text(proseOnly.hint)))
+        .expect(inEntry(proseOnly.key, Locator.text('OTLP')))
         .toExist()
         .expect(inEntry(proseOnly.key, Locator.attr('data-copy-hint')))
         .toBeAbsent()
@@ -104,7 +99,6 @@ describe('Health actions', () => {
 
   it.effect('a copy the browser refuses says to copy it by hand, and nothing claims it copied', () =>
     Effect.gen(function* () {
-      const command = commandOf(commandable)
       const s = yield* Story.make(HealthNoDeps, {})
       s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable], now: at }))
       s.send(HealthMessage.ClickedCopyHint({ text: command })).expectExact(CopyHint.make({ text: command }))
@@ -145,10 +139,12 @@ describe('Health actions', () => {
               { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
               { check: 'plugins', status: 'fail', summary: 'a plugin is not installed', hint: 'Run `notre plugins install x`, then re-check.' },
             ]),
+            now: at,
           }),
         )
         .expect(Locator.attr('data-doctor-check', 'plugins'))
         .toExist()
+        .click(Locator.attr('data-doctor-passed'))
       assert.deepStrictEqual(
         s.all(Locator.attr('data-doctor-check')).map(node => node.attrs?.['data-doctor-check']),
         ['plugins', 'database', 'home', 'trust'],
@@ -167,6 +163,7 @@ describe('Health actions', () => {
             report: report([
               { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
             ]),
+            now: at,
           }),
         )
         .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), HtmlLocator.role('button', { name: 'Copy notre installation backup' })))

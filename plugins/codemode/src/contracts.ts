@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { CodemodeCliTurns, codemodeApiId, codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { Schema } from 'effect'
 
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -71,6 +72,10 @@ export const CodemodeSettings = Schema.Struct({
   journalRetentionMs: Schema.optionalKey(PositiveCount).annotate({
     description: 'Paused programs older than this are dropped from the replay journal. Default 7 days.',
   }),
+  /** Claude Code turns on Claude Opus 5.6 work through one code tool instead of the list of tools; `off` gives every turn the list. */
+  cliTurns: Schema.optionalKey(CodemodeCliTurns).annotate({
+    description: 'Claude Code turns on Claude Opus 5.6 work through one code tool instead of the list of tools. off: every turn gets the list.',
+  }),
 })
 export type CodemodeSettings = typeof CodemodeSettings.Type
 
@@ -120,7 +125,7 @@ export class SandboxUnavailable extends Schema.TaggedError<SandboxUnavailable>()
 }) {}
 
 export const codeRun = defineOperation({
-  id: 'codemode.run',
+  id: codemodeRunId,
   kind: 'mutation',
   version: '1',
   description:
@@ -146,7 +151,7 @@ const CodeApiOutput = Schema.Struct({
 })
 
 export const codeApi = defineOperation({
-  id: 'codemode.api',
+  id: codemodeApiId,
   kind: 'query',
   version: '1',
   description:

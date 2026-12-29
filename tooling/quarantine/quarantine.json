@@ -97,6 +97,22 @@
       "since": "2026-12-26",
       "reason": "deterministic red on main, not a flake: three runs on two hosts at main 1b2ac0e7c445 (cachyos b9524fa76fb76ab8; emi 1e7a0b5a786f2d97 and 75848ddd16bd6028) fail it at CLS 0.0105-0.1175 against 0.01, warm and cold, both viewports. What moves, by size: #thread-scroll 346x112 -> 346x280 -> 346x259 on a phone (0.0587 + 0.0328), the phone bar going from two items to four (phone-nav-search and open-sidebar 195x56 -> 98x56, 0.0186), the composer bar's buttons widening (32x32 -> 70x32; 44x44 -> 92x44 -> 100x44 -> 202x44), the dock tab data-wb-group=g2 32x24 -> 58x24, and body 0,8 1280x792 -> 0,0 1280x800 (0.0063 in every desktop case). No single edit reaches the budget: taking out the body's share alone leaves 0.0146 in the desktop thread reloads, and the phone cases are carried by a thread panel, a bar and composer chrome that fill in after the first frame (apps/web/artifacts/h3-layout-store/restore.md records that the workbench paints its in-memory default and the kernel's restore lands after it), so the fix is a boot-order change and not one the test's reach or the 0.01 budget decides today. The 0.01 stays; plans/17 Q29 carries the fix",
       "issue": "plans/17-verification-debt.md Q29"
+    },
+    {
+      "file": "plugins/agent-loop/test/working-row.system.test.ts",
+      "name": "web: the Working card names the tool call it holds > draws the Working card with the running command while a tool call runs",
+      "owner": "landing lead",
+      "since": "2026-12-28",
+      "reason": "red once on main alone in run fa49a43ee2108306, green 5 of 5 on cachyos at main 369e040e04fc: a phone that loads the page while a turn runs reported its Status button as \"drawn folded\" instead of \"folded\". This may be a real fault: the button may be drawn for a moment and then fold, so a press in between is lost; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q34"
+    },
+    {
+      "file": "apps/web/test/first-send-route.system.test.ts",
+      "name": "web: the first send of a new thread > starts the saved installation route when nothing was picked, as exactly one external run",
+      "owner": "landing lead",
+      "since": "2026-12-28",
+      "reason": "red once on main alone in run fa49a43ee2108306 (180 s timeout), green 2 of 2 on cachyos at main 369e040e04fc in 22-28 s. The cause is not found. Read from the code, not proven: the test waits without a limit of its own for a socket frame that holds the agent list after a reload, so a frame it misses hangs it to the end; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q35"
     }
   ]
 }

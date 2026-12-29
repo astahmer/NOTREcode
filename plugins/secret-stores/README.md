@@ -32,6 +32,9 @@ back whole (longer than about 4000 characters, or outside printable ASCII) and n
 carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
 `notre config set secret-stores.writeTo file`).
 
+`secrets.set` with `replace` writes the new value first, reads it back, and only then clears the other stores. A write that
+is refused, or that a store did not keep whole, leaves the earlier value where it was, and the message says so.
+
 The service name is `notrecode` for `~/.notrecode` and `notrecode-<first 8 hex of sha256(home)>` for any other home, so a
 scratch home, a test (`notrecode-test-<random>`, deleted after) or a second installation never reads this person's items.
 On a machine with no session bus (`DBUS_SESSION_BUS_ADDRESS` unset) or a locked keyring, the store reports why and

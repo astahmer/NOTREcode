@@ -7,7 +7,7 @@ describe.concurrent('the system step and its deferred list', () => {
   stubParts('./system-deadline-stub.sh', {
     'stops the rest of the plan at its deadline, keeps a red rest file a red, and names what it left out': {
       part: 'deadline core',
-      checks: 16,
+      checks: 25,
       timeoutMs: 240_000,
     },
   })

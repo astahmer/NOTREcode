@@ -16,13 +16,23 @@ import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
  */
 
 const wide = { width: 1280, height: 800 } as const
-const healthScenes = ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone']
+const healthScenes = [
+  'health-cache-alert',
+  'health-cache-alert-phone',
+  'health-empty',
+  'health-loading',
+  'health-error',
+  'health-populated',
+  'health-populated-doctor',
+  'health-many',
+  'health-phone',
+]
 
 /** Opens a page on a viewer URL and returns it with the page errors it reported. */
-const openPage = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string) =>
+const openPage = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string, viewport: { readonly width: number; readonly height: number } = wide) =>
   Effect.promise(async () => {
     const errors: Array<string> = []
-    const page = await browser.newPage({ viewport: wide, reducedMotion: 'reduce', colorScheme: 'light' })
+    const page = await browser.newPage({ viewport, reducedMotion: 'reduce', colorScheme: 'light' })
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(url)
     return { page, errors }
@@ -116,6 +126,30 @@ describe('the scene viewer in the browser', () => {
           )
           assert.isAtLeast(boxes.frame.top, boxes.header.bottom, 'the frame starts under the scene caption')
           assert.isAbove(boxes.frame.width, boxes.stage.width * 0.8, 'the frame spans the stage, not what the caption leaves')
+
+          // Run doctor over twenty-seven rows (`health-many`): the report is drawn above the failure list and on screen without
+          // scrolling, at a desktop and a phone width.
+          for (const [width, height, name] of [
+            [1280, 800, '1280'],
+            [390, 844, '390'],
+          ] as const) {
+            const many = yield* Effect.acquireRelease(
+              Effect.flatMap(
+                openPage(browser, `${pages.url}${Link.deepLink({ scene: 'health-many', viewport: name, scheme: 'light' })}`, { width, height }),
+                Effect.succeed,
+              ),
+              ({ page }) => close(page),
+            )
+            yield* Effect.promise(() => many.page.locator('#scene-frame [data-doctor-worst]').waitFor({ timeout: 10_000 }))
+            const tops = yield* Effect.promise(() =>
+              many.page.evaluate(() => ({
+                report: document.querySelector('#scene-frame [data-doctor]')?.getBoundingClientRect().top ?? Infinity,
+                list: document.querySelector('#scene-frame #health-list')?.getBoundingClientRect().top ?? Infinity,
+              })),
+            )
+            assert.isBelow(tops.report, tops.list, `the report is drawn above the failure list at ${width} wide`)
+            assert.isBelow(tops.report, height, `the report is on screen at ${width} wide, without scrolling`)
+          }
         }),
       120_000,
     )

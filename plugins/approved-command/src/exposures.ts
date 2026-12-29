@@ -7,7 +7,7 @@ import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
-    operation: 'approved-command.restart',
+    operation: 'approvedCommand.restart',
     title: 'Restart a service after a fingerprint',
     readOnly: false,
     cli: { path: ['approved-command', 'restart'], positional: ['machine', 'service'] },
@@ -15,7 +15,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.pending',
+    operation: 'approvedCommand.pending',
     title: 'Requests waiting for a fingerprint',
     readOnly: true,
     cli: { path: ['approved-command', 'pending'] },
@@ -32,7 +32,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.refuse',
+    operation: 'approvedCommand.refuse',
     title: 'Refuse a waiting request',
     readOnly: false,
     cli: { path: ['approved-command', 'refuse'], positional: ['id'] },
@@ -40,7 +40,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.status',
+    operation: 'approvedCommand.status',
     title: 'What the approval setup is missing',
     readOnly: true,
     cli: { path: ['approved-command', 'status'] },
@@ -56,7 +56,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.prepare',
+    operation: 'approvedCommand.prepare',
     title: 'Set a machine up',
     readOnly: false,
     cli: { path: ['approved-command', 'prepare'], positional: ['machine', 'ssh'] },
@@ -76,7 +76,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.add-machine',
+    operation: 'approvedCommand.addMachine',
     title: 'Pin a machine’s key in the window',
     readOnly: false,
     cli: { path: ['approved-command', 'add-machine'], positional: ['machine'] },
@@ -84,7 +84,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'approved-command.remove',
+    operation: 'approvedCommand.remove',
     title: 'Forget a machine, or the whole setup',
     readOnly: false,
     cli: { path: ['approved-command', 'remove'], positional: ['machine'] },

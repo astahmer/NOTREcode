@@ -17,7 +17,7 @@ describe('the backlog’s palette scope', () => {
 
   it('a pick opens the board on that item, which the board panel takes as its item param', () => {
     assert.deepStrictEqual(scope.open, { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } })
-    assert.deepStrictEqual(boardPanel.params, ['item', 'capture'])
+    assert.deepStrictEqual(boardPanel.params, ['item', 'capture', 'project'])
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(boardPanel), boardPanel)
   })
 

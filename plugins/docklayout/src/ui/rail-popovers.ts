@@ -215,11 +215,12 @@ const styles = {
   indent: css.class({ flex: 'none', width: '12px' }),
   // A checklist row's mark, drawn while it is checked (VS Code's menu check, at the row's end as macOS' View menu).
   check: css.class({ flex: 'none', width: '16px', color: 'fg-muted', textAlign: 'center', '[aria-checked="true"] > &': { '&::before': { content: '"✓"' } } }),
-  // The tiles are a page of their own (the phone's Search screen): one 16 px edge, four tiles a row, 24 px between rows.
+  // The tiles are a page of their own: the phone's Search screen draws them, and only on a phone
+  // (`max-width: 767px`, the shell's phone query), so five a row, 8 px from the edge, 24 px between rows is the one style.
   // The top gap is the row gap, so every section title has the same 24 px above it.
-  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingInline: 2, paddingTop: 3 }),
-  tileHeading: css.class({ margin: 0, paddingBottom: 1, color: 'fg', fontWeight: 'semibold', $raw: { fontSize: '15px' } }),
-  tileGrid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', rowGap: 3, columnGap: 0.5, minWidth: 0 }),
+  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingInline: 1, paddingTop: 3 }),
+  tileHeading: css.class({ margin: 0, paddingBottom: 1, paddingInline: 1, color: 'fg', fontWeight: 'semibold', $raw: { fontSize: '15px' } }),
+  tileGrid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', rowGap: 3, columnGap: 0.25, minWidth: 0 }),
   tile: css.class({
     position: 'relative',
     display: 'flex',
@@ -259,6 +260,10 @@ const styles = {
     overflow: 'hidden',
     lineHeight: 'snug',
     textAlign: 'center',
+    // The longest one-word names (Compositions, Notifications) stay whole in a fifth of a phone's width; a narrower phone breaks them.
+    fontSize: '3xs',
+    overflowWrap: 'anywhere',
+    hyphens: 'auto',
     $raw: { WebkitBoxOrient: 'vertical', WebkitLineClamp: '2' },
   }),
   // The panels open in the main area, over the tiles: one folded row that counts them (the `folder` disclosure).

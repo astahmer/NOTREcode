@@ -217,6 +217,16 @@ const missing = (context: CacheContext) => Effect.map(runVitest({ context, filte
 const unseen = ['bundles.test.ts', 'env.test.ts', 'outside.test.ts', 'spawns.test.ts']
 const all = Object.keys(lanes).sort()
 
+// Rolldown's Linux binding reads /usr/bin/ldd. A shared worker carries that outside read into every later
+// file, so exercise the native bundler in its own run and keep the other verdicts independent of file order.
+const runLanes = Effect.fnUntraced(function* (context: CacheContext) {
+  const bundle = 'bundles.test.ts'
+  const native = yield* runVitest({ context, filters: [bundle] })
+  assert.deepStrictEqual([native.failed, native.ran, native.passedTests, native.stored], [[], 1, 1, 0], native.notes.join(' | '))
+  const rest = yield* runVitest({ context, filters: all.filter(file => file !== bundle) })
+  assert.deepStrictEqual([rest.failed, rest.ran, rest.passedTests, rest.stored], [[], 12, 12, 9], rest.notes.join(' | '))
+})
+
 /**
  * Every way a test takes what a tracked file holds. `from` is the row's own tracked file (`ways/<row>/one.txt`), `folder`
  * the folder around it, `to` a path outside the checkout; each body ends on the text it got, so an edited file is a red.
@@ -457,8 +467,7 @@ describe('unit verdicts', () => {
           // The lander's environment, which neither another host's shard nor a run by hand has.
           const lander = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off', NOTRECODE_TEST_REMOTE_SLOT: '2', NOTRECODE_CACHE_URL: 'elsewhere' }
           const shard = { ...repo.context, environment: lander }
-          const first = yield* runVitest({ context: shard, filters: [] })
-          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 13, 13, 9], first.notes.join(' | '))
+          yield* runLanes(shard)
 
           // A gate's checkout: other folder, no record, no trace, no CI.
           const gate = yield* repo.another
@@ -509,7 +518,7 @@ describe('unit verdicts', () => {
           assert.isTrue(yield* fs.exists(path.join(gate.root, 'node_modules/.vitest/reads/earlier.test.ts.json')), "an earlier run's trace stays")
         }),
       ).pipe(Effect.provide(layer)),
-    // Two real Vitest runs and ten tree reads.
+    // Three real Vitest runs and ten tree reads.
     120_000,
   )
 
@@ -673,7 +682,7 @@ export default defineConfig({
       Effect.scoped(
         Effect.gen(function* () {
           const repo = yield* fixture({ ...sources, ...lanes })
-          yield* runVitest({ context: repo.context, filters: [] })
+          yield* runLanes(repo.context)
           assert.deepStrictEqual(yield* missing(repo.context), unseen, 'every pass that can be kept is served')
           const host = yield* Host
           const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })

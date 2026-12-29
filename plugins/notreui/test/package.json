@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

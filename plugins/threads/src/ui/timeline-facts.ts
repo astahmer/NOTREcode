@@ -11,6 +11,10 @@ import { TimelineItem } from '@notrecode/threads/timeline'
 /** The end of the loaded messages a page is read at. */
 export const PageEdge = Schema.Literals(['earlier', 'later'])
 
+/** A stored file an `artifact:` link names that is not a picture: its id, what it is and the name to show. */
+export const LinkedFile = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.String })
+export type LinkedFile = typeof LinkedFile.Type
+
 export const TimelineFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
@@ -54,6 +58,8 @@ export const TimelineFacts = Schema.Struct({
   thumbs: Schema.Record(Schema.String, Schema.String),
   /** Images a message names that could not be read, by uri: why, in the page's words. */
   unreadable: Schema.Record(Schema.String, Schema.String),
+  /** `artifact:` links whose file is not a picture, by uri: drawn as a file that opens in File preview. */
+  files: Schema.Record(Schema.String, LinkedFile),
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
@@ -73,6 +79,7 @@ const emptyFacts: TimelineFacts = {
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 }
 
 const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
@@ -91,7 +98,8 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.jumpedTo === right.jumpedTo &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
-  left.unreadable === right.unreadable
+  left.unreadable === right.unreadable &&
+  left.files === right.files
 
 /** One channel per thread tab, by the layout's panel id. */
 export const timelineChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

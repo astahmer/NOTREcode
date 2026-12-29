@@ -12,6 +12,8 @@ const maxBuckets = 366
 
 /** The most series one chart names; the other keys add up under `Other`, as OpenAI's usage chart does. */
 const maxSeries = 6
+/** The cache hit lines the overview draws: the costliest models, at most this many. */
+const cacheModels = 4
 
 const hour = 3_600_000
 const day = 86_400_000
@@ -136,7 +138,10 @@ export interface UsageDashboardRead {
 }
 
 export interface UsageDashboardRows {
+  /** The bars, keyed by the split the plan asks for. */
   readonly times: ReadonlyArray<UsageTime>
+  /** The same bars keyed by model, whatever the split: the cache hit of each model is read from these. */
+  readonly modelTimes: ReadonlyArray<UsageTime>
   readonly mixes: ReadonlyArray<UsageMix>
   readonly threads: ReadonlyArray<UsageOfThread>
   readonly previous: UsageAmounts & { readonly threads: number; readonly misses: CacheMisses }
@@ -245,6 +250,7 @@ const dashboardRowsOf = (read: UsageDashboardRead, entries: ReadonlyArray<UsageE
   const before = inWindows.filter(entry => entry.at < read.from)
   return {
     times: calls.map(({ entry, amounts, keys }) => ({ ...amounts, start: startOf(read.times, entry.at, read.offset), key: keys[read.group] })),
+    modelTimes: calls.map(({ entry, amounts, keys }) => ({ ...amounts, start: startOf(read.times, entry.at, read.offset), key: keys.model })),
     mixes: calls.map(({ entry, amounts, keys }) => ({ ...amounts, keys, misses: entryMisses(entry) })),
     threads: calls.flatMap(({ entry, amounts, keys }) =>
       entry.thread === undefined
@@ -377,6 +383,19 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
   const latencies = new Map(rows.latencies.map(latency => [`${latency.start}:${latency.metric}`, latency]))
   const byStart = groupByStart(rows.times, plan.starts, plan.grain, plan.offset)
   const buckets = plan.starts.map(start => bucketOf({ start, times: byStart.get(start) ?? [], latencies, series, other }))
+  // The cache hit of each model, bar by bar: the models with the most input tokens in the window, at most four, whatever the split.
+  const modelByStart = groupByStart(rows.modelTimes, plan.starts, plan.grain, plan.offset)
+  const cacheByModel = [...Map.groupBy(rows.mixes, mix => mix.keys.model)]
+    .flatMap(([key, mixes]) => (key === null ? [] : [{ key, inputTokens: mixes.reduce((sum, mix) => sum + mix.inputTokens, 0) }]))
+    .toSorted((left, right) => right.inputTokens - left.inputTokens || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+    .slice(0, cacheModels)
+    .map(({ key }) => ({
+      key,
+      points: plan.starts.map(start => {
+        const total = (modelByStart.get(start) ?? []).filter(time => time.key === key).reduce(addAmounts, noAmounts)
+        return { start, requests: total.requests, inputTokens: total.inputTokens, cachedTokens: total.cachedTokens }
+      }),
+    }))
 
   // The calendar is always days: the last 366 of the window when it is longer.
   const dayStarts = plan.dayStarts.slice(-maxBuckets)
@@ -399,6 +418,7 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
     series,
     other,
     buckets,
+    cacheByModel,
     rows: tallies,
     shares: {
       model: sharesOf(rows.mixes, 'model'),
@@ -418,6 +438,7 @@ export class UsageDashboards {
   static readonly measures = measures
   static readonly latencyOf = latencyOf
   static readonly sumMisses = sumMisses
+  static readonly entryMisses = entryMisses
   static readonly addAmounts = addAmounts
   static readonly noAmounts = noAmounts
   static readonly noMisses = noMisses

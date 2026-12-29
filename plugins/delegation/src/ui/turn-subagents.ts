@@ -553,7 +553,6 @@ const styles = {
     backgroundColor: 'bg',
     margin: 0,
     paddingInline: 1.5,
-    paddingBlock: 0.5,
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
@@ -564,11 +563,10 @@ const styles = {
     fontWeight: 'medium',
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
-  // The heading's line stands for the first row's own, and a row reached from the keyboard stops under the heading.
+  // The heading's line stands for the first row's own. The heading's padding and the rows' scroll margin are
+  // `groupHeading.padded` and `groupHeading.rows`: they size the same heading, so they live with it.
   groupRows: css.class({
     '& > li:first-child > div:first-child': { borderTopWidth: 0 },
-    '& button': { scrollMarginTop: '30px' },
-    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { '& button': { scrollMarginTop: '74px' } },
   }),
   // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
   line: css.class({
@@ -1322,7 +1320,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
           .attr('data-state', group.state)
           .children(
             h.h3
-              .class(classes(groupHeading.head, styles.groupHeading))
+              .class(classes(groupHeading.head, groupHeading.padded, styles.groupHeading))
               .attr('data-state', group.state)
               .children(
                 groupHeadingToggle(h, {
@@ -1338,7 +1336,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
               ),
             open &&
               h.ul
-                .class(classes(styles.list, styles.groupRows))
+                .class(classes(styles.list, styles.groupRows, groupHeading.rows))
                 .attr('aria-labelledby', `${listId}-${group.state}`)
                 .children(...group.rows.map(row => rowView(h, model, row, 'under-heading'))),
           )

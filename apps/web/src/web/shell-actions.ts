@@ -1189,6 +1189,31 @@ const contributedOf = (command: PageCommand): ShellAction | undefined => {
   return built.action
 }
 
+/** Starts a declared walkthrough inside the panel the person is looking at, opening that panel first when it is not focused. */
+const startWalkthrough = (call: ActionCall & { readonly input: { readonly id: string } }): ReadonlyArray<ShellMessage> | string => {
+  const walkthrough = registry.walkthroughs().find(each => each.id === call.input.id)
+  if (walkthrough === undefined)
+    return `No walkthrough “${call.input.id}” is declared: its plugin may be off (turn it on in Settings › Plugins), or name one that is declared.`
+  const kind = registry.kind(walkthrough.panel)
+  if (kind === undefined)
+    return `${walkthrough.title} points at the ${walkthrough.panel} view, which no plugin registers now: turn its plugin on in Settings › Plugins.`
+  const startedAt = (panelId: string | undefined) =>
+    call.m.WalkthroughStarted({
+      id: walkthrough.id,
+      title: walkthrough.title,
+      panel: walkthrough.panel,
+      steps: walkthrough.steps,
+      ...(panelId === undefined ? {} : { panelId }),
+    })
+  const focused = ShellRead.focusedPanel(call.model.panels.layout)
+  if (focused?.kind === walkthrough.panel) return [startedAt(focused.id)]
+  const panelId = ShellRead.walkthroughPanelId(call.model, walkthrough.panel)
+  const existing = panelId === '' ? undefined : call.model.panels.layout.panels[panelId]
+  if (existing !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: existing.id }) }), startedAt(existing.id)]
+  const opened = openPanel(call, kind, {})
+  return typeof opened === 'string' ? opened : [...opened, startedAt(undefined)]
+}
+
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.new',
@@ -2886,9 +2911,12 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         description:
           "Then open the thread's agent and model picker in the focused thread tab, as page.picker.open does: a thread that lost its model sets a new one there. Not with `newTab` or `to`.",
       }),
+      draft: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100_000))).annotate({
+        description: "Then write this text into the thread's message box, unsent, when that box is empty: a box already holding text is left as it is.",
+      }),
     }),
-    run: call =>
-      call.input.newTab === true || call.input.to !== undefined || call.input.beside === true
+    run: call => [
+      ...(call.input.newTab === true || call.input.to !== undefined || call.input.beside === true
         ? [
             call.input.message === undefined
               ? call.m.GotPanelsMessage({ message: threadTab(call.input) })
@@ -2909,7 +2937,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             ...(call.input.message === undefined
               ? []
               : [call.m.PressedCommand({ command: { id: pageCommandId('timeline.message.reveal'), input: { messageId: call.input.message } } })]),
-          ],
+          ]),
+      // After the open is shown, so the thread's own box takes the text (`OpenedDraftedThread` checks that it is empty).
+      ...(call.input.draft === undefined ? [] : [call.m.OpenedDraftedThread({ threadId: call.input.threadId, text: call.input.draft })]),
+    ],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
   }),
   action({
@@ -3797,6 +3828,26 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Ends this tab's WebMCP pairing, as the strip's Revoke button does: the page stops being a driver's tool surface. Run only when the user asked.",
     input: noInput,
     run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
+  }),
+  action({
+    name: 'walkthrough.start',
+    affects: [WebPaths.items(WebItems.walkthrough)],
+    webmcpLocal: true,
+    readOnly: true,
+    title: 'Show me around',
+    description:
+      "Starts a walkthrough a plugin declares (`id`): short steps over one panel view's toolbar controls, with a ring on each control and a small card beside it. Opens the panel first when it is not open. Read-only: stores nothing and never opens by itself.",
+    input: Schema.Struct({
+      id: Schema.NonEmptyString.annotate({ description: 'A walkthrough id a plugin declares (the palette lists one row per walkthrough).' }),
+    }),
+    run: call => startWalkthrough(call),
+    palette: () =>
+      registry.walkthroughs().map(walkthroughEntry => ({
+        key: walkthroughEntry.id,
+        label: walkthroughEntry.title,
+        keywords: `show me around walkthrough help guide ${walkthroughEntry.title}`,
+        input: { id: walkthroughEntry.id },
+      })),
   }),
   panelPlaceReset,
 ]

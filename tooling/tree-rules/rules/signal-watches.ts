@@ -9,6 +9,11 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     annotationsWatch: 'state',
     commentsWatch: 'state',
     delegationSubagentsWatch: 'state',
+    // The three Device Cockpit watches each send their value on a new connection: the state ref's current value, the
+    // device's current foreground app and the event log's newest entries; the Android event log is empty by nature.
+    deviceCockpitEventLogWatch: 'state',
+    deviceCockpitForegroundWatch: 'state',
+    deviceCockpitStateWatch: 'state',
     draftsKeptWatch: 'state',
     draftsWatch: 'state',
     dropWatch: 'state',
@@ -27,10 +32,13 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     presenceChanged: 'state',
     presenceOverview: 'state',
     presenceWhereabouts: 'state',
+    // Sends the badge snapshot first, then one event per linked pull request that changes.
+    prCockpitThreadsPullRequestBadges: 'state',
     processesFollow: 'state',
     serveHot: 'state',
     serverActivity: 'state',
     sessionsDshWatch: 'state',
+    sharedPanelsWatch: 'state',
     skillbenchLive: 'state',
     terminalFollow: 'state',
     threadsCountsWatch: 'state',
@@ -58,6 +66,8 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     uiThreadBandsChanges: 'signals',
     watchtowerWatch: 'signals',
     webServerTurns: 'signals',
+    // Only that shared answers were invalidated: each open panel reads again on the next signal and on Connection.returns.
+    prCockpitPullRequestsRefetchSignals: 'signals',
   } as const),
 )
 
@@ -84,6 +94,9 @@ const passes: ReadonlySet<string> = new Set([
 const drawsEvents: ReadonlySet<string> = new Set([
   // The thread list's working rows: held rows are let go, and each reads its thread's facts again.
   'apps/web/src/web/shell/turn-steps.ts',
+  // The pull request panels follow the refetch signal stream directly (each signal names what changed) and read again on Connection.returns.
+  'plugins/pr-cockpit/src/ui/pull-request-detail/pull-request-detail-panel.ts',
+  'plugins/pr-cockpit/src/ui/pull-requests/pull-request-list-panel.ts',
 ])
 
 const call = /\.stream\(\s*(?:([A-Za-z_$][\w$.]*)|encodedOperation\(\s*'([^']+)'[^)]*\))\s*,/gu

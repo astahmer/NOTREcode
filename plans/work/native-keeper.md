@@ -54,10 +54,21 @@ built-in keeper had 106 of 107 once and 107 of 107 three times. The three red te
   wake file to go, 15 s, ran out. That wait starts when the keeper is already dead. Alone it passed 10 of 10 with each
   keeper, six of them at once on two cores. The cause is not found.
 
-It has not run on a Mac. On m1 the sandbox was proved again that day with a plain Node program, and the test tree and the
-round's script are in place. The steps left:
+It ran on m1 the same evening, in the proved sandbox, after the built-in keeper: 28 of 28 scenarios the same, and the ten
+test files 174 of 180 with the native keeper, 175 of 180 with the built-in one. No process was left. The native round ran in
+two parts, 23:25 and 23:27, because its script took another thread's test for a landing; no test ran twice.
 
-1. On m1, while no landing is checked: `bash run-p5.sh builtin`, then `bash run-p5.sh native`. Wanted: the same numbers with both, 28 of 28 scenarios the same, no process left.
+- **Not proven on m1**, red with both, because the sandbox refuses `ps` and only `ps` tells when a process started (`nkpsm1gp`):
+  "attaching to the record of a keeper that died before the connection stops its orphaned CLI", "the record of a dead keeper
+  naming a pid that no longer exists stops nothing and logs nothing", "a pending wake another live process watches is not
+  re-armed here", "a tool the killed CLI left running is ended before the session is resumed" and "a wake re-armed after its
+  keeper died stops the CLI its record left running".
+- Red with the native keeper only: KLV1, at its second wait. Ten seconds after the keeper was killed its CLI still ran, and
+  the session's record was gone. The likely cause is in the server (`nkrphnc7`).
+
+The steps left. Steps 2 to 4 wait for `nkrphnc7` and for the owner:
+
+1. Done on 2026-12-28, with the result above.
 2. Copy the program into `~/.local/share/notrecode-native-keeper/60d86168a51d526f/`, check its hash there, and leave the protocol 3 folder where it is.
 3. When the server speaks protocol 5: `notre config set agent-runtimes.keeperProgram <that path>`. The way back is `notre config unset agent-runtimes.keeperProgram`, the built-in keeper; the protocol 3 path is refused by such a server.
 4. Start one new session and look at `notre health list`: no entry about the native keeper. The week of real use starts then.
@@ -172,5 +183,9 @@ server, not in it.
 - [x] The native keeper puts a log back that somebody removed while the session runs, never over another session's, and removes its own before its record goes ^nkrm5vgd
 - [ ] The native keeper goes on right after somebody cut its log short; the built-in one writes the lost lines again from memory. It does not write the starts of its readers again either, which a cleanup needs. Nothing cuts a log today; start it before the native keeper becomes the default ^nkct8fsh
 - [ ] A keeper that cannot run `ps` at all says so in its log and in the error: today, when a CLI dies, it leaves that CLI's command running and says nothing. Seen with the native one in a sandbox that refuses `ps`; the built-in one does the same by its code. Waits because a normal machine has `ps`; start it before the native keeper becomes the default ^nkps8mte
+- [ ] The five keeper tests that need `ps` are proven on a Mac with the native keeper (the lead, 2026-12-28: list them "as 'not proven on m1', not as passed"). They are named above. Waits because the sandbox stays as it is and refuses `ps`; starts again when a Mac run without that limit is agreed. ^nkpsm1gp
+- [ ] A keeper that dies while a server first connects to it never leaves its CLI running (KLV1 in [plans/17](../17-verification-debt.md)). Seen once on m1 with the native keeper, 2026-12-28. On 2026-12-29 the same wait ran out on plain main with the default keeper, in 2 of 4 runs on m1. Waits for the lead's word on who writes it. ^nkrphnc7
+
+  Read in the code, not proven: `attach` in `keeper/client.ts` looks once whether the keeper still lives (`stopIfKeeperGone`). A process just killed can still count as alive then, so nothing stops the CLI; the server removes the record and waits for a CLI nobody stops. First a test that kills the keeper at that moment, with both keepers. The red on Linux that day was another wait (the CLI had ended, the wake file stayed) and is not explained by this.
 - [x] Check where Blood runs for ag8e7ebp. The session helper ships. YumCSS and JSON sizing have experiments in poc/native-cores. The secret CLI checkout uses Swift. The TypeScript import experiment matched 9,833 scripts in fleet run 14b1d324b6a3213c ^b6sc4n7a
 - [ ] Compare Blood with ModuleCut.outline for ag8e7ebp using poc/native-cores/outline.ts. Resume when test:remote can pin a networkless, homeless, secret-free sandbox on cachyos with one Blood job and a cutoff above 80 °C. Its unit runner chose m1 and the existing Blood gate measures CSS eligibility ^b6sc4n7b

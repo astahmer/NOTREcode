@@ -38,6 +38,8 @@ export interface WebShellFace {
   readonly panels: { readonly phone: boolean }
   /** The thread tab the chrome acts on. */
   readonly currentPanel: string
+  /** The walkthrough the person started, or `null`: its id and steps, and the step shown now. */
+  readonly walkthrough: { readonly id: string; readonly panel: string; readonly step: number; readonly steps: ReadonlyArray<unknown> } | null
   readonly threads: Readonly<Record<string, WebThreadTab>>
 }
 
@@ -125,6 +127,8 @@ export class WebItems {
   static readonly adding = 'adding'
   /** Replay mode: one row named by the playhead's marker id, selected while it plays (`page.replay.*`). */
   static readonly replay = 'replay'
+  /** The walkthrough's steps, one row each named `<walkthrough id>:<step>`, the current step selected. */
+  static readonly walkthrough = 'walkthrough'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -325,6 +329,13 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
     items: [
       ...rows(WebItems.tabs, tabIds, tab),
       ...threadRows(focused),
+      ...(model.walkthrough === null
+        ? []
+        : rows(
+            WebItems.walkthrough,
+            model.walkthrough.steps.map((_, index) => `${model.walkthrough?.id ?? ''}:${index + 1}`),
+            `${model.walkthrough.id}:${model.walkthrough.step + 1}`,
+          )),
       // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.
       ...(model.settings.isOpen ? [marked(WebItems.settings, settingsSizeRow, model.settingsExpanded)] : []),
       ...(model.dialog === null

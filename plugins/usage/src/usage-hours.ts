@@ -363,6 +363,8 @@ const eachCall = Effect.fnUntraced(function* <E, R>(
     readonly thread?: string | undefined
     /** Reads every hour by its calls: for a question the sums cannot answer. */
     readonly single?: boolean | undefined
+    /** Collect the sources for one bounded window before ranking across them. */
+    readonly together?: boolean
     /** Which archived calls count: all of them, those that kept their thread and participant, or none. */
     readonly archived: 'all' | 'named' | 'none'
   },
@@ -370,6 +372,7 @@ const eachCall = Effect.fnUntraced(function* <E, R>(
 ) {
   const sql = yield* SqlClient.SqlClient
   const { thread, archived } = options
+  const visit: typeof inSteps = (range, read) => (options.together === true ? read(range) : inSteps(range, read))
   const hours = (where: ReadonlyArray<string | Fragment>, from = 'usage_hours'): SummedCalls => ({
     from: sql.literal(from),
     where: sql.and(where),
@@ -377,7 +380,7 @@ const eachCall = Effect.fnUntraced(function* <E, R>(
     calls: sql.literal('calls'),
   })
   const inHours = (period: UsagePeriod, which: ReadonlyArray<string>) =>
-    inSteps({ ...period, table: 'usage_hours', thread }, step =>
+    visit({ ...period, table: 'usage_hours', thread }, step =>
       ask(hours([...ofThread(sql, thread), ...within(sql, step), ...which.map(each => sql.literal(each))])),
     )
   const period = { from: options.from ?? 0, to: options.to ?? endOfTime }
@@ -391,7 +394,7 @@ const eachCall = Effect.fnUntraced(function* <E, R>(
       yield* inHours(part, archived === 'none' ? [`NOT ${ofPrunedDay}`] : [])
       continue
     }
-    yield* inSteps({ ...part, table: 'usage_entries', thread }, step =>
+    yield* visit({ ...part, table: 'usage_entries', thread }, step =>
       ask({
         from: sql.literal('usage_entries'),
         where: sql.and([...ofThread(sql, thread), ...within(sql, step)]),

@@ -6,10 +6,16 @@ import { modelsList } from '@notrecode/models/contracts'
 import { runsApprove, runsGet, runsReject } from '@notrecode/runs/contracts'
 import { runtimeInfo } from '@notrecode/runtime'
 import { messagesList, threadsCreate, threadsDiff, threadsGet, threadsList, threadsTree } from '@notrecode/threads/contracts'
+import { cliReplBuiltin } from '../src/builtin.ts'
 import { replCommands } from '../src/repl-commands.ts'
 import { ReplInput } from '../src/repl-loop.ts'
 
 describe('REPL input', () => {
+  it('requires the tools plugin for file mentions and shell commands by its registered id', () => {
+    assert.include(cliReplBuiltin.manifest.requires.plugins, 'tools')
+    assert.notInclude(cliReplBuiltin.manifest.requires.plugins, 'tools-core')
+  })
+
   it('a line typed while a turn runs steers it: plain text at the next step, /now at once, other commands wait', () => {
     assert.deepStrictEqual(ReplInput.steerLine('  also run the tests '), { mode: 'next-step', text: 'also run the tests' })
     assert.deepStrictEqual(ReplInput.steerLine('/now stop, use pnpm'), { mode: 'now', text: 'stop, use pnpm' })

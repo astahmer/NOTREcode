@@ -12,6 +12,8 @@ L=$T/logs; mkdir -p "$L" "$T/g"
 node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/g" --gate-logs "$L" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+# The deferred runner exports its checkout. The fake gate must still find p/red.test.ts in its own worktree.
+unset LAND_W
 export LANDER_CONFIG=$T/conf/lander.conf
 kill_gate() { # kill_gate <members|none|no-gates> → RC: the gate bash's exit code once TERM reached it mid-step
   rm -rf "$T/lock"

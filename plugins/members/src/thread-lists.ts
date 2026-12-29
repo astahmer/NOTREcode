@@ -47,9 +47,10 @@ const ReadyInput = Schema.StructWithRest(Schema.Struct({ id: Schema.optionalKey(
 const Ids = Schema.Array(ById)
 const TaskInput = Schema.StructWithRest(Schema.Struct({ task: Schema.String }), rest)
 const Item = Schema.StructWithRest(Schema.Struct({ id: Schema.String, project: OfThread }), rest)
-const Backlog = Schema.StructWithRest(Schema.Struct({ items: Schema.Array(Item) }), rest)
+const Backlog = Schema.StructWithRest(Schema.Struct({ items: Schema.Array(Item), more: Schema.optionalKey(Schema.Boolean) }), rest)
 const decodeBacklog = Schema.decodeUnknownEffect(Backlog)
 const decodeItem = Schema.decodeUnknownEffect(Schema.StructWithRest(Schema.Struct({ item: Item }), rest))
+const TaskChange = Schema.Union([Schema.TaggedStruct('Subscribed', {}), Schema.TaggedStruct('Changed', { id: Schema.String })])
 const Projects = Schema.Struct({
   projects: Schema.Array(
     Schema.StructWithRest(
@@ -316,15 +317,29 @@ export const makeThreadLists = (options: ThreadReadsOptions): ReadonlyArray<Each
       Backlog,
       (answer, { thread, limit = limits.items }) =>
         Effect.gen(function* () {
-          if (thread !== undefined && !(yield* reads(thread))) return { ...answer, items: [] }
+          if (thread !== undefined && !(yield* reads(thread))) return { ...answer, items: [], more: false }
           const read = yield* itemsRead(answer.items)
+          const items = answer.items.filter(({ id }) => read.has(id))
 
-          return { ...answer, items: answer.items.filter(({ id }) => read.has(id)).slice(0, limit) }
+          return { ...answer, items: items.slice(0, limit), more: items.length > limit || (items.length > 0 && answer.more === true) }
         }),
       asked => ({ ...asked, limit: limits.items }),
     ),
     // A task is an item of the board that was published, so both are read by whoever reads the item.
     narrowed(options, 'tasks.list', Schema.Unknown, Ids, readableItems),
+    watching('tasks.watch', (open, input, invocation) =>
+      open(input).pipe(
+        Stream.filterEffect(element =>
+          Effect.gen(function* () {
+            if (yield* options.readsAll(invocation)) return true
+            const change = Schema.decodeUnknownOption(TaskChange)(element)
+            if (Option.isNone(change)) return false
+
+            return change.value._tag === 'Subscribed' || (yield* itemsRead(yield* itemOf(change.value.id))).size > 0
+          }).pipe(withInvocation(invocation)),
+        ),
+      ),
+    ),
     // Asked for one item it refuses, as an empty answer says that nothing keeps the item from being started.
     answering(options, 'backlog.ready', ReadyInput, Ids, (run, asked) =>
       Effect.gen(function* () {

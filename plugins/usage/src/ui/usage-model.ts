@@ -6,6 +6,7 @@ import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import { QuotaForecast, usageQuotaForecast } from '../usage-forecast-contracts.ts'
 import { QuotaReading, QuotaRise, UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageQuotaRises, usageRequests } from '../usage-contracts.ts'
 import { TableSort } from './usage-sort.ts'
 
@@ -43,6 +44,9 @@ export type UsageShareBy = typeof UsageShareBy.Type
 export const UsageCacheGroup = Schema.Literals(['model', 'account', 'harness'])
 export type UsageCacheGroup = typeof UsageCacheGroup.Type
 
+/** What the Quota tab shows: each account's windows, or when they run out and which account to use next. */
+const QuotaView = Schema.Literals(['accounts', 'forecast'])
+
 /** The filters every tab reads: the window, the grain, the group and the purpose. `''` is "not chosen". */
 export const UsageFilters = Schema.Struct({
   range: UsageRange,
@@ -56,6 +60,7 @@ export const UsageFilters = Schema.Struct({
   purpose: Schema.Literals(['', 'agent', 'compaction', 'summary', 'cache-warm', 'other']),
   /** The account the calls were billed to (`accounts.list`'s id). */
   account: Schema.String,
+  quotaView: QuotaView,
 })
 export type UsageFilters = typeof UsageFilters.Type
 
@@ -71,7 +76,17 @@ export type UsageSortTable = typeof UsageSortTable.Type
 export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, skills: TableSort, quota: TableSort })
 export type UsageSorts = typeof UsageSorts.Type
 
-export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', to: '', grain: '', group: 'model', purpose: '', account: '' }
+export const defaultFilters: UsageFilters = {
+  range: '7d',
+  last: '',
+  from: '',
+  to: '',
+  grain: '',
+  group: 'model',
+  purpose: '',
+  account: '',
+  quotaView: 'accounts',
+}
 
 /** The order each table opens with: the newest call first, the busiest operation first, the accounts A to Z. */
 const defaultSorts: UsageSorts = {
@@ -105,6 +120,7 @@ export const usageUrl = PanelUrl.make({
     group: UsageDimension,
     purpose: UsageFilters.fields.purpose,
     account: Schema.String,
+    quotaView: QuotaView,
     outcome: RequestFilters.fields.outcome,
     q: Schema.String,
     requestsSort: TableSort,
@@ -141,6 +157,7 @@ const viewOf = (values: UsageUrlValues, linked = '') => ({
     group: values.group,
     purpose: values.purpose,
     account: values.account === '' ? linked : values.account,
+    quotaView: values.quotaView,
   },
   requests: { outcome: values.outcome, search: values.q.slice(0, 200) } satisfies RequestFilters,
   sorts: { requests: values.requestsSort, tools: values.toolsSort, skills: values.skillsSort, quota: values.quotaSort } satisfies UsageSorts,
@@ -162,6 +179,7 @@ const valuesOf = (options: {
   group: options.filters.group,
   purpose: options.filters.purpose,
   account: options.filters.account,
+  quotaView: options.filters.quotaView,
   outcome: options.requests.outcome,
   q: options.requests.search,
   requestsSort: options.sorts.requests,
@@ -392,6 +410,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseGroup: { group: UsageDimension },
   ChosePurpose: { purpose: UsageFilters.fields.purpose },
   ChoseAccount: { account: Schema.String },
+  ChoseQuotaView: { view: QuotaView },
   ChoseMetric: { metric: UsageMetric },
   ChoseShare: { share: UsageShareBy },
   ChoseCacheGroup: { group: UsageCacheGroup },
@@ -432,7 +451,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   /** This server serves no trace analytics (the tracing plugin is off, or this credential may not read it). */
   ToolsUnavailable: { key: Schema.String },
   LoadedQuota: { accounts: Schema.Array(QuotaAccount) },
-  FailedLoad: { part: Schema.Literals(['dashboard', 'requests', 'tools', 'skills', 'quota']), key: Schema.String, message: Schema.String },
+  LoadedForecast: { forecast: QuotaForecast },
+  FailedLoad: { part: Schema.Literals(['dashboard', 'requests', 'tools', 'skills', 'quota', 'forecast']), key: Schema.String, message: Schema.String },
 })
 export type UsageMsg = typeof UsageMessage.Type
 
@@ -489,7 +509,7 @@ const accountNames = (client: KernelClient['Service']): Effect.Effect<ReadonlyAr
 const names = (client: KernelClient['Service'], withTitles: boolean | undefined) =>
   withTitles === false ? Effect.succeed({ titles: {} }) : Effect.all({ titles: titles(client), accounts: accountNames(client) }, { concurrency: 2 })
 
-const failed = (part: 'dashboard' | 'requests' | 'tools' | 'skills' | 'quota', key: string) => (error: unknown) =>
+const failed = (part: 'dashboard' | 'requests' | 'tools' | 'skills' | 'quota' | 'forecast', key: string) => (error: unknown) =>
   Effect.succeed(UsageMessage.FailedLoad({ part, key, message: describeError(error) }))
 
 /** The reader's offset from UTC, so day bars start at their midnight. */
@@ -659,6 +679,25 @@ export class LoadSkills extends Command.Service<LoadSkills>()('usage/LoadSkills'
   )
 }
 
+/** When each account runs out of quota, for Quota's Forecast view. */
+export class LoadForecast extends Command.Service<LoadForecast>()('usage/LoadForecast', {
+  args: {},
+  success: UsageMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(usageQuotaForecast, {}).pipe(
+          Effect.map(forecast => UsageMessage.LoadedForecast({ forecast })),
+          Effect.catch(failed('forecast', '')),
+        )
+    }),
+  )
+}
+
 export class LoadQuota extends Command.Service<LoadQuota>()('usage/LoadQuota', {
   args: {},
   success: UsageMessage,
@@ -763,6 +802,9 @@ export const UsageShape = Schema.Struct({
   quota: Schema.NullOr(Schema.Array(QuotaAccount)),
   quotaLoading: Schema.Boolean,
   quotaError: Schema.String,
+  forecast: Schema.NullOr(QuotaForecast),
+  forecastLoading: Schema.Boolean,
+  forecastError: Schema.String,
   /** The chosen account's quota readings and rises; `null` while no account is chosen or before the read. */
   history: Schema.NullOr(QuotaHistory),
   accountNames: Schema.Array(AccountName),

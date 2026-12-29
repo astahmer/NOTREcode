@@ -45,6 +45,8 @@ const asks = [
   '- [ ] Does the card fit on a phone? ^ak000001 state:built rev:940b0ff3 owner:agent',
   '- [ ] Please publish the notes ^ak000003 state:open',
   '- [ ] When will the patch land? ^ak000002 state:open owner:person',
+  '- [ ] Where is the report? ^ak000005 state:answered seen:#1',
+  '- [ ] Can you add a filter? ^ak000006 state:answered seen:#3 answer:#4',
 ].join('\n')
 
 const questionsUnderTest = (options: QuestionsOptions) =>
@@ -95,7 +97,7 @@ const seededQuestion = (kernel: KernelShape, root: string) =>
   })
 
 describe('questions.board: the asks the workstream contributes', () => {
-  it.live('a loaded workstream appends “You asked” rows only for outstanding questions', () =>
+  it.live('leaves work requests and questions without recorded answer evidence out of Answered', () =>
     withKernel({ withWorkstream: true }, (kernel, root) =>
       Effect.gen(function* () {
         const question = yield* seededQuestion(kernel, root)
@@ -203,6 +205,144 @@ describe('workstream.asks.capture: an answer to a question', () => {
         assert.include(after, '^ak000004 state:closed-by-owner reason:"enough"')
         assert.deepStrictEqual((yield* capture(true)).decided, [], 'a second read changes nothing')
       }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  )
+})
+
+/**
+ * Ask 8f99xdm8 (`.tmp/questions-list/2026-12-28/plan.md`, Tests 1): the open asks alone filled the 100 rows the board sent,
+ * so the Answered tab read 0. Every tab counts all its rows, and each group pages through all of them.
+ */
+describe('questions.board: every tab counts all its rows and reads them page by page', () => {
+  const openAsks = [1, 2, 3, 4, 5].map(n => `- [ ] Is item ${String(n)} ready? ^ak00001${String(n)} state:open owner:person`).join('\n')
+
+  const withAsksOf =
+    (lines: string) =>
+    <A, E>(body: (kernel: KernelShape, root: string) => Effect.Effect<A, E, Scope.Scope>) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped()
+        yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(root, 'plans', 'work', 'asks.md'),
+          ['---', 'work: workstream', 'id: wsqst002', '---', '# Asks', '', lines].join('\n'),
+        )
+        const kernel = yield* makeKernelWithBus([threadsPlugin, questionsUnderTest({}), workstreamPlugin({ roots: ['plans'] })])
+        return yield* body(kernel, root)
+      }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
+
+  const withAsks = withAsksOf(openAsks)
+
+  /** The agent asks one question and the person answers it; the list then holds it as answered. */
+  const askAndAnswer = (kernel: KernelShape, thread: string, question: string, runId: string) =>
+    Effect.gen(function* () {
+      const asking = yield* kernel
+        .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'yes' }] }] })
+        .pipe(withInvocation(agentIn(thread, runId)), Effect.forkScoped)
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for another fiber's insert, yielding between reads
+      while (true) {
+        const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
+        const found = listed.find(each => each.question === question)
+        if (found !== undefined) {
+          yield* kernel.invoke(questionsAnswer, { id: found.id, selected: ['yes'] }).pipe(withInvocation(alice))
+          yield* Fiber.join(asking)
+          return
+        }
+        yield* Effect.yieldNow
+      }
+    })
+
+  it.live('the Answered tab counts and reads its answers although five open asks fill the first page', () =>
+    withAsks((kernel, root) =>
+      Effect.gen(function* () {
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Questions and asks', project: root }).pipe(withInvocation(alice))
+        for (const [index, question] of ['Ship on Friday?', 'Tag the release?', 'Rename the package?'].entries())
+          yield* askAndAnswer(kernel, thread.id, question, `run-${String(index)}`)
+
+        const everything = yield* kernel.invoke(questionsBoard, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(everything.groups, { open: 5, answered: 3, history: 0, needs: 5 }, 'the groups count every row, not the page')
+
+        const answered = yield* kernel.invoke(questionsBoard, { group: 'answered' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          answered.rows.map(row => [row.status, row.source]),
+          [
+            ['answered', 'question'],
+            ['answered', 'question'],
+            ['answered', 'question'],
+          ],
+          'the tab holds its own rows',
+        )
+        assert.deepStrictEqual([answered.card, answered.listed, answered.unanswered, answered.answered], [[], [], [], []], 'a tab reads its rows once')
+      }),
+    ),
+  )
+
+  it.live('walking every page of a group with a limit of 2 reads each row once, in the board order, ties included', () =>
+    withAsks((kernel, root) =>
+      Effect.gen(function* () {
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Questions and asks', project: root }).pipe(withInvocation(alice))
+        for (const [index, question] of ['Ship on Friday?', 'Tag the release?', 'Rename the package?'].entries())
+          yield* askAndAnswer(kernel, thread.id, question, `run-${String(index)}`)
+
+        const whole = yield* kernel.invoke(questionsBoard, { group: 'open', limit: 200 }).pipe(withInvocation(alice))
+        const walked: Array<string> = []
+        let after: string | null | undefined = undefined
+        for (let page = 0; page < 20; page++) {
+          const next: { readonly rows: ReadonlyArray<{ readonly id: string }>; readonly next: string | null } = yield* kernel
+            .invoke(questionsBoard, after === undefined ? { group: 'open', limit: 2 } : { group: 'open', limit: 2, after })
+            .pipe(withInvocation(alice))
+          walked.push(...next.rows.map(row => row.id))
+          if (next.next === null) break
+          after = next.next
+        }
+        assert.deepStrictEqual(
+          walked,
+          whole.rows.map(row => row.id),
+          'every open row once, in the same order as one long page',
+        )
+        assert.strictEqual(new Set(walked).size, 5)
+
+        const answeredPage = yield* kernel.invoke(questionsBoard, { group: 'answered', limit: 2 }).pipe(withInvocation(alice))
+        assert.deepStrictEqual([answeredPage.rows.length, answeredPage.next === null], [2, false], 'a second page exists for the answered tab')
+      }),
+    ),
+  )
+
+  // The owner's fault (ask 8f99xdm8): with more than 100 open asks, the first page held only asks, so the answered tab read 0.
+  const manyAsks = Array.from({ length: 101 }, (_, index) => {
+    const n = index + 1
+    return `- [ ] Is item ${String(n)} ready? ^ak${String(n).padStart(6, '0')} state:open owner:person`
+  }).join('\n')
+
+  it.live('with more than 100 open asks, the answered tab still reads its answers, and an opened ask reads as its page does', () =>
+    withAsksOf(manyAsks)((kernel, root) =>
+      Effect.gen(function* () {
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Questions and asks', project: root }).pipe(withInvocation(alice))
+        for (const [index, question] of ['Ship on Friday?', 'Tag the release?', 'Rename the package?'].entries())
+          yield* askAndAnswer(kernel, thread.id, question, `run-${String(index)}`)
+
+        const answered = yield* kernel.invoke(questionsBoard, { group: 'answered' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          answered.rows.map(row => [row.status, row.source]),
+          [
+            ['answered', 'question'],
+            ['answered', 'question'],
+            ['answered', 'question'],
+          ],
+          'the three answers are read although 101 asks are open',
+        )
+
+        const everything = yield* kernel.invoke(questionsBoard, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(everything.groups, { open: 101, answered: 3, history: 0, needs: 101 }, 'every row is counted, not the page')
+        assert.strictEqual(everything.rows.length, 100, 'the list without a group is one page of 100 rows')
+
+        const open = yield* kernel.invoke(questionsBoard, { group: 'open', limit: 200 }).pipe(withInvocation(alice))
+        const shown = open.rows.find(row => row.source === 'ask' && row.text === 'Is item 50 ready?')
+        assert.isDefined(shown, 'the ask is on the open tab')
+        const opened = yield* kernel.invoke(questionsBoard, { group: 'open', limit: 2, row: shown.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(opened.opened, shown, 'an ask opened by id reads as its tab’s page shows it')
+      }),
     ),
   )
 })

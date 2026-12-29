@@ -12,6 +12,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/backup": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
+    "@notrecode/health": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runs": "workspace:*",

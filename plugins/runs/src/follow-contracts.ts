@@ -264,6 +264,7 @@ export const runsApprove = defineOperation({
 export const runsReject = defineOperation({
   id: 'runs.reject',
   kind: 'mutation',
+  personOnly: 'decide in the thread or use `notre runs reject` to reject it',
   exposure: ['default', 'guest'],
   description:
     'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. `request` binds it to the call with that digest: another one is refused with ApprovalChanged, nothing recorded. Idempotent. Runs only when the user asked.',

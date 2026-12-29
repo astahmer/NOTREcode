@@ -32,6 +32,8 @@ export const launchStep = 'external-launch'
  * answers them, from the live keeper or from its spool, instead of calling the turn uncertain.
  */
 export const warmStep = 'external-warm'
+/** The facts a keep-warm ping rebuilds its launch from (`cache-warm-facts.ts`). */
+export const cacheWarmStep = 'external-cache-warm'
 
 /**
  * Where a dispatch's CLI writes its report, recorded before the CLI starts: the file (`ExternalProtocol.report`) a drive

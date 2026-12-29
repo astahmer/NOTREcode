@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workstreamBoard } from '../src/contracts.ts'
@@ -155,17 +156,62 @@ describe('the board reads its trunk revisions incrementally', () => {
   )
 
   it.effect(
-    'a read without the changelog answers the same rows, and jj prints none of the window',
+    'two reads whose windows start a second apart answer the same held rows, and the second starts no jj read of commits',
     () =>
       Effect.gen(function* () {
         const scratch = yield* scratchRepository()
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([workstreamPlugin()])
+          // A panel sends `since` = now minus its window at each call: the two calls differ, the repository did not move.
+          const first = yield* measured(kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart, waitMs: 30_000 }))
+          const second = yield* measured(kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart + 1000, waitMs: 30_000 }))
+          assert.isAbove(first.spawns, 0, 'the first read walks jj')
+          assert.strictEqual(second.spawns, 0, 'the held answer covers the later window, so jj is not asked again')
+          assert.deepStrictEqual(rowsOf(second.value), rowsOf(first.value))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
+    'a short process (the CLI, which ends after its answer) waits for the refresh of a move, so its answer is current without waitMs',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const short = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provideService(HostLifetime, { submitOnly: true }))
+          // The plan holds the item the commit will mark built; a commit alone names no row.
+          yield* scratch.board([boardItem(0), '- [ ] a queued item ^dddd0003'])
+          const input = { roots: [scratch.root], since: windowStart, changelog: false }
+          yield* short(kernel.invoke(workstreamBoard, input))
+          // Work recorded in a second workspace moves the shared heads; the short call asks for no waitMs at all.
+          const second = path.join(yield* fs.makeTempDirectoryScoped(), 'second')
+          yield* scratch.jj('workspace', 'add', second)
+          yield* scratch.jj('--repository', second, 'commit', '-m', 'feat(board): from a short process\n\nWork-Item: dddd0003')
+          const moved = yield* measured(short(kernel.invoke(workstreamBoard, input)))
+          assert.isAbove(moved.spawns, 0, 'the repository moved')
+          assert.strictEqual(moved.value.rows.find(row => row.id === 'dddd0003')?.stage, 'built')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
+    'a read without the changelog answers the same rows, and jj prints none of the window',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        yield* Effect.gen(function* () {
           // The window holds every fixture commit, so a read that still walked it would print them all.
-          const input = { roots: [scratch.root], since: 0 }
-          yield* kernel.invoke(workstreamBoard, input)
-          const full = yield* measured(kernel.invoke(workstreamBoard, input))
-          const narrow = yield* measured(kernel.invoke(workstreamBoard, { ...input, changelog: false }))
+          const input = { roots: [scratch.root], since: 0, waitMs: 30_000 }
+          const full = yield* measured(makeKernel([workstreamPlugin()]).pipe(Effect.flatMap(kernel => kernel.invoke(workstreamBoard, input))))
+          // A new kernel holds nothing in memory, so the narrow read walks jj too: both bytes are jj's output.
+          const narrow = yield* measured(
+            makeKernel([workstreamPlugin()]).pipe(Effect.flatMap(kernel => kernel.invoke(workstreamBoard, { ...input, changelog: false }))),
+          )
           assert.isAbove(full.value.changelog.length, 0)
           assert.deepStrictEqual(narrow.value.changelog, [])
           assert.deepStrictEqual(narrow.value.rows, full.value.rows)
@@ -202,7 +248,8 @@ describe('the board reads its trunk revisions incrementally', () => {
           const second = path.join(yield* fs.makeTempDirectoryScoped(), 'second')
           yield* scratch.jj('workspace', 'add', second)
           yield* scratch.jj('--repository', second, 'commit', '-m', 'feat(board): from the second workspace\n\nWork-Item: dddd0002')
-          const moved = yield* read
+          // A call that asks for current commits waits for the refresh that followed the move.
+          const moved = yield* measured(kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart, changelog: false, waitMs: 30_000 }))
           assert.isAbove(moved.spawns, 0, 'the repository moved')
           assert.strictEqual(built(moved.value, 'dddd0002'), 'built')
           assert.strictEqual((yield* read).spawns, 0)
@@ -242,7 +289,7 @@ describe('the board reads its trunk revisions incrementally', () => {
           const fresh = yield* Effect.flatMap(makeKernel([workstreamPlugin()]), other => other.invoke(workstreamBoard, input))
           assert.deepStrictEqual(rowsOf(kept), rowsOf(fresh))
           yield* scratch.jj('git', 'import')
-          const imported = yield* kernel.invoke(workstreamBoard, input)
+          const imported = yield* kernel.invoke(workstreamBoard, { ...input, waitMs: 30_000 })
           assert.strictEqual(imported.rows.find(row => row.id === 'bbbb0002')?.stage, 'built', 'seen as soon as jj has it')
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -265,7 +312,9 @@ describe('the board reads its trunk revisions incrementally', () => {
           const tables = yield* SqlClient.SqlClient
           yield* tables`DELETE FROM workstream_board_revisions`.pipe(Effect.asVoid)
           yield* tables`DELETE FROM workstream_board_heads`.pipe(Effect.asVoid)
-          const cold = yield* measured(kernel.invoke(workstreamBoard, input))
+          // A rebuilt home is a new process: its kernel holds nothing in memory either.
+          const rebuilt = yield* makeKernel([workstreamPlugin()])
+          const cold = yield* measured(rebuilt.invoke(workstreamBoard, input))
           assert.deepStrictEqual(rowsOf(cold.value), rowsOf(first.value))
           assert.isAbove(cold.bytes, Math.ceil(first.bytes / 2), 'with no cache the read walks the history again')
         }).pipe(Effect.provide(database))
@@ -293,4 +342,74 @@ describe('the board reads its trunk revisions incrementally', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
+
+  it.effect(
+    'after a restart the board answers from its kept rows at once while jj is silent, and a plan edit shows',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        const input = { roots: [scratch.root], since: windowStart, changelog: false }
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          yield* kernel.invoke(workstreamBoard, input)
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+        yield* scratch.board([boardItem(0), '- [ ] edited while jj is silent ^dddd0004'])
+        const reached = yield* Deferred.make<void>()
+        const restarted = yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          return yield* Effect.timeout(kernel.invoke(workstreamBoard, input), Duration.seconds(15))
+        }).pipe(Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: scratch.database }), silentJj(reached))))
+
+        assert.isTrue(
+          restarted.rows.some(row => row.id === 'dddd0004'),
+          'the plan edit shows although jj answers nothing',
+        )
+        assert.isTrue(
+          restarted.projects.some(project => project.commits === 'behind'),
+          'the kept commits are behind, not current',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  // Live clock: under TestClock the board's one-second wait and the timeout below never fire while jj is silent.
+  it.live(
+    "a plan edit made during the first read's wait shows in the answer, and jj still answers nothing",
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        const reached = yield* Deferred.make<void>()
+        const input = { roots: [scratch.root], since: windowStart, changelog: false }
+        const answer = yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const waiting = yield* Effect.forkChild(Effect.timeout(kernel.invoke(workstreamBoard, input), Duration.seconds(15)))
+          // The first read has started jj and is waiting for it: the edit lands during that wait.
+          yield* Deferred.await(reached)
+          yield* scratch.board([boardItem(0), '- [ ] added during the wait ^dddd0005'])
+
+          return yield* Fiber.join(waiting)
+        }).pipe(Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: scratch.database }), silentJj(reached))))
+
+        assert.isTrue(
+          answer.rows.some(row => row.id === 'dddd0005'),
+          'the edit is in the answer that waited',
+        )
+        assert.isTrue(
+          answer.projects.some(project => project.commits === 'unread'),
+          'nothing was read from jj',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })
+
+/** A spawner that starts no process: each spawn tells `reached` and then never answers, as a jj that is slow or hung does. */
+function silentJj(reached: Deferred.Deferred<void>) {
+  return Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, real => ({
+      ...real,
+      spawn: () => Effect.andThen(Deferred.succeed(reached, undefined), Effect.never),
+    })),
+  ).pipe(Layer.provide(NodeServices.layer))
+}

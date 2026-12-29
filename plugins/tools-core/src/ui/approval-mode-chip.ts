@@ -82,15 +82,15 @@ const styles = {
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     // Nothing asks any more: the one mode that says so at a glance.
     '&[data-full-access]': { color: 'warning-ink' },
-    touch: { height: '44px' },
+    touch: { height: '44px', composerTight: { minWidth: '44px', justifyContent: 'center', paddingInline: 0 } },
+    composerTouchFull: { minWidth: '44px', justifyContent: 'center', paddingInline: 0 },
   }),
-  /**
-   * A thread that exists folds its chip into the composer's ⋯ on a phone and in a narrow pane, where the row has no room
-   * for it. A new thread keeps it: its menu is the only way to pick the mode its first message will be written with.
-   */
+  /** Existing threads only: a new thread's chip is the only way to pick its first message's mode. */
   folded: css.class({
     phoneLayout: { display: 'none' },
-    composerPane: { display: 'none' },
+    composerTouchLess: { display: 'none' },
+    // With touch the narrowest row is attach, ⋯, the model and Send.
+    touch: { composerMark: { display: 'none' } },
   }),
   /** On a phone a new thread's chip is its mark alone, a 44 px target. */
   phoneMark: css.class({ phoneLayout: { justifyContent: 'center', minWidth: '44px', paddingInline: 0 } }),
@@ -103,6 +103,8 @@ const styles = {
     overflow: 'hidden',
     phoneLayout: { display: 'none' },
     composerPane: { display: 'none' },
+    composerTight: { display: 'none' },
+    composerTouchFull: { display: 'none' },
   }),
   label: css.class({ overflow: 'hidden', textOverflow: 'ellipsis' }),
   row: css.class({ alignItems: 'flex-start', paddingBlock: 0.75 }),

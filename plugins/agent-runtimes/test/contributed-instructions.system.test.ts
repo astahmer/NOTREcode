@@ -1,48 +1,19 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { instructionsPlugin } from '@notrecode/instructions'
-import { instructionsResolve } from '@notrecode/instructions/contracts'
-import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { McpGatewayServers } from '../src/index.ts'
+import { contributors } from './contributors.ts'
 import { firstBootInSetup, live, messagesOf, type RuntimeMode, scratch, session, sessionMarkers, spawns, textOf, threadWith } from './harness.ts'
 
 /**
- * A plugin adds a document to `instructions.resolve` (NOTREui's cards, attached references, pinned pages) and a thread
- * run by an external CLI reads it: in the CLI's own system prompt when it appends to one, else in the first message.
+ * A plugin adds a document to `instructions.resolve` and a thread run by an external CLI reads it: in the CLI's own system prompt when it appends to one, else in the first message.
+ *
+ * The landing gate runs this file for a change to 'plugins/agent-runtimes/src/turn.ts' or 'plugins/agent-runtimes/src/session-kept.ts'.
  */
-
-/** Two plugins that each add one document, whose words a case changes between turns. */
-const contributors = (documents: Map<string, string>) =>
-  ['cards', 'pins'].map(name =>
-    definePlugin({
-      id: `fixture-${name}`,
-      version: '1.0.0',
-      operations: [],
-      setup: Effect.succeed([
-        contribute(instructionsResolve).finalize({
-          name: `fixture-${name}`,
-          map: output =>
-            Effect.sync(() => {
-              const content = documents.get(name)
-              if (content === undefined) return output
-              const document = {
-                path: `fixture:${name}`,
-                scope: 'global' as const,
-                content,
-                reason: { _tag: 'Contributed' as const, plugin: name },
-                hash: content,
-              }
-              return { ...output, documents: [...output.documents, document] }
-            }),
-        }),
-      ]),
-    }),
-  )
 
 /** One thread on `mode`'s runtime: the launches it asked for, and a way to take one more turn. */
 const withDocuments = <A>(
@@ -183,6 +154,60 @@ describe.concurrent('the documents plugins contribute, in a thread an external C
       )
     },
     spawns(5),
+  )
+
+  live(
+    'a summary of a Claude session tells a document changed in a message again, once, and the message after does not; the system prompt stays the same',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn, launches }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          yield* turn('COMPACTS')
+          const after = yield* turn('fourth')
+          assert.strictEqual(after.split('DRAW-TWO-CARDS').length - 1, 1, 'the next message carries the changed document once')
+          assert.notInclude(yield* turn('fifth'), 'DRAW-TWO-CARDS', 'the message after that does not')
+          assert.strictEqual(new Set(of(launches, 'fake-cli.mjs').map(appendedIn)).size, 1, 'every launch has the same system prompt')
+        }),
+      )
+    },
+    spawns(5),
+  )
+
+  live(
+    'a requesting status line that is not a summary empties nothing: the document told in a message is not told again',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          assert.notInclude(yield* turn('status-requesting'), 'DRAW-TWO-CARDS', 'the turn whose CLI reports requesting is not told it again')
+          assert.notInclude(yield* turn('fourth'), 'DRAW-TWO-CARDS', 'the turn after the requesting line does not tell it again')
+        }),
+      )
+    },
+    spawns(4),
+  )
+
+  live(
+    'after a failed summary, a requesting status line does not make the next message tell the changed document again',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          yield* turn('COMPACT-FAILS')
+          assert.notInclude(yield* turn('fourth'), 'DRAW-TWO-CARDS', 'the message after the failed summary does not tell it again')
+        }),
+      )
+    },
+    spawns(4),
   )
 
   live(

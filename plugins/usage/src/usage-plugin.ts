@@ -17,6 +17,7 @@ import {
   usageArchive,
   usageCheck,
   usageCorrect,
+  usageCacheFalls,
   usageDashboard,
   usageImport,
   usageQuotaRises,
@@ -30,10 +31,14 @@ import {
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
+import { readQuotaForecast } from './quota-forecast-read.ts'
+import { usageQuotaForecast } from './usage-forecast-contracts.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageCheck } from './usage-check.ts'
 import { UsageCorrect } from './usage-correct.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
+import { cacheAlertPass } from './usage-cache-alert.ts'
+import { judgeCacheFalls } from './usage-cache-falls.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
 import { threadMeter, usageCommand, usagePanel, usagePhonePlace, usageSettingsLink } from './ui-metadata.ts'
@@ -194,9 +199,26 @@ export interface UsagePluginOptions {
    * reused or taken first, and refuses without one. Default false; an installation turns it on.
    */
   readonly requireBackup?: boolean | undefined
+  /**
+   * The cache alert: `usage.cacheFalls` and an hourly look that reports a model whose cache hit fell (health source
+   * `usage.cache`). Default on with the thresholds in {@link cacheAlertDefaults}; `enabled: false` stops the look.
+   */
+  readonly cacheAlert?:
+    | {
+        readonly enabled?: boolean | undefined
+        /** Percentage points the hit must fall below its usual. Default 1.5. */
+        readonly dropPoints?: number | undefined
+        /** Model calls a day needs to count. Default 500. */
+        readonly minCalls?: number | undefined
+      }
+    | undefined
 }
 
+/** The alert's defaults: a fall of 1.5 points on a day with 500 calls or more. */
+const cacheAlertDefaults = { dropPoints: 1.5, minCalls: 500 } as const
+
 const archiver = { id: 'usage:archive', kind: 'service' } as const
+const cacheAlerter = { id: 'usage:cache-alert', kind: 'service' } as const
 
 /** How old the backup an applying pass relies on may be. */
 const backupMaxAgeHours = 24
@@ -232,12 +254,14 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
       usageRecord,
       usageReport,
       usageDashboard,
+      usageCacheFalls,
       usageRequests,
       usageThread,
       usageWatchThread,
       usageThreadTiming,
       usageThreadRoutes,
       usageQuotaRises,
+      usageQuotaForecast,
       usageImport,
       usageArchive,
       usageRestore,
@@ -252,8 +276,9 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
       // Without a bus (a smoke, a bench) `usage.watchThread` still sends the figures once.
       const bus = Option.getOrUndefined(yield* Effect.serviceOption(EventBus))
       // Only a SQLite store has calls to archive; a memory store (tests, smokes) answers with a failure.
+      const sqlStore = yield* Effect.serviceOption(SqlClient.SqlClient)
       const archiveContext = Option.all({
-        sql: yield* Effect.serviceOption(SqlClient.SqlClient),
+        sql: sqlStore,
         fs: yield* Effect.serviceOption(FileSystem.FileSystem),
         path: yield* Effect.serviceOption(Path.Path),
       })
@@ -355,7 +380,38 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(daily, Kernel, kernel)))
       }
 
+      // The hourly look at the cache hit, after the first minutes of a boot. It needs only the database the calls are read from:
+      // the archive's file system and path are not used here, so a store with a database alone still gets the look.
+      if (options.cacheAlert?.enabled !== false && Option.isSome(sqlStore)) {
+        const handle = yield* KernelHandle
+        const dropPoints = options.cacheAlert?.dropPoints ?? cacheAlertDefaults.dropPoints
+        const minCalls = options.cacheAlert?.minCalls ?? cacheAlertDefaults.minCalls
+        const alert = repeatPass(
+          { name: 'usage:cache-alert', handle, every: '1 hour', startAfter: '10 minutes', settings: JSON.stringify({ dropPoints, minCalls }) },
+          cacheAlertPass.pipe(Effect.tapCause(cause => Effect.logWarning('usage cache alert: the hourly look failed; it retries in an hour', cause))),
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sqlStore.value),
+          withInvocation({ participant: cacheAlerter, scope: {}, correlationId: 'usage:cache-alert' }),
+        )
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(alert, Kernel, kernel)))
+      }
+
       return [
+        contribute(usageCacheFalls).impl({
+          name: 'store',
+          run: Effect.fn('usage cache falls')(function* (input) {
+            const at = input.at ?? (yield* Clock.currentTimeMillis)
+            const day = at - (at % 86_400_000)
+            // Counted up to `at`, not to the end of the day: the calls after the judged moment are not known yet.
+            const rows = yield* store.cacheDays({ from: day - 7 * 86_400_000, to: at + 1 })
+
+            return judgeCacheFalls(rows, {
+              at,
+              dropPoints: options.cacheAlert?.dropPoints ?? cacheAlertDefaults.dropPoints,
+              minCalls: options.cacheAlert?.minCalls ?? cacheAlertDefaults.minCalls,
+            })
+          }),
+        }),
         contribute(usageRecord).impl({
           name: 'store',
           run: input =>
@@ -523,6 +579,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             return { readings: history, rises }
           }),
         }),
+        contribute(usageQuotaForecast).impl({ name: 'accounts', run: () => readQuotaForecast() }),
         contribute(usageImport).impl({
           name: 'dsh',
           run: Effect.fn('usage import')(function* (input) {

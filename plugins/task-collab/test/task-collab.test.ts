@@ -1,80 +1,15 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin, backlogUpdate } from '@notrecode/backlog'
+import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogUpdate } from '@notrecode/backlog'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
-import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { callersBesides, human } from '@notrecode/kernel-test/invocation'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { type RuntimeServices } from '@notrecode/runtime'
+import { callersBesides } from '@notrecode/kernel-test/invocation'
+import { Deferred, Effect, FileSystem, Path, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify } from '../src/contracts.ts'
-import { taskCollabPlugin } from '../src/index.ts'
-
-const NoConfig = Schema.Struct({})
-
-const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Exclude<Rest, A>> =>
-  definePlugin({
-    id: plugin.id,
-    version: plugin.version,
-    operations: plugin.operations ?? [],
-    setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-const lastUser = (request: ModelRequest) => {
-  const message = request.messages.findLast(entry => entry.role === 'user')
-  return message?.role === 'user' && typeof message.content === 'string' ? message.content : ''
-}
-
-/** The reviewer passes the work only once a contribution says tests were added. */
-const reviewer = (request: ModelRequest): ScriptedTurn =>
-  lastUser(request).includes('tests added') ? { text: ['All parts are there. VERDICT: PASS'] } : { text: ['The tests are missing. VERDICT: FAIL'] }
-
-const session = <A, E>(
-  use: (dirs: { readonly workspace: string }) => Effect.Effect<A, E, Kernel | Scope.Scope | FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>,
-  extraPlugins: ReadonlyArray<Plugin<RuntimeServices>> = [],
-) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-task-collab-' })
-    const workspace = path.join(root, 'workspace')
-    yield* fs.makeDirectory(workspace, { recursive: true })
-    const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
-    const entry = (id: string, plugins: () => ReadonlyArray<Plugin<RuntimeServices>>) =>
-      builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins() })
-    const booted = onlyBuiltins(['threads', 'runs', 'usage', 'ui-host'])
-    const runtime = local({
-      project: null,
-      pluginLoad: 'off',
-      builtins: distribution => [
-        ...booted.entries(distribution),
-        entry('models', () => [modelsPlugin(), scriptedModels({ turns: [reviewer], repeat: true })]),
-        entry('tools', () => [tools]),
-        entry('agent-loop', () => [
-          agentLoopPlugin({
-            defaultModel: 'scripted/default',
-            agents: [{ id: 'reviewer', model: 'scripted/default', systemPrompt: 'REVIEWER: answer with a verdict.', tools: [] }],
-          }),
-        ]),
-        entry('backlog', () => [backlogPlugin({})]),
-      ],
-      plugins: [taskCollabPlugin(), ...extraPlugins],
-    })
-    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: path.join(root, 'home') } })))
-    return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
-
-const alice = human('alice', { correlationId: 'test' })
-const agent = (id: string): Participant => ({ id: `agent:${id}`, kind: 'agent' })
-const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id}` })
+import { agent, as, session } from './session.ts'
 
 describe('task collaboration', () => {
   it.live(

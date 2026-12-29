@@ -56,6 +56,7 @@ import { backlogDispatchOrder, executorDispatchContributions } from './executor-
 import { makeStore, migrations } from './store.ts'
 import { titleContributions } from './titles.ts'
 import { syncSource } from './sync.ts'
+import { backlogWorkSource } from './work-source.ts'
 import { makeGithubTracker } from './trackers/github.ts'
 import { makeLinearTracker, type ResolveSecret } from './trackers/linear.ts'
 import {
@@ -66,6 +67,7 @@ import {
   backlogPaletteScope,
   boardLauncher,
   boardPanel,
+  boardWalkthrough,
   composeCommand,
   readyPanel,
   threadItemChip,
@@ -308,6 +310,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           ],
         }),
         ...mentions,
+        ...backlogWorkSource.map(whenLoaded),
         ...titleContributions(settings.titleRoutes ?? []),
         contribute(backlogList).impl({ name: 'sqlite', strength: 'default', run: backlog.list }),
         contribute(backlogGet).impl({ name: 'sqlite', strength: 'default', run: input => backlog.get(input.id) }),
@@ -491,6 +494,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           entries: [
             readyPanel,
             boardPanel,
+            boardWalkthrough,
             boardLauncher,
             backlogMentionSource,
             backlogPaletteScope(settings.columns ?? defaultColumns),

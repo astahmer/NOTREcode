@@ -27,6 +27,7 @@ const uiKinds = {
   ContextCard: 'context-card',
   ThreadBand: 'thread-band',
   DraftSuggestion: 'draft-suggestion',
+  Walkthrough: 'walkthrough',
   Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
 

@@ -17,6 +17,7 @@ import { connect, type TransportClient } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Layer, Option, Queue, Result, type Scope, Schema, Stream } from 'effect'
 import {
+  type QuestionBoard,
   QuestionRefused,
   questionOperations,
   questionsAnswer,
@@ -94,6 +95,7 @@ const withPage = <A, E>(
       port: 0,
     }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))))
     const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+
     return yield* body({ kernel, client, release })
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)))
 
@@ -157,6 +159,27 @@ const views = (client: TransportClient, question: { readonly id: string; readonl
     const form = yield* view(client, questionsPending, { threadId }, waiting => (waiting.some(each => each.id === question.id) ? 'waiting' : 'none'))
 
     return { panel, card, form }
+  })
+
+/**
+ * A board read as the Questions panel draws it: through `AnswerOverlay.watched`, which remembers the input on the connection
+ * so a press settles that read too (the planted `view` above watches the transport directly and remembers nothing).
+ */
+const viewBoard = (
+  client: TransportClient,
+  input: { readonly threadId?: string; readonly group?: 'open' | 'answered' | 'history'; readonly limit?: number; readonly row?: string },
+  draw: (board: QuestionBoard) => string,
+) =>
+  Effect.gen(function* () {
+    const drawn = yield* Queue.unbounded<string>()
+    yield* AnswerOverlay.watched(client, questionsBoard, input).pipe(
+      Stream.map(draw),
+      Stream.changes,
+      Stream.runForEach(line => Queue.offer(drawn, line)),
+      Effect.forkScoped,
+    )
+
+    return drawn
   })
 
 const drawn = (seen: { readonly panel: Queue.Queue<string>; readonly card: Queue.Queue<string>; readonly form: Queue.Queue<string> }) =>
@@ -259,6 +282,105 @@ describe('a pressed answer, through the transport overlay', () => {
         const outcomes = yield* Fiber.join(answering)
         assert.deepStrictEqual(outcomes.map(Result.isSuccess), [true, false, true])
         assert.strictEqual(yield* next, '1 question to answer', 'only the refused one is counted again')
+      }),
+    ),
+  )
+})
+
+describe('a pressed answer in a group page of the Questions panel', () => {
+  // Ask 8f99xdm8 (`.tmp/questions-list/2026-12-28/plan.md`, Tests 4): the Open page the panel reads settles at the press.
+  it.live('settles the row in the Open page to answered at the press and leaves the groups as the server counted them', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const thread = yield* page.kernel.invoke(threadsCreate, { title: 'Ship it' }).pipe(withInvocation(alice))
+        const question = yield* asked(page.kernel, thread.id)
+        const input = { group: 'open' } as const
+        // The panel reads the page before it watches it, as the sibling page test does.
+        yield* page.client.invoke(questionsBoard, input)
+        const drawnPage = yield* viewBoard(page.client, input, board => board.rows.find(row => row.id === `q:${question.id}`)?.status ?? 'gone')
+        assert.strictEqual(yield* Queue.take(drawnPage).pipe(Effect.timeout('5 seconds')), 'open')
+
+        const answering = yield* answerRow(page.client, {
+          id: `q:${question.id}`,
+          selected: ['yes'],
+          custom: '',
+          threadId: thread.id,
+          callId: question.callId,
+        }).pipe(Effect.forkScoped)
+        // The row stays in the page with its new status: the panel keeps the rows of its tab and moves the count, not the overlay.
+        assert.strictEqual(
+          yield* Queue.take(drawnPage).pipe(Effect.timeout('5 seconds')),
+          'answered',
+          'the page settles while the server still holds the answer',
+        )
+
+        yield* Deferred.succeed(page.release, undefined)
+        assert.deepStrictEqual(yield* Fiber.join(answering), QuestionsMessage.Answered({ id: `q:${question.id}` }))
+      }),
+    ),
+  )
+})
+
+describe('a pressed answer in every board read a view holds (part 2, step C)', () => {
+  // Point 9: the overlay patches every `questions.board` input its connection read, not only the all-rows and thread reads.
+  // Planted fault: patch only `{}` and `{threadId}`. The page read with `limit: 1` then keeps the question waiting until the server answers.
+  it.live('settles a page read with its own input at the press, before questions.answer replies', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const thread = yield* page.kernel.invoke(threadsCreate, { title: 'Ship it' }).pipe(withInvocation(alice))
+        const question = yield* asked(page.kernel, thread.id)
+        const input = { limit: 1 }
+        yield* page.client.invoke(questionsBoard, input)
+        const drawnPage = yield* viewBoard(page.client, input, board => board.rows.find(row => row.id === `q:${question.id}`)?.status ?? 'gone')
+        assert.strictEqual(yield* Queue.take(drawnPage).pipe(Effect.timeout('5 seconds')), 'open')
+
+        const answering = yield* answerRow(page.client, {
+          id: `q:${question.id}`,
+          selected: ['yes'],
+          custom: '',
+          threadId: thread.id,
+          callId: question.callId,
+        }).pipe(Effect.forkScoped)
+        assert.strictEqual(
+          yield* Queue.take(drawnPage).pipe(Effect.timeout('5 seconds')),
+          'answered',
+          'the page read settles while the server still holds the answer',
+        )
+
+        yield* Deferred.succeed(page.release, undefined)
+        assert.deepStrictEqual(yield* Fiber.join(answering), QuestionsMessage.Answered({ id: `q:${question.id}` }))
+      }),
+    ),
+  )
+
+  // Point 9 and the review window: `opened` is the row a read names with `row`, on no page of the list. A press settles it too.
+  it.live('settles the review window (opened) at the press, and a refused press brings the row back there', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const thread = yield* page.kernel.invoke(threadsCreate, { title: 'Ship it' }).pipe(withInvocation(alice))
+        const question = yield* asked(page.kernel, thread.id)
+        const input = { row: `q:${question.id}` }
+        yield* page.client.invoke(questionsBoard, input)
+        const drawnOpened = yield* viewBoard(page.client, input, board => board.opened?.status ?? 'none')
+        assert.strictEqual(yield* Queue.take(drawnOpened).pipe(Effect.timeout('5 seconds')), 'open')
+
+        const answering = yield* answerRow(page.client, {
+          id: `q:${question.id}`,
+          selected: ['maybe'],
+          custom: '',
+          threadId: thread.id,
+          callId: question.callId,
+        }).pipe(Effect.forkScoped)
+        assert.strictEqual(
+          yield* Queue.take(drawnOpened).pipe(Effect.timeout('5 seconds')),
+          'answered',
+          'the review window settles while the server still holds the answer',
+        )
+
+        yield* Deferred.succeed(page.release, undefined)
+        const refused = yield* Fiber.join(answering)
+        assert.strictEqual(refused._tag, 'AnswerFailed')
+        assert.strictEqual(yield* Queue.take(drawnOpened).pipe(Effect.timeout('5 seconds')), 'open', 'the refusal brings the row back in the review window')
       }),
     ),
   )

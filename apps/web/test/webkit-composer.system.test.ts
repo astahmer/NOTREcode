@@ -156,7 +156,7 @@ describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playw
             yield* seeAttached(page, '#run-state[data-state="completed"]')
 
             if (viewport.touch === true) {
-              // The phone's More sheet, opened once the caret left the draft (the bottom bar steps aside for the keyboard). It
+              // The phone's More sheet, opened with the caret out of the draft so the bar is there and pressable. It
               // covers the screen, so its Close puts it away: no scrim is left to press.
               yield* seeAttached(page, '[data-sidebar="closed"]')
               yield* openMenu(page, viewport)

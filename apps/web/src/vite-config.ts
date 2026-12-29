@@ -266,8 +266,8 @@ const pluginModuleSchema = (): Plugin => ({
 })
 
 /**
- * `vendor` is the Effect runtime the page and every chunk share: a group takes every module its test matches, also one
- * only a lazy chunk uses, so it names the packages it holds instead of taking all of `node_modules`. Measured
+ * `vendor` shares the Effect modules the entry imports statically. The `$initial` tag leaves modules used only by
+ * lazy views with those views. The package filter keeps other libraries out of the shared runtime. Measured
  * 2026-12-05 (`node apps/web/src/bundle-size.ts`, M-series Mac): with the old "every `node_modules` module except a
  * deny list" test the group held exactly `effect` and `@effect/platform-browser`, and the whiteboard's Excalidraw editor
  * (a lazy chunk, 110 packages with React and Mermaid) pulled 2.5 MB gz into it. Every other library (Effect UI, XState,
@@ -319,6 +319,13 @@ const pageDependencies = [
   '@effect/ui/html/HtmlKeyboard',
   '@effect/ui/html/Markdown',
   '@effect/ui/html/MarkdownParser',
+  '@notrecode/pr-cockpit > hast-util-raw',
+  '@notrecode/pr-cockpit > hast-util-sanitize',
+  '@notrecode/pr-cockpit > mdast-util-from-markdown',
+  '@notrecode/pr-cockpit > mdast-util-gfm',
+  '@notrecode/pr-cockpit > mdast-util-newline-to-break',
+  '@notrecode/pr-cockpit > mdast-util-to-hast',
+  '@notrecode/pr-cockpit > micromark-extension-gfm',
   '@notrecode/webmcp > @mcp-b/global',
   'effect',
   'effect/crypto',
@@ -458,9 +465,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     build: {
       // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
       cssCodeSplit: false,
-      // Libraries (Effect, Effect UI) in their own chunk: a change to the app's views does not invalidate the cached vendor
-      // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (`lazyEffect`) stays
-      // out of it. The rest of what the entry imports statically is the `boot` group (`bootGroupModule`).
+      // Keep the initial Effect runtime cached across view edits. The rest of the entry's static imports go in boot.
       // A group takes only what it names. By default it also takes every file those import, called or not: Effect's
       // `Schema` imports the crypto, so the page loaded it although `lazyEffect` leaves it out (422 962 → 410 247 B gz).
       rolldownOptions: {
@@ -469,9 +474,11 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
           codeSplitting: {
             includeDependenciesRecursively: false,
             groups: [
-              { name: 'vendor', test: vendorModule, priority: 2 },
+              { name: 'vendor', test: vendorModule, tags: ['$initial'], priority: 2 },
               { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
               { name: 'small-contracts', test: smallContractModule, priority: 1 },
+              // Browsers retain each imported view. Keep the list's message schemas shared across view edits.
+              { name: 'thread-messages', test: /\/plugins\/threads\/src\/ui\/thread-list-messages\.ts$/u, includeDependenciesRecursively: true, priority: 0 },
             ],
           },
         },

@@ -13,6 +13,7 @@ describe('the shared icon set', () => {
   it('tells a name it draws from one it does not, so a plugin icon it lacks falls back instead of drawing nothing', () => {
     assert.isTrue(isMask('chat'))
     assert.isTrue(isMask('dots'))
+    assert.isTrue(isMask('bellOff'))
     assert.isFalse(isMask('no-such-icon'))
     assert.isFalse(isMask('toString'))
   })

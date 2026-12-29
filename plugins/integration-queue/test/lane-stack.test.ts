@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Deferred, Effect, Fiber, Option } from 'effect'
+import { QueueConfigRules } from '../src/landing-config.ts'
 import { LandingQueueFiles } from '../src/landing-fleet.ts'
+import { makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { makeLaneCandidates, StackText } from '../src/lane-candidates.ts'
-import { elapsed, type Fixture, fixture, live, verdict } from './lane-fixture.ts'
+import { consumer as consumerPid, elapsed, type Fixture, fixture, live, verdict } from './lane-fixture.ts'
 import type { ProgramGate } from './program-gates.ts'
 
 /**
@@ -97,6 +99,69 @@ const lanes = Effect.fnUntraced(function* (
 
 // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- over IdleTime this is the lanes' own clock
 const after = (seconds: number) => Effect.sleep(`${seconds} seconds`)
+
+describe('LANDQ_STACK_LINES through the queue host', () => {
+  const pair = [...under, { seq: 3, branch: 'l-extra' }]
+  // A positive limit below the batch size catches either port falling back to the default of two.
+  for (const [limit, batch, stacks] of [
+    ['0', under, false],
+    ['1', pair, false],
+    ['2', pair, true],
+  ] as const)
+    it.live(`limit ${limit}, ${String(batch.length)} line(s) staged: lane 2 gates on ${stacks ? 'lane 1' : 'main'}`, () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          yield* t.repositories
+          const env = new Map([
+            ['LANDQ_DIR', t.queue],
+            ['LANDQ_STACK_LINES', limit],
+            ['LANDQ_GUARD', '0'],
+          ])
+          const config = QueueConfigRules.decode(
+            t.path.join(t.root, 'landq.conf'),
+            `fleet=${t.root}\norigin=${t.origin}\nhost host-a,ssh=local,cmd=gate`,
+            name => Option.fromNullishOr(env.get(name)),
+          )
+          if (QueueConfigRules.problem(config)) throw new Error(config.message)
+          const { ports } = yield* makeLandingHostSteps({ config, ledger: t.ledger, pid: consumerPid, hostname: 'host', gates: t.detached })
+          yield* t.fs.writeFileString(t.path.join(t.queue, 'probe', 'host-a.env'), `LANDER_CLONE=${t.lander}\nLANDER_GATES=${t.gates}\n`)
+          const firstRow = `batch of ${String(batch.length)} on host-a (lane 1) mode=selected`
+          yield* Effect.forEach(batch, line => t.ledger.append(line.seq, line.branch, 'running', firstRow))
+          yield* t.ledger.append(2, 'l-top', 'running', row)
+
+          const sha = yield* t.commit(yield* t.main, 'under')
+          const release = yield* Deferred.make<void>()
+          const starts: Array<[string, string | undefined]> = []
+          yield* t.gate(gate =>
+            Effect.gen(function* () {
+              const [first = ''] = gate.branches
+              starts.push([first, gate.stackBase])
+              if (first === 'l-under') {
+                yield* gate.print(`STAGED ${gate.token} ${sha} ${gate.branches.join(' ')}`)
+                yield* Deferred.await(release)
+              }
+              // Only the launch matters here. Neither gate asks for a push.
+              yield* Effect.forEach(gate.branches, branch => verdict.red(gate, branch))
+
+              return 0
+            }),
+          )
+          const one = yield* Effect.forkScoped(ports.lane(1, 'host-a', 'selected', batch))
+          yield* after(2) // Two ticks of the host's watcher on IdleTime, while lane 1 is staged.
+          const allowed = yield* ports.stackable(2)
+          yield* ports.lane(2, 'host-a', 'selected', top).pipe(Effect.ensuring(Deferred.succeed(release, undefined)))
+          yield* Fiber.join(one)
+          assert.strictEqual(allowed, stacks)
+          assert.deepStrictEqual(starts, [
+            ['l-under', undefined],
+            ['l-top', stacks ? sha : undefined],
+          ])
+          assert.isFalse(yield* ports.stackable(2))
+        }),
+      ),
+    )
+})
 
 describe('a lane on top of the other lane', () => {
   for (const [name, seconds] of [

@@ -4,7 +4,7 @@
     {
       "id": "creator-turn-notices",
       "title": "A thread an agent started or watches reports back to it",
-      "summary": "threads.create called by an agent subscribes the calling thread to the new thread's turn ends (notifyCreator: false opts out); messages.send { watch: true } subscribes to a thread the caller did not create; a thread a person creates records nothing. On every agent.turn run end, one compact notice with the status and a bounded answer (or \"ended without an answer\") is posted into each subscribed thread and its agent is woken. Claims are keyed by run and subscriber, so a replay or a second process sends it once; delegation children opt out because delegation.report already wakes the coordinator.",
+      "summary": "threads.create called by an agent subscribes the calling thread to the new thread's turn ends (notifyCreator: false opts out); messages.send { watch: true } subscribes to a thread the caller did not create; a thread a person creates records nothing. On every agent.turn run end, one compact notice with the status and a bounded answer (or \"ended without an answer\") is posted into each subscribed thread. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Claims are keyed by run and subscriber, so a replay or a second process sends it once; delegation children opt out because delegation.report already wakes the coordinator.",
       "surfaces": ["agent"],
       "operations": ["threads.create", "messages.send", "threads.unsubscribe"],
       "settings": ["thread-notify.previewChars"],
@@ -55,7 +55,7 @@
     {
       "id": "child-question-goal-notices",
       "title": "A lead hears a child that failed, asks or stops its goal",
-      "summary": "The same subscribers that hear a thread's turn ends hear a failed turn with its reason, a question when questions.ask starts (before the answer), and a goal that completes, blocks or pauses (goals.complete, goals.block once blocked, an automatic stop from goals.continue), once per subscriber per event, each followed by a wake. questions: false and goals: false turn the two extra notices off.",
+      "summary": "The same subscribers that hear a thread's turn ends hear a failed turn with its reason, a question when questions.ask starts (before the answer), and a goal that completes, blocks or pauses (goals.complete, goals.block once blocked, an automatic stop from goals.continue), once per subscriber per event. A question, a failure, a blocked or a paused goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. questions: false and goals: false turn the two extra notices off.",
       "surfaces": ["agent"],
       "operations": ["questions.ask", "goals.complete", "goals.block", "goals.continue"],
       "settings": ["thread-notify.questions", "thread-notify.goals"],
@@ -75,6 +75,50 @@
           "kind": "unit",
           "file": "plugins/thread-notify/test/events.test.ts",
           "test": "a child goal that completes or blocks tells its creator"
+        }
+      ]
+    },
+    {
+      "id": "thread-notice-row",
+      "title": "A notice from another thread reads as one row",
+      "summary": "A thread-notify.notice part draws as one quiet row in the web timeline instead of the text the agent reads: a state icon and words, the target thread's title as a link, the age and the latest quote, with consecutive notices from one thread folded into one row and a count that lists the earlier ones. A long quote opens as Markdown, a cut answer ends with `…` and, opened, with an Open thread link, the menu opens the thread or stops the notices, and data it cannot decode keeps the message text. The subscription itself is still managed through threads.unsubscribe.",
+      "surfaces": ["web"],
+      "operations": ["threads.unsubscribe"],
+      "evidence": {
+        "web": {
+          "scenes": ["thread-notify-populated", "thread-notify-phone"],
+          "screenshots": [
+            "plugins/thread-notify/artifacts/thread-notice/desktop-closed.webp",
+            "plugins/thread-notify/artifacts/thread-notice/phone-closed.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "a finished turn names the thread, its state and age, opens the thread, and shows just now for now"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "three notices from one thread fold into one row with a count, listing the earlier ones newest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "Stop these notices emits the page unsubscribe command for the target and subscriber"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/thread-notify/test/thread-notice.system.test.ts",
+          "test": "a real notice from another thread draws one folded row, opens its answer, keeps its layout at both widths, and stops the notices from its menu"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/thread-notify/artifacts/thread-notice/desktop-closed.webp",
+          "phone": "plugins/thread-notify/artifacts/thread-notice/phone-closed.webp"
         }
       ]
     }

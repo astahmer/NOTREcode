@@ -105,6 +105,34 @@ describe('an item’s history', () => {
       }),
     )
 
+  it.effect('a project reads as its folder, two folders of one name by their parents, and none as No project', () =>
+    Effect.gen(function* () {
+      const moved = (entry: string, before: string | null, after: string | null): Activity => ({
+        id: entry,
+        item: twelve.item.id,
+        at: 5,
+        actor: { id: 'kit', kind: 'human' },
+        kind: 'updated',
+        text: 'updated project',
+        changes: [{ field: 'project', before, after }],
+      })
+      const detail = {
+        ...twelve,
+        item: { ...twelve.item, project: '/work/viewer' },
+        activity: [moved('p1', null, '/work/a/site'), moved('p2', '/work/a/site', '/work/b/site'), moved('p3', '/work/b/site', '/work/viewer')],
+      }
+      const s = yield* HtmlScene.make(ItemHistory, propsOf(detail, 'inline'))
+      s.expect(row('p3')).toHaveText(/Project · viewer/u)
+      s.expect(row('p2')).toHaveText(/Project · site · b/u)
+      s.click(row('p3')).expect(id('backlog-restore-p3-project')).toHaveText('Restore site · b')
+      s.click(row('p1')).expect(id('backlog-restore-p1-project')).toHaveText('Clear project')
+      s.click(id('backlog-restore-p3-project')).emitted(HistoryEvents.RestoreAsked({ change: 'p3', field: 'project' }))
+      const reader = yield* HtmlScene.make(ItemHistory, propsOf(detail, 'reader'))
+      reader.click(row('p1')).resolve(HtmlCommand.Focus, found)
+      reader.expect(Locator.attr('data-version', 'p1')).toHaveText(/No project/u)
+    }),
+  )
+
   it.effect('a value the item already has offers no restore', () =>
     Effect.gen(function* () {
       const back = { ...twelve, item: { ...twelve.item, status: 'review' } }

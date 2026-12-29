@@ -1,6 +1,7 @@
 import { Mount } from '@effect/ui'
 import { Effect, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
+import { placeBeside, type Align, type Box, type Side, type Size } from './placement.ts'
 
 /**
  * DSH's tooltip on an icon button (owner round 4, r4-img4): a small dark bubble beside the control, after a short hover
@@ -29,9 +30,6 @@ const tipHovers = (pointerType: string) => pointerType !== 'touch'
 
 /** A touch screen, where nothing leaves a control to hide its tip again: neither focus alone nor a pointer passing over shows one there. */
 const touchScreen = () => globalThis.matchMedia?.('(hover: none)').matches === true
-
-/** The gap between the control and the bubble, and to the window's edge. */
-const gap = 6
 
 const bubble = css.class({
   position: 'fixed',
@@ -65,38 +63,11 @@ const fits = (target: HTMLElement) => target.dataset['tipWhen'] === 'cut' && !an
  */
 const opened = (target: Element) => target.closest('[aria-haspopup][aria-expanded="true"]') !== null
 
-type Side = 'right' | 'left' | 'top' | 'bottom'
-type Align = 'center' | 'start'
-type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly width: number; readonly height: number }
-type Size = { readonly width: number; readonly height: number }
 const sideOf = (value: string | undefined): Side => (value === 'right' || value === 'left' || value === 'bottom' ? value : 'top')
-const opposite = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' } satisfies Readonly<Record<Side, Side>>
-
-const clamp = (input: { readonly at: number; readonly size: number; readonly room: number }) => Math.min(Math.max(gap, input.at), input.room - input.size - gap)
 
 /** Where the bubble goes beside `anchor`: on its side, or the other one when its own has no room, kept inside the window. */
-const tipPlacement = (input: { readonly anchor: Box; readonly tip: Size; readonly side: Side; readonly align: Align; readonly viewport: Size }) => {
-  const { anchor, tip, viewport } = input
-  const room = {
-    top: anchor.top - gap - tip.height >= gap,
-    bottom: anchor.bottom + gap + tip.height <= viewport.height - gap,
-    left: anchor.left - gap - tip.width >= gap,
-    right: anchor.right + gap + tip.width <= viewport.width - gap,
-  } satisfies Readonly<Record<Side, boolean>>
-  const side = room[input.side] || !room[opposite[input.side]] ? input.side : opposite[input.side]
-  const across = input.align === 'start' ? anchor.left : anchor.left + anchor.width / 2 - tip.width / 2
-  const down = input.align === 'start' ? anchor.top : anchor.top + anchor.height / 2 - tip.height / 2
-  const at = {
-    right: { left: anchor.right + gap, top: down },
-    left: { left: anchor.left - gap - tip.width, top: down },
-    top: { left: across, top: anchor.top - gap - tip.height },
-    bottom: { left: across, top: anchor.bottom + gap },
-  } satisfies Readonly<Record<Side, { readonly left: number; readonly top: number }>>
-  return {
-    left: clamp({ at: at[side].left, size: tip.width, room: viewport.width }),
-    top: clamp({ at: at[side].top, size: tip.height, room: viewport.height }),
-  }
-}
+const tipPlacement = (input: { readonly anchor: Box; readonly tip: Size; readonly side: Side; readonly align: Align; readonly viewport: Size }) =>
+  placeBeside(input)
 
 /** The tip's rules as plain functions: its timing, whether a label is cut or its control's menu is open, and where the bubble goes. */
 export class TipRules {

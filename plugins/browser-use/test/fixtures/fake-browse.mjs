@@ -50,7 +50,7 @@ if (name === 'wait_for') {
     selector === undefined
       ? state.outline.join('\n').includes(input.text)
       : looksForOwnPage
-        ? state.ownPage === 'yes'
+        ? state.ownPage === 'yes' || (state.ownPage === 'loading' && selector.includes('notrecode-served'))
         : state.privateFields > Number(/>> nth=(\d+)$/u.exec(selector)?.[1])
   if (found) say({ found: true })
   if (looksForOwnPage && state.ownPage === 'unknown') say('The page is paused.', 1)

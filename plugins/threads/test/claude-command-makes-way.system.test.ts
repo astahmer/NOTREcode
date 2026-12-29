@@ -30,6 +30,7 @@ const Created = Schema.Struct({ id: Schema.String })
 
 /** The page's socket: the Send now calls it wrote, and, while `holding`, what the server sent since the first of them. */
 interface Wire {
+  readonly pressed: PromiseWithResolvers<void>
   presses: number
   holding: boolean
   readonly held: Array<() => void>
@@ -47,6 +48,7 @@ const holdAnswers = (page: Page, wire: Wire) =>
           if (String(message).includes('"operation":"agent.steer.deliver"')) {
             wire.presses += 1
             wire.holding = true
+            wire.pressed.resolve()
           }
           server.send(message)
         })
@@ -192,7 +194,7 @@ describe('web: a person writes to Claude Code while it runs a long command', () 
             yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Run the long merge' }] })
             yield* invoke('agent.run', { threadId: thread, agent: 'claude-code' })
             const page = yield* open(viewport)
-            const wire: Wire = { presses: 0, holding: false, held: [] }
+            const wire: Wire = { pressed: Promise.withResolvers<void>(), presses: 0, holding: false, held: [] }
             yield* holdAnswers(page, wire)
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(thread)}`))
             yield* seeVisible(page, '#messages :text("echo: Run the long merge")', 30_000)
@@ -222,6 +224,8 @@ describe('web: a person writes to Claude Code while it runs a long command', () 
             const [answer] = yield* Effect.all([pressOnceThere(page, pressed), steerIn(pressed)], { concurrency: 'unbounded' })
             yield* Console.log(`claude-command-makes-way ${viewport.name}: "${answer.word}"`)
             assert.deepStrictEqual(answer, { word: 'Sending…', buttons: 0 }, 'the press is answered by the next frame')
+            // The optimistic frame can precede the socket write. Releasing first would let a late press hold every reply forever.
+            yield* Effect.promise(() => wire.pressed.promise).pipe(Effect.timeout('30 seconds'))
             yield* shoot('sending')
             yield* release(wire)
             yield* seeVisible(page, `#messages :text("echo: ${pressed}")`, 30_000)

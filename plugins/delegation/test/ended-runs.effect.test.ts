@@ -114,7 +114,7 @@ describe('the runs a subagent list reads', () => {
           return { answer, read: asked.toSorted() }
         })
         const first = yield* look
-        assert.lengthOf(first.read, 48)
+        assert.lengthOf(first.read, 25, 'the runs of the live children and the newest settled page only')
         const second = yield* look
         assert.deepStrictEqual(second.answer, first.answer, 'the same list')
         assert.deepStrictEqual(
@@ -132,8 +132,10 @@ describe('the runs a subagent list reads', () => {
           oldest.runId,
         )
         working.add(oldest.thread).add(stopped.thread)
-        // A retry takes the same failed run back to running.
-        yield* sql`UPDATE runs SET state = 'running', snapshot = json_set(snapshot, '$.value', 'running') WHERE run_id = 'failed-0'`
+        // Their turns go again, and a retry takes the same failed run back to running.
+        const going = [oldest.runId, stopped.runId, 'failed-0']
+        const snapshotOf = (runId: string) => JSON.stringify({ value: 'running', context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } })
+        yield* Effect.forEach(going, runId => sql`UPDATE runs SET state = 'running', snapshot = ${snapshotOf(runId)} WHERE run_id = ${runId}`)
         const later = yield* look
         assert.sameMembers(
           later.answer.rows.filter(row => row.state === 'running').map(row => row.id),
@@ -152,23 +154,28 @@ describe('the runs a subagent list reads', () => {
   )
 
   it.effect('forgets a coordinator nobody looked at for ten minutes', () =>
-    withKernel((kernel, asked) =>
+    withKernel((kernel, asked, working) =>
       Effect.gen(function* () {
-        yield* children({ kernel, state: 'completed', count: 40 })
+        const completed = yield* children({ kernel, state: 'completed', count: 5 })
         const read = Effect.gen(function* () {
           asked.length = 0
           yield* kernel.invoke(delegationThreadSubagents, { threadId: parent })
 
           return asked.length
         })
-        assert.strictEqual(yield* read, 40)
+        assert.strictEqual(yield* read, 5)
+        assert.strictEqual(yield* read, 0)
+        // Its thread moves again: the finished row kept no longer holds, and the ended run it remembers is not read again.
+        const [moved] = completed
+        assert.isDefined(moved)
+        working.add(moved.thread)
+        assert.strictEqual(yield* read, 0)
         yield* TestClock.adjust('9 minutes')
         assert.strictEqual(yield* read, 0)
         yield* TestClock.adjust('9 minutes')
         assert.strictEqual(yield* read, 0, 'each look counts from its own time')
         yield* TestClock.adjust('11 minutes')
-        // The 25 it lists are kept as drawn rows, apart from this.
-        assert.strictEqual(yield* read, 15)
+        assert.strictEqual(yield* read, 1, 'once forgotten, the moved child’s run is read again')
       }),
     ),
   )

@@ -96,4 +96,27 @@ describe('preset tool policy', () => {
       ToolPolicy.listRefusal({ preset: preset(policy()), operationId: 'agents.send', input: { to: 'run:r-1' }, ownAgent: 'agent:coordinator', operations }),
     )
   })
+
+  it('refuses a wake or a send even when a field the operation does not read is malformed', () => {
+    const json = Schema.decodeUnknownSync(Schema.Json)
+    const wake = (input: Schema.Json) =>
+      ToolPolicy.listRefusal({
+        preset: preset(policy({ allow: ['wake.me', 'agent.delegate'] })),
+        operationId: 'wake.me',
+        input,
+        ownAgent: 'agent:coordinator',
+        operations,
+      })
+    const send = (input: Schema.Json) =>
+      ToolPolicy.listRefusal({
+        preset: preset(policy({ allow: ['agents.send'] })),
+        operationId: 'agents.send',
+        input,
+        ownAgent: 'agent:coordinator',
+        operations,
+      })
+    assert.include(wake(json({ on: 'poll', target: 'x', wake: 'x' })) ?? '', 'source poll runs a command')
+    assert.include(send(json({ to: 'run:r-1', body: 'b', agent: 5 })) ?? '', 'a run address')
+    assert.include(wake(json({ on: 'timer', agent: 'other', to: 5 })) ?? '', 'names agent other')
+  })
 })

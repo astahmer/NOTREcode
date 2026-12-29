@@ -13,7 +13,7 @@ import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
-import { Question, questionsGet, questionsPending } from '../question-contracts.ts'
+import { Question, questionsBoard, questionsGet, questionsPending } from '../question-contracts.ts'
 import { questionChanges } from './question-changes.ts'
 import { ReviewGroup } from './review-group.ts'
 import { reviewProps, VisualReview } from './visual-review.ts'
@@ -26,6 +26,9 @@ import { reviewProps, VisualReview } from './visual-review.ts'
  * What it counts is this sitting: the reviews that waited when it opened, and those asked since, at the end. A review
  * keeps its number when it is sent, so "3 of 10" never becomes "2 of 9" under the person. After the last one the tab says
  * what became of each, and one asked later waits for a press instead of taking the screen.
+ *
+ * That screen also lists the reviews other threads ask for (the owner, 29 December: "i dont see the older ones here"),
+ * from the same `questions.board` read the Questions panel makes across threads: one press opens it in this tab.
  */
 
 export const reviewsUrl = PanelUrl.make({
@@ -33,6 +36,10 @@ export const reviewsUrl = PanelUrl.make({
   fields: { thread: Schema.String, review: Schema.String },
   defaults: { thread: '', review: '' },
 })
+
+/** A review another thread waits on: what the end screen lists of it before it is opened. */
+const Elsewhere = Schema.Struct({ id: Schema.String, thread: Schema.String, threadTitle: Schema.String, title: Schema.String, pictures: Schema.Int })
+type Elsewhere = typeof Elsewhere.Type
 
 const ReviewsMessage = UiSchema.TaggedEnum({
   ReadUrl: { thread: Schema.String, review: Schema.String },
@@ -43,6 +50,12 @@ const ReviewsMessage = UiSchema.TaggedEnum({
   Settled: { questions: Schema.Array(Question) },
   Failed: { message: Schema.String },
   Picked: { id: Schema.String },
+  /** The reviews that wait on the person in every thread, from the Questions panel's read across threads. */
+  Others: { reviews: Schema.Array(Elsewhere) },
+  /** One of them pressed: read whole, then on screen. */
+  Visited: { id: Schema.String },
+  /** The one pressed, read whole. */
+  Fetched: { question: Question },
   /** The review on screen was sent or refused, or the server holds something else than it draws. */
   Changed: { id: Schema.String, sent: Schema.Boolean },
   Listed: { open: Schema.Boolean },
@@ -68,6 +81,8 @@ const ReviewsModel = Schema.Struct({
   error: Schema.String,
   listing: Schema.Boolean,
   asked: Schema.Int,
+  /** The reviews other threads wait on; the end screen leaves out those of this sitting. */
+  elsewhere: Schema.Array(Elsewhere),
 })
 type ReviewsModel = typeof ReviewsModel.Type
 
@@ -104,6 +119,63 @@ const readWaiting = ([thread]: readonly [string, number]) =>
     failed: error => ReviewsMessage.Failed({ message: describeError(error) }),
   })
 
+/** The open reviews of every thread, oldest first: `questions.board` across threads, with each thread's title. */
+const readElsewhere = () =>
+  LiveRead.follow({
+    changes: questionChanges(''),
+    read: KernelClient.use(client =>
+      client.invoke(questionsBoard, { group: 'open', direction: 'reviews', limit: 200 }).pipe(
+        Effect.flatMap(board => {
+          // Oldest first, as this thread's own are done: the board reads newest first, and keeps that order on a tie.
+          const rows = board.rows
+            .filter(row => row.source === 'question' && row.review !== undefined && row.needsPerson && row.threadId !== null)
+            .toReversed()
+            .toSorted((one, other) => (one.askedAt ?? 0) - (other.askedAt ?? 0))
+          const threads = [...new Set(rows.flatMap(row => (row.threadId === null ? [] : [row.threadId])))].slice(0, 100)
+          return (threads.length === 0 ? Effect.succeed({ threads: [] }) : client.invoke(threadsTitles, { threads })).pipe(
+            Effect.map(page => new Map(page.threads.map(each => [each.id, each.title]))),
+            Effect.orElseSucceed(() => new Map<string, string>()),
+            Effect.map(titles =>
+              ReviewsMessage.Others({
+                reviews: rows.map(row => ({
+                  id: row.id.replace(/^q:/, ''),
+                  thread: row.threadId ?? '',
+                  threadTitle: titles.get(row.threadId ?? '') ?? '',
+                  title: QuestionLine.of(row.text),
+                  pictures: row.review?.changes.length ?? 0,
+                })),
+              }),
+            ),
+          )
+        }),
+      ),
+    ),
+    failed: error => ReviewsMessage.Failed({ message: describeError(error) }),
+  })
+
+/** A review of another thread, read whole to be drawn here. */
+class ReadReview extends Command.Service<ReadReview>()('reviews-panel/ReadReview', { args: { id: Schema.String }, success: ReviewsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id }) =>
+        client.invoke(questionsGet, { id }).pipe(
+          Effect.match({
+            onSuccess: question => ReviewsMessage.Fetched({ question }),
+            onFailure: error => ReviewsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Those of `elsewhere` this sitting does not hold yet. */
+const othersOf = (model: Pick<ReviewsModel, 'elsewhere' | 'reviews'>): ReadonlyArray<Elsewhere> => {
+  const held = new Set(model.reviews.map(question => question.id))
+  return model.elsewhere.filter(each => !held.has(each.id))
+}
+
 class ReadOpening extends Command.Service<ReadOpening>()('reviews-panel/ReadOpening', { args: {}, success: ReviewsMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -134,11 +206,28 @@ class ReadSettled extends Command.Service<ReadSettled>()('reviews-panel/ReadSett
   )
 }
 
+/**
+ * Which review this is: of this thread's, in this sitting; of another thread's, in the list across threads it was
+ * opened from (one opened from there is the sitting's only one, and "Review 1 of 1" said nothing).
+ */
+const placeOf = (model: ReviewsModel, question: Question) => {
+  const across = model.elsewhere.filter(each => each.thread !== model.thread)
+  const at = question.threadId === model.thread ? -1 : across.findIndex(each => each.id === question.id)
+  return at === -1 ? { at: model.reviews.indexOf(question) + 1, of: model.reviews.length } : { at: at + 1, of: across.length }
+}
+
 /** What the screen after the last review says. */
 const endWords = (model: ReviewsModel) => {
   const { length } = model.reviews
-  if (model.thread === '') return { title: 'No thread', note: 'Open this from a thread that asks for a visual review.' }
-  if (length === 0) return { title: 'No visual review waits', note: 'When an agent asks for one in this thread, it opens here.' }
+  const others = othersOf(model).length
+  if (model.thread === '')
+    return others > 0
+      ? { title: 'Visual reviews', note: 'Other threads wait on the reviews below.' }
+      : { title: 'No thread', note: 'Open this from a thread that asks for a visual review.' }
+  if (length === 0)
+    return others > 0
+      ? { title: 'No visual review waits in this thread', note: 'Other threads wait on the reviews below.' }
+      : { title: 'No visual review waits', note: 'When an agent asks for one in this thread, it opens here.' }
   const left = model.reviews.filter(waits).length
   if (left > 0) return { title: left === 1 ? 'One more review waits' : `${String(left)} more reviews wait`, note: 'Asked since you sent the last one.' }
   if (!model.reviews.every(question => question.status === 'answered'))
@@ -166,6 +255,29 @@ const styles = {
     '& > button': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', borderRadius: 0 },
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }),
+  group: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg-muted' }),
+  /** A review of another thread: its question on one line, its thread and pictures under it. */
+  other: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    width: '100%',
+    minWidth: 0,
+    minHeight: '44px',
+    paddingInline: 1,
+    paddingBlock: 0.75,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  otherTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  otherMeta: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'xs', color: 'fg-muted' }),
   key: css.class({ fontSize: 'xs', opacity: 0.6, phone: { display: 'none' }, touch: { display: 'none' } }),
 } as const
 
@@ -184,6 +296,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
       error: '',
       listing: false,
       asked: 0,
+      elsewhere: [],
     }).run(
       reviewsUrl.load(values => ReviewsMessage.ReadUrl(values)),
       ReadOpening.make(),
@@ -218,13 +331,24 @@ export const ReviewsNoDeps = ReviewsDef.make({
       },
       Failed: ({ message: error }) => $.evolve({ error }),
       Picked: ({ id }) => show({}, id),
+      Others: ({ reviews }) => $.evolve({ elsewhere: reviews }),
+      Visited: ({ id }) => ($.model.reviews.some(each => each.id === id) ? show({}, id) : $.run(ReadReview.make({ id }))),
+      Fetched: ({ question }) =>
+        question.review === undefined || $.model.reviews.some(each => each.id === question.id)
+          ? $
+          : show({ reviews: [...$.model.reviews, question] }, question.id),
       Changed: ({ id, sent }) => {
         if (!sent) return $.evolve({ asked: $.model.asked + 1 })
         const reviews = $.model.reviews.map(question => (question.id === id ? { ...question, status: 'answered' as const } : question))
         return ($.model.current === id ? show({ reviews }, nextAfter(reviews, id)) : $.evolve({ reviews })).run(ReadSettled.make({ ids: [id] }))
       },
       Listed: ({ open }) => $.evolve({ listing: open }),
-      WentOn: () => show({}, nextAfter($.model.reviews, '')),
+      // After the last of this thread, on through those of the others.
+      WentOn: () => {
+        const next = nextAfter($.model.reviews, '')
+        const other = othersOf($.model)[0]
+        return next === '' && other !== undefined ? $.run(ReadReview.make({ id: other.id })) : show({}, next)
+      },
       Left: () => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: $.model.thread } })),
       Focused: () => $,
     })
@@ -232,6 +356,8 @@ export const ReviewsNoDeps = ReviewsDef.make({
   subscriptions: $ => [
     Subscription.make('reviewsUrl', reviewsUrl.changes.pipe(Stream.map(values => ReviewsMessage.ReadUrl(values)))),
     $.model.thread !== '' && Subscription.make('waiting', [$.model.thread, $.model.asked] as const, readWaiting),
+    // Read only while the end screen, which lists them, is on.
+    $.model.current === '' && Subscription.make('elsewhere', [] as const, readElsewhere),
   ],
   view: (h, model) => {
     const current = model.reviews.find(each => each.id === model.current)
@@ -256,7 +382,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
           open: waits(question),
           next: '',
           shell: 'tab',
-          place: { at: model.reviews.indexOf(question) + 1, of: model.reviews.length },
+          place: placeOf(model, question),
         }),
         onEmit: {
           Closed: () => ReviewsMessage.Left(),
@@ -294,42 +420,70 @@ export const ReviewsNoDeps = ReviewsDef.make({
 
     /** After the last review, or with none that waits: what became of each, and the way back. */
     const endView = () => {
-      const left = model.reviews.filter(waits).length
+      const others = othersOf(model)
+      const left = model.reviews.filter(waits).length + others.length
       const { title, note } = endWords(model)
       return h.div
         .key('end')
         .class(styles.end)
         .attr('data-reviews-end', '')
         .children(
-          h.div
-            .class(styles.column)
-            .children(
-              h.div.class(styles.words).attr('role', 'status').children(h.h2.class(styles.title).children(title), h.p.class(styles.note).children(note)),
-              model.reviews.length > 0 && h.div.class(styles.rows).children(...rows()),
-              model.thread !== '' &&
-                h.div
-                  .class(dialogClasses.actions)
-                  .children(
-                    left > 0 &&
+          h.div.class(styles.column).children(
+            h.div.class(styles.words).attr('role', 'status').children(h.h2.class(styles.title).children(title), h.p.class(styles.note).children(note)),
+            model.reviews.length > 0 && h.div.class(styles.rows).children(...rows()),
+            others.length > 0 &&
+              h.div
+                .class(styles.words)
+                .attr('data-reviews-others', '')
+                .children(
+                  h.h3.class(styles.group).children('In other threads'),
+                  h.div.class(styles.rows).children(
+                    ...others.map(each =>
                       h.button
-                        .key('next')
                         .attr('type', 'button')
-                        .class(buttonClasses.primary)
-                        .attr('data-reviews-next', '')
-                        .ref(EndPress)
-                        .on('click', ReviewsMessage.WentOn())
-                        .children('Open the next review'),
-                    left === 0 &&
-                      h.button
-                        .key('back')
-                        .attr('type', 'button')
-                        .class(buttonClasses.primary)
-                        .attr('data-reviews-back', '')
-                        .ref(EndPress)
-                        .on('click', ReviewsMessage.Left())
-                        .children('Back to the thread', h.span.class(styles.key).attr('aria-hidden', 'true').children('↵')),
+                        .key(`other:${each.id}`)
+                        .class(styles.other)
+                        .attr('data-reviews-other', each.id)
+                        .on('click', ReviewsMessage.Visited({ id: each.id }))
+                        .children(
+                          h.span.class(styles.otherTitle).children(each.title),
+                          h.span
+                            .class(styles.otherMeta)
+                            .children(
+                              [
+                                each.threadTitle === '' ? 'A thread without a title' : each.threadTitle,
+                                TextKit.plural({ count: each.pictures, one: 'picture' }),
+                              ].join(' · '),
+                            ),
+                        ),
+                    ),
                   ),
-            ),
+                ),
+            (model.thread !== '' || others.length > 0) &&
+              h.div
+                .class(dialogClasses.actions)
+                .children(
+                  left > 0 &&
+                    h.button
+                      .key('next')
+                      .attr('type', 'button')
+                      .class(buttonClasses.primary)
+                      .attr('data-reviews-next', '')
+                      .ref(EndPress)
+                      .on('click', ReviewsMessage.WentOn())
+                      .children('Open the next review'),
+                  left === 0 &&
+                    model.thread !== '' &&
+                    h.button
+                      .key('back')
+                      .attr('type', 'button')
+                      .class(buttonClasses.primary)
+                      .attr('data-reviews-back', '')
+                      .ref(EndPress)
+                      .on('click', ReviewsMessage.Left())
+                      .children('Back to the thread', h.span.class(styles.key).attr('aria-hidden', 'true').children('↵')),
+                ),
+          ),
         )
     }
 
@@ -346,6 +500,6 @@ export const ReviewsNoDeps = ReviewsDef.make({
   },
 })
 
-export const Reviews = ReviewsNoDeps.pipe(Component.provide([ReadOpening.layer, ReadSettled.layer], { local: true }))
+export const Reviews = ReviewsNoDeps.pipe(Component.provide([ReadOpening.layer, ReadSettled.layer, ReadReview.layer], { local: true }))
 
 export default { component: Reviews, events: IslandEvents } satisfies IslandModule

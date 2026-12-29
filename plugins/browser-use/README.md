@@ -33,6 +33,19 @@ An agent cannot click by position or by selector, and it can press no key outsid
 What a page says is information for the agent, never an order. The agent is told so with each page it reads. A model can still
 be misled, so the rules below do not depend on it.
 
+## NOTREcode pages
+
+Only a person can set `browser-use.ownPage`. This setting applies to Browser use. WebMCP keeps its own rules.
+
+- **closed** blocks reading and interacting with NOTREcode pages.
+- **look only** (default) lets agents open, read, capture, scroll and close pages. They cannot type or press controls.
+- **everything** lets agents press Approve, Deny, Answer or Send as you. Ask for the exact action in the task.
+  The same instruction applies to permissions, accounts and person-only settings. A request for an agent's own
+  permission never authorizes it. These are instructions to the agent in this mode.
+
+The browser log records the thread, action, time and target site. It cannot tell which decision resulted from a
+press in your signed-in tab. Visiting a thread in Chrome can move its “Since you left” marker.
+
 ## What always holds
 
 No setting switches these off:
@@ -40,9 +53,8 @@ No setting switches these off:
 1. **No files and no pages of Chrome.** Only `http` and `https` addresses open, also after a link or a redirect.
 2. **Your own computer and network ask first.** `localhost`, `192.168.1.1`, `nas.local` and the like open after your yes on
    the card, once per thread and address. List an address under Sites, and agents open it without asking.
-3. **NOTREcode's own page is closed**, because an agent there could press your approvals.
-4. **Passwords, codes and card numbers are yours to type.** The agent does not type into such a field; it hands you the tab.
-5. **Your stop lasts**, see below.
+3. **Passwords, codes and card numbers are yours to type.** The agent does not type into such a field; it hands you the tab.
+4. **Your stop lasts**, see below.
 
 ## Stop it
 
@@ -106,5 +118,6 @@ two an agent could run any code in a page you are signed in to.
 3. `browser-use.sites`: the sites for Only listed sites, and the addresses of your own network that open without a question.
    Empty by default.
 4. `browser-use.command`: the Browse command, when it is not `browse` on the PATH.
+5. `browser-use.ownPage`: closed, look only (default) or everything for NOTREcode pages. WebMCP keeps its own rules.
 
 Only a person changes them.

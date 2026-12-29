@@ -1,5 +1,6 @@
 import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { Host, type HostShape } from '@notrecode/host'
+import { codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { Context, Effect, type FileSystem, Option, Schema } from 'effect'
 import { denyOutput, disableHint } from './shell-hook-deny.ts'
 import { shellQuote } from './shell-quote.ts'
@@ -243,7 +244,7 @@ export class McpGatewayServers {
       fallback: [...notre, 'agent-runtimes', 'shell-hook'],
       wait: options.shellHookWait ?? shellHookWaitDefault,
     })
-    const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script }
+    const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script, outputCapProgram: [...notre, 'agent-runtimes', 'output-cap'] }
     return options.shellHookTrust === 'notrecodeHomes' ? { ...server, ...hook, shellHookTrust: options.shellHookTrust } : { ...server, ...hook }
   }
 
@@ -267,7 +268,13 @@ export class McpGatewayServers {
    */
   static forTurn(
     gateway: McpGatewayServer,
-    turn: { readonly threadId: string; readonly agent: string; readonly preset?: string | undefined; readonly runId?: string },
+    turn: {
+      readonly threadId: string
+      readonly agent: string
+      readonly preset?: string | undefined
+      readonly runId?: string
+      readonly codeMode?: boolean
+    },
   ): McpGatewayServer {
     const env = {
       ...gateway.env,
@@ -275,7 +282,10 @@ export class McpGatewayServers {
       NOTRE_AGENT_ID: `agent:${turn.agent}`,
       ...(turn.preset === undefined ? {} : { NOTRE_PRESET_ID: turn.preset }),
     }
-    return { ...gateway, env: turn.runId === undefined ? env : { ...env, NOTRE_RUN_ID: turn.runId } }
+    const based = { ...gateway, env: turn.runId === undefined ? env : { ...env, NOTRE_RUN_ID: turn.runId } }
+    // A code-mode turn lists only `codemode.run`: stdio through its flag, HTTP through the claim `reach` sends.
+    if (turn.codeMode !== true) return based
+    return { ...based, only: [codemodeRunId], args: [...gateway.args, '--only', codemodeRunId] }
   }
 
   /**
@@ -309,6 +319,7 @@ export class McpGatewayServers {
         include: gatewayExposed,
         exclude: gatewayExcluded,
         core: gatewayCore,
+        ...(gateway.only === undefined ? {} : { only: gateway.only }),
       }),
     )
     const headersHelper = [

@@ -1,0 +1,35 @@
+{
+  "name": "@notrecode/device-cockpit",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts/device-cockpit-operations.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/device-panel": "./src/ui/device-panel.ts",
+    "./ui/device-header": "./src/ui/device-header.ts",
+    "./ui/device-listener": "./src/ui/device-listener.ts",
+    "./ui/device-floating": "./src/ui/device-floating.ts",
+    "./ui/settings": "./src/ui/settings.ts",
+    "./live-picture": "./ui/live-picture.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
+  "notrecode": {
+    "id": "device-cockpit"
+  }
+}

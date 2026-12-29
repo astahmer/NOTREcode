@@ -15,11 +15,15 @@ export const PoolItem = Schema.Struct({
   ask: Schema.NullOr(Schema.String).annotate({
     description: 'The ask this item carries, or the open ask of the thread it links; null when nothing a person asked for is behind it.',
   }),
+  waiting: Schema.Boolean.annotate({
+    description:
+      'Held back by an earlier failed start, inside `runs.pool.retryAfter` or past `runs.pool.maxFailures`: it starts nothing and is left alone until a person starts it by hand.',
+  }),
 })
 export type PoolItem = typeof PoolItem.Type
 
 /** Why nothing started, or `none` when something does: the one word every surface shows beside the count. */
-const PoolIdle = Schema.Literals(['none', 'off', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
+const PoolIdle = Schema.Literals(['none', 'off', 'paused', 'disk', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
 type PoolIdle = typeof PoolIdle.Type
 
 export const PoolInput = Schema.Struct({
@@ -40,10 +44,18 @@ export const PoolInput = Schema.Struct({
     description:
       'Turns that work right now: state running with no pending wait and no pending approval, the caller’s excluded threads left out. What the minimum keeps up.',
   }),
+  queued: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description: 'Turns already in line for a slot. They cover the minimum alongside working turns.',
+  }),
   cap: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The most one call may start.' }),
   load: Schema.NullOr(Schema.Number).annotate({ description: 'The host 1-minute load, or null when it could not be read.' }),
   loadBelow: Schema.NullOr(Schema.Number).annotate({
     description: 'Load at or above which nothing starts; null leaves this call without a load gate.',
+  }),
+  paused: Schema.Boolean.annotate({ description: 'A person paused the pool: nothing starts on its own while true.' }),
+  diskFreeBytes: Schema.NullOr(Schema.Number).annotate({ description: 'Free space on the installation home’s volume; null when it could not be read.' }),
+  lowDiskBytes: Schema.NullOr(Schema.Number).annotate({
+    description: 'Free space under which nothing starts; null leaves this call without a disk gate.',
   }),
   items: Schema.Array(PoolItem).annotate({ description: 'The ready queue, in the order it should be started.' }),
 })
@@ -66,41 +78,86 @@ const askedFor = (item: PoolItem) => item.createdBy === 'human' || item.ask !== 
 /** What this board may start at all, asked or not: never an imported or tracker-synced item. */
 const onBoard = (item: PoolItem) => item.createdBy !== 'service'
 
+/** Whole gigabytes, as a person reads a disk figure (`9 GB free`): the exact bytes are in the answer, not in the line. */
+const gigabytes = (bytes: number) => Math.round(bytes / 1_000_000_000)
+
 /**
  * The pool's one decision: how many ready items to start so the working turns stay between a minimum and a maximum, and
- * the reason line when none start. Read-only and pure — the caller reads the counts, the load and the queue, and starts
- * what this answers.
+ * the reason line when none start. Read-only and pure — the caller reads the counts, the guards, the load and the queue,
+ * and starts what this answers.
  *
  * A count that could not be read stops everything and says so: an unknown load is no gate to pass, and a maximum nobody
  * could count is no ceiling to stand under. The minimum only starts what a person asked for; a call somebody made starts
  * any item this board may start.
  */
 export const planPool = (input: PoolInput): PoolPlan => {
-  const startable = input.items.filter(item => (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
-  const band = `${input.working} working, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
-  if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'The minimum is 0: nothing starts on its own.' }
+  // An item whose start failed inside the window, or one that failed too often, takes no place and no count: the queue is
+  // read again for it once the wait is over or a person starts it by hand.
+  const startable = input.items.filter(item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
+  const gap = input.minimum - (input.working + input.queued)
+  const line = input.queued === 0 ? '' : `, ${input.queued} in line`
+  const band = `${input.working} working${line}, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
+  if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'Minimum is off: nothing starts on its own.' }
+  // The guards a person can see and work on, before the arithmetic: a paused pool and a full disk both start nothing, and
+  // each says which one it was. Account room and a day's spend are routing's and `budgets`' own refusals, not the pool's.
+  if (input.paused) return { start: [], idle: 'paused', words: 'Automatic starts are paused.' }
+  if (input.lowDiskBytes !== null && input.diskFreeBytes !== null && input.diskFreeBytes < input.lowDiskBytes)
+    return {
+      start: [],
+      idle: 'disk',
+      words: `${gigabytes(input.diskFreeBytes)} GB free of the ${gigabytes(input.lowDiskBytes)} GB required. Free up disk space to start work.`,
+    }
   if (input.loadBelow !== null && input.load === null) return { start: [], idle: 'loadUnknown', words: 'The host load could not be read, so nothing starts.' }
   if (input.loadBelow !== null && input.load !== null && input.load >= input.loadBelow)
     return { start: [], idle: 'load', words: `Host load ${input.load} is at or above ${input.loadBelow}: nothing starts.` }
   if (input.maximum !== null && input.occupied >= input.maximum)
-    return { start: [], idle: 'atMaximum', words: `${input.occupied} of ${input.maximum} places are taken: nothing starts.` }
-  if (input.minimum - input.working <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
+    return {
+      start: [],
+      idle: 'atMaximum',
+      words:
+        input.queued > 0
+          ? `All places are taken (${band}).`
+          : input.occupied === 1
+            ? 'All places are taken.'
+            : `${input.occupied} of ${input.maximum} places are taken: nothing starts.`,
+    }
+  if (gap <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
   if (startable.length === 0) {
     // An item this board may start but no person asked for waits on somebody, and says so; one this board may never start
-    // (an imported or tracker-synced item) is not waiting on a person at all.
-    const askable = input.items.filter(item => onBoard(item) && !askedFor(item)).length
+    // (an imported or tracker-synced item) is not waiting on a person at all. An item held back by a failed start waits on
+    // that failure, which is said apart from it.
+    const askable = input.items.filter(item => onBoard(item) && !askedFor(item) && !item.waiting).length
+    const held = input.items.filter(item => item.waiting && onBoard(item)).length
+    const parts = [
+      ...(askable > 0
+        ? [
+            askable === 1
+              ? 'One backlog task needs a manual start because nobody requested it.'
+              : `${askable} backlog tasks need a manual start because nobody requested them.`,
+          ]
+        : []),
+      ...(held > 0
+        ? [held === 1 ? 'One backlog task failed to start. Try starting it manually.' : `${held} backlog tasks failed to start. Try starting them manually.`]
+        : []),
+    ]
 
-    return askable > 0
-      ? { start: [], idle: 'blocked', words: `${askable} ready items, none asked for by a person: they wait for a start by hand.` }
-      : { start: [], idle: 'emptyQueue', words: 'No ready item this board may start: nothing starts.' }
+    return parts.length > 0
+      ? { start: [], idle: 'blocked', words: parts.join(' ') }
+      : { start: [], idle: 'emptyQueue', words: 'Nothing in the backlog is ready to start.' }
   }
 
   // The places left under the maximum are the third cap: the minimum may ask for more than the band can hold, and a
   // start that took them would bring `occupied` past the ceiling every other surface enforces.
   const places = input.maximum === null ? startable.length : Math.max(0, input.maximum - input.occupied)
-  const start = startable.slice(0, Math.max(0, Math.min(input.minimum - input.working, places, input.cap)))
+  const start = startable.slice(0, Math.max(0, Math.min(gap, places, input.cap)))
 
-  return { start: start.map(item => item.id), idle: 'none', words: `Starting ${start.length} of ${startable.length} asked-for items (${band}).` }
+  const what = input.trigger === 'minimum' ? 'requested' : 'ready'
+
+  return {
+    start: start.map(item => item.id),
+    idle: 'none',
+    words: `Starting ${start.length} of ${startable.length} ${what} ${startable.length === 1 ? 'task' : 'tasks'} (${band}).`,
+  }
 }
 
 /**

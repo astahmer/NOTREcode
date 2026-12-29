@@ -1,13 +1,12 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
-import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { followThreadPurge } from '@notrecode/runtime-contracts/thread-purge'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -40,7 +39,6 @@ import {
 import { type DraftCoauthor, draftCoauthorsKind } from './coauthors.ts'
 import { defaultsOf, DraftsOptions, type DraftsOptions as DraftsOptionsType } from './settings.ts'
 import { DraftDocuments } from './document.ts'
-import { decodeAsked, purgeWithDrafts, settle } from './kept-purge.ts'
 import { type KeptOwner, keptOwnerOf, type KeptStore, makeKeptStore } from './kept-store.ts'
 import { type DraftBounds, type DraftStore, makeStore, migrations } from './store.ts'
 import { composerBinder } from './ui-metadata.ts'
@@ -466,12 +464,18 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const kept = makeKeptStore(sql)
       const bus = yield* busFor(sql)
       const pluginScope = yield* Effect.scope
-      // A server's work, not a one-shot command's: the deletions a stopped process never settled.
-      const lifetime = yield* HostLifetime
-      const unsettled = lifetime.submitOnly !== true && lifetime.recoverRuns !== false ? yield* kept.unsettled : []
-      const handle = yield* KernelHandle
-      if (unsettled.length > 0)
-        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(settle(kept, { threads: unsettled, gone: [] }), Kernel, kernel)))
+      const purgeNotes = followThreadPurge({
+        plugin: 'drafts',
+        kept: 'unsent text',
+        operations: { purge: 'threads.purge', read: 'threads.get' },
+        notes: {
+          purging: threads => kept.purging(threads),
+          settled: threads => kept.settled(threads),
+          remove: threads => Effect.flatMap(Clock.currentTimeMillis, at => kept.purge({ threads, at })),
+          unsettled: kept.unsettled,
+        },
+      })
+      yield* purgeNotes.resume
       const writes = yield* Semaphore.make(1)
       const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
       const announce = (notice: { readonly draft: string; readonly seq: number; readonly removed: boolean }) => bus.publish(draftsTopic, notice)
@@ -826,21 +830,8 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 : Effect.void,
           }),
         }),
-        // A thread deleted for good takes everyone's kept draft with it, before the purge answers (`kept-purge.ts`).
-        contributeEach({
-          select: operation => operation.id === 'threads.purge',
-          build: () => ({
-            phase: 'around',
-            name: 'drafts-kept-purge',
-            // SAFETY: `threads.purge` is a mutation, so the kernel hands its around an effect; `Next` covers both kinds.
-            wrap: next => input =>
-              purgeWithDrafts(
-                kept,
-                Option.match(decodeAsked(input), { onNone: () => [], onSome: asked => asked.threads }),
-                next(input) as Effect.Effect<unknown, unknown, Kernel>,
-              ),
-          }),
-        }),
+        // A thread deleted for good takes everyone's kept draft with it, before the purge answers.
+        purgeNotes.contribution,
         contributeEach({
           select: operation => operation.id === 'threads.adopt',
           build: () => ({

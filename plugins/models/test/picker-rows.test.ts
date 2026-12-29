@@ -116,6 +116,16 @@ describe('model picker rows', () => {
     )
   })
 
+  it('keeps a row that says why for a CLI whose allow-list names none of its models', () => {
+    const detail = 'Allow gemini-4-neon instead.'
+    const excluded = { ...cli, id: 'antigravity', modelChoices: [], modelCatalog: { state: 'excluded' as const, detail } }
+    const rows = Picker.rows({ ...catalog, agents: [agent, excluded] }).filter(row => row.agentId !== '')
+    assert.deepStrictEqual(
+      rows.map(row => [row.key, row.label, row.notice, row.available, row.listModels]),
+      [['excluded:antigravity', 'No model is allowed', detail, false, false]],
+    )
+  })
+
   it('lists an alias and the exact id it resolves to as one row, which a thread pinned to the id still selects', () => {
     const claude = {
       ...cli,

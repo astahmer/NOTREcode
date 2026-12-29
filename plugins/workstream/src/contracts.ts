@@ -2,7 +2,11 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { PullPage, Plan, Written, WriteRequest } from '@notrecode/outside-sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
+import { workstreamRows, workstreamSources } from './sources.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
+
+/** A work item's id, exported for the review rows of a plugin that reads work items by id. */
+export { WorkId }
 
 /**
  * The workstream operations (plans/work/work-hierarchy.md §4): the recap and the changelog computed from what landed,
@@ -717,6 +721,8 @@ export const BoardRow = Schema.Struct({
   mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
   /** The line's own state: an ask's `state:`, or an item's `open`, `partial`, `claimed` (ticked, no trailer) or `done`. */
   state: Schema.Literals([...AskState.literals, 'partial', 'claimed', 'done']),
+  /** An answered ask has a recorded reply. The message reference stays in the ledger. */
+  hasAnswer: Schema.optionalKey(Schema.Boolean),
   workstream: Schema.NullOr(NodeRef),
   plan: Schema.NullOr(NodeRef),
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),
@@ -793,6 +799,12 @@ export const BoardView = Schema.Struct({
       /** The remote's `owner/name`; null without a remote. */
       repository: Schema.NullOr(Schema.String),
       error: Schema.NullOr(Schema.String),
+      /**
+       * `current` when the rows read the repository as it stands, `behind` when it moved since they were read (the rows are
+       * the last known ones and a refresh runs behind them), `unread` when nothing was read yet and the rows are the work
+       * files alone. A second read with `waitMs` waits for `current`.
+       */
+      commits: Schema.Literals(['current', 'behind', 'unread']),
     }),
   ),
   /** The threads that work on something here, each with the nodes (`<project>:<id>`) it is linked to: rows, plans, phases, workstreams. */
@@ -806,6 +818,17 @@ export const BoardView = Schema.Struct({
   since: Schema.Int,
 })
 export type BoardView = typeof BoardView.Type
+
+/**
+ * How long a call waits for jj to bring the commits up to date, in ms (0 to 30000), shared by the board and the asks list.
+ * The server returns known stages immediately by default. A standalone command waits because its process exits after
+ * the answer. When time runs out, each project says how current its stages are.
+ */
+const WaitForCommits = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 30000 })).annotate({
+    description: 'Wait for commits in ms (0–30000). Defaults to 0 on the server or 30000 standalone. Without a cache the minimum timeout is 1000 ms.',
+  }),
+)
 
 export const workstreamBoard = defineOperation({
   id: 'workstream.board',
@@ -830,6 +853,7 @@ export const workstreamBoard = defineOperation({
       }),
     ),
     now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
+    waitMs: WaitForCommits,
     ...FilterFields,
   }),
   output: BoardView,
@@ -846,6 +870,7 @@ export const workstreamAsksList = defineOperation({
     root: Root,
     since: Schema.optionalKey(Schema.Int.annotate({ description: "The changelog window's start in ms; default 7 days ago." })),
     now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
+    waitMs: WaitForCommits,
     stage: FilterFields.stage,
     needsYou: FilterFields.needsYou,
     workstream: FilterFields.workstream,
@@ -1094,6 +1119,8 @@ export const workstreamIntake = defineOperation({
 
 export const operations = [
   workstreamBoard,
+  workstreamSources,
+  workstreamRows,
   workstreamBackends,
   workstreamSync,
   workstreamBackendPull,

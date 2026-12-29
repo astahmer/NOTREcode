@@ -20,6 +20,7 @@ import {
   delegationActivity,
   delegationCallSubagents,
   delegationChildThreads,
+  DelegationFailure,
   delegationResolve,
   delegationRunning,
   delegationSubagentsWatch,
@@ -161,6 +162,33 @@ const openOnItsOwn = (kernel: KernelShape, threads: ReadonlyArray<string>) =>
 
 const openInBatches = (kernel: KernelShape) =>
   Effect.map(kernel.invoke(delegationUnresolved, { threadId: parent }), open => open.map(child => `${child.threadId} ${child.runId}`).toSorted())
+
+/** One finished `fixture.turn` run of a child, written as `seed` writes one: its end time is the run's `updated_at`. */
+const finishedTurn = (sql: SqlClient.SqlClient, turn: { readonly runId: string; readonly thread: string; readonly endedAt: number }) =>
+  sql`INSERT INTO runs ${sql.insert({
+    run_id: turn.runId,
+    kind: 'fixture.turn',
+    thread_id: turn.thread,
+    input: '{}',
+    snapshot: JSON.stringify({ value: 'completed', context: { runId: turn.runId, pendingApproval: null, approvalRequests: 0, reason: null } }),
+    state: 'completed',
+    pin_identity: 'pin',
+    pin_plugins: '[]',
+    created_at: turn.endedAt,
+    updated_at: turn.endedAt,
+    last_activity_at: 0,
+  })}`
+
+/**
+ * Replaces the seed's random runs with the given finished turns, and points every child's delegation at its own turn, so
+ * each child has a run of its own and the card draws one row per child. `created_at` of the children is set by the test.
+ */
+const finishedTurns = (sql: SqlClient.SqlClient, turns: ReadonlyArray<{ readonly runId: string; readonly thread: string; readonly endedAt: number }>) =>
+  Effect.gen(function* () {
+    yield* sql`DELETE FROM runs WHERE thread_id LIKE 'child-%'`
+    yield* Effect.forEach(turns, turn => finishedTurn(sql, turn))
+    yield* sql`UPDATE delegations SET run_id = child_thread || '-turn' WHERE parent_thread = ${parent}`
+  })
 
 describe("reading a coordinator's children in batches", () => {
   it.live('finds the same open failures as reading the newest turn of each child on its own', () =>
@@ -822,6 +850,167 @@ describe("reading a coordinator's children in batches", () => {
         assert.isAtMost(read.runs, threads.length, 'one run of each child')
         assert.strictEqual(read.single, 0, 'no failure is opened to learn that it is not a limit')
         assert.strictEqual(read.accounts, 0, 'the accounts are read for a child that waits for a limit alone')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
+  )
+
+  // Owner 2026-12-28: opening a row with hundreds of subagents read every child's placements and runs before drawing any row. The
+  // read now asks for the live ones and the recent settled page only, and counts the rest without reading their rows.
+  it.live('reads only the live children and the recent settled page of a 600-child coordinator', () =>
+    Effect.gen(function* () {
+      const read = { placements: 0, runs: 0 }
+      const counting = definePlugin({
+        id: 'fixture-subagent-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsPlacementFacts).around({
+            name: 'count-placements',
+            band: 'outermost',
+            wrap: next => input =>
+              Effect.map(next(input), output => {
+                read.placements += input.threads?.length ?? 0
+                return output
+              }),
+          }),
+          contribute(runsList).finalize({
+            name: 'count-runs',
+            band: 'outermost',
+            map: output =>
+              Effect.sync(() => {
+                read.runs += output.length
+                return output
+              }),
+          }),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          counting,
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        const sql = yield* SqlClient.SqlClient
+        yield* seed({ children: 600, states: ['completed'], runs: 3 })
+        // Every child names a run of its own: the seed leaves some with none, which would share one id in the card's rows.
+        yield* sql`UPDATE delegations SET run_id = child_thread || '-none' WHERE parent_thread = ${parent} AND run_id = 'no-such-run'`
+        const live = yield* sql<{ readonly child_thread: string; readonly run_id: string }>`
+          SELECT child_thread, run_id FROM delegations WHERE parent_thread = ${parent} AND run_id NOT LIKE '%-none' LIMIT 2`
+        assert.lengthOf(live, 2)
+        yield* Effect.forEach(live, row => {
+          const snapshot = JSON.stringify({ value: 'running', context: { runId: row.run_id, pendingApproval: null, approvalRequests: 0, reason: null } })
+          return sql`UPDATE runs SET state = 'running', snapshot = ${snapshot} WHERE run_id = ${row.run_id}`
+        })
+        read.placements = 0
+        read.runs = 0
+        const listed = yield* kernel.invoke(delegationThreadSubagents, { threadId: parent })
+        assert.lengthOf(listed.rows, 27, 'two live children and the newest settled page of twenty-five')
+        assert.strictEqual(listed.running, 2)
+        assert.strictEqual(listed.finished, 598, 'the count comes from the coordinator’s total, not from reading the rows')
+        assert.deepStrictEqual(
+          listed.rows
+            .slice(0, 2)
+            .map(row => row.threadId)
+            .toSorted(),
+          live.map(row => row.child_thread).toSorted(),
+        )
+        assert.isAtMost(read.placements, 27, 'placements read for the rows shown only')
+        assert.isAtMost(read.runs, 100, 'runs read for the rows shown only, not all 600')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
+  )
+
+  it.live('shows the settled children that ended last, though they were created long before the newest ones', () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        const sql = yield* SqlClient.SqlClient
+        yield* seed({ children: 40, states: ['completed'], runs: 1 })
+        // Child 0000 was created first and its one turn ended last; the other 39 were created later and ended earlier.
+        yield* finishedTurns(
+          sql,
+          Array.from({ length: 40 }, (_, index) => {
+            const thread = `child-${String(index).padStart(4, '0')}`
+            return { runId: `${thread}-turn`, thread, endedAt: index === 0 ? 999_999 : 10 + index }
+          }),
+        )
+        yield* sql`UPDATE delegations SET created_at = 1000 + CAST(SUBSTR(child_thread, 7) AS INTEGER) WHERE parent_thread = ${parent}`
+        yield* sql`UPDATE delegations SET created_at = 1 WHERE child_thread = 'child-0000'`
+        const listed = yield* kernel.invoke(delegationThreadSubagents, { threadId: parent })
+        const settled = listed.rows.filter(row => row.mark !== 'running').map(row => row.threadId)
+        assert.lengthOf(listed.rows, 25, 'the newest settled page of twenty-five by end')
+        assert.strictEqual(settled[0], 'child-0000', 'the child that ended last is the first settled row, though it was created first')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
+  )
+
+  it.live('keeps a child whose delegated run ended long ago when its later turn ended last, among thirty newer ones', () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        const sql = yield* SqlClient.SqlClient
+        yield* seed({ children: 40, states: ['completed'], runs: 1 })
+        // Child 0000's delegated run ended at 10, long ago; its later turn ended last of all. Children 0001 to 0030 ended
+        // in between, so a card that read the delegated run's end would drop it.
+        const turns = [
+          { runId: 'child-0000-turn', thread: 'child-0000', endedAt: 10 },
+          { runId: 'child-0000-later', thread: 'child-0000', endedAt: 999_999 },
+          ...Array.from({ length: 30 }, (_, index) => {
+            const thread = `child-${String(index + 1).padStart(4, '0')}`
+            return { runId: `${thread}-turn`, thread, endedAt: 500 + index }
+          }),
+          ...Array.from({ length: 9 }, (_, index) => {
+            const thread = `child-${String(index + 31).padStart(4, '0')}`
+            return { runId: `${thread}-turn`, thread, endedAt: 20 + index }
+          }),
+        ]
+        yield* finishedTurns(sql, turns)
+        yield* sql`UPDATE delegations SET created_at = 1 WHERE child_thread = 'child-0000'`
+        yield* sql`UPDATE delegations SET created_at = 1000 + CAST(SUBSTR(child_thread, 7) AS INTEGER) WHERE parent_thread = ${parent} AND child_thread <> 'child-0000'`
+        const listed = yield* kernel.invoke(delegationThreadSubagents, { threadId: parent })
+        const shown = listed.rows.map(row => row.threadId)
+        assert.lengthOf(listed.rows, 25, 'the newest settled page of twenty-five by end')
+        assert.include(shown, 'child-0000', 'the child whose later turn ended last is shown, not dropped for its old delegated run')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
+  )
+
+  it.live('fails the subagents read when the runs cannot be listed, instead of answering no subagents', () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const broken = definePlugin({
+          id: 'fixture-runs-down',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsList).around({
+              name: 'runs-down',
+              band: 'outermost',
+              wrap: () => () => Effect.fail({ _tag: 'RunsDown', message: 'the runs store is down' } as never),
+            }),
+          ]),
+        })
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          broken,
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        yield* seed({ children: 3, states: ['running'], runs: 1 })
+        const failure = yield* Effect.flip(kernel.invoke(delegationThreadSubagents, { threadId: parent }))
+        assert.instanceOf(failure, DelegationFailure, 'a failed runs read fails the card with the delegation failure, not an empty list')
+        assert.include(failure.message, 'RunsDown', 'the failure names the runs read that failed')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
     }),
   )

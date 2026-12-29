@@ -1,3 +1,5 @@
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsTree } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
@@ -31,7 +33,9 @@ const privateFieldAt = (nth: number) =>
   `input[type=password]:visible, input[autocomplete^=cc-]:visible, input[autocomplete=one-time-code]:visible >> nth=${nth}`
 
 /** The root of NOTREcode's own page: an agent there could press the person's approvals. No page can frame it. */
-const ownPage = '[data-wb-root]'
+const ownPage = 'meta[name="notrecode-served"], [data-wb-root]'
+const paired = Schema.Struct({ servers: Schema.Array(Schema.Struct({ url: Schema.String })) })
+type PageAction = 'read' | 'scroll' | 'wait' | 'picture' | 'click' | 'fill' | 'press' | 'choose'
 
 /** The same by its label, for a field the selector cannot reach (a payment frame). A best effort, in English and French. */
 const privateLabel =
@@ -114,8 +118,7 @@ const siteOf = (url: string) => (URL.canParse(url) ? new URL(url).host : 'an unk
  * What each thread does in the person's Chrome. Tabs and yeses are kept in memory, a person's stop in the database. Every
  * rule is here, because Browse itself lets its caller do anything on a page.
  *
- * Whatever the settings say, an agent reaches no page but http(s), asks once before an address of the local network, never
- * acts on NOTREcode's own page, types into no password, code or card field, and stays stopped until the person lifts it.
+ * The page policy is separate from network consent, protected fields and the person's persistent stop.
  */
 export const makeSessions = Effect.fn('browser-use sessions')(function* (options: {
   readonly browse: Browse
@@ -123,10 +126,27 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
   /** The listed sites: the only ones with `onlyListed`, else the local addresses that need no question. */
   readonly sites: ReadonlyArray<string>
   readonly onlyListed: boolean
+  readonly ownPage: 'closed' | 'look only' | 'everything'
   /** Ask before the first page of a thread and before each button. */
   readonly askFirst: boolean
 }) {
   const { browse, stops, onlyListed, askFirst } = options
+  const listener = yield* Effect.serviceOption(RuntimeServerAddress)
+  const knownServer = (url: URL) =>
+    Effect.gen(function* () {
+      const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
+      const host = url.hostname.toLowerCase().replace(/\.$/u, '')
+      if (Option.isSome(listener) && port === listener.value.port && (host === listener.value.host.toLowerCase() || (yield* placeOf(url.href)) === 'local'))
+        return true
+      const kernel = yield* Kernel
+      if (Option.isNone(yield* Effect.option(kernel.operation('web.servers')))) return false
+      const list = yield* kernel.invokeEncoded('web.servers', {}).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(paired)),
+        Effect.mapError(() => refused('closed-address', 'The paired addresses could not be checked.', 'Try again after the server list loads.')),
+      )
+
+      return list.servers.some(server => originOf(server.url) === url.origin)
+    })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const sites = options.sites.flatMap(site => originOf(site) ?? [])
@@ -357,19 +377,35 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
    * The page the tab is on, once an agent may act on it or read it. Looked at each time: a link or a redirect leads where
    * the agent never asked to go. Fails closed when Browse cannot tell whether it is NOTREcode's own page.
    */
-  const allowedPage = (threadId: string) =>
+  const allowedPage = (threadId: string, action: PageAction, dispatch = true) =>
     Effect.gen(function* () {
       const tab = yield* acting(threadId)
       const before = yield* page(threadId)
       // Chrome's own error page and an empty tab hold nothing to act on, and Browse cannot look into them.
-      if ((yield* reachable(threadId, before.url, tab)) === 'empty') return before
+      if ((yield* reachable(threadId, before.url, tab)) === 'empty')
+        return yield* refused('closed-address', 'This tab has no readable web page.', 'Open a web page with chrome.open.')
+      const known = yield* knownServer(new URL(before.url))
       const { ok, said } = yield* tried(threadId, 'wait_for', { selector: ownPage, state: 'attached', timeout: 1 })
-      if (ok || !said.startsWith('Timed out'))
+      if (!ok && !said.startsWith('Timed out'))
+        return yield* refused('closed-address', 'Browse could not tell which page this is.', 'Read the page again after it loads.')
+      if (!ok && !known) return before
+      const writes = action === 'click' || action === 'fill' || action === 'press' || action === 'choose'
+      if (options.ownPage === 'closed' || (writes && options.ownPage === 'look only'))
         return yield* refused(
           'closed-address',
-          ok ? 'This is NOTREcode’s own page, where the person answers and approves.' : 'Browse could not tell which page this is.',
-          'Open another page with `chrome.open`. For NOTREcode itself, use its own operations.',
+          `NOTREcode pages are set to “${options.ownPage}” in Browser use (browser-use.ownPage).`,
+          'Ask the person to take this step themselves.',
         )
+      if (dispatch) {
+        const { participant } = yield* CurrentInvocation
+        yield* Effect.logInfo('Browser use on a NOTREcode page', {
+          threadId,
+          action,
+          caller: participant.kind,
+          site: siteOf(before.url),
+          at: yield* Clock.currentTimeMillis,
+        })
+      }
 
       return before
     })
@@ -413,7 +449,8 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
     })
 
   /** Before an action: the page may be acted on, and a person who wants to be asked first keeps private pages to themselves. */
-  const mayAct = (threadId: string) => Effect.andThen(allowedPage(threadId), askFirst ? notPrivate(threadId) : Effect.void)
+  const mayAct = (threadId: string, action: 'click' | 'fill' | 'press' | 'choose' | 'picture') =>
+    Effect.andThen(allowedPage(threadId, action, action === 'picture'), askFirst ? notPrivate(threadId) : Effect.void)
 
   /**
    * Asks about one step on the page as `outline` shows it. The yes holds for that page alone: with another address or any
@@ -526,6 +563,15 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       if (onlyListed) yield* listed(url)
       // An empty page is fine to be on, and nothing to open.
       if (!isWeb(url)) yield* reachable(threadId, 'closed:', '')
+      const target = new URL(url)
+      if (options.ownPage !== 'everything' && (target.hash.startsWith('#login=') || target.pathname.endsWith('/oauth/callback')))
+        return yield* refused(
+          'closed-address',
+          'This sign-in link can change a session on load (browser-use.ownPage).',
+          'Ask the person to open it themselves.',
+        )
+      if (options.ownPage === 'closed' && (yield* knownServer(target)))
+        return yield* refused('closed-address', 'NOTREcode pages are closed in browser-use.ownPage.', 'Ask the person to open the page themselves.')
       if (held === undefined) return yield* start(threadId, url, yield* title)
       yield* reachable(threadId, url, yield* acting(threadId))
       yield* go(threadId, 'navigate', { url })
@@ -533,7 +579,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const click = (threadId: string, ref: string) =>
     Effect.gen(function* () {
-      yield* mayAct(threadId)
+      yield* mayAct(threadId, 'click')
       if (askFirst) {
         const outline = yield* outlineOf(threadId)
         const { role, name, shown } = elementOf(yield* lineOf(outline, ref))
@@ -545,12 +591,13 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
             yes: 'Yes, press once',
           })
       }
+      yield* allowedPage(threadId, 'click')
       yield* go(threadId, 'click', { ref })
     })
 
   const fill = (threadId: string, ref: string, value: string) =>
     Effect.gen(function* () {
-      yield* mayAct(threadId)
+      yield* mayAct(threadId, 'fill')
       const outline = yield* outlineOf(threadId)
       const line = yield* lineOf(outline, ref)
       yield* notPrivateField(threadId, outline, line)
@@ -561,24 +608,26 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
           scope: 'Yes covers this one text only.',
           yes: 'Yes, type it',
         })
+      yield* allowedPage(threadId, 'fill')
       yield* run(threadId, 'fill', { ref, value })
     })
 
   const press = (threadId: string, key: string) =>
     Effect.gen(function* () {
-      yield* mayAct(threadId)
+      yield* mayAct(threadId, 'press')
       if (askFirst && (key === 'Enter' || key === 'Space'))
         yield* askOnPage(threadId, yield* outlineOf(threadId), `Press ${key}`, {
           warning: 'It can send a form in your name.',
           scope: 'Yes covers this one press only.',
           yes: 'Yes, press once',
         })
+      yield* allowedPage(threadId, 'press')
       yield* go(threadId, 'press', { key })
     })
 
   const choose = (threadId: string, ref: string, value: string) =>
     Effect.gen(function* () {
-      yield* mayAct(threadId)
+      yield* mayAct(threadId, 'choose')
       if (askFirst) {
         const outline = yield* outlineOf(threadId)
         const { name, shown } = elementOf(yield* lineOf(outline, ref))
@@ -590,12 +639,13 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
             yes: 'Yes, choose it',
           })
       }
+      yield* allowedPage(threadId, 'choose')
       yield* go(threadId, 'select', { ref, values: value })
     })
 
   const read = (threadId: string, find: string | undefined) =>
     Effect.gen(function* () {
-      const before = yield* allowedPage(threadId)
+      const before = yield* allowedPage(threadId, 'read')
       const outline = yield* run(threadId, 'snapshot', find === undefined ? {} : { find })
       const { url, title } = yield* page(threadId)
       if (originOf(url) !== originOf(before.url)) return yield* refused('changed', 'The tab went to another site while it was read.', 'Read it again.')
@@ -605,7 +655,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const wait = (threadId: string, text: string) =>
     Effect.gen(function* () {
-      yield* allowedPage(threadId)
+      yield* allowedPage(threadId, 'wait')
       const { ok, said } = yield* tried(threadId, 'wait_for', { text, timeout: 10_000 })
       if (!ok && !said.startsWith('Timed out')) return yield* browse.failed(said)
 
@@ -614,7 +664,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const picture = (threadId: string) =>
     Effect.gen(function* () {
-      yield* mayAct(threadId)
+      yield* mayAct(threadId, 'picture')
       const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chrome-' })
       const file = path.join(folder, 'page.png')
       yield* run(threadId, 'screenshot', {}, { output: file })
@@ -694,7 +744,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
     picture,
     handOver,
     stop,
-    scroll: (threadId: string, by: number) => Effect.andThen(allowedPage(threadId), run(threadId, 'scroll', { deltaY: by })),
+    scroll: (threadId: string, by: number) => Effect.andThen(allowedPage(threadId, 'scroll'), run(threadId, 'scroll', { deltaY: by })),
     back: (threadId: string) => go(threadId, 'navigate', { action: 'back' }),
   }
 })

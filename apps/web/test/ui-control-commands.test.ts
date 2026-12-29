@@ -355,6 +355,8 @@ describe('the web command catalog', () => {
       'webmcp.hide',
       'webmcp.menu',
       'webmcp.show',
+      // Show me around: it opens help over a view and decides nothing.
+      'walkthrough.start',
       'layout.preset.apply',
       'layout.preset.save',
       'layout.preset.revert',

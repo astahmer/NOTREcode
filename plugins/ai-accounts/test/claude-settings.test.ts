@@ -16,10 +16,10 @@ import { type ClaudeAllowRecord, ClaudeProfileSettings, type ClaudeProfileWanted
  */
 const allowed = ['claude-opus-5-6', 'claude-haiku-5-5']
 
-/** What this installation wants by default: the list, and fast mode off. */
-const listOnly: ClaudeProfileWanted = { models: allowed, fastMode: false }
-/** The same profile with fast mode allowed, and no list: nothing of ours is wanted any more. */
-const nothingWanted: ClaudeProfileWanted = { models: [], fastMode: true }
+/** The list and fast mode off, with the flagged-turn fallback left to the CLI: the tests of those two keys alone. */
+const listOnly: ClaudeProfileWanted = { models: allowed, fastMode: false, switchModelsOnFlag: true }
+/** The same profile with fast mode allowed, no list and the fallback allowed: nothing of ours is wanted any more. */
+const nothingWanted: ClaudeProfileWanted = { models: [], fastMode: true, switchModelsOnFlag: true }
 
 const Settings = Schema.Record(Schema.String, Schema.Json)
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Settings))
@@ -55,8 +55,51 @@ describe('a Claude profile’s available models', () => {
       Effect.gen(function* () {
         const { fs, profile } = yield* scratch
         const path = yield* Path.Path
-        yield* write(profile, { models: [], fastMode: false })
+        yield* write(profile, { models: [], fastMode: false, switchModelsOnFlag: true })
         assert.deepStrictEqual(yield* read(fs, path, profile), { fastMode: false })
+      }),
+    )
+
+    /**
+     * Claude Code's `switchModelsOnFlag` moves a turn its safety check flags onto an older fallback model, and the session
+     * stays there unnoticed (reported on 29 Dec 2026; the key is in the 2.1.354 binary). Every profile this installation
+     * manages says `false`, beside fast mode off, and allowing it gives back exactly what the file held before us.
+     */
+    it.effect('the flagged-turn fallback is off by default, and allowing it gives the person’s own value back', () =>
+      Effect.gen(function* () {
+        const { fs, profile } = yield* scratch
+        const path = yield* Path.Path
+        const file = path.join(profile, 'settings.json')
+        const theirs = { switchModelsOnFlag: true, model: 'claude-sonnet-9' }
+        yield* fs.writeFileString(file, `${JSON.stringify(theirs)}\n`)
+        const wrote = yield* write(profile, { models: allowed, fastMode: false, switchModelsOnFlag: false })
+        assert.deepStrictEqual(yield* read(fs, path, profile), {
+          availableModels: allowed,
+          enforceAvailableModels: true,
+          fastMode: false,
+          switchModelsOnFlag: false,
+          model: 'claude-sonnet-9',
+        })
+        assert.deepStrictEqual(wrote.record?.before.switchModelsOnFlag, { kind: 'held', present: true, value: true }, 'what it held before us is recorded')
+        const allowedNow = yield* write(profile, { models: allowed, fastMode: false, switchModelsOnFlag: true }, wrote.record)
+        assert.deepStrictEqual(
+          yield* read(fs, path, profile),
+          { availableModels: allowed, enforceAvailableModels: true, fastMode: false, switchModelsOnFlag: true, model: 'claude-sonnet-9' },
+          'their own value is back and nothing else moves',
+        )
+        assert.notProperty(allowedNow.record?.wrote ?? {}, 'switchModelsOnFlag', 'and the record stops claiming that key')
+      }),
+    )
+
+    it.effect('a flagged-turn fallback we wrote into an empty profile is taken away whole', () =>
+      Effect.gen(function* () {
+        const { fs, profile } = yield* scratch
+        const path = yield* Path.Path
+        const wrote = yield* write(profile, { models: [], fastMode: true, switchModelsOnFlag: false })
+        assert.deepStrictEqual(yield* read(fs, path, profile), { switchModelsOnFlag: false }, 'the key is written on its own')
+        const removed = yield* write(profile, nothingWanted, wrote.record)
+        assert.deepStrictEqual(yield* read(fs, path, profile), {}, 'a key the file never held goes back to holding nothing')
+        assert.isNull(removed.record)
       }),
     )
 
@@ -112,7 +155,7 @@ describe('a Claude profile’s available models', () => {
           fastMode: false,
           model: 'claude-sonnet-9',
         })
-        const allowedNow = yield* write(profile, { models: allowed, fastMode: true }, wrote.record)
+        const allowedNow = yield* write(profile, { models: allowed, fastMode: true, switchModelsOnFlag: true }, wrote.record)
         assert.deepStrictEqual(
           yield* read(fs, path, profile),
           { availableModels: allowed, enforceAvailableModels: true, fastMode: true, model: 'claude-sonnet-9' },
@@ -172,7 +215,7 @@ describe('a Claude profile’s available models', () => {
         const file = path.join(profile, 'settings.json')
         const theirs = { fastMode: true, model: 'claude-sonnet-9' }
         yield* fs.writeFileString(file, `${JSON.stringify(theirs)}\n`)
-        const wrote = yield* write(profile, { models: [], fastMode: false })
+        const wrote = yield* write(profile, { models: [], fastMode: false, switchModelsOnFlag: true })
         assert.deepStrictEqual(yield* read(fs, path, profile), { fastMode: false, model: 'claude-sonnet-9' })
         yield* write(profile, nothingWanted, wrote.record)
         assert.deepStrictEqual(yield* read(fs, path, profile), theirs, 'their own value is back')
@@ -219,7 +262,7 @@ describe('a Claude profile’s available models', () => {
         const theirs = { availableModels: ['claude-sonnet-9'], enforceAvailableModels: false }
         yield* fs.writeFileString(file, `${JSON.stringify(theirs)}\n`)
         const first = yield* write(profile, listOnly)
-        const second = yield* write(profile, { models: ['claude-opus-5-6'], fastMode: false }, first.record)
+        const second = yield* write(profile, { models: ['claude-opus-5-6'], fastMode: false, switchModelsOnFlag: true }, first.record)
         assert.deepStrictEqual(yield* read(fs, path, profile), { availableModels: ['claude-opus-5-6'], enforceAvailableModels: true, fastMode: false })
         assert.deepStrictEqual(
           second.record?.before,

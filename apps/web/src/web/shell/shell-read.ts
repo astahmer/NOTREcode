@@ -176,6 +176,15 @@ const settingsOnScreen = (model: ShellModel): boolean =>
 /** The place the page shows: the focused thread and tab (with its kind), and the Settings section (`''` when shut). */
 export type Place = Pick<PageUrlState, 'thread' | 'panel' | 'view' | 'settings'>
 
+/** The panel whose controls a walkthrough of `kind` resolves inside: the focused panel of that kind, else one on screen, else any open one. */
+const walkthroughPanelId = (model: ShellModel, kind: string): string => {
+  const focused = focusedPanel(model.panels.layout)
+  if (focused?.kind === kind) return focused.id
+  const visible = visiblePanels(model.panels.layout).find(panel => panel.kind === kind)
+  if (visible !== undefined) return visible.id
+  return Object.values(model.panels.layout.panels).find(panel => panel.kind === kind)?.id ?? ''
+}
+
 /**
  * The focused thread and panel as the model holds them: a thread a panel just created lives in its view before the
  * layout's params catch up, so the view is the truth here and the params are the fallback.
@@ -219,6 +228,7 @@ const pluginCommandsHeld = (model: ShellModel): boolean => model.refused.include
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {
   static readonly focusedPanel = focusedPanel
+  static readonly walkthroughPanelId = walkthroughPanelId
   static readonly threadPanelsOf = threadPanelsOf
   static readonly threadSlotsOf = threadSlotsOf
   static readonly currentThread = currentThread

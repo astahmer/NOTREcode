@@ -64,6 +64,7 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
   readonly include: ReadonlyArray<string>
   readonly exclude: ReadonlyArray<string>
   readonly core: ReadonlyArray<string>
+  readonly only: ReadonlyArray<string>
 }) {
   const stdio = yield* Stdio.Stdio
   const project = yield* projectPath
@@ -81,6 +82,7 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
       ...(options.include.length === 0 ? {} : { include: options.include }),
       ...(options.exclude.length === 0 ? {} : { exclude: options.exclude }),
       ...(options.core.length === 0 ? {} : { core: options.core }),
+      ...(options.only.length === 0 ? {} : { only: options.only }),
     },
     post: httpPost(client),
     input: stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines),
@@ -129,6 +131,7 @@ export const serve = defineCliCommand({
     core: repeated(
       'List only tools.search, tools.describe, tools.call and this operation id or prefix.*, to every client; the rest stays callable through them.',
     ),
+    only: repeated('List only these operation ids to clients, hiding every other tool (a code-mode gateway lists codemode.run).'),
   }),
   prepare: () =>
     Effect.gen(function* () {
@@ -163,7 +166,14 @@ export const serve = defineCliCommand({
       // The long-lived half of `notre mcp`: an editor's process list shows which server it started.
       titleProcess('notre mcp serve')
       const expose = flags.expose ?? []
-      if (prepared !== undefined) return yield* forward({ forwarding: prepared, include: expose, exclude: flags.exclude ?? [], core: flags.core ?? [] })
+      if (prepared !== undefined)
+        return yield* forward({
+          forwarding: prepared,
+          include: expose,
+          exclude: flags.exclude ?? [],
+          core: flags.core ?? [],
+          only: flags.only ?? [],
+        })
       const services = yield* cliKernel
       if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
       const mcp = yield* Effect.promise(() => import('../index.ts'))
@@ -179,6 +189,7 @@ export const serve = defineCliCommand({
           ...(expose.length === 0 ? {} : { include: expose }),
           ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
           ...(flags.core === undefined || flags.core.length === 0 ? {} : { core: flags.core }),
+          ...(flags.only === undefined || flags.only.length === 0 ? {} : { only: flags.only }),
         }),
       )
     }),

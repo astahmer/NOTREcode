@@ -15,9 +15,17 @@ export const trueMachineNames = Effect.gen(function* () {
 export const namesIn = (options: { readonly text: string; readonly names: ReadonlyArray<string> }) =>
   options.names.filter(name => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}(?![\\w-])`, 'iu').test(options.text))
 
-/** A full-page picture for the repository. It fails when the page names the machine it was taken on, so such a picture is never written. */
-export const takePicture = Effect.fn('page picture')(function* (page: Page) {
-  const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
+/**
+ * A picture for the repository: the full page, or the element `area` names. It fails when the page names the machine it was
+ * taken on, so such a picture is never written, whatever part of the page it shows.
+ */
+export const takePicture = Effect.fn('page picture')(function* (page: Page, area?: string) {
+  const bytes = yield* Effect.promise(() =>
+    // The scene viewer's own way back floats over a phone page: a crop of a scene leaves it out, as a person reads the page.
+    area === undefined
+      ? page.screenshot({ fullPage: true, animations: 'disabled' })
+      : page.locator(area).screenshot({ animations: 'disabled', style: '#scene-back { display: none }' }),
+  )
   // Read after the shot: what the page drew late is in the text by then.
   const text = yield* Effect.promise(() => page.evaluate(() => document.body.innerText))
   const shown = namesIn({ text, names: yield* trueMachineNames })

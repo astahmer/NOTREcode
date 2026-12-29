@@ -1,5 +1,6 @@
 import type { TrackerFailure, TrackerSource } from '@notrecode/backlog/contracts'
-import { makeGithubGh } from '@notrecode/backlog/trackers/github'
+import { githubTrackerFailure } from '@notrecode/backlog/trackers/github'
+import { makeGithubGh } from '@notrecode/host/github-cli'
 import type { PullPage, RemoteEntity, WriteRequest, Written } from '@notrecode/outside-sync/contracts'
 import { WorkstreamFailure } from '@notrecode/workstream/contracts'
 import { Effect, Schema } from 'effect'
@@ -65,7 +66,8 @@ export const GithubWorkBackend = Effect.fn('workstream github backend')(function
   let source: TrackerSource = { id: `github:${input.repo}`, kind: 'github', repo: input.repo }
   if (input.command !== undefined) source = { ...source, command: input.command }
   if (input.args !== undefined) source = { ...source, args: [...input.args] }
-  const run = (args: ReadonlyArray<string>) => gh(source, args).pipe(Effect.mapError(failureOf))
+  const run = (args: ReadonlyArray<string>) =>
+    gh({ command: source.command ?? 'gh', prefix: source.args ?? [], args }).pipe(Effect.mapError(error => failureOf(githubTrackerFailure(source, error))))
 
   const issues = Effect.gen(function* () {
     const output = yield* run([

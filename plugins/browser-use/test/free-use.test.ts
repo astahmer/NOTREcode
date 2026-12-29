@@ -4,6 +4,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
+import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -17,8 +18,7 @@ import { agentOf, chrome, database, exposureBase, owner, refusal, site, standIn 
 
 /**
  * An agent in the owner's Chrome with the settings the plugin starts with: every website, no question before a page or a
- * button. And what holds all the same: no file, a yes for an address of the owner's own network, never NOTREcode's own
- * page, no password typed, and a stop that lasts.
+ * button. Files, local addresses, protected fields and a lasting stop have their own rules.
  */
 const t1 = { threadId: 't1' }
 const byAgent = withInvocation(agentOf('t1'))
@@ -105,9 +105,65 @@ describe('what an agent never reaches in the owner’s Chrome', () => {
       for (const tool of ['snapshot', 'screenshot', 'click', 'scroll']) assert.notInclude(yield* did, tool)
     }))
 
-  test('NOTREcode’s own page, and a page Browse cannot tell from it', () =>
+  test('protects the configured listener without markup and refuses sign-in links before navigating', () =>
+    Effect.gen(function* () {
+      const sites = ['http://localhost:9000', 'http://127.0.0.1:9000', 'https://work.local:9000']
+      const { kernel, openAt, now, did } = yield* working({ sites })
+      assert.strictEqual(yield* refusal(openAt('https://paired.example/#login=example')), 'closed-address')
+      assert.strictEqual(yield* refusal(openAt('https://paired.example/mcp/oauth/callback?state=example')), 'closed-address')
+      assert.notInclude(yield* did, 'navigate')
+      for (const url of sites) {
+        yield* now({ url })
+        assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.press, { ...t1, key: 'Enter' }).pipe(byAgent)), 'closed-address', url)
+      }
+      assert.notInclude(yield* did, 'press')
+    }).pipe(Effect.provideService(RuntimeServerAddress, { host: 'work.local', port: 9000 })))
+
+  test('checks the served page before the workbench mounts after a redirect on any host', () =>
+    Effect.gen(function* () {
+      const sites = ['http://localhost:9000', 'http://127.0.0.1:9000', 'https://work.local', 'https://paired.example']
+      const { kernel, now, did } = yield* working({ sites })
+      for (const url of sites) {
+        yield* now({ ownPage: 'loading', url })
+        const click = kernel.invoke(BrowserUse.click, { ...t1, ref: 'e2' }).pipe(byAgent)
+        assert.strictEqual(yield* refusal(click), 'closed-address', url)
+      }
+      assert.notInclude(yield* did, 'click')
+    }))
+
+  test('look only allows reading, scrolling and closing but no inputs on NOTREcode', () =>
     Effect.gen(function* () {
       const { kernel, now, did } = yield* working()
+      yield* now({ ownPage: 'yes' })
+      yield* kernel.invoke(BrowserUse.read, t1).pipe(byAgent)
+      yield* kernel.invoke(BrowserUse.picture, t1).pipe(byAgent)
+      yield* kernel.invoke(BrowserUse.scroll, { ...t1, by: 80 }).pipe(byAgent)
+      for (const act of [
+        kernel.invoke(BrowserUse.click, { ...t1, ref: 'e2' }),
+        kernel.invoke(BrowserUse.press, { ...t1, key: 'Enter' }),
+        kernel.invoke(BrowserUse.fill, { ...t1, ref: 'e3', value: 'yes' }),
+        kernel.invoke(BrowserUse.choose, { ...t1, ref: 'e5', value: 'M' }),
+      ])
+        assert.strictEqual(yield* refusal(act.pipe(byAgent)), 'closed-address')
+      yield* kernel.invoke(BrowserUse.stop, t1).pipe(byAgent)
+      for (const tool of ['click', 'press', 'fill', 'select']) assert.notInclude(yield* did, tool)
+    }))
+
+  test('everything allows a button and key on NOTREcode and still rejects an unknown page', () =>
+    Effect.gen(function* () {
+      const { kernel, now, did } = yield* working({ ownPage: 'everything' })
+      yield* now({ ownPage: 'yes' })
+      yield* kernel.invoke(BrowserUse.click, { ...t1, ref: 'e2' }).pipe(byAgent)
+      yield* kernel.invoke(BrowserUse.press, { ...t1, key: 'Enter' }).pipe(byAgent)
+      assert.include(yield* did, 'click')
+      assert.include(yield* did, 'press')
+      yield* now({ ownPage: 'unknown' })
+      assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.read, t1).pipe(byAgent)), 'closed-address')
+    }))
+
+  test('closed protects NOTREcode’s own page, and a page Browse cannot tell from it', () =>
+    Effect.gen(function* () {
+      const { kernel, now, did } = yield* working({ ownPage: 'closed' })
       for (const ownPage of ['yes', 'unknown'] as const) {
         yield* now({ ownPage })
         const acts = [

@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
 import { Effect } from 'effect'
-import { lineViews } from '../src/ui/line-views.ts'
+import { lineCards, lineViews } from '../src/ui/line-views.ts'
 import { ThreadEdge, ThreadEdgeEvents, ThreadEdgeMessage } from '../src/ui/thread-edge.ts'
 
 /**
@@ -302,6 +302,18 @@ describe("the composer's edge", () => {
       s.expect(said('new')).toHaveText('')
       s.props(current => ({ ...current, away: false }))
       s.expect(bottom).toBeAbsent()
+    }),
+  )
+})
+
+describe("the composer's edge names a card's need beside a live band", () => {
+  // A live band comes first in the line; the edge still names the card that needs the person, not nothing.
+  it.effect('one live band and one card need: the edge shows the card need', () =>
+    Effect.gen(function* () {
+      const checksNeed: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'needs', text: 'Checks: 2 red' }
+      lineCards.of('e-card-need').publish([checksNeed])
+      const s = yield* scene('e-card-need', [live])
+      s.expect(urgent).toHaveAttribute('aria-label', 'Needs you: Checks: 2 red')
     }),
   )
 })

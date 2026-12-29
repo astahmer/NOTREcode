@@ -48,15 +48,7 @@ const tiles = {
 const accountBrand = (input: { readonly kind?: AccountKind; readonly provider?: string | null }): Brand =>
   BrandMarks.of(input) ?? (input.kind === undefined ? 'cube' : 'key')
 
-const kindLabels = {
-  claude: 'Claude',
-  codex: 'Codex',
-  opencode: 'OpenCode Go',
-  copilot: 'GitHub Copilot',
-  vibe: 'Vibe CLI',
-  antigravity: 'Antigravity CLI',
-  api: 'API key',
-} satisfies Record<AccountKind, string>
+const kindLabels = BrandMarks.kindNames satisfies Record<AccountKind, string>
 
 /** A provider's mark: the 12 px glyph beside a name, or DSH's 32 px tile at the head of a card. */
 const providerMark = <M>(

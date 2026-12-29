@@ -4,10 +4,12 @@ import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Link } from '@notrecode/web-plugin/link'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import type { QuotaReading, UsageDashboard, UsageTotals } from '../usage-contracts.ts'
-import { UsageCharts } from './usage-charts.ts'
+import { type Line, UsageCharts } from './usage-charts.ts'
+import { CacheScale } from './usage-cache-floor.ts'
 import { UsageFormat } from './usage-format.ts'
 import { type QuotaHistory, type UsageCacheGroup, UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
+import { missCauses } from '../usage-cause-words.ts'
 
 /** Overview, dshfiles' first tab: totals, usage over time, where it went, the table, the UsageCharts.calendar and the four charts. */
 
@@ -107,6 +109,21 @@ const tile = (
     )
 
 const cacheHit = (totals: UsageTotals) => UsageFormat.percent(totals.cachedTokens, totals.inputTokens)
+
+const cacheHitOneDecimal = (totals: UsageTotals) =>
+  totals.inputTokens === 0 ? 'no input' : `${((totals.cachedTokens / totals.inputTokens) * 100).toFixed(1)}%`
+
+/** A model's day needs this many requests before its hit is drawn; a point on fewer says nothing about the cache. */
+const minCacheRequests = 20
+
+/** One line per model: the hit of each of its buckets, null where the bucket was too small to say. */
+const cacheLinesOf = (dashboard: UsageDashboard): ReadonlyArray<Line> =>
+  dashboard.cacheByModel.map((entry, index) => ({
+    key: entry.key,
+    label: UsageParts.nameOf('model', entry.key),
+    tone: UsageCharts.toneOf(index),
+    values: entry.points.map(point => (point.requests < minCacheRequests || point.inputTokens === 0 ? null : (point.cachedTokens / point.inputTokens) * 100)),
+  }))
 
 const totalsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const totals = dashboard.totals
@@ -485,16 +502,6 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDa
   )
 }
 
-/** What each cause means, in the reader's words; `Not classified` closes the list whatever its size. */
-const missCauses = [
-  ['newText', 'New text', 'Messages, tool results and files'],
-  ['compaction', 'After compaction', 'Shortened prompt, written again'],
-  ['expired', 'Cache expired', 'Paused longer than the cache lasts'],
-  ['rewritten', 'Prompt changed', 'Different tools or instructions'],
-  ['firstCall', 'First request', 'Start of a session'],
-  ['switched', 'Account or model switched', 'Each has its own cache'],
-] as const
-
 const points = (part: number, whole: number) => (whole === 0 ? 0 : (part / whole) * 100)
 
 const pointsText = (value: number) => (value > 0 && value < 0.05 ? '<0.1%' : `${value.toFixed(1)}%`)
@@ -592,6 +599,8 @@ const tokenTones = [UsageCharts.toneOf(0), UsageCharts.toneOf(1), UsageCharts.to
 const chartsCards = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const columns = UsageFormat.bucketLabels(dashboard.buckets, dashboard.grain)
   const buckets = dashboard.buckets
+  const cacheLines = cacheLinesOf(dashboard)
+  const cacheBottom = CacheScale.floor(cacheLines.flatMap(line => line.values))
   const timedSince = dashboard.latenciesUncountedBefore
   return [
     UsageParts.card(
@@ -612,24 +621,20 @@ const chartsCards = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDas
     ),
     UsageParts.card(
       h,
-      { id: 'usage-cache', title: 'Cache hit ratio', note: `${cacheHit(dashboard.totals)} of input tokens read from the cache` },
+      {
+        id: 'usage-cache',
+        title: 'Cache hit ratio',
+        note: `${cacheHitOneDecimal(dashboard.totals)} of input tokens read from the cache, per model below`,
+      },
       UsageCharts.lineChart(h, {
         id: 'usage-cache-chart',
-        label: 'Cache hit ratio over time',
+        label: 'Cache hit ratio over time, one line per model',
         columns,
         max: 100,
-        format: value => `${Math.round(value)}%`,
-        lines: [
-          {
-            key: 'hit',
-            label: 'Cache hit',
-            tone: UsageCharts.toneOf(1),
-            values: buckets.map(bucket => {
-              const input = bucket.uncachedTokens + bucket.cachedTokens + bucket.cacheWriteTokens
-              return input === 0 ? null : (bucket.cachedTokens / input) * 100
-            }),
-          },
-        ],
+        min: cacheBottom,
+        ticks: CacheScale.ticks(cacheBottom),
+        format: value => `${Math.round(value * 10) / 10}%`,
+        lines: cacheLines,
       }),
     ),
     UsageParts.card(

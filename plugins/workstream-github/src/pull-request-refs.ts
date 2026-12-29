@@ -1,5 +1,4 @@
-import type { TrackerFailure, TrackerSource } from '@notrecode/backlog/contracts'
-import { type makeGithubGh, withoutCredentials } from '@notrecode/backlog/trackers/github'
+import { type GithubCliFailed, makeGithubGh, withoutCredentials } from '@notrecode/host/github-cli'
 import { contribute } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -162,7 +161,7 @@ const ghViewArgs = (number: number, repository: GithubRepository): ReadonlyArray
 ]
 
 /** Why a list could not be read, with the one next step in its hint. */
-const ghListFailure = (repo: string, failure: TrackerFailure): PullRequestForgeFailed =>
+const ghListFailure = (repo: string, failure: GithubCliFailed): PullRequestForgeFailed =>
   forgeFailure(repo, failure.message, { again: 'press Retry', command: `gh pr list --repo ${repo}` })
 
 /** A failure of gh that is about the forge, not one pull request, with the one next step in its hint. */
@@ -194,7 +193,7 @@ const forgeFailure = (repo: string, text: string, next: { readonly again: string
 }
 
 /** A `gh pr view` failure as the typed error a caller acts on, with the one next command in its hint. */
-const ghFailure = (number: number, repo: string, failure: TrackerFailure): PullRequestNotFound | PullRequestForgeFailed => {
+const ghFailure = (number: number, repo: string, failure: GithubCliFailed): PullRequestNotFound | PullRequestForgeFailed => {
   const text = failure.message
   if (/could not resolve to a pullrequest|no pull requests? found|pull request not found/iu.test(text))
     return new PullRequestNotFound({
@@ -221,15 +220,15 @@ export class GithubPullRequest {
 export interface PullRequestRefsDeps extends PullRequestFetchDependencies {
   readonly gh: Effect.Success<ReturnType<typeof makeGithubGh>>
   /** `command` and `args` of the plugin's `gh` (a fake in tests). */
-  readonly source: Pick<TrackerSource, 'command' | 'args'>
+  readonly source: { readonly command?: string | undefined; readonly args?: ReadonlyArray<string> | undefined }
 }
 
 export const pullRequestRefsContributions = Effect.fn('github pull-request contributions')(function* (deps: PullRequestRefsDeps) {
-  const ghSource: TrackerSource = { id: 'github-pull-request', kind: 'github', ...deps.source }
   const pullRequestFetch = makePullRequestFetch(deps)
+  const gh = (args: ReadonlyArray<string>) => deps.gh({ command: deps.source.command ?? 'gh', prefix: deps.source.args ?? [], args })
 
   const view = (number: number, repository: GithubRepository) =>
-    deps.gh(ghSource, ghViewArgs(number, repository)).pipe(
+    gh(ghViewArgs(number, repository)).pipe(
       Effect.mapError(failure => ghFailure(number, repoArgument(repository), failure)),
       Effect.flatMap(text =>
         decodeGhPullRequest(text).pipe(
@@ -264,7 +263,7 @@ export const pullRequestRefsContributions = Effect.fn('github pull-request contr
       Effect.gen(function* () {
         const [state, repo] = key.startsWith('closed ') ? (['closed', key.slice(7)] as const) : (['open', key.slice(5)] as const)
         const args = ghListArgs(state, repo)
-        const text = yield* deps.gh(ghSource, args).pipe(Effect.mapError(failure => ghListFailure(repo, failure)))
+        const text = yield* gh(args).pipe(Effect.mapError(failure => ghListFailure(repo, failure)))
         const rows = yield* decodeGhPullRequestRows(text).pipe(
           Effect.mapError(
             error =>

@@ -114,6 +114,8 @@ describe('thread-notify: muting one subscription', () => {
             // A thread reads and mutes only its own subscriptions: naming another thread is refused, and changes nothing.
             const read = yield* kernel.invoke(threadsSubscriptions, { thread: lead.id }).pipe(withInvocation(agentOn(child.id)), Effect.flip)
             assert.strictEqual(read._tag, 'ThreadWatchRefused')
+            assert.include(read.hint, 'notre threads subscriptions --thread <id>')
+            assert.notInclude(read.hint, '--thread-id')
             const mute = yield* kernel
               .invoke(threadsMute, { thread: lead.id, target: child.id, muted: true })
               .pipe(withInvocation(agentOn(child.id)), Effect.flip)

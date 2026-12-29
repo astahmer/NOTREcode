@@ -46,6 +46,7 @@ import {
   type ServerStatus,
   type ServerTransport,
 } from './contracts/servers.ts'
+import { codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { toolsCall, toolsDescribe, toolsIds, toolsSurface, type SurfaceChannel, type ToolSurface } from './contracts/tools.ts'
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
@@ -87,8 +88,8 @@ const markedDestructive = (id: string) =>
  */
 const callerWritesAsk = (standing: StandingApprovals) =>
   contributeEach({
-    // `tools.call` runs another tool, whose own admission asks when that tool changes state.
-    select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id,
+    // `tools.call` runs another tool and `codemode.run` runs each inner call: their own admission asks when it changes state.
+    select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id && operation.id !== codemodeRunId,
     build: operation => {
       return {
         phase: 'admit' as const,

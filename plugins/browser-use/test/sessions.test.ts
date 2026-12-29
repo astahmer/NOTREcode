@@ -344,7 +344,7 @@ describe('an action on the page', () => {
       yield* kernel.invoke(BrowserUse.click, { ...t1, ref: 'e1' }).pipe(byAgent)
       assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'help.example', note: '' })
       yield* now({ url: 'chrome-error://chromewebdata/' })
-      yield* kernel.invoke(BrowserUse.read, t1).pipe(byAgent)
+      assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.read, t1).pipe(byAgent)), 'closed-address')
       assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: '', note: '' })
     }))
 

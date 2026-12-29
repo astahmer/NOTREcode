@@ -250,7 +250,9 @@ implemented it, which is the part notrecode adds; it also answers in place from 
 4. **Where it shows.** A Questions card in the thread's context column (open first, then the newest answer), the
    Questions panel (`multiple: true`, filters and selection in the URL, works with `workstream` off), one inbox row per
    thread for what waits on the recipient, and "Questions (n)" links from Work rows into the panel instead of a second list. On a
-   phone the card opens a full-width sheet.
+   phone the card opens a full-width sheet. The panel's tabs (Open, Answered, History) count every question the server holds, not the
+   rows drawn; a tab reads its rows 50 at a time as the list is scrolled to its end, and the search asks the server rather than
+   filtering the rows already drawn.
 5. **What was answered.** Answers in a row draw as one record in the thread (`src/ui/answers-record.ts`, the slot
    `timeline.part:agent-loop.answers`): the question in a short line, the answer under it at any width, the person's own words, and a word when
    it was skipped, late or applied on its own. A message from before the part existed is read from its text

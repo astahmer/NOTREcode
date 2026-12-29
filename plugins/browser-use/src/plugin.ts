@@ -54,7 +54,13 @@ const titleOf = (threadId: string) =>
 
 /** The person's own Chrome, for agents, through OpenCode Browse as its authors ship it: one tab per thread. */
 export const browserUsePlugin = (
-  options: { readonly sites?: ReadonlyArray<string>; readonly onlyListedSites?: boolean; readonly askFirst?: boolean; readonly command?: string } = {},
+  options: {
+    readonly sites?: ReadonlyArray<string>
+    readonly onlyListedSites?: boolean
+    readonly askFirst?: boolean
+    readonly ownPage?: 'closed' | 'look only' | 'everything'
+    readonly command?: string
+  } = {},
 ) =>
   definePlugin({
     id: 'browser-use',
@@ -64,7 +70,14 @@ export const browserUsePlugin = (
       const browse = makeBrowse({ command: options.command ?? 'browse', spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
       const onlyListed = options.onlyListedSites ?? false
       const askFirst = options.askFirst ?? false
-      const sessions = yield* makeSessions({ browse, stops: yield* makeStops, sites: options.sites ?? [], onlyListed, askFirst })
+      const sessions = yield* makeSessions({
+        browse,
+        stops: yield* makeStops,
+        sites: options.sites ?? [],
+        onlyListed,
+        askFirst,
+        ownPage: options.ownPage ?? 'look only',
+      })
       const own = { name: 'browse', strength: 'default' } as const
       const done = <E, R>(threadId: string, act: Effect.Effect<unknown, E, R>) => Effect.as(Effect.andThen(ownThread(threadId), act), { threadId })
 

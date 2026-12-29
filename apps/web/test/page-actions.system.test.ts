@@ -38,6 +38,8 @@ describe('page actions: the palette and WebMCP share one list', () => {
           const { paths, open, invoke, pageErrors } = yield* openLiveSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
           // The checklist below is drawn only while a required step is left.
           yield* invoke('config.unset', { key: 'approvals.mode' })
+          // The plain list draws the action rows before a query; a phone's grid keeps them for one.
+          yield* invoke('config.set', { key: 'web.searchOpensIn', value: 'palette' })
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)

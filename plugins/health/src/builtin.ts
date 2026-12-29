@@ -1,8 +1,8 @@
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
-import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { Effect } from 'effect'
+import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
+import { Effect, Option } from 'effect'
 import { HealthSettings } from './settings.ts'
 
 /**
@@ -45,8 +45,11 @@ export const healthBuiltin = {
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const participant = (yield* RuntimeConfig).participant
+            // Same process boundary as the plugin manager. A hot reload is not a restart, nor is a local CLI call.
+            const control = yield* Effect.serviceOption(PluginControl)
             return yield* healthPlugin({
               participant,
+              ...(Option.isSome(control) && control.value.isServer ? { serverStartedAt: Math.floor(globalThis.performance.timeOrigin) } : {}),
               ...(config.notifyAfter === undefined ? {} : { notifyAfter: config.notifyAfter }),
               ...(config.maxEntries === undefined ? {} : { maxEntries: config.maxEntries }),
             }).setup

@@ -2,8 +2,6 @@ import { css } from '@notrecode/design/css'
 
 /** The AI accounts panel's look: a one-line header, then the grouped list or one account's detail at full width. */
 export const panelStyles = {
-  /** A menu entry's icon, quieter than its words. */
-  menuIcon: css.class({ flex: 'none', color: 'fg-muted' }),
   shade: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   overlay: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 0 }),
   warning: css.class({

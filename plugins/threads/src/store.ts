@@ -1474,6 +1474,32 @@ const makeOwnStore = (options: StoreOptions) => {
         ? threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`)
         : threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit}`),
 
+    /**
+     * The ids of the children of `parent` the same filters keep, in no order and with no limit: what a read that needs
+     * every matching child id first (`threads.list` with `failed`) starts from. The parent condition is written here,
+     * not in `filter`, so the statement reads the children's links and never the whole table.
+     */
+    filteredChildIds: ({
+      parent,
+      ...rest
+    }: {
+      readonly parent: string
+      readonly project?: string | undefined
+      readonly projects?: ReadonlyArray<string> | undefined
+      readonly includeArchived?: boolean | undefined
+      readonly linkKind?: string | undefined
+      readonly unlisted?: ReadonlyArray<string> | undefined
+      readonly roots?: boolean | undefined
+      readonly rootsPerProject?: boolean | undefined
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+    }) =>
+      sql<{
+        readonly id: string
+      }>`SELECT threads.id AS id FROM threads WHERE threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${parent}) AND ${filter(rest)}`.pipe(
+        Effect.map(rows => rows.map(row => row.id)),
+        Effect.mapError(storageFailure),
+      ),
+
     /** One keyset page: `next` is the cursor of the following page, null on the last one. */
     listThreadsPage: (input: {
       readonly project?: string | undefined
@@ -1485,6 +1511,7 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly roots?: boolean | undefined
       readonly rootsPerProject?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+      readonly ids?: ReadonlyArray<string> | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>
@@ -1495,9 +1522,11 @@ const makeOwnStore = (options: StoreOptions) => {
           cursor === undefined
             ? []
             : [sql`(threads.updated_at < ${cursor.updatedAt} OR (threads.updated_at = ${cursor.updatedAt} AND threads.id < ${cursor.id}))`]
+        // Only these threads, by id: a page of a set the caller read first (`threads.list` with `failed`). Nothing when empty.
+        const ids = input.ids === undefined ? [] : [input.ids.length === 0 ? sql`0 = 1` : sql`threads.id IN ${sql.in(input.ids)}`]
         // One extra row says whether another page exists without a COUNT.
         const rows = yield* threads(
-          sql`SELECT ${threadFields} FROM threads WHERE ${sql.and([filter(input), ...after])} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit + 1}`,
+          sql`SELECT ${threadFields} FROM threads WHERE ${sql.and([filter(input), ...ids, ...after])} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit + 1}`,
         )
 
         const page = rows.slice(0, input.limit)

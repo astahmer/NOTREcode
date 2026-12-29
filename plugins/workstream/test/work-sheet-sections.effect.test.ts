@@ -6,6 +6,7 @@ import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Deferred, Effect, Layer } from 'effect'
+import type { BoardView } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
 import { Work } from '../src/ui/work.ts'
 
@@ -16,8 +17,8 @@ const root = '/dev/notrecode'
 const key = `${root}:tm000003`
 const text = 'Minimap in the editor'
 
-const board = {
-  projects: [{ root, name: 'notrecode', repository: null, error: null }],
+const board: BoardView = {
+  projects: [{ root, name: 'notrecode', repository: null, error: null, commits: 'current' }],
   threads: [],
   rows: [
     {

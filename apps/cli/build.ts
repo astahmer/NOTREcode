@@ -21,7 +21,7 @@ import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.t
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
 import { publishDist } from './dist-swap.ts'
-import { isolationChildPlugin, packEmbeddedChild } from './isolation-child.ts'
+import { IsolationChild } from './isolation-child.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
@@ -205,7 +205,7 @@ const buildCli = Effect.fn('cli build')(function* () {
             output: { dir: directory, entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].mjs', format: 'esm', minify: true },
           }),
         )
-        const packed = yield* packEmbeddedChild(directory)
+        const packed = yield* IsolationChild.pack(directory)
         yield* fs.remove(directory, { recursive: true })
 
         return packed
@@ -213,6 +213,30 @@ const buildCli = Effect.fn('cli build')(function* () {
     : undefined
   if (embeddedChild !== undefined)
     yield* Console.log(`isolation child\t${embeddedChild.files} files\t${(embeddedChild.bytes / 1024).toFixed(0)} KiB gz\tembedded ${embeddedChild.id}`)
+
+  // The codemode sandbox child a binary carries: `node --permission` cannot read a binary's embedded file system, so
+  // the runner is bundled, packed and written under the installation's data directory the first time a program runs.
+  // Only a binary needs it: a Node bundle runs `dist/codemode/` (below), so `--no-binaries` leaves the placeholder `null`.
+  const embeddedRunner = binaries
+    ? yield* Effect.gen(function* () {
+        const directory = path.join(stage, '.codemode-embedded')
+        yield* Effect.promise(() =>
+          build({
+            input: { 'sandbox-runner': path.join(repo, 'plugins/codemode/src/sandbox-runner.ts') },
+            platform: 'node',
+            external: [...bundleExternals],
+            logLevel: 'warn',
+            output: { dir: directory, entryFileNames: '[name].mjs', format: 'esm', minify: true },
+          }),
+        )
+        const packed = yield* IsolationChild.pack(directory)
+        yield* fs.remove(directory, { recursive: true })
+
+        return packed
+      })
+    : undefined
+  if (embeddedRunner !== undefined)
+    yield* Console.log(`codemode child\t${embeddedRunner.files} file\t${(embeddedRunner.bytes / 1024).toFixed(0)} KiB gz\tembedded ${embeddedRunner.id}`)
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   const commandResolutions = PluginIndexBuild.resolutions()
@@ -230,7 +254,8 @@ const buildCli = Effect.fn('cli build')(function* () {
         distributionEntriesPlugin(distributionEntries),
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
         ...(uiAssets === undefined ? [] : [uiAssetsPlugin(uiAssets)]),
-        ...(embeddedChild === undefined ? [] : [isolationChildPlugin(embeddedChild)]),
+        ...(embeddedChild === undefined ? [] : [IsolationChild.plugin(embeddedChild)]),
+        ...(embeddedRunner === undefined ? [] : [IsolationChild.runnerPlugin(embeddedRunner)]),
       ],
       logLevel: 'warn',
       output: { dir: stage, entryFileNames: ownEntry, format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
@@ -308,6 +333,19 @@ const buildCli = Effect.fn('cli build')(function* () {
     }),
   )
   yield* Console.log(`dist/isolation/\tisolate-runner.mjs, plugin-api.mjs\tisolated plugin child`)
+
+  // The codemode sandbox child runs `node --permission <runner>`: a bundle has no source tree to point at, so it ships
+  // the single self-contained runner file beside itself, and a program's permission is the read of that file only.
+  yield* Effect.promise(() =>
+    build({
+      input: { 'sandbox-runner': path.join(repo, 'plugins/codemode/src/sandbox-runner.ts') },
+      platform: 'node',
+      external: [...bundleExternals, /^[^./]/u],
+      logLevel: 'warn',
+      output: { dir: path.join(stage, 'codemode'), entryFileNames: '[name].mjs', format: 'esm', minify: true },
+    }),
+  )
+  yield* Console.log(`dist/codemode/\tsandbox-runner.mjs\tcodemode sandbox child`)
 
   // The bundle is current while the checkout still points at the commit it was built from, so the build records that
   // commit beside it: a launcher compares two files instead of walking thousands of them on every `notre` call.

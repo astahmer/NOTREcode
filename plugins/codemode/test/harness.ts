@@ -195,6 +195,8 @@ export interface SessionOptions {
   readonly turns: ReadonlyArray<ScriptedStep>
   readonly agentLoop: AgentLoopSettings
   readonly codemode: CodemodeSettings
+  /** `false` boots without the codemode entry, as an installation that turned the plugin off: the before of a default. */
+  readonly codemodeEnabled?: boolean
   readonly approvals?: ApprovalsOptions
 }
 
@@ -229,7 +231,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     builtin({
       id: 'codemode',
       description: 'Code mode.',
-      enabledByDefault: true,
+      enabledByDefault: options.codemodeEnabled ?? true,
       config: NoConfig,
       plugins: () => [codemode(options.codemode), codemodeToolModePlugin(options.codemode)],
     }),

@@ -74,6 +74,8 @@ export const AskRows = Schema.Struct({
       attention: Schema.NullOr(Schema.Struct({ action: Schema.String })),
     }),
   ),
+  /** The projects whose commits the answer read at the time (`current` once the stages are the repository's own). */
+  projects: Schema.Array(Schema.Struct({ name: Schema.String, commits: Schema.String })),
 })
 
 const gigabyte = 1_000_000_000

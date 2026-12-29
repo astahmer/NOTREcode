@@ -1,0 +1,3 @@
+$ notre shared-work connect --address http://192.0.2.10 --workspace invented --alias secret:TEST
+error: Cannot read shared work.
+hint: Check the address, workspace and secret alias, then connect again.

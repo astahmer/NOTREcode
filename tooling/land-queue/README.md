@@ -725,10 +725,17 @@ names the files (line 3280: the hot reload test's edit reached the owed tree rul
 
 ## The test files a gate left out run right after its push
 
-A gate writes every file it did not run to `cut.files`, in kind order from `system-deferred.ts`: own and cut system
-files, near unit files (direct, linked and `moved.untested`), other unit files, then reached system files. A path is
-written once, with the first kind it could have. It also writes the system part to `system-deferred/<gated sha>` beside
-the lander's known reds. A gate that reuses an earlier green system step carries that step's list over.
+A gate writes every file it did not run to `cut.files`, in the order `chooseDeferred` gives (`deferred-choice.ts`): every
+system file (`own`, `cut` and `reached`, and any `*.system.test.ts` whatever its kind) first, then the other left-out
+files closest to the change first, at most `unitLimit` (300) of them, then `skipped<TAB><file>` rows for the rest. The
+cap always holds, and it applies to the linked files too. Files with no known link (`unit` rows, from `unrun.files`)
+compete for those places only with `LAND_RUN_CUT_FIRST=1`; without it they are written as `unit` rows and are never queued.
+The closeness order is `direct.unrun`, `moved.untested` and `failed an earlier gate`, then `joins` and `changed`, then
+`traced` naming a path outside a `package.json`, then `probed`, then a test in a package the landing changed, then
+`traced` only through `package.json`, then the other `links` kinds in their order, then the rest; ties keep the old kind
+order. A path is written once, with the first kind it could have. If the chooser fails the gate keeps the uncapped list
+and prints one `land-git: WARNING` line. It also writes the system part to `system-deferred/<gated sha>` beside the
+lander's known reds.
 
 After a push the consumer starts `main-check.ts --deferred-system` (`landq.sh deferred-system`), and starts it again
 every 60 s while a list waits. It reads the lists of every lander, keeps those whose sha is on main, and runs each file
@@ -739,11 +746,14 @@ unit run only: the deferred run goes on. When those settings leave every lander 
 once a day, naming each lander and the setting that excludes it (`no machine may run the after-push files: ...`), and
 never says it when a lander is only busy or unreachable.
 
-Always, without a switch, the list is the system files (own, cut and reached) plus the near unit files. With
-`LAND_RUN_CUT_FIRST=1` on a lander it is every path in `cut.files`, other unit files included. Unit files run through
-the signed pass store in `tooling/cache`: one that already passed on the same content is not run again (`cached`) and
-leaves the list; an answer of the store that names no misses, or that looked at fewer files than it was asked about,
-caches nothing and every unit file runs. A `system` file is never cached there, so it always runs.
+The list holds every system file the gate left out plus at most the 300 closest other left-out files, and `skipped` rows
+naming the files cut from it. A skipped file is never queued, run, done or green, and stays readable per landing: on collecting
+a list with skipped rows main-check writes their names to `<fleet>/main-check/system-deferred/not-run/<sha>.txt` and its
+log line for that sha says how many were not run and where the names are; a list with only skipped rows left counts as
+finished and its list file is removed, but that names file stays. Unit files run through the signed pass store in
+`tooling/cache`: one that already passed on the same content is not run again (`cached`) and leaves the list; an answer of
+the store that names no misses, or that looked at fewer files than it was asked about, caches nothing and every unit file
+runs. A `system` file is never cached there, so it always runs.
 
 The run is capped at `main_check_deferred_seconds` recorded test seconds per day (default 25200, seven worker-hours). It
 is a safety stop, not the normal case. Calculated, not measured, from the ready gate logs of 2026-12-27 (104 logs, 107
@@ -908,11 +918,11 @@ Every verdict carries these clauses, all advice and never a refusal (after land'
 `removed_tests` / `tests_changed`):
 
 - `cut N test file(s): <names>; Q queued to run after the push within a daily time limit, nobody runs the other U` counts
-  the distinct paths of the kept gate log directory (`cut.files`): all names up to ten, else the first ten in kind order
+  the distinct paths of the kept gate log directory (`cut.files`): all names up to ten, else the first ten in list order
   and ` and M more in cut.files`. Each row of `cut.files` has a kind (`own`, `cut`, `near`, `unit` or `reached`), a tab
-  and the path; the runner keeps this order across landings and drops duplicates. `Q` counts the paths the run after the
-  push takes (all system files and near unit files, and every path with `LAND_RUN_CUT_FIRST=1`); `U` says in plain words
-  how many nobody runs, and the last words are left out when it is 0, so a cut test never reads as a later pass. The gate
+  and the path, or is a `skipped<TAB><path>` row; the runner keeps the order across landings and drops duplicates. `Q`
+  counts only the kept rows really on the after-push list; `U` says in plain words how many nobody runs (the skipped
+  ones included), and the last words are left out when it is 0, so a cut test never reads as a later pass. The gate
   deadline and the outcome of a gate do not change.
 - `untested N unit file(s), all in unrun.files: L not finished after 300s, O over the budget`: every
   selected test file the gate did not run, each named in `unrun.files` of the gate's logs with its first reason. The

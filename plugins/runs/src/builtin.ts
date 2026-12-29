@@ -5,16 +5,20 @@ import { ConfigStore } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { RunsConfig, runsOptionsOf } from './settings.ts'
 
+/** Read in each call, so a change arms or disarms the automatic pool without reloading a plugin or restarting a stream. */
+const liveSettings = ['minRunningTurns', 'pool'] as const
+
 /** The `runs` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const runsBuiltin = {
   id: 'runs',
   description: 'Durable runs: journal, approvals, pins, recovery at boot.',
   enabledByDefault: true,
   config: RunsConfig,
+  liveSettings,
   threadOnlySettings: ['goesFirst'],
   manifest: { tags: ['agents'] as const, area: 'models' as const },
   // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
-  load: async (config: RunsConfig) => {
+  load: async (config: Omit<RunsConfig, (typeof liveSettings)[number]>) => {
     const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }, { goesFirst }, { rightsOperations }, { rightsContributions }] = await Promise.all([
       import('./runs-plugin.ts'),
       import('./elsewhere-server.ts'),

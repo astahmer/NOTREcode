@@ -13,9 +13,9 @@
 │                      ││                                                      │
 │                      ││  Answer it with agents_send { "replyTo":             │
 │                      ││  "<id>", "body": "…" │
-│                      ││  }.                                                  │
+│                      ││  }. A thanks or a plain status goes with "wake":     │
+│                      ││  false.                                              │
 │                      ││  ── Answered on <machine> · scripted/default ──      │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

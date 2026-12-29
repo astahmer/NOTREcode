@@ -632,7 +632,12 @@ export const questionsWatch = defineOperation({
   exposure: ['ui'],
   description:
     'The questions still open when it starts, then every write to a question as it happens (asked, answered, passed up, expired): one thread’s questions with `threadId` (refused without read access to it), or every question waiting on the caller without it, so an open question form or the Questions panel reads again. Read-only.',
-  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.NonEmptyString) }),
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.NonEmptyString),
+    asks: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Also refresh the board when visible questions you asked change. A refresh has empty identifiers.' }),
+    ),
+  }),
   output: QuestionChange,
   error: Schema.Union([QuestionRefused, QuestionStorageFailure]),
   // Writes are announced inside one generation: a watch kept on the replaced one would hear none of them again.
@@ -779,6 +784,18 @@ export const QuestionBoardCounts = Schema.Struct({
 })
 export type QuestionBoardCounts = typeof QuestionBoardCounts.Type
 
+/** One tab of the Questions list. */
+const QuestionBoardGroup = Schema.Literals(['open', 'answered', 'history'])
+
+/** The tabs' counts over every row a read's filters match, `needs` being the rows that wait on the person. */
+export const QuestionBoardGroups = Schema.Struct({
+  open: Schema.Int,
+  answered: Schema.Int,
+  history: Schema.Int,
+  needs: Schema.Int,
+})
+export type QuestionBoardGroups = typeof QuestionBoardGroups.Type
+
 /**
  * The one list every surface reads: every row, open first, the thread card's short list, and the counts the card and the
  * panel group by. `questions.board` answers with its own questions and the workstream plugin appends its ask rows, so a
@@ -800,10 +817,16 @@ export const QuestionBoard = Schema.Struct({
    * the answered check its `settled` declares, instead of "1 answered of 1" (council round 5, codex-ask13).
    */
   settled: Schema.Literals(['answered', '']),
+  /** Every row of the reads' filters (thread, direction, search), never cut to a page: the tabs' numbers. */
+  groups: QuestionBoardGroups,
+  /** The cursor of the next page of this read, or null when it holds the last rows. */
+  next: Schema.NullOr(Schema.String),
+  /** The row asked for by `row`, whatever its group or page; null when it is not on the list the reader may read. */
+  opened: Schema.NullOr(QuestionRow),
+  /** The newest answers by someone else (at most 100), for "1 answered since" on the open tab's first page. */
+  othersAnswered: Schema.Array(Schema.Struct({ threadId: Schema.NullOr(Schema.String), at: Schema.Int })),
 })
 export type QuestionBoard = typeof QuestionBoard.Type
-
-const BoardStatus = Schema.Literals(['all', 'open', 'answered', 'skipped', 'withdrawn', 'expired', 'decided', 'built', 'landed', 'closed', 'declined'])
 
 export const questionsBoard = defineOperation({
   id: 'questions.board',
@@ -812,12 +835,24 @@ export const questionsBoard = defineOperation({
     'Every question and work item of one thread in one list, or the caller’s own across threads: each with its direction (“Asked you” / “You asked”), status, answer, proposed reply, links to the work that resolved it, where it was asked and whether it waits on the person. The workstream plugin appends the work items the person asked for when it is loaded; without it the list is the questions alone. Read-only.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String.annotate({ description: 'One thread’s list; without it, the caller’s questions across threads.' })),
-    status: Schema.optionalKey(
-      BoardStatus.annotate({ description: 'One status, or `all` (default): the panel filters in its own URL, the card reads the short list.' }),
+    project: Schema.optionalKey(
+      Schema.String.annotate({
+        description: 'Only the rows of threads in this project, by its folder (as `threads.list` names it); with `threadId`, it changes nothing.',
+      }),
+    ),
+    group: Schema.optionalKey(
+      QuestionBoardGroup.annotate({
+        description: 'One tab, a page at a time: `open` (what waits on the person first), `answered` or `history`. Without it, the thread card’s short list.',
+      }),
     ),
     direction: Schema.optionalKey(
-      Schema.Literals(['all', 'asked-me', 'me-asked']).annotate({ description: '`asked-me` reads what the agent asked you; `me-asked` what you asked for.' }),
+      Schema.Literals(['all', 'asked-me', 'me-asked', 'reviews']).annotate({
+        description: '`asked-me` reads what the agent asked you; `me-asked` what you asked for; `reviews` the visual reviews.',
+      }),
     ),
+    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500)).annotate({ description: 'Words that must all match.' })),
+    after: Schema.optionalKey(Schema.String.annotate({ description: 'The `next` of the page before.' })),
+    row: Schema.optionalKey(Schema.String.annotate({ description: 'One row id (`q:…`, `a:…`), answered in `opened`.' })),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   }),
   output: QuestionBoard,

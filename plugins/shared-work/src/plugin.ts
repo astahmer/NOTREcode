@@ -1,0 +1,207 @@
+import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { contribute } from '@notrecode/kernel/contribution'
+import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { callerDecides } from '@notrecode/runtime-contracts/person-only'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { workstreamBoard } from '@notrecode/workstream/contracts'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { SharedField, sharedClient } from './client.ts'
+import {
+  operations,
+  sharedConnect,
+  sharedDisconnect,
+  sharedHandIn,
+  sharedInvite,
+  sharedJoin,
+  sharedList,
+  sharedPreview,
+  sharedShare,
+  sharedTake,
+  SharedWorkFailure,
+} from './contracts.ts'
+import { previewItems } from './preview.ts'
+
+const exposures = exposeTools({
+  name: 'shared-work',
+  entries: [
+    ...[sharedTake, sharedHandIn].map(operation => ({
+      _tag: 'Tool' as const,
+      operation: operation.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { when: '{_tag|map:Granted=yes,*=}', lines: ['{claim.state} by {claim.holder} until {claim.endsAt|time} · claim {claim.number} · epoch {epoch}'] },
+          { when: '{_tag|map:Held=yes,*=}', lines: ['Held by {claim.holder} until {claim.endsAt|time}. Choose another task.'] },
+          { when: '{_tag|map:Refused=yes,*=}', lines: ['Refused ({reason}). Refresh shared work and check the claim.'] },
+        ],
+      },
+    })),
+    { _tag: 'Internal', operation: sharedInvite.id, reason: 'Requires the protected invitation field on the Work sheet.' },
+    { _tag: 'Internal', operation: sharedJoin.id, reason: 'Requires the protected invitation field on the Work sheet.' },
+    { _tag: 'Tool', operation: sharedConnect.id, render: { _tag: 'Text', lines: ['Connected to {workspace} · {count} tasks'] } },
+    { _tag: 'Tool', operation: sharedDisconnect.id, render: { _tag: 'Text', lines: ['Disconnected from shared work.'] } },
+    {
+      _tag: 'Tool',
+      operation: sharedList.id,
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{workspace}',
+          {
+            each: 'items',
+            lines: [
+              '{id}  {title}',
+              { when: '{canTake}', lines: ['Available'] },
+              { when: '{done}', lines: ['Done'] },
+              { when: '{claim.holder}', lines: ['{claim.holder} until {claim.endsAt|time}'] },
+              { when: '{pullRequest}', lines: ['PR #{pullRequest}'] },
+              '{text}',
+            ],
+            empty: 'No shared tasks.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: sharedPreview.id,
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{address} / {workspace} · version {version}',
+          { each: 'publicItems', lines: ['{id}  {title}', '{text}'], empty: 'Choose open tasks to preview.' },
+        ],
+      },
+    },
+    { _tag: 'Tool', operation: sharedShare.id, render: { _tag: 'Text', lines: ['Shared the reviewed tasks · version {version}'] } },
+  ],
+})
+
+const RuntimeInfo = Schema.Struct({ project: Schema.NullOr(Schema.String) })
+const decodeRuntimeInfo = Schema.decodeUnknownOption(RuntimeInfo)
+
+/** The project notrecode runs in (`runtime.info`): the repository a preview reads the board of; null when there is none. */
+const runProject = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('runtime.info')))) return null
+  const info = Option.flatMap(yield* Effect.option(kernel.invokeEncoded('runtime.info', {})), decodeRuntimeInfo)
+
+  return Option.isSome(info) ? info.value.project : null
+})
+
+/**
+ * The public text of the reviewed tasks, read from the Workstream board of the project notrecode runs in. Without
+ * Workstreams there is no board to read, so the review stops and names the switch that turns it on.
+ */
+const selection = Effect.fn('shared review')(function* (ids: ReadonlyArray<string>) {
+  const kernel = yield* Kernel
+  if (!(yield* isLoaded(kernel, workstreamBoard.id)))
+    return yield* new SharedWorkFailure({
+      message: 'Workstreams is off, so there are no tasks to review for sharing.',
+      hint: 'Turn on Workstreams with `notre plugins enable workstream`, then review the tasks again.',
+    })
+  // Nothing picked yet: the review opens empty at once, without reading the repository.
+  if (ids.length === 0) return []
+  const root = yield* runProject
+  if (root === null)
+    return yield* new SharedWorkFailure({
+      message: 'no repository to read: notrecode runs outside a project',
+      hint: 'Run `notre` from inside the repository that holds the tasks.',
+    })
+  const board = yield* kernel
+    .invoke(workstreamBoard, { roots: [root], changelog: false })
+    .pipe(
+      Effect.mapError(
+        () => new SharedWorkFailure({ message: 'Could not read the tasks of this repository.', hint: 'Check the work files, then review again.' }),
+      ),
+    )
+
+  return yield* previewItems(board.rows, ids)
+})
+
+export const sharedWorkPlugin = () =>
+  definePlugin({
+    id: 'shared-work',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
+      const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+      const secrets = yield* Effect.serviceOption(Secrets)
+
+      const client = sharedClient(locations?.dataDir ?? '', alias => (Option.isSome(secrets) ? secrets.value.resolve(alias) : Effect.fail('unavailable')))
+      const installed = <A, R>(action: Effect.Effect<A, SharedWorkFailure, R>) =>
+        locations === null
+          ? Effect.fail(new SharedWorkFailure({ message: 'No installation.', hint: 'Open Work from an installation.' }))
+          : action.pipe(Effect.provide(services), Effect.provide(FetchHttpClient.layer))
+
+      return [
+        contribute(sharedTake).impl({ name: 'service', strength: 'default', run: input => installed(client.take(input)) }),
+        contribute(sharedHandIn).impl({ name: 'service', strength: 'default', run: input => installed(client.handIn(input)) }),
+        contribute(sharedInvite).impl({
+          name: 'service',
+          strength: 'default',
+          run: ({ name }) =>
+            Effect.gen(function* () {
+              const field = yield* SharedField
+              if (!field || !(yield* callerDecides))
+                return yield* new SharedWorkFailure({
+                  message: 'A private field is required.',
+                  hint: 'Open the protected invitation field on your own installation.',
+                })
+
+              return yield* installed(client.invite(name, field.show))
+            }),
+        }),
+        contribute(sharedJoin).impl({
+          name: 'service',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const field = yield* SharedField
+              if (!field?.link || !(yield* callerDecides))
+                return yield* new SharedWorkFailure({ message: 'No private invitation.', hint: 'Paste your invite link in the protected field.' })
+              const kernel = yield* Kernel
+              if (Option.isNone(yield* Effect.option(kernel.operation(secretsSet.id))))
+                return yield* new SharedWorkFailure({ message: 'No secret store.', hint: 'Enable Secret stores before joining.' })
+
+              return yield* installed(
+                client.join(
+                  field.link,
+                  value => kernel.invoke(secretsSet, { value, for: 'shared-work' }).pipe(Effect.map(saved => saved.reference)),
+                  field.show,
+                ),
+              )
+            }),
+        }),
+        contribute(sharedShare).impl({
+          name: 'service',
+          strength: 'default',
+          run: review =>
+            Effect.gen(function* () {
+              const items = yield* selection(review.publicItems.map(item => item.id))
+              return yield* installed(client.share(review, items))
+            }),
+        }),
+        contribute(sharedPreview).impl({
+          name: 'service',
+          strength: 'default',
+          run: ({ ids }) =>
+            Effect.gen(function* () {
+              const items = yield* selection(ids)
+
+              return { ...(yield* installed(client.preview)), publicItems: items }
+            }),
+        }),
+        contribute(sharedConnect).impl({ name: 'service', strength: 'default', run: input => installed(client.connect(input)) }),
+        contribute(sharedList).impl({ name: 'service', strength: 'default', run: () => installed(client.list) }),
+        contribute(sharedDisconnect).impl({ name: 'service', strength: 'default', run: () => installed(client.disconnect) }),
+        whenLoaded(exposures),
+      ]
+    }),
+  })

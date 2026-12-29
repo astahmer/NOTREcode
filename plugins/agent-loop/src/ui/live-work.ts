@@ -4,7 +4,6 @@ import { css } from '@notrecode/design/css'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { runsGet, runsWatch } from '@notrecode/runs/contracts'
-import { messagesList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
@@ -23,6 +22,7 @@ import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, agentInterrupt, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
+import { readStoredCalls } from './stored-calls.ts'
 
 /**
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it waits for now (the running tool call
@@ -256,45 +256,31 @@ const journalFrom = (client: KernelClient['Service'], runId: string, since: numb
     Stream.filter(message => message !== null),
   )
 
-/** The part that stamps every message of a turn with its run (`partKinds.step`, whose module the page does not load). */
-const stepKind = 'agent.step'
-const ofRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
-
-/** How many of the thread's last messages name the calls that still run: a call is stored as it starts, its result as it ends. */
-const storedPage = 40
-
 /**
  * The calls the turn has stored in its thread, each whole, its command included, and the time of the newest message read.
- * The ends come first, so a call that is over is never drawn as running.
+ * The ends come first, so a call that is over is never drawn as running. The stored calls are read by `stored-calls.ts`.
  */
 const storedCalls = (client: KernelClient['Service'], threadId: string, runId: string) =>
-  client.invoke(messagesList, { thread: threadId, order: 'desc', limit: storedPage, view: 'page' }).pipe(
-    Effect.map(({ messages }) => {
-      const ofTurn = messages.toReversed()
-      const calls = ofTurn
-        .filter(({ parts }) =>
-          parts.some(part => part._tag === 'Extension' && part.kind === stepKind && Option.getOrUndefined(ofRun(part.data))?.runId === runId),
-        )
-        .flatMap(({ at, parts }) => parts.flatMap(part => (part._tag === 'ToolCall' ? [{ at, part }] : [])))
-      const known = new Set(calls.map(({ part }) => part.callId))
-      const called = calls.map(({ at, part }) => {
-        const command = commandOf(part.input)
+  readStoredCalls(client, threadId).pipe(
+    Effect.map(stored => {
+      const calls = stored.calls.filter(call => call.runId === runId)
+      const known = new Set(calls.map(call => call.callId))
+      const called = calls.map(call => {
+        const command = commandOf(call.input)
         return LiveWorkMessage.Called({
           runId,
-          callId: part.callId,
-          tool: part.tool,
-          detail: toolLabel(part.tool),
-          input: part.input,
+          callId: call.callId,
+          tool: call.tool,
+          detail: toolLabel(call.tool),
+          input: call.input,
           ...(command === undefined ? {} : { command }),
-          at,
+          at: call.at,
         })
       })
-      const finished = ofTurn.flatMap(({ at, parts }) =>
-        parts.flatMap(part =>
-          part._tag === 'ToolResult' && known.has(part.callId) ? [LiveWorkMessage.Finished({ runId, callId: part.callId, failed: part.isError, at })] : [],
-        ),
+      const finished = stored.results.flatMap(result =>
+        known.has(result.callId) ? [LiveWorkMessage.Finished({ runId, callId: result.callId, failed: result.isError, at: result.at })] : [],
       )
-      return { known, found: [...finished, ...called], newest: called.length === 0 ? 0 : (messages[0]?.at ?? 0) }
+      return { known, found: [...finished, ...called], newest: called.length === 0 ? 0 : stored.newest }
     }),
   )
 

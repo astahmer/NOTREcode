@@ -92,12 +92,12 @@ describe('the version-control store a workspace keeps outside its checkout', () 
           })
         const editable = yield* turn('ask')
         assert.strictEqual(editable.exitCode, 0, `the CLI exited ${editable.exitCode}: ${editable.stderr}`)
-        assert.include(textsOf(yield* Ref.get(seen)), `--sandbox workspace-write --add-dir ${store} ping]`)
+        assert.include(textsOf(yield* Ref.get(seen)), `--sandbox workspace-write --add-dir ${store} -c project_doc_max_bytes=131072 ping]`)
         yield* Ref.set(seen, [])
         const full = yield* turn('full-access')
         assert.strictEqual(full.exitCode, 0, `the CLI exited ${full.exitCode}: ${full.stderr}`)
         // Full access names no sandbox at all: Codex's escalations could not be answered here (owner r119).
-        assert.include(textsOf(yield* Ref.get(seen)), '--dangerously-bypass-approvals-and-sandbox ping]')
+        assert.include(textsOf(yield* Ref.get(seen)), '--dangerously-bypass-approvals-and-sandbox -c project_doc_max_bytes=131072 ping]')
       }),
     spawns(2),
   )

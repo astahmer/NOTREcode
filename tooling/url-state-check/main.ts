@@ -100,6 +100,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ],
   ['plugins/secret-stores/src/ui/secret-picker.ts', "the secret field's query is a combobox popover over a pending alias pick; it goes when the list closes"],
   [
+    'plugins/pr-cockpit/src/ui/pull-request-labels/labels-state.ts',
+    "the label picker's query filters labels inside its own popover, not the list of pull requests",
+  ],
+  [
     'plugins/secret-stores/src/ui/secrets.ts',
     'Settings › Secrets is a section of the Settings page, not a panel: it has no panel instance to name URL keys under, and `settingsQ` already opens the section',
   ],

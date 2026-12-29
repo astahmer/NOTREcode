@@ -40,6 +40,7 @@ export const usageBuiltin = {
           archiveDaily: config.archive?.daily,
           archiveRefill: config.archive?.refill,
           requireBackup: true,
+          cacheAlert: config.cacheAlert,
         }),
       ),
     ]

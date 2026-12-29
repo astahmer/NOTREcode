@@ -133,9 +133,12 @@ const antigravityEvents = (line: string): Option.Option<ReadonlyArray<ExternalEv
  */
 const effortSuffix = /-(?:none|low|medium|high|xhigh|max)$/
 
+/** agy refuses `--effort` for these: "--effort is not supported for model" (1.6.2). A default effort still reaches them. */
+const takesNoEffort = /^gemini-pro-orchestrator(?:-|$)/
+
 /** agy refuses an id that names one effort beside `--effort` naming another, so a chosen effort takes the id's place. */
 const modelArgs = (input: ExternalProtocolArgs) => {
-  if (input.effort == null) return input.model == null ? [] : ['--model', input.model]
+  if (input.effort == null || (input.model != null && takesNoEffort.test(input.model))) return input.model == null ? [] : ['--model', input.model]
   return [...(input.model == null ? [] : ['--model', input.model.replace(effortSuffix, '')]), '--effort', input.effort]
 }
 
@@ -158,7 +161,7 @@ export const antigravityProtocol: ExternalProtocol = {
   binary: 'agy',
   testedVersions: ['1.5.32'],
   defaultModel: 'antigravity',
-  // An agy id names its own level, so no list gives one: `--effort` takes these.
+  // For a model AI accounts keeps no levels for, or an id that names its own: `--effort` takes these.
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: antigravityArgs,
   stdin: () => null,

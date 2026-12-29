@@ -102,22 +102,50 @@ describe('the phone bottom bar', () => {
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
           assert.strictEqual(draft, '', 'the new-thread page is empty')
-          // New puts the caret in the message box once the page is drawn, and the bar steps aside for the keyboard: it is
-          // back once the keyboard goes (`menu-boxes` holds that it hides).
+          // New puts the caret in the message box once the page is drawn; the bar stays while no keyboard is up. Put the
+          // caret down first, as a tap elsewhere does (`menu-boxes` holds that the keyboard hides it).
           yield* Effect.promise(async () => {
             await page.waitForFunction(() => document.querySelector('#message-draft')?.contains(document.activeElement) === true, undefined, {
               timeout: 10_000,
             })
             await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
           })
-          // Search: the palette, which searches threads, views and commands in one field.
+          // Search: one field for threads, views and commands, over every view as a tile.
           yield* Effect.promise(async () => {
             await page.locator('#phone-nav-search').click()
-            await page.locator('#palette-list').waitFor({ state: 'visible', timeout: 5_000 })
+            await page.locator('#search-screen [data-wb-tile]').first().waitFor({ state: 'visible', timeout: 5_000 })
           })
           yield* paths.shoot(page, 'phone-nav-03-search.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'unset web.searchOpensIn: a 390 px phone opens #search-screen with tiles, a 1280 px page opens #palette with list rows and no tile',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
+          const wide = yield* open(desktop)
+          yield* ready(wide)
+          yield* Effect.promise(async () => {
+            await wide.keyboard.press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+            await wide.locator('#palette[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 })
+            await wide.locator('#palette-list [role="option"]').first().waitFor({ state: 'visible', timeout: 10_000 })
+            assert.isAtLeast(await wide.locator('#palette-list [role="option"]').count(), 1, 'a wide page lists rows')
+            assert.strictEqual(await wide.locator('#palette [data-wb-tile]').count(), 0, 'a wide page draws no tile')
+            assert.strictEqual(await wide.locator('#search-screen').count(), 0, 'no Search screen at desktop width')
+          })
+          const small = yield* open(phone)
+          yield* Effect.promise(async () => {
+            await small.locator('#phone-nav').waitFor({ state: 'visible', timeout: 10_000 })
+            await small.locator('#phone-nav-search').click()
+            await small.locator('#search-screen, #palette').first().waitFor({ state: 'visible', timeout: 10_000 })
+            assert.isTrue(await small.locator('#search-screen').isVisible(), 'a phone opens the Search screen with the setting unset')
+            await small.locator('#search-screen [data-wb-tile]').first().waitFor({ state: 'visible', timeout: 10_000 })
+          })
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       liveTimeout,
     )

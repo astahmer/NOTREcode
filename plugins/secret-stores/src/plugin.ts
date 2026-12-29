@@ -22,7 +22,7 @@ import {
 } from '@notrecode/runtime-contracts/secret-backends'
 import { SecretNotFound, secretVariable } from '@notrecode/runtime-contracts/secrets'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Config, Effect, Option, Path, Redacted } from 'effect'
+import { Config, Effect, Option, Path, Redacted, Result } from 'effect'
 import { defaultBackends } from './backends.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { orderBackends, registerSecretStores } from './register.ts'
@@ -161,7 +161,10 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
         return { get, names, set, remove }
       }
 
-      const lookup = (alias: string) =>
+      /** How often a replace began to clear other stores: a lookup that ran across one may have missed the key in both. */
+      let moved = 0
+
+      const walk = (alias: string) =>
         Effect.gen(function* () {
           const report = yield* composed
           const blocked: Array<BlockedBackend> = []
@@ -176,6 +179,15 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           }
 
           return { value: null, store: null, blocked }
+        })
+
+      const lookup = (alias: string) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a replace moves `moved` while the walk runs
+          const seen = moved
+          const found = yield* walk(alias)
+
+          return found.value === null && moved !== seen ? yield* walk(alias) : found
         }).pipe(Effect.withSpan('secret lookup', { attributes: { alias } }))
 
       /** Every alias each readable store holds, first store wins: what a new or existing alias would collide with. */
@@ -187,6 +199,91 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           const held = new Map<string, string>()
           for (const list of lists) for (const name of list.names) if (!held.has(name)) held.set(name, list.store)
           return held
+        })
+
+      /**
+       * Replaces an alias without a moment in which no store holds it: write the new value, read it back, then clear the
+       * other stores. A write that is refused or kept wrong leaves every store as it was.
+       */
+      const replaceIn = (input: {
+        readonly alias: string
+        readonly value: Redacted.Redacted<string>
+        readonly target: SecretBackendRow
+        readonly set: NonNullable<ReturnType<typeof entryOf>['set']>
+        readonly others: ReadonlyArray<SecretBackendRow>
+      }) =>
+        Effect.gen(function* () {
+          const { alias, target } = input
+          const own = entryOf(target)
+          // A value the target can no longer read does not stop the replace: it only cannot be put back.
+          const before = yield* Effect.result(own.get(alias))
+          const listed = yield* Effect.forEach(input.others, row => Effect.map(entryOf(row).names, names => ({ row, holds: names.includes(alias) })))
+          const holders = listed.filter(each => each.holds).map(each => ({ row: each.row, remove: entryOf(each.row).remove }))
+          const readOnly = holders.find(each => each.remove === undefined)?.row
+          if (readOnly !== undefined)
+            return yield* Effect.fail(
+              new SecretBackendFailure({
+                backend: readOnly.id,
+                message: `${readOnly.label} holds ${alias} and cannot be cleared, so ${alias} was not replaced`,
+                hint: `Remove ${alias} in ${readOnly.label} itself, or set secret-stores.writeTo to ${readOnly.id}.`,
+              }),
+            )
+          const keeping = [...(Result.isSuccess(before) && Option.isNone(before.success) ? [] : [target.label]), ...holders.map(each => each.row.label)].join(
+            ', ',
+          )
+          const unchanged = keeping === '' ? `${alias} was not replaced` : `${alias} was not replaced: the earlier value is still in ${keeping}`
+
+          const same = (left: Option.Option<Redacted.Redacted<string>>, right: Option.Option<Redacted.Redacted<string>>) =>
+            Option.getOrUndefined(Option.map(left, Redacted.value)) === Option.getOrUndefined(Option.map(right, Redacted.value))
+          // Nobody who goes away in the middle may leave a value that was not checked: from the write to the end of putting
+          // back or clearing it runs whole. A store's own time limit still ends its command in here.
+          return yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const attempt = yield* Effect.result(input.set({ alias, value: input.value }))
+              const kept = yield* Effect.result(own.get(alias))
+              if (Result.isFailure(attempt) || Result.isFailure(kept) || !same(kept.success, Option.some(input.value))) {
+                // A store can report a failure after it wrote, so what it holds now decides, not what it answered.
+                const untouched = Result.isSuccess(kept) && Result.isSuccess(before) && same(kept.success, before.success)
+                const restore = Effect.gen(function* () {
+                  const earlier = yield* Effect.fromResult(before)
+                  if (Option.isSome(earlier)) yield* input.set({ alias, value: earlier.value })
+                  else if (own.remove !== undefined) yield* own.remove(alias)
+                })
+                if (!untouched) yield* Effect.result(restore)
+                // The same store takes the earlier value back, so it is read again: accepting a write is not keeping it.
+                const after = untouched ? kept : yield* Effect.result(own.get(alias))
+                const restored = Result.isSuccess(before) && Result.isSuccess(after) && same(after.success, before.success)
+                const state = restored ? unchanged : `${target.label} could not be put back as it was, and no other store was changed`
+                const reason = Result.isFailure(attempt)
+                  ? attempt.failure
+                  : new SecretBackendFailure({
+                      backend: target.id,
+                      message: `${target.label} did not give back the value it was asked to store`,
+                      hint: `Run \`notre secrets backends\` to see ${target.label}'s state, or set secret-stores.writeTo to another store, then retry.`,
+                    })
+                if (reason._tag !== 'SecretBackendFailure') return yield* Effect.fail(reason)
+                return yield* Effect.fail(new SecretBackendFailure({ backend: reason.backend, message: `${reason.message}; ${state}`, hint: reason.hint }))
+              }
+
+              moved += 1
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one store at a time, and stop on the first that refuses
+              for (const { row, remove: clear } of holders)
+                if (clear !== undefined)
+                  yield* clear(alias).pipe(
+                    Effect.catchTag('SecretBackendFailure', error =>
+                      Effect.fail(
+                        new SecretBackendFailure({
+                          backend: row.id,
+                          message: `the new ${alias} is stored in ${target.label}, but ${row.label} still holds the earlier one: ${error.message}`,
+                          hint: `${error.hint} Then replace ${alias} again: until ${row.label} is cleared, the store that is looked up first decides which value is used.`,
+                        }),
+                      ),
+                    ),
+                  )
+
+              return attempt.success
+            }),
+          )
         })
 
       const set = (input: {
@@ -266,24 +363,11 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                 hint: 'Set secret-stores.writeTo to a writable backend (`notre secrets backends` says which are).',
               }),
             )
-          if (input.replace === true)
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- replace clears the other stores first, one at a time, and stops on the first that refuses
-            for (const row of ready) {
-              if (row.id === target.id) continue
-              if (!(yield* entryOf(row).names).includes(alias)) continue
-              const remove = entryOf(row).remove
-              if (remove === undefined)
-                return yield* Effect.fail(
-                  new SecretBackendFailure({
-                    backend: row.id,
-                    message: `${row.label} holds ${alias} and cannot be cleared`,
-                    hint: `Remove ${alias} in ${row.label} itself, or set secret-stores.writeTo to ${row.id}.`,
-                  }),
-                )
-              yield* remove(alias)
-            }
           yield* Effect.annotateCurrentSpan({ alias, backend: target.id })
-          const written = yield* targetSet({ alias, value: Redacted.make(raw) })
+          const value = Redacted.make(raw)
+          const written = yield* input.replace === true
+            ? replaceIn({ alias, value, target, set: targetSet, others: ready.filter(row => row.id !== target.id) })
+            : targetSet({ alias, value })
 
           return { alias, reference: `secret:${alias}`, store: target.id, location: written.location }
         }).pipe(Effect.withSpan('secret store'))

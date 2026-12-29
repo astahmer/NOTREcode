@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /** DSH's account chips in the status bar: each enabled account's quota at a glance, its cards on a press. */
 export const accountStatusChips = {
@@ -136,4 +138,16 @@ export const quotaPanel = {
   description: 'Which account the next turn uses, and what each account has left',
   header: 'own',
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/quota-view' },
+} satisfies UiContribution
+
+export const usageHiddenCommand = {
+  _tag: 'PageCommand',
+  plugin: 'ai-accounts',
+  id: 'page.aiaccounts.usagehidden',
+  title: 'Choose the accounts hidden in the usage popover',
+  description:
+    'Sets which accounts the usage popover leaves out (`ai-accounts.usageHidden`), as its Undo does; an empty list shows them all. The accounts stay on. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({ accounts: Schema.Array(Schema.String) })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'config.set', input: { key: 'ai-accounts.usageHidden', value: '{input.accounts}' } },
 } satisfies UiContribution

@@ -52,7 +52,7 @@ describe("web: focus panel's composer", () => {
           const whole = yield* cardHeight
           yield* Effect.promise(() => page.keyboard.press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))
           yield* fill(page, '#palette-input', 'Focus panel')
-          yield* seeText(page, '#palette', 'Focus panel')
+          yield* seeText(page, viewport.touch === true ? '#palette-list' : '#palette', 'Focus panel')
           yield* press(page, '#palette-input', 'Enter')
           yield* seeVisible(page, '[data-wb-root][data-wb-focus]')
           // A closing palette gives the focus to the message box when nothing else had it, except on a phone (its keyboard

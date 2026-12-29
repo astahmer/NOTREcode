@@ -139,12 +139,14 @@ describe('local profile', () => {
               'assist',
               'launcher',
               'web-tools',
+              'shared-work',
               'backup',
               'doctor',
               'toolchain',
               'secrets',
               'secret-stores',
               'drafts',
+              'shared-panels',
               'participants',
               'server-clients',
               'ui-host',
@@ -180,6 +182,7 @@ describe('local profile', () => {
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
+              'codemode',
             ],
           })
           assert.isNumber(info.bootMillis)

@@ -8,14 +8,14 @@ until the account itself reports a drop in usage, and the text of an announcemen
 
 ## What it provides
 
-1. `codex-resets.status`: the last known announcement, the latest reset, the current forecast and each Codex account's
+1. `codexResets.status`: the last known announcement, the latest reset, the current forecast and each Codex account's
    stored weekly quota, with the age of the reading and whether it is stale.
 2. The trigger source `codex-resets.changed`: fires when a reset is announced, moved or its time has passed. A passed time does
    not confirm a refill.
 3. The announcement the `ai-accounts` plugin draws on a Codex account, and that its account maximum reads.
-4. `codex-resets.available`: the saved resets of one local Codex account, the one that expires first on top.
-5. `codex-resets.automatic`: switches the use of saved resets by itself on or off for one account. Only a person can.
-6. `codex-resets.saved`: an agent asks for one saved reset or reads what became of it; a person uses one or cancels the request.
+4. `codexResets.available`: the saved resets of one local Codex account, the one that expires first on top.
+5. `codexResets.automatic`: switches the use of saved resets by itself on or off for one account. Only a person can.
+6. `codexResets.saved`: an agent asks for one saved reset or reads what became of it; a person uses one or cancels the request.
 
 ## Using what is left before a reset
 

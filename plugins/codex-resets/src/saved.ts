@@ -7,7 +7,7 @@ import { type Kept, type Look, ResetRule, type Wait } from './rule.ts'
 
 const target = { account: Schema.NonEmptyString, identity: Schema.NonEmptyString, credit: Schema.NonEmptyString }
 export const savedReset = defineOperation({
-  id: 'codex-resets.saved',
+  id: 'codexResets.saved',
   kind: 'mutation',
   description:
     'Ask for one saved Codex reset, or read what became of it. Only a person can use one or cancel the request; a used reset cannot be given back. Runs only when the user asked.',
@@ -16,7 +16,7 @@ export const savedReset = defineOperation({
   error: Schema.Never,
 })
 export const savedOptions = defineOperation({
-  id: 'codex-resets.available',
+  id: 'codexResets.available',
   kind: 'query',
   description: 'Read saved resets for a local Codex account, the one that expires first on top. If Codex gives no details, check /usage in Codex.',
   input: Schema.Struct({ account: Schema.NonEmptyString }),
@@ -24,11 +24,11 @@ export const savedOptions = defineOperation({
   error: Schema.Never,
 })
 export const automaticResets = defineOperation({
-  id: 'codex-resets.automatic',
+  id: 'codexResets.automatic',
   kind: 'mutation',
   personOnly: 'change automatic use of saved resets in account Usage',
   description:
-    "Use this account's saved resets by itself while NOTREcode runs: when the week, or the account's own maximum, is used up and no free reset is near, or shortly before a reset expires, whatever the usage. Only when the person asks.",
+    "Use this account's saved resets by itself while NOTREcode runs: when the week, or the account's own maximum, is used up and no free reset is near, or shortly before a reset expires, whatever the usage. Runs only when the user asked.",
   input: AutomaticResets,
   output: Schema.Boolean,
   error: Schema.Never,

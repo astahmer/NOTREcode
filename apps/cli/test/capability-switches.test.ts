@@ -8,8 +8,8 @@ import { cliBuiltins } from '../src/profile.ts'
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
-/** Entries a command never turns on by capability: codemode spends a process, agent-runtimes a subscription. */
-const optIn = new Set(['codemode', 'agent-runtimes'])
+/** Entries a command never turns on by capability: agent-runtimes spends a subscription. Code mode is a built-in entry on by default. */
+const optIn = new Set(['agent-runtimes'])
 
 const switched = new Set(capabilities.flatMap(entriesOf))
 
@@ -29,7 +29,11 @@ describe("the CLI's capability switches", () => {
     for (const entry of all.filter(each => switched.has(each.id))) assert.isTrue(entry.enabledByDefault, `${entry.id} is on when its capability is`)
     assert.isTrue(
       all.filter(entry => optIn.has(entry.id)).every(entry => !entry.enabledByDefault),
-      'codemode and agent-runtimes stay off until a plugin entry or setup turns them on',
+      'agent-runtimes stays off until a plugin entry or setup turns it on',
+    )
+    assert.isTrue(
+      all.some(entry => entry.id === 'codemode' && entry.enabledByDefault),
+      'code mode is a built-in entry on by default',
     )
     const none = cliBuiltins({ enabled: new Set(), scripted: undefined, autoWorkspace: false })(builtinPlugins)
     assert.deepStrictEqual(

@@ -10,7 +10,7 @@ import { TestClock } from 'effect/testing'
 import { healthPlugin } from '@notrecode/health'
 import { healthReport } from '@notrecode/health/contracts'
 
-type Report = typeof healthReport.output.Type
+type Report = typeof healthReport.output.Type & { readonly interval: number | undefined }
 
 /** Records published notifications and every finished `health.report`, so the test waits on the checks, not on time. */
 const witness = (sent: Queue.Queue<NotificationEvent>, reports: Queue.Queue<Report>) =>
@@ -25,7 +25,10 @@ const witness = (sent: Queue.Queue<NotificationEvent>, reports: Queue.Queue<Repo
       }),
       contribute(healthReport).observe({
         name: 'record',
-        tap: event => (event._tag === 'Succeeded' && event.input.source === 'runs.storage' ? Effect.asVoid(Queue.offer(reports, event.output)) : Effect.void),
+        tap: event => {
+          if (event._tag !== 'Succeeded' || event.input.source !== 'runs.storage') return Effect.void
+          return Effect.asVoid(Queue.offer(reports, { ...event.output, interval: event.input.expectedEveryMillis }))
+        },
       }),
     ]),
   })
@@ -56,6 +59,7 @@ describe('run storage health check', () => {
       // The first check runs a minute after boot and notifies at once, although notifyAfter is 3.
       yield* TestClock.adjust('1 minute')
       const first = yield* Queue.take(reports)
+      assert.strictEqual(first.interval, 86_400_000, 'the daily check, independent of the weekly notice')
       assert.isTrue(first.notified)
       assert.include(first.entry, { source: 'runs.storage', state: 'failing', lastError: 'run storage holds 3 runs (limit 2); 3 settled runs can be pruned' })
       assert.include(first.entry.hint, prune)

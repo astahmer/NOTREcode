@@ -47,7 +47,7 @@ const Page = Schema.Struct({
   title: Schema.String,
   outline: Schema.Array(Schema.String),
   /** Whether it is NOTREcode's own page, as far as Browse can tell. */
-  ownPage: Schema.Literals(['yes', 'no', 'unknown']),
+  ownPage: Schema.Literals(['yes', 'no', 'unknown', 'loading']),
   /** How many password, code or card fields the page shows, and what Browse says when it cannot tell. */
   privateFields: Schema.Int,
   waitFails: Schema.optionalKey(Schema.String),
@@ -154,6 +154,7 @@ export const chrome = Effect.fn('test chrome')(function* (
     /** What a person may switch on: only the listed sites, and a question before the first page and each button. */
     readonly onlyListedSites?: boolean
     readonly askFirst?: boolean
+    readonly ownPage?: 'closed' | 'look only' | 'everything'
     readonly page?: Partial<Page>
     /** A command another plugin already ran: what NOTREcode finds after a restart. */
     readonly browse?: Effect.Success<ReturnType<typeof standIn>>
@@ -161,7 +162,10 @@ export const chrome = Effect.fn('test chrome')(function* (
 ) {
   const { command, now, ran } = options.browse ?? (yield* standIn(options.page))
   const { sites = [], onlyListedSites = false, askFirst = false } = options
-  const kernel = yield* makeKernel([personOnlyPlugin, browserUsePlugin({ sites, onlyListedSites, askFirst, command })])
+  const kernel = yield* makeKernel([
+    personOnlyPlugin,
+    browserUsePlugin({ sites, onlyListedSites, askFirst, command, ...(options.ownPage ? { ownPage: options.ownPage } : {}) }),
+  ])
 
   return { ...(yield* sidesOf(kernel)), now, ran }
 })

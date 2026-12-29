@@ -15,7 +15,7 @@ VISION §8 line 17: the Workstreams panel keeps a history of its work items — 
 
 ## What a version is here, and where it lives
 
-One write that changed a tracked field of one item — title, description, column, priority, labels, assignee, parent, estimate, due day — whatever wrote it: a person or agent through `backlog.update` / `backlog.move`, a sync pulling an issue from GitHub or Linear (its actor reads `tracker:<source>`, which is how a row names the sync), or a restore, which is only another edit. A write that changed none of them records nothing.
+One write that changed a tracked field of one item — title, description, column, priority, labels, assignee, parent, project, estimate, due day — whatever wrote it: a person or agent through `backlog.update` / `backlog.move`, a sync pulling an issue from GitHub or Linear (its actor reads `tracker:<source>`, which is how a row names the sync), or a restore, which is only another edit. A write that changed none of them records nothing.
 
 It lives on the activity row the write already appends: `changes` holds `[{ field, before, after }]`, values as the one string a row prints and a restore reads back. No second table: the item's History reads those rows. Kept as long as the item, deleted with it like its comments; nothing prunes.
 
@@ -43,3 +43,4 @@ Next, not here: one storage for both histories — the board's and a work item's
 - [ ] The scene viewer's own build failure never reaches the log: a page test learns only "the scene viewer exited with 1" and the reason (the stylesheet extractor's error, a Rolldown message) is dropped with the child's stderr. Waits because it is not this feature; starts again when a scene build fails and someone has to guess why, and the fix is to have `apps/web/sandbox/main.ts` print its `SandboxBuildFailed` before it exits. ^sbxerr01
 - [ ] A picture of a *mirrored* item carrying the status sentence, from the real app's board: the page test restores an unmirrored item, and the mirrored one is drawn only in the scene viewer. Waits because a source whose issue and token are not live data cannot yet answer a page test offline (the fake Linear harness is a unit-test service, not one the app boots); starts again when a page test can boot a source that pushes. ^pxtrack1
 - [ ] A numeric value on a logical property (`marginInlineStart: 1.75`, `paddingBlockStart: 0.5`) is a type error nowhere and a hard build error in yumcss, so the page only fails when it is built. Waits because it is a stylesheet-tooling gap; starts again with a lint rule or a type for `css.class` values that names the property needing a unit. ^csserr01
+- [ ] A restore to a done column does not stop for a review that still waits for a decision, as `backlog.move` does; not started. ^srestdn1

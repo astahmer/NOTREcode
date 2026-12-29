@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect'
 import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
+import type { CacheDay } from './usage-cache-falls.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageDashboardRows } from './usage-dashboard.ts'
 import { isModelNamed, modelKeyOf } from './usage-model-key.ts'
 import { type KeepTurns, type KeptTurns, UsageTurns } from './usage-turns.ts'
@@ -42,6 +43,8 @@ export interface UsageStoreShape {
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
   /** `usage.dashboard`'s rows: the calls of both windows added up per slot, and each bar's latencies. */
   readonly dashboard: (read: UsageDashboardRead) => Effect.Effect<UsageDashboardRows, UsageStoreError>
+  /** The calls of `[from, to)` added up per UTC day, model, provider and thread: what `usage.cacheFalls` judges. */
+  readonly cacheDays: (query: { readonly from: number; readonly to: number }) => Effect.Effect<ReadonlyArray<CacheDay>, UsageStoreError>
   /**
    * Stores imported calls under one source, keyed by the source's own id so a rerun only adds what was never there.
    * `dryRun` reports what would happen and writes nothing.
@@ -260,6 +263,35 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
         return speedOf(run === undefined ? [] : agent.filter(entry => entry.run === run && entry.at >= since))
       }),
     dashboard: read => Effect.sync(() => UsageDashboards.rowsOf(read, entries)),
+    cacheDays: query =>
+      Effect.sync(() => {
+        const days = new Map<string, CacheDay>()
+        for (const entry of entries) {
+          if (entry.at < query.from || entry.at >= query.to) continue
+          const day = Math.floor(entry.at / 86_400_000) * 86_400_000
+          const model = modelKeyOf(entry)
+          const thread = entry.thread ?? null
+          const key = JSON.stringify([day, entry.provider, model, thread])
+          const found = days.get(key) ?? {
+            day,
+            provider: entry.provider,
+            model,
+            thread,
+            modelCalls: 0,
+            inputTokens: 0,
+            cachedTokens: 0,
+            misses: { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 },
+          }
+          days.set(key, {
+            ...found,
+            modelCalls: found.modelCalls + (entry.modelCalls ?? 1),
+            inputTokens: found.inputTokens + entry.inputTokens,
+            cachedTokens: found.cachedTokens + entry.cachedTokens,
+            misses: UsageDashboards.sumMisses([{ misses: found.misses }, { misses: UsageDashboards.entryMisses(entry) }]),
+          })
+        }
+        return [...days.values()]
+      }),
     calls: query =>
       Effect.sync(() =>
         entries

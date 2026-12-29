@@ -12,12 +12,13 @@ import { ThreadRow as lent13 } from '@notrecode/threads/thread-list-helpers'
 import { CountBadge as lent14 } from '@notrecode/web-plugin/count-badge'
 import { classes as lent15, phoneTargets as lent16, truncate as lent17 } from '@notrecode/web-plugin/design'
 import { closeButton as lent18, dialogClasses as lent19 } from '@notrecode/web-plugin/dialog-chrome'
-import { pageTurns as lent20 } from '@notrecode/web-plugin/page-sources'
-import { switchControl as lent21 } from '@notrecode/web-plugin/switch'
-import { viewer as lent22 } from '@notrecode/web-plugin/viewer'
-import { Schema as lent28 } from '@notrecode/web-plugin/module-schema'
-import { Duration as lent23, Effect as lent24, Option as lent25, Queue as lent26, Redacted as lent27, Stream as lent29 } from 'effect'
-import { Base64 as lent30 } from 'effect/encoding'
+import { HintActions as lent20 } from '@notrecode/web-plugin/hint-actions'
+import { pageTurns as lent21 } from '@notrecode/web-plugin/page-sources'
+import { switchControl as lent22 } from '@notrecode/web-plugin/switch'
+import { viewer as lent23 } from '@notrecode/web-plugin/viewer'
+import { Schema as lent29 } from '@notrecode/web-plugin/module-schema'
+import { Duration as lent24, Effect as lent25, Option as lent26, Queue as lent27, Redacted as lent28, Stream as lent30 } from 'effect'
+import { Base64 as lent31 } from 'effect/encoding'
 
 export const lentMembers = {
   '@effect/ui-kit': { Dialog: lent0 },
@@ -33,9 +34,10 @@ export const lentMembers = {
   '@notrecode/web-plugin/count-badge': { CountBadge: lent14 },
   '@notrecode/web-plugin/design': { classes: lent15, phoneTargets: lent16, truncate: lent17 },
   '@notrecode/web-plugin/dialog-chrome': { closeButton: lent18, dialogClasses: lent19 },
-  '@notrecode/web-plugin/page-sources': { pageTurns: lent20 },
-  '@notrecode/web-plugin/switch': { switchControl: lent21 },
-  '@notrecode/web-plugin/viewer': { viewer: lent22 },
-  'effect': { Duration: { millis: lent23.millis, seconds: lent23.seconds }, Effect: lent24, Option: lent25, Queue: { offerUnsafe: lent26.offerUnsafe }, Redacted: lent27, Schema: lent28, Stream: { callback: lent29.callback, catch: lent29.catch, catchCause: lent29.catchCause, changes: lent29.changes, debounce: lent29.debounce, empty: lent29.empty, filter: lent29.filter, make: lent29.make, map: lent29.map, mapEffect: lent29.mapEffect, merge: lent29.merge, runForEach: lent29.runForEach, unwrap: lent29.unwrap } },
-  'effect/encoding': { Base64: lent30 },
+  '@notrecode/web-plugin/hint-actions': { HintActions: lent20 },
+  '@notrecode/web-plugin/page-sources': { pageTurns: lent21 },
+  '@notrecode/web-plugin/switch': { switchControl: lent22 },
+  '@notrecode/web-plugin/viewer': { viewer: lent23 },
+  'effect': { Duration: { millis: lent24.millis, seconds: lent24.seconds }, Effect: lent25, Option: lent26, Queue: { offerUnsafe: lent27.offerUnsafe }, Redacted: lent28, Schema: lent29, Stream: { callback: lent30.callback, catch: lent30.catch, catchCause: lent30.catchCause, changes: lent30.changes, debounce: lent30.debounce, empty: lent30.empty, filter: lent30.filter, make: lent30.make, map: lent30.map, mapEffect: lent30.mapEffect, merge: lent30.merge, runForEach: lent30.runForEach, unwrap: lent30.unwrap } },
+  'effect/encoding': { Base64: lent31 },
 }

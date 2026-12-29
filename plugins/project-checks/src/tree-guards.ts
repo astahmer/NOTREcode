@@ -17,6 +17,8 @@ const guardedLists: ReadonlyArray<string> = [
   // A kind a package declares but nothing registers is refused on every publish (2026-12-18: drop.received).
   'packages/runtime/test/notification-kinds-registered.test.ts',
   'packages/runtime/test/exposure-groups.test.ts',
+  // The default agent's exact tool list: a plugin turned on by default adds a tool through no import of this test (2026-12-29).
+  'plugins/agent-loop/test/default-tools.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   // Test files share a migrated database only for plugins known to be ours: a new one outside plugins/ is named (2026-12-23).
   'tooling/composition/test/database-copy-plugins.test.ts',

@@ -25,6 +25,8 @@ import { DelegationResults } from '../contracts.ts'
 const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(DelegationResults))
 const StoredPart = Schema.Struct({ messageId: Schema.String, at: Schema.Number, data: Schema.String })
 const decodeStoredParts = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(StoredPart)))
+const ResultsNoticeProps = Schema.Struct({ parts: Schema.optionalKey(Schema.String) })
+const unreadableResults = 'This report of the subagents could not be read: open the Subagents card beside the thread for their results.'
 
 /** "22:04" today, "Dec 1, 22:04" another day: DSH's notice clock. */
 const clockOf = (at: number, now: number): string => {
@@ -86,20 +88,21 @@ export const ResultsNoticeMessage = UiSchema.TaggedEnum({
   PressedList: { runId: Schema.String },
 })
 
-/** The reports a notice stands for, from its slot's params: a grouped run's `parts` JSON, else the single `data`. */
-export const reportsFromParams = (params: Readonly<Record<string, string>>): Option.Option<ReadonlyArray<Report>> => {
-  const parts = params['parts']
-  if (parts !== undefined) {
-    const decoded = decodeStoredParts(parts)
-    if (Option.isNone(decoded)) return Option.none()
-    const reports: Array<Report> = []
-    for (const part of decoded.value) {
-      const data = decodeResults(part.data)
-      if (Option.isNone(data)) return Option.none()
-      reports.push({ messageId: part.messageId, at: part.at, data: data.value })
-    }
-    return Option.some(reports)
+/** The reports a grouped notice stands for, from its `parts` prop. */
+export const reportsFromParts = (parts: string): Option.Option<ReadonlyArray<Report>> => {
+  const decoded = decodeStoredParts(parts)
+  if (Option.isNone(decoded)) return Option.none()
+  const reports: Array<Report> = []
+  for (const part of decoded.value) {
+    const data = decodeResults(part.data)
+    if (Option.isNone(data)) return Option.none()
+    reports.push({ messageId: part.messageId, at: part.at, data: data.value })
   }
+  return Option.some(reports)
+}
+
+/** The report a single notice stands for, from the single part in its slot's params. */
+export const reportsFromParams = (params: Readonly<Record<string, string>>): Option.Option<ReadonlyArray<Report>> => {
   const data = decodeResults(params['data'] ?? '')
   if (Option.isNone(data)) return Option.none()
   return Option.some([{ messageId: params['messageId'] ?? '', at: Number(params['at'] ?? '0'), data: data.value }])
@@ -114,10 +117,7 @@ export class ReadResults extends Command.Service<ReadResults>()('results-notice/
       return () =>
         Effect.map(Clock.currentTimeMillis, now =>
           Option.match(reportsFromParams(params), {
-            onNone: () =>
-              ResultsNoticeMessage.Failed({
-                message: 'This report of the subagents could not be read: open the Subagents card beside the thread for their results.',
-              }),
+            onNone: () => ResultsNoticeMessage.Failed({ message: unreadableResults }),
             onSome: reports => ResultsNoticeMessage.Loaded({ reports: [...reports], now }),
           }),
         )
@@ -224,7 +224,13 @@ const ResultsNoticeModel = Schema.Struct({
   error: Schema.String,
 })
 
-const Def = Html.component({ name: 'SubagentResults', model: ResultsNoticeModel, message: ResultsNoticeMessage, events: IslandEvents })
+const Def = Html.component({
+  name: 'SubagentResults',
+  props: ResultsNoticeProps,
+  model: ResultsNoticeModel,
+  message: ResultsNoticeMessage,
+  events: IslandEvents,
+})
 
 /** Each child once, in the order it first reported: a report repeated for the same child updates its row, never doubles it. */
 const childrenOf = (reports: ReadonlyArray<Report>): ReadonlyArray<DelegationResults['children'][number]> => {
@@ -249,15 +255,23 @@ export const ResultsNoticeNoDeps = Def.make({
     PressedList: ($, { runId }) => $.emit(IslandEvents.RunCommand({ command: 'timeline.turn.reveal', input: { runId } })),
   },
   view: (h, model) => {
-    const children = childrenOf(model.reports)
-    const resumed = resumedOf(model.reports)
+    const parts = h.props.parts
+    const viewed =
+      parts === undefined
+        ? { reports: model.reports, error: model.error }
+        : Option.match(reportsFromParts(parts), {
+            onNone: () => ({ reports: [], error: unreadableResults }),
+            onSome: reports => ({ reports: [...reports], error: '' }),
+          })
+    const children = childrenOf(viewed.reports)
+    const resumed = resumedOf(viewed.reports)
     const reported = children.length
     const failed = children.filter(child => child.state !== 'completed' && child.state !== 'waiting').length
     const waiting = children.filter(child => child.state === 'waiting').length
-    const latestAt = model.reports.at(-1)?.at ?? 0
+    const latestAt = viewed.reports.at(-1)?.at ?? 0
     const clock = latestAt === 0 ? '' : clockOf(latestAt, model.now)
     // Only a lone report still names a turn: a grouped run of reports spans several, so it is a list of its own.
-    const turnRunId = model.reports.length === 1 ? model.reports[0]?.data.turnRunId : undefined
+    const turnRunId = viewed.reports.length === 1 ? viewed.reports[0]?.data.turnRunId : undefined
     return h.ul
       .class(styles.notices)
       .attr('data-subagent-results', String(reported))
@@ -352,7 +366,7 @@ export const ResultsNoticeNoDeps = Def.make({
                 .children('Open thread'),
             ),
         ),
-        model.error !== '' && h.li.class(inlineError).attr('role', 'alert').children(model.error),
+        viewed.error !== '' && h.li.class(inlineError).attr('role', 'alert').children(viewed.error),
       )
   },
 })

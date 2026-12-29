@@ -48,10 +48,11 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     fontWeight: 'medium',
-    textAlign: 'start',
     whiteSpace: 'nowrap',
     verticalAlign: 'bottom',
   }),
+  // Apart from `th`: two atomic classes that set one property resolve by sheet order, so a header takes this or `numeric`.
+  thText: css.class({ textAlign: 'start' }),
   td: css.class({
     paddingBlock: 1.25,
     paddingInline: 1,
@@ -187,7 +188,7 @@ const table = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
                 h.th
                   .key(String(c))
                   .attr('scope', 'col')
-                  .class(styles.th, numeric[c] ? styles.numeric : '')
+                  .class(styles.th, numeric[c] ? styles.numeric : styles.thText)
                   .children(data.head[c] ?? ''),
               ),
             ),
@@ -305,7 +306,7 @@ const dataTable = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
       .key(String(c))
       .attr('scope', 'col')
       .attr('aria-sort', sortable ? sort : undefined)
-      .class(styles.th, numeric[c] ? styles.numeric : '')
+      .class(styles.th, numeric[c] ? styles.numeric : styles.thText)
       .children(
         sortable
           ? Button(h, { onPress: active ? save({ sortDir: state.sortDir === 1 ? -1 : 1, page: 0 }) : save({ sortCol: c, sortDir: 1, page: 0 }) })

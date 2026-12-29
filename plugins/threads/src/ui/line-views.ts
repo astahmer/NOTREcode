@@ -10,6 +10,16 @@ const unread: ReadonlyArray<ThreadBandView> = []
  */
 export const lineViews = {
   ...makePanelChannels<ReadonlyArray<ThreadBandView>>({ empty: unread, same: (left, right) => left === right }),
-  /** Whether a read of this thread answered yet. */
+  /** Whether a read of this thread's bands answered yet. */
   read: (threadId: string): boolean => lineViews.of(threadId).current() !== unread,
+}
+
+/**
+ * What the context cards that need the person said last, per thread, beside the bands (`lineViews`): read apart, so a late
+ * card never holds the bands, and the edge names a card's need only when no band failed or needs.
+ */
+export const lineCards = {
+  ...makePanelChannels<ReadonlyArray<ThreadBandView>>({ empty: unread, same: (left, right) => left === right }),
+  /** Whether a read of this thread's cards answered yet: a card that answered with no need is absent from the answer. */
+  read: (threadId: string): boolean => lineCards.of(threadId).current() !== unread,
 }

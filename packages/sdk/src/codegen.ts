@@ -131,8 +131,9 @@ const makeRenderer = () => {
     const properties = Object.entries(node.properties ?? {})
     const required = new Set(node.required ?? [])
     const rest = Predicate.isObject(node.additionalProperties) && properties.length === 0 ? render(node.additionalProperties, `${hint}Value`) : undefined
-    // An object with no declared property is a JSON object: what the SDK carries, so its entries are JSON too.
-    if (properties.length === 0 && rest === undefined) {
+    // An object with no declared property, or one whose entries have no type of their own (`Schema.Json`), is a JSON object:
+    // what the SDK carries, so its entries are JSON too.
+    if (properties.length === 0 && (rest === undefined || rest.inline === 'unknown')) {
       openObject = true
       return { inline: '{ readonly [key: string]: Json }', text: '{ readonly [key: string]: Json }' }
     }

@@ -227,6 +227,7 @@ const facts = (text: string): TimelineFacts => ({
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 })
 
 const label = (over: Partial<MentionLabel>): MentionLabel => ({

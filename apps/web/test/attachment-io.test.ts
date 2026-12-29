@@ -4,7 +4,7 @@ import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
-import { checkImages, pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
+import { checkImages, loadImage, NotAPicture, pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
 import { pageMaxBytes } from '@notrecode/threads/web/attachment-limit'
 import { maxBytes } from '@notrecode/threads/web/attachments'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
@@ -125,5 +125,40 @@ describe('a named picture the server will not read for the page', () => {
       )
       assert.deepStrictEqual(yield* checkImages(client, { paths: ['a.png'], threadId: 't1' }), [{ uri: 'a.png', reason: 'This file is gone.' }])
     }),
+  )
+
+  // Owner 2026-12-29: a link to an HTML page an agent stored said "The server did not send this picture".
+  it.effect('a stored file that is not a picture is refused as one, with what it is, and a picture still draws', () =>
+    Effect.gen(function* () {
+      const { client } = yield* SceneKernel.make({ scene: 'linked-page', fixtures: [] })
+      const before = attachmentReads.of()
+      const stored = (mediaType: string, name: string) => ({
+        artifact: { size: 12, mediaType, name },
+        handle: { path: '/artifacts/x' },
+        base64: 'AA==',
+        thumbnail: null,
+      })
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          attachmentReads.provide({
+            ...before,
+            get: (_client, { id }) => Effect.succeed(id === 'sha256:0123456789abcdef' ? stored('text/html', 'compare.html') : stored('image/png', 'shot.png')),
+          }),
+        ),
+        () => Effect.sync(() => attachmentReads.provide(before)),
+      )
+      const page = yield* Effect.flip(loadImage(client, { uri: 'artifact:sha256:0123456789abcdef', threadId: 't1', size: 'thumbnail' }))
+      assert.deepStrictEqual(
+        page,
+        new NotAPicture({
+          id: 'sha256:0123456789abcdef',
+          mediaType: 'text/html',
+          name: 'compare.html',
+          hint: 'Press the file to open it in File preview.',
+        }),
+      )
+      const shot = yield* loadImage(client, { uri: 'artifact:sha256:fedcba9876543210', threadId: 't1', size: 'thumbnail' })
+      assert.strictEqual(shot, 'data:image/png;base64,AA==')
+    }).pipe(Effect.scoped),
   )
 })

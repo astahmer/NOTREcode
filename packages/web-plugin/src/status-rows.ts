@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { type View, Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -33,6 +33,7 @@ type RowsItem = StatusItem & { readonly rows: NonNullable<StatusItem['rows']> }
 const readAgainEvery = '10 seconds'
 
 export const StatusRowsMessage = UiSchema.TaggedEnum({
+  Idle: { label: Schema.NullOr(Schema.String) },
   Answered: { text: Schema.NullOr(Schema.String) },
   /** The rows as they are at `now`; `null` when they could not be read. */
   Listed: { rows: Schema.NullOr(StatusRows), now: Schema.Number },
@@ -47,6 +48,7 @@ export const StatusRowsMessage = UiSchema.TaggedEnum({
 })
 
 const Model = Schema.Struct({
+  idle: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),
   open: Schema.Boolean,
   /** `reading` until the first answer; an open list keeps its last rows while it is read again. */
@@ -373,20 +375,31 @@ const drawRow = (
 }
 
 /** One item's chip and its list, without the page around it. */
-export const statusRowsComponent = (item: RowsItem) => {
+interface Extra {
+  readonly idle: Stream.Stream<string | null, never, KernelClient>
+  readonly header: (h: Html.H<typeof StatusRowsMessage.Type>) => View.Content<typeof StatusRowsMessage.Type, KernelClient>
+}
+
+export const statusRowsComponent = (item: RowsItem, extra?: Extra) => {
   const triggerId = `status-item-${item.plugin}-${item.id}`
 
   return Html.component({ name: 'StatusRows', model: Model, message: StatusRowsMessage, events: IslandEvents })
     .make({
-      init: $ => $.set({ text: null, open: false, list: 'reading', rows: { groups: [] }, now: 0, toggled: [], acting: [], problem: '' }),
+      init: $ => $.set({ idle: null, text: null, open: false, list: 'reading', rows: { groups: [] }, now: 0, toggled: [], acting: [], problem: '' }),
       subscriptions: $ => [
         Subscription.make(
           'answers',
           Stream.map(StatusItemAnswers.of(item), ({ text }) => StatusRowsMessage.Answered({ text })),
         ),
+        extra !== undefined &&
+          Subscription.make(
+            'idle',
+            Stream.map(extra.idle, label => StatusRowsMessage.Idle({ label })),
+          ),
         $.model.open && Subscription.make('rows', listed(item)),
       ],
       update: {
+        Idle: ($, { label }) => $.evolve({ idle: () => label }),
         Answered: ($, { text }) => $.evolve({ text: () => text }),
         // A read that fails keeps the rows a person looks at; the next one, seconds later, mends them.
         Listed: ($, { now, rows }) =>
@@ -426,8 +439,8 @@ export const statusRowsComponent = (item: RowsItem) => {
               ),
       },
       view: (h, model) => {
-        if (model.text === null && !model.open) return h.span([])
-        const text = model.text ?? item.title
+        if (model.text === null && model.idle === null && !model.open) return h.span([])
+        const text = model.text ?? model.idle ?? item.title
         const action = item.rows.action
         const column = action !== undefined || model.rows.groups.some(group => group.command !== undefined)
         const reading = item.rows.reading ?? 'Reading what runs…'
@@ -532,6 +545,7 @@ export const statusRowsComponent = (item: RowsItem) => {
                       .attr('aria-busy', String(model.list === 'reading'))
                       .children(
                         h.span.class(anchoredPanel.handle).attr('aria-hidden', 'true'),
+                        model.open && extra?.header(h),
                         body(),
                         model.problem === '' ? [] : h.p.class(styles.problem).attr('role', 'alert').attr('data-status-problem', '').children(model.problem),
                         item.command !== undefined &&
@@ -557,4 +571,5 @@ export const statusRowsComponent = (item: RowsItem) => {
 }
 
 /** The island the page registers for one declared item that lists rows. */
-export const statusRowsIsland = (item: RowsItem) => ({ component: statusRowsComponent(item), events: IslandEvents }) satisfies IslandModule
+export const statusRowsIsland = (item: RowsItem, extra?: Extra) =>
+  ({ component: statusRowsComponent(item, extra), events: IslandEvents }) satisfies IslandModule

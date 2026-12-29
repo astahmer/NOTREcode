@@ -216,7 +216,7 @@ export interface WebBoot {
     config: C & { readonly plugins?: { readonly builtin?: object } },
   ) => C & { readonly plugins: { readonly builtin?: object } }
   readonly scriptedTurns: (turns: ReadonlyArray<SerializedTurn>) => string
-  readonly shootInto: (options: { readonly directory: string }) => (page: Page, name: string) => WebEffect<void>
+  readonly shootInto: (options: { readonly directory: string }) => (page: Page, name: string, area?: string) => WebEffect<void>
   readonly writeScreenshotReported: (options: { readonly file: string; readonly bytes: Uint8Array }) => WebEffect<void>
   readonly openPhonePanel: (page: Page, viewport: Viewport, name: string) => WebEffect<void>
   readonly pointAtServer: (page: Page, wsUrl: string) => WebEffect<void>

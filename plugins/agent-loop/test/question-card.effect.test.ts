@@ -979,3 +979,108 @@ describe('a visual review on the question card', () => {
     }),
   )
 })
+
+// Owner, 2026-12-29: a sent review had become invisible on the person's side, since its row is the asker's (69c093e6e58).
+describe('a visual review another thread asked, sent from the thread it was relayed to', () => {
+  const header: ReviewChange = {
+    title: 'The header',
+    note: '',
+    after: 'after-9',
+    before: 'before-9',
+    mark: { verdict: 'good', words: '', after: 'after-9', before: 'before-9', by: 'person:alice', at: 1_796_490_050_000 },
+    replaced: null,
+  }
+  const footer: ReviewChange = {
+    title: 'The footer',
+    note: '',
+    after: 'after-10',
+    before: null,
+    mark: { verdict: 'change', words: 'less padding', after: 'after-10', before: null, by: 'person:alice', at: 1_796_490_055_000 },
+    replaced: null,
+  }
+  const sent = (over: Partial<Question> = {}) =>
+    question({
+      id: 'q-9',
+      question: 'Is the new header good?',
+      status: 'answered',
+      answer: { selected: ['Change this'], custom: '2. The footer: less padding', by: 'person:alice', at: 1_796_490_060_000 },
+      review: { pictures: ['after-9', 'before-9', 'after-10'], changes: [header, footer], comment: 'Close' },
+      threadId: 'helper',
+      relayThreadId: 't-1',
+      threadTitle: 'Guide for new users',
+      ...over,
+    })
+
+  it.effect('scene: is one line on the person’s side, with its title, what came of it, the thread that asked and their words, not the agent’s row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [sent()], thread: 't-1' }))
+        .expect(Locator.attr('data-review-sent', 'q-9'))
+        .toExist()
+        .expect(Locator.attr('data-part', 'review-sent-title'))
+        .toHaveText('Is the new header good?')
+        .expect(Locator.attr('data-part', 'review-sent-outcome'))
+        .toHaveText('1 to change')
+        .expect(Locator.attr('data-part', 'review-sent-from'))
+        .toHaveText('· Guide for new users')
+        .expect(Locator.attr('data-part', 'review-sent-words'))
+        .toHaveText('“Close · 2. The footer: less padding”')
+        .expect(Locator.attr('data-question-call'))
+        .toBeAbsent()
+      const good = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      good
+        .subscription(
+          reading,
+          QuestionCardMessage.Read({
+            questions: [
+              sent({
+                review: { pictures: ['after-9', 'before-9'], changes: [header] },
+                answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 },
+              }),
+            ],
+            thread: 't-1',
+          }),
+        )
+        .expect(Locator.attr('data-part', 'review-sent-outcome'))
+        .toHaveText('Good')
+        .expect(Locator.attr('data-part', 'review-sent-words'))
+        .toBeAbsent()
+      // In the thread that asked, its answers record says it: the agent's row stays, and the review is told once.
+      const asker = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      asker
+        .subscription(reading, QuestionCardMessage.Read({ questions: [sent()], thread: 'helper' }))
+        .expect(Locator.attr('data-review-sent'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-call'))
+        .toExist()
+      // So does a review asked in this thread itself.
+      const { relayThreadId: _relay, ...asked } = sent({ threadId: 't-1' })
+      const own = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      own
+        .subscription(reading, QuestionCardMessage.Read({ questions: [asked], thread: 't-1' }))
+        .expect(Locator.attr('data-review-sent'))
+        .toBeAbsent()
+      // A plain question keeps the agent's row: only a review the person sent is drawn as theirs.
+      const plain = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      plain
+        .subscription(reading, QuestionCardMessage.Read({ questions: [answered], thread: 't-1' }))
+        .expect(Locator.attr('data-review-sent'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-call'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a press opens the review as it was sent, and closing it puts the person back on its line', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [sent()], thread: 't-1' }))
+        .click(Locator.attr('data-review-sent', 'q-9'))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Closed())
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectNone()
+      assert.deepStrictEqual(s.current.emitted, [], 'it opens over the thread, in no panel')
+    }),
+  )
+})

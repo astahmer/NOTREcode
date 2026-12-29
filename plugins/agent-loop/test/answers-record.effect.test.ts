@@ -27,9 +27,9 @@ const given = (answer: Partial<GivenAnswer>): GivenAnswer => ({
 
 const params = (answers: ReadonlyArray<GivenAnswer>) => ({ at: String(at), data: JSON.stringify({ answers }), text: QuestionAnswers.text(answers) })
 
-const drawn = (slot: Readonly<Record<string, string>>) =>
+const drawn = (slot: Readonly<Record<string, string>>, props: { readonly parts?: string } = {}) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(AnswersRecordNoDeps, {})
+    const s = yield* HtmlScene.make(AnswersRecordNoDeps, props)
     s.expectMount(KeepPlace({}))
     s.expectHas(ReadAnswers.make()).resolve(ReadAnswers, AnswersRecordMessage.Loaded({ ...ReadAnswers.recordOf(slot), now: at }))
 
@@ -117,12 +117,29 @@ describe('the record of the answers a person gave', () => {
 
   it.effect('answers in a row, new or old, are one record that counts what was answered, skipped and applied', () =>
     Effect.gen(function* () {
-      const old = { at: at - 1000, data: 'null', text: QuestionAnswers.text([given({})]) }
+      const old = { messageId: 'm1', at: at - 1000, data: 'null', text: QuestionAnswers.text([given({})]) }
       const next = params([given({ selected: [] }), given({ how: 'recommended' })])
-      const s = yield* drawn({ parts: JSON.stringify([old, { ...next, at }]) })
+      const parts = JSON.stringify([old, { messageId: 'm2', at, data: next.data, text: next.text }])
+      const s = yield* drawn({ at: String(old.at), data: old.data, text: old.text }, { parts })
       s.expect(part('answers-head')).toHaveText(/^1 answered · 1 skipped · 1 applied on its own.*56/u)
       s.expect(part('answer-row')).toHaveCount(3)
       s.expect(part('answer-status')).toHaveText('Applied on its own: no answer in time')
+    }),
+  )
+
+  it.effect('a grown parts prop is drawn at once', () =>
+    Effect.gen(function* () {
+      const first = params([given({ question: 'Which database?' })])
+      const second = params([given({ question: 'Which cache?', selected: ['Redis'] })])
+      const older = { messageId: 'm1', at, data: first.data, text: first.text }
+      const newer = { messageId: 'm2', at: at + 1000, data: second.data, text: second.text }
+      const s = yield* drawn({ at: String(at), data: first.data, text: first.text }, { parts: JSON.stringify([older]) })
+      s.expect(part('answer-row')).toHaveCount(1)
+      s.props({ parts: JSON.stringify([older, newer]) })
+      s.expect(part('answer-row')).toHaveCount(2)
+      s.expect(part('answers-head')).toHaveText(/^2 answered/u)
+      s.expect(Locator.text('Which cache?')).toExist()
+      s.expect(Locator.text('Redis')).toExist()
     }),
   )
 

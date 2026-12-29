@@ -302,6 +302,16 @@ export const accountsList = defineOperation({
   error: AccountsError,
 })
 
+/** Internal read for doctor. It asks for no approval and never returns a profile directory. */
+export const accountsRemoved = defineOperation({
+  id: 'accounts.removed',
+  kind: 'query',
+  description: 'Which of the given account names a person removed and has not added back, with the time of removal. Read-only.',
+  input: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  output: Schema.Array(Schema.Struct({ id: AccountId, removedAt: Millis })),
+  error: AccountStoreFailure,
+})
+
 export const AccountsAddInput = Schema.Struct({
   id: Schema.optionalKey(AccountId).annotate({
     description:
@@ -530,6 +540,10 @@ export const accountsQuotaHistory = defineOperation({
     account: AccountId,
     from: Millis.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
     to: Millis.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+    thin: Schema.optionalKey(Schema.Struct({ every: Schema.Int.check(Schema.isGreaterThanOrEqualTo(60_000)), before: Millis })).annotate({
+      description:
+        'Of the readings begun before `before`, keep only the last one begun in each step of `every` milliseconds (steps counted from 1 January 1970 UTC); later ones all stay.',
+    }),
   }),
   output: Schema.Struct({ readings: Schema.Array(QuotaReadingSpan) }),
   error: AccountsError,
@@ -865,6 +879,7 @@ export const accountsWatch = defineOperation({
 export const accountsOperations = [
   accountAnnouncement,
   accountsList,
+  accountsRemoved,
   accountsWatch,
   accountsQuotaHistory,
   accountsWorking,

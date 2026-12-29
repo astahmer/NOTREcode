@@ -279,6 +279,7 @@ const fallbackGroups = (input: {
 
 /** The editor's pure parts a test reads: the form of an agent, its save input and the fallback menu's groups. */
 export class AgentsForm {
+  static readonly presetIdOf = presetIdOf
   static readonly draftOf = draftOf
   static readonly saveInputOf = saveInputOf
   static readonly fallbackGroups = fallbackGroups
@@ -378,7 +379,7 @@ const presetPolicyOf = (draft: PresetDraft, current: ToolPolicy): ToolPolicy => 
 }
 
 /** A new preset's id from its name; a taken or reserved one gets a numeric suffix. */
-const presetIdOf = (name: string, taken: ReadonlyArray<string>): string => {
+function presetIdOf(name: string, taken: ReadonlyArray<string>): string {
   const base =
     name
       .toLowerCase()
@@ -389,7 +390,7 @@ const presetIdOf = (name: string, taken: ReadonlyArray<string>): string => {
   const reserved = base === 'none' || base === 'inherit'
   if (!reserved && !taken.includes(base)) return base
   let n = 2
-  while (taken.includes(`${base}-${String(n)}`) || reserved) n += 1
+  while (taken.includes(`${base}-${String(n)}`)) n += 1
   return `${base}-${String(n)}`
 }
 

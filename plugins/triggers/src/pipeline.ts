@@ -1,5 +1,6 @@
 import { Participants, CurrentInvocation, type Invocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { cliTurnsOf, routeMovedSince } from './cli-turns.ts'
 import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
@@ -75,23 +76,30 @@ const isString = Schema.is(Schema.String)
 const cliKind = (agent: string) => `agent.external.${agent}`
 
 /**
- * The CLI runtime a wake was armed on is only a snapshot: once the thread's own route names another CLI, the first one
- * refuses that model at every fire (2026-12-23). The wake then names no agent, and the route picks it.
+ * A wake runs on the provider it names (2026-12-28). When the thread's saved route names another CLI, the wake keeps the
+ * CLI its last turn ran on, with that turn's model, unless the route was changed since that turn started (or it cannot be
+ * proven that nobody did). Otherwise the route decides and the wake says which provider it ran on. The first CLI the
+ * wake was armed on is a snapshot (2026-12-23): this rule reads the thread's turns and route history at the fire instead.
  */
 const onThreadRuntime = Effect.fn('trigger wake runtime')(
   function* (wake: Extract<StepAction, { _tag: 'Wake' }>) {
-    if (wake.agent === undefined || wake.model !== undefined) return wake
+    const unrouted = { wake, line: undefined }
+    if (wake.agent === undefined || wake.model !== undefined) return unrouted
     const kernel = yield* Kernel
     const kinds = new Set((yield* kernel.invoke(runsKinds, {})).map(kind => kind.kind))
-    if (!kinds.has(cliKind(wake.agent))) return wake
+    if (!kinds.has(cliKind(wake.agent))) return unrouted
     const { route } = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute))
     const [namespace, ...rest] = route?.model.split('/') ?? []
-    if (namespace === undefined || rest.length === 0 || namespace === wake.agent || !kinds.has(cliKind(namespace))) return wake
+    if (namespace === undefined || rest.length === 0 || namespace === wake.agent || !kinds.has(cliKind(namespace))) return unrouted
+    // The named CLI kept its turn: that turn's model is the one it runs, unless the route moved since that turn started.
+    const turn = (yield* cliTurnsOf(wake.threadId)).last
+    if (turn !== undefined && turn.runtime === wake.agent && turn.model !== null && (yield* routeMovedSince(wake.threadId, turn.createdAt)) === 'unmoved')
+      return { wake: { ...wake, model: turn.model }, line: undefined }
     const { agent: _stale, ...unnamed } = wake
 
-    return unnamed
+    return { wake: unnamed, line: `This wake named ${wake.agent}. It runs on ${namespace}, the provider saved for this thread.` }
   },
-  (effect, wake) => Effect.orElseSucceed(effect, () => wake),
+  (effect, wake) => Effect.orElseSucceed(effect, () => ({ wake, line: undefined })),
 )
 
 /**
@@ -211,7 +219,8 @@ export const makePipeline = (options: {
       return yield* Match.valueTags(action, {
         Wake: armed =>
           Effect.gen(function* () {
-            const wake: Extract<StepAction, { _tag: 'Wake' }> = yield* onThreadRuntime(armed)
+            const routed = yield* onThreadRuntime(armed)
+            const wake: Extract<StepAction, { _tag: 'Wake' }> = routed.wake
             // Everyone who reads the thread reads what the trigger writes there by itself; a message its author wrote stays theirs.
             const shown = yield* kernel.invoke(triggersWakeWords, {
               triggerId: trigger.id,
@@ -233,7 +242,8 @@ export const makePipeline = (options: {
             }
             // A scheduled event names the instant it fired for: the prompt says which day it is, so yesterday's output never reads as today's.
             const due = Template.fieldOf(Template.fieldOf(Template.fieldOf(context, 'event'), 'data'), 'due')
-            const text = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested
+            const dated = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested
+            const text = routed.line === undefined ? dated : `${dated}\n\n${routed.line}`
             // `fresh` starts the run in a thread of its own, so the previous runs' output stays out of its context.
             const fresh = wake.context === 'fresh'
             const threadId = fresh ? yield* openFreshThread(shown.name, wake) : wake.threadId

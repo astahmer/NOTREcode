@@ -8,7 +8,7 @@ import { type NotificationEvent, notifyPublish, PublishReceipt } from '@notrecod
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { healthDismiss, reportHealth } from '@notrecode/runtime-contracts/health'
-import { healthList, healthReport } from '../src/health-contracts.ts'
+import { healthList, healthReport, pageStall, pageStalls } from '../src/health-contracts.ts'
 import { healthPlugin } from '../src/health-plugin.ts'
 
 /** A receiver that records what it accepts: the neutral contract, with no inbox and no database behind it. */
@@ -32,6 +32,43 @@ const receiverFixture = (accepted: Array<NotificationEvent>) =>
 const failure = { source: 'usage.record', problem: 'a model call was not recorded', hint: 'Check the database.' }
 
 describe('health', () => {
+  it.effect('a restart alone proves nothing, and a failure not seen since restart never becomes a recovery', () =>
+    Effect.gen(function* () {
+      const before = yield* makeKernel([healthPlugin()])
+      yield* before.invoke(healthReport, failure)
+      yield* TestClock.adjust('1 hour')
+      const server = yield* makeKernel([healthPlugin({ serverStartedAt: 3_600_000 })])
+      yield* TestClock.adjust('23 hours')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* TestClock.adjust(1)
+      const [old] = (yield* server.invoke(healthList, {})).entries
+      assert.include(old, { state: 'unconfirmed', count: 1, lastAt: 0 })
+      // Another reader has no evidence of a restart. The read did not rewrite the recorded failure.
+      assert.strictEqual((yield* before.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* server.invoke(healthReport, failure)
+      yield* TestClock.adjust('2 days')
+      assert.include((yield* server.invoke(healthList, {})).entries[0], { state: 'failing', count: 2 })
+      yield* server.invoke(healthReport, { ...failure, status: 'recovered' })
+      assert.strictEqual((yield* server.invoke(healthList, { includeRecovered: true })).entries[0]?.state, 'recovered')
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
+  it.effect('a scheduled failure waits one full reporting interval after startup, independent of the notification window', () =>
+    Effect.gen(function* () {
+      const before = yield* makeKernel([healthPlugin()])
+      yield* before.invoke(healthReport, { ...failure, expectedEveryMillis: 60_000, notifyEveryMillis: 604_800_000 })
+      yield* TestClock.adjust('2 days')
+      const server = yield* makeKernel([healthPlugin({ serverStartedAt: 172_800_000 })])
+      yield* TestClock.adjust('59 seconds')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'unconfirmed')
+      yield* server.invoke(healthReport, { ...failure, expectedEveryMillis: 60_000 })
+      yield* TestClock.adjust('1 day')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
   it.effect('folds repeated failures into one entry and publishes one finding, at the threshold', () =>
     Effect.gen(function* () {
       const sent: Array<NotificationEvent> = []
@@ -88,6 +125,22 @@ describe('health', () => {
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 
+  it.effect('both direct and helper reports redact credentials before shortening a long last error', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([healthPlugin()])
+      const error = `${'x'.repeat(486)} sk-ant-${'a'.repeat(42)}`
+      yield* kernel.invoke(healthReport, { ...failure, error })
+      yield* reportHealth({ ...failure, source: 'other', error }).pipe(Effect.provideService(Kernel, kernel))
+      const { entries } = yield* kernel.invoke(healthList, {})
+      assert.lengthOf(entries, 2)
+      for (const entry of entries) {
+        assert.isAtMost(entry.lastError?.length ?? 0, 500)
+        assert.include(entry.lastError ?? '', '[REDACTED')
+        assert.notInclude(entry.lastError ?? '', 'sk-ant-')
+      }
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
   it.effect('without a notification center, a repeated failure is still listed and not marked notified', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 1 })])
@@ -109,3 +162,25 @@ describe('health', () => {
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 })
+
+it.effect('keeps only the newest 50 freezes across restarts without sending Health notifications', () =>
+  Effect.gen(function* () {
+    const notifications: NotificationEvent[] = []
+    const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 1 }), receiverFixture(notifications)])
+    const report = { id: 'a'.repeat(36), at: 100, durationMs: 6000, build: 'abc', view: 'thread', command: 'open', actions: 1, panels: 2, frame: null }
+    for (let i = 0; i < 51; i++) yield* kernel.invoke(pageStall, { ...report, id: String(i).padStart(36, '0'), at: i })
+    yield* kernel.invoke(pageStall, report)
+    const frame = { ms: 6100, script: 'boot-42.js', fn: 'blockFixture' }
+    yield* kernel.invoke(pageStall, { ...report, frame })
+    yield* kernel.invoke(pageStall, report)
+    const restarted = yield* makeKernel([healthPlugin()])
+    const { reports } = yield* restarted.invoke(pageStalls, {})
+    assert.lengthOf(reports, 50)
+    assert.deepStrictEqual(reports[0], { ...report, frame })
+    assert.equal(reports.at(-1)?.at, 2)
+    assert.deepStrictEqual(notifications, [])
+    assert.isTrue(
+      yield* Effect.isFailure(kernel.invokeEncoded('health.pageStall', { ...report, frame: { ...frame, script: 'https://example.invalid/private' } })),
+    )
+  }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+)

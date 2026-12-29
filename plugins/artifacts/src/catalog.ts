@@ -4,6 +4,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Artifact, ArtifactStorageFailure, artifactUri } from './contracts.ts'
 import { mediaReadsMigration } from './media-reads.ts'
+import { artifactPagesMigration } from './pages.ts'
 
 export const catalogMigrations: ReadonlyArray<Migration> = [
   {
@@ -50,6 +51,7 @@ export const catalogMigrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE artifact_media_reads ADD COLUMN windows TEXT NOT NULL DEFAULT '[]'`),
     ),
   },
+  artifactPagesMigration,
 ]
 
 const Row = Schema.Struct({

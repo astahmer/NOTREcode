@@ -14,12 +14,12 @@ import { openLiveSession } from './fixtures/live-app.ts'
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
-const paletteRows = (page: Page, query: string) =>
+const paletteRows = (page: Page, query: string, list = '#palette') =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.keyboard.press('ControlOrMeta+k'))
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', query)
-    yield* seeText(page, '#palette', 'Layout: Review')
+    yield* seeText(page, list, 'Layout: Review')
   })
 
 describe('web: owner round 33 dock fixes', () => {
@@ -54,7 +54,7 @@ describe('web: owner round 33 dock fixes', () => {
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
           const small = yield* open(phone)
-          yield* paletteRows(small, 'layout')
+          yield* paletteRows(small, 'layout', '#palette-list')
           yield* paths.shoot(small, 'dock-r33/palette-layouts-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

@@ -25,10 +25,13 @@ const ExternalModelChoice = Schema.Struct({
   resolves: Schema.optionalKey(Schema.String),
 })
 
-/** An external agent's catalog: its choices and how far the bounded read got. */
+/**
+ * An external agent's catalog: its choices and how far the bounded read got. `excluded`: the installation's allow-list
+ * names none of the models the CLI lists, and `detail` tells a person what to allow instead.
+ */
 export const ExternalModelCatalog = Schema.Struct({
   choices: Schema.Array(ExternalModelChoice),
-  state: Schema.Literals(['discovered', 'configured', 'unread', 'unavailable']),
+  state: Schema.Literals(['discovered', 'configured', 'unread', 'excluded', 'unavailable']),
   detail: Schema.String,
 })
 export type ExternalModelCatalog = typeof ExternalModelCatalog.Type

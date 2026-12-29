@@ -4,6 +4,29 @@ import { Schema } from 'effect'
 import type { Column } from './contracts.ts'
 
 /**
+ * The board's walkthrough: four steps over the toolbar controls, started from the board's ⋯ menu (Show me around) or
+ * the palette.
+ */
+export const boardWalkthrough = {
+  _tag: 'Walkthrough',
+  plugin: 'backlog',
+  id: 'backlog.board',
+  title: 'Show me around the board',
+  panel: 'backlog.board',
+  steps: [
+    { target: '[data-backlog-layout-switch]', title: 'Pick a layout', text: 'The feed shows items by day; your search and filters stay when you switch.' },
+    { target: '#backlog-search', title: 'Filter the board', text: "Looks in titles and descriptions; an item's short id works too." },
+    { target: '#backlog-display-toggle', title: 'Open display options', text: 'Group by assignee, priority or label, and pick what cards show.' },
+    {
+      target: '#backlog-new',
+      title: 'Add an item',
+      text: 'Press C to add one from anywhere on the board.',
+      phoneText: 'Write a title first; a description can follow.',
+    },
+  ],
+} satisfies UiContribution
+
+/**
  * The Ready work panel: what an agent can start now, and why every other item waits. An island, so the page loads the
  * panel's code from the plugin's own `./ui/ready` export and the entry chunk carries none of it; the panel kind is the
  * one the v1 frame declared before it (`ui/ready.html`, plans/17 DC5).
@@ -47,9 +70,13 @@ export const boardPanel = {
   pageColumn: false,
   /**
    * `item`: the card whose sheet opens with the board (the palette's Backlog row); `capture`: the column whose composer
-   * opens over it (Add to backlog), cleared once that composer is done. Omitted, the board opens alone.
+   * opens over it (Add to backlog), cleared once that composer is done; `project`: the project the board filters by, the
+   * page's own when it scopes one (views-and-projects VP21), unless the board opens on an item. Omitted, the board opens
+   * alone, on every project.
    */
-  params: ['item', 'capture'],
+  params: ['item', 'capture', 'project'],
+  instanceKey: 'item',
+  project: 'opens',
   paletteLabel: 'Open the board',
   // The board’s capture toolbar is the top.
   header: 'own',

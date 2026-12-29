@@ -134,6 +134,8 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | A command an agent left running past its step           | background command | background process, detached job              |
 | The preset that sets every plugin for a calm phone app  | Zen mode           | `simple mode`; one panel alone                |
 | One panel shown alone, its layout kept behind it        | Focus panel        | zen (that is the preset); `focus mode`        |
+| A panel whose content everyone in the thread changes    | shared panel       | shared state, live panel, surface             |
+| A short step-by-step look at a view's toolbar controls  | walkthrough        | `tour`, `guided tour`                         |
 
 ## Decision test
 

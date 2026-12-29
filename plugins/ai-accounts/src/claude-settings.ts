@@ -8,8 +8,11 @@ import { Clock, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
  * further and turns fast mode itself off, so a turn never pays its price: both keys are Claude Code's own (`fastMode`:
  * "Turn fast mode on for sessions where it's available", and a managed `fastMode: false` refuses `/fast` with "Fast mode
  * has been disabled by your organization"; code.claude.com/docs/en/settings-reference and /fast-mode, checked on 2.1.354,
- * whose own settings keys name `fastMode` and `fastModePerSessionOptIn`). A profile is ours (its own `CLAUDE_CONFIG_DIR`),
- * so writing its settings changes nobody else's Claude.
+ * whose own settings keys name `fastMode` and `fastModePerSessionOptIn`). `switchModelsOnFlag: false` closes the other
+ * way a session leaves its model on its own: with it on, a turn a safety check flags is moved to an older fallback model
+ * and stays there, while the account still pays at the rate of the one picked (reported by @bebuu_ai on 29 Dec 2026; the
+ * key is in the 2.1.354 binary, while its default, the fallback model and the billing are unverified). A profile is ours
+ * (its own `CLAUDE_CONFIG_DIR`), so writing its settings changes nobody else's Claude.
  *
  * Only the keys this plugin owns are ours: every other key the file holds is written back as it was read, and the file is
  * replaced whole (write, then rename) so a Claude reading it never sees half of it. A file that does not decode is left
@@ -33,14 +36,16 @@ const decodeSettings = Schema.decodeUnknownOption(Schema.fromJsonString(ClaudeSe
 const claudeSettingsFile = 'settings.json'
 
 /**
- * What one profile's settings should say, as this installation decides it: the models that profile may offer and run, and
- * whether the person allows fast mode there.
+ * What one profile's settings should say, as this installation decides it: the models that profile may offer and run,
+ * whether the person allows fast mode there, and whether they let Claude Code move a flagged turn onto a fallback model.
  */
 export interface ClaudeProfileWanted {
   /** The model ids every profile may offer and run; empty owns no list, so the CLI keeps its own picker. */
   readonly models: ReadonlyArray<string>
   /** The person allows fast mode: we write no `fastMode: false`, and one we wrote is given back. */
   readonly fastMode: boolean
+  /** The person lets a flagged turn move to a fallback model: we write no `switchModelsOnFlag: false`, and give ours back. */
+  readonly switchModelsOnFlag: boolean
 }
 
 /** The keys this plugin owns for one profile, with the value each should hold. A key absent here is not ours to set. */
@@ -48,6 +53,7 @@ const desiredOf = (wanted: ClaudeProfileWanted): ClaudeSettings => ({
   // The list and its enforcement go together: a list nobody enforces is a picker that still offers the other models.
   ...(wanted.models.length === 0 ? {} : { availableModels: [...wanted.models], enforceAvailableModels: true }),
   ...(wanted.fastMode ? {} : { fastMode: false }),
+  ...(wanted.switchModelsOnFlag ? {} : { switchModelsOnFlag: false }),
 })
 
 /** What we wrote there last: each of our keys with the value we set. */

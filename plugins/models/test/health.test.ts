@@ -26,6 +26,7 @@ const lockedStore = Layer.succeed(UsageStore, {
   requests: () => Effect.succeed({ requests: [], total: 0, outcomes: { succeeded: 0, failed: 0, aborted: 0 } }),
   dashboard: () => Effect.fail(new UsageStoreError({ reason: 'database is locked' })),
   importEntries: () => Effect.succeed({ imported: 0, skipped: 0 }),
+  cacheDays: () => Effect.succeed([]),
 })
 
 describe('a failed usage.record (gap P-3)', () => {

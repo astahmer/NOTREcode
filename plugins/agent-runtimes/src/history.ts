@@ -44,6 +44,10 @@ const SessionData = Schema.Struct({
   effort: Schema.optionalKey(ReasoningEffort),
   instructions: Schema.optionalKey(SessionInstructions),
   compactWindow: Schema.optionalKey(Schema.Number),
+  /** The output cap the session was opened with (`claudeOutputCapTrial`), kept for life. */
+  outputCap: Schema.optionalKey(Schema.Number),
+  /** Whether the session was opened with the claude.ai skills listed by name (`claudeAiSkillsByName`); absent when it was not, kept for life. */
+  skillNamesOnly: Schema.optionalKey(Schema.Boolean),
   /** The thread whose turn opened the session: a copy of the thread holds the same marker. */
   thread: Schema.optionalKey(Schema.String),
 })
@@ -101,9 +105,9 @@ const answeredThrough = (message: Message): number => {
   return 0
 }
 
-const lineEach = (messages: ReadonlyArray<Message>) =>
+const lineEach = (messages: ReadonlyArray<Message>, options: { readonly codeMode?: boolean } = {}) =>
   messages.flatMap(message => {
-    const text = promptLine(message, true).join('\n\n')
+    const text = promptLine(message, true, options).join('\n\n')
     return text === '' ? [] : [{ uuid: message.id, text, pictures: storedImagesOf(message) }]
   })
 
@@ -199,12 +203,14 @@ const decodeArtifactText = Schema.decodeUnknownOption(ArtifactText)
  * named with `vision_look` (the `vision.look` operation as a tool), which describes it for a text-only reader; any other
  * file says it was not passed.
  */
-const attachmentLine = (part: Attachment, images: boolean) => {
+const attachmentLine = (part: Attachment, images: boolean, options: { readonly codeMode?: boolean } = {}) => {
   const reference = part.imageRef === undefined ? '' : `${part.imageRef}: `
   const label = `${reference}${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
   if (isStoredImage(part) && images) return `[image ${label}: attached to this message]`
   const instead = isImage(part)
-    ? `if your tools include notrecode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
+    ? options.codeMode === true
+      ? `inside a program, call \`tools.vision.look({ image: "${part.uri}", question: "your question" })\` to have a model with vision describe it; otherwise ask the person to describe it`
+      : `if your tools include notrecode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
     : 'ask the person to describe it or to switch the thread to a notrecode model that reads files'
   return `[attachment ${label}, ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ${instead}]`
 }
@@ -217,10 +223,10 @@ const isUnreadNotice = (message: Message): boolean => message.parts.some(part =>
  * vanishing, and a message of screenshots alone is still input the CLI answers. `images` is whether this turn hands the
  * CLI the pictures themselves.
  */
-const promptLine = (message: Message, images = false) => {
+const promptLine = (message: Message, images = false, options: { readonly codeMode?: boolean } = {}) => {
   if (isUnreadNotice(message)) return []
   const lines = message.parts.flatMap(part => {
-    if (part._tag === 'AttachmentRef') return [attachmentLine(part, images)]
+    if (part._tag === 'AttachmentRef') return [attachmentLine(part, images, options)]
     if (part._tag !== 'Text') return []
     if (message.author.kind === 'agent') return [`[${message.author.id}] ${part.text}`]
     return [part.text]
@@ -512,6 +518,9 @@ export class ExternalThreadHistory {
     readonly effort: ReasoningEffort | null
     readonly instructions: SessionInstructions | null
     readonly compactWindow: number | null
+    readonly outputCap: number | null
+    /** Whether it was opened with the skills listed by name; false on a marker older than that field. */
+    readonly skillNamesOnly: boolean
     /** The thread that opened it (null on a marker older than that field), and where its marker sits in this one. */
     readonly thread: string | null
     readonly seq: number
@@ -531,6 +540,8 @@ export class ExternalThreadHistory {
             effort: decoded.value.effort ?? null,
             instructions: decoded.value.instructions ?? null,
             compactWindow: decoded.value.compactWindow ?? null,
+            outputCap: decoded.value.outputCap ?? null,
+            skillNamesOnly: decoded.value.skillNamesOnly === true,
             thread: decoded.value.thread ?? null,
             seq: message.seq,
             at: message.at,
@@ -648,7 +659,7 @@ export class ExternalThreadHistory {
           const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
           const clipped =
             stored.value.truncated === true
-              ? `\n[clipped at ${inlineTextLimit} characters; read on with notrecode's artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}}]`
+              ? `\n[clipped at ${inlineTextLimit} characters; read on with artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}} (inside a program: tools.artifacts.get({ id: "${id}", include: "text", offset: ${inlineTextLimit} }))]`
               : ''
           const text = `[attachment ${label}, ${part.uri}: its text follows]\n<attachment name="${part.name ?? id}">\n${stored.value.text}\n</attachment>${clipped}`
           return { _tag: 'Text', text }
@@ -660,26 +671,29 @@ export class ExternalThreadHistory {
   /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */
   static readonly promptOf = (
     messages: ReadonlyArray<Message>,
-    input: { readonly after: number; readonly through: number; readonly agent: string; readonly images?: boolean },
+    input: { readonly after: number; readonly through: number; readonly agent: string; readonly images?: boolean; readonly codeMode?: boolean },
   ) =>
     ExternalThreadHistory.pending(messages, input)
-      .flatMap(message => promptLine(message, input.images))
+      .flatMap(message => promptLine(message, input.images, input))
       .join('\n\n')
 
   /** One message as a steer line: its text and attachment lines, joined as the prompt joins them. */
-  static readonly steerLine = (message: Message, images: boolean) => promptLine(message, images).join('\n\n')
+  static readonly steerLine = (message: Message, images: boolean, options: { readonly codeMode?: boolean } = {}) =>
+    promptLine(message, images, options).join('\n\n')
 
   /**
    * The pending messages one by one, each with its id: a warm session takes each as its own stream-json line named by
    * that id, so its result says which messages it answered and a resumed session skips one it already had. Each line
    * names its own pictures (`imagesOf`), so the picture its text names travels on that line.
    */
-  static readonly linesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    lineEach(ExternalThreadHistory.pending(messages, input))
+  static readonly linesOf = (
+    messages: ReadonlyArray<Message>,
+    input: { readonly after: number; readonly through: number; readonly agent: string; readonly codeMode?: boolean },
+  ) => lineEach(ExternalThreadHistory.pending(messages, input), input)
 
   /** The lines of the messages named, steers included: what a turn whose CLI ended by itself still has to answer. */
-  static readonly linesNamed = (input: { readonly threadId: string; readonly ids: ReadonlyArray<string> }) =>
-    Effect.map(ExternalThreadHistory.named(input), lineEach)
+  static readonly linesNamed = (input: { readonly threadId: string; readonly ids: ReadonlyArray<string>; readonly codeMode?: boolean }) =>
+    Effect.map(ExternalThreadHistory.named(input), messages => lineEach(messages, input))
 
   /** The steers one running turn read (`steeredFor`): the messages a drive resumed from its keeper also waits to answer. */
   static readonly steeredFor = steeredFor
@@ -717,9 +731,11 @@ export class ExternalThreadHistory {
       readonly cause: string
       /**
        * How the session can read the rest: notrecode's tools (its MCP gateway), the `notre` CLI on this machine, or neither (a
-       * worker, whose home holds no copy of the thread).
+       * worker, whose home holds no copy of the thread). `codeMode`: the gateway lists only `codemode.run`, so calls are
+       * written `tools.<namespace>.<name>` inside a program.
        */
       readonly reach: 'tools' | 'cli' | 'none'
+      readonly codeMode?: boolean
     },
   ): string | null => {
     const { earlier, answers, requests, written } = recalled(messages, input)
@@ -750,7 +766,9 @@ export class ExternalThreadHistory {
     const oldestShown = Math.min(input.after + 1, ...[...keptRequests, ...keptAnswers].map(line => Number(/^\[seq (\d+)\]/u.exec(line)?.[1] ?? input.after)))
     const reading =
       input.reach === 'tools'
-        ? `Read older messages with the NOTREcode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief. ${historyHint(input.threadId)}`
+        ? input.codeMode === true
+          ? `Read older messages in a program with \`tools.messages.list({ thread: "${input.threadId}", order: "desc", cursor: ${String(oldestShown)}, limit: 100, view: "text" })\` for the 100 before this brief. ${historyHint(input.threadId, { codeMode: true })}`
+          : `Read older messages with the NOTREcode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief. ${historyHint(input.threadId)}`
         : input.reach === 'cli'
           ? `Read older messages with \`notre threads messages ${input.threadId}\`.`
           : 'Older messages stay on the machine that serves notrecode, out of reach of this session: ask the person for anything this block leaves out.'

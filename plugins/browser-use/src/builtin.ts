@@ -17,6 +17,12 @@ const BrowserUseConfig = Schema.Struct({
     description:
       'Agents ask you before the first page of a thread and before each button, and leave a page with a password, code or card field to you. Off by default.',
   }),
+  ownPage: Schema.optionalKey(Schema.Literals(['closed', 'look only', 'everything'])).annotate({
+    title: 'NOTREcode pages',
+    default: 'look only',
+    description:
+      'Browser use only. WebMCP keeps its own rules. Closed blocks access. Look only (default) allows reading and scrolling. Everything lets agents approve, deny, answer and send as you when you ask.',
+  }),
   command: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The OpenCode Browse command, when it is not `browse` on the PATH.',
   }),
@@ -33,7 +39,7 @@ export const browserUseBuiltin = {
     'Lets agents use your own Chrome, on every website, signed in as you, without asking each time. An agent can then also buy, send or delete something in your name. You can stop it at any moment, and the settings can make it ask first or keep it to the sites you list. Works through the OpenCode Browse extension.',
   enabledByDefault: false,
   config: BrowserUseConfig,
-  personSettings: ['enabled', 'sites', 'onlyListedSites', 'askFirst', 'command'],
+  personSettings: ['enabled', 'sites', 'onlyListedSites', 'askFirst', 'ownPage', 'command'],
   manifest: {
     name: 'Browser use',
     tags: ['agents'] as const,

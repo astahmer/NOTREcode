@@ -1,5 +1,6 @@
 import { assert, describe } from '@effect/vitest'
-import { agentRun } from '@notrecode/agent-loop'
+import { agentRun, turnRunKind } from '@notrecode/agent-loop'
+import { agentTurnRoom } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -8,8 +9,11 @@ import { runsList, runsRecover, runsStart } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, messagesSend } from '@notrecode/threads/contracts'
-import { Effect, Logger, Option, Queue, Schedule } from 'effect'
-import { live, messagesOf, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentTurnAdmits } from '@notrecode/runtime-contracts/turn-admission'
+import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
+import { Effect, Logger, Option, Queue, Schedule, Schema } from 'effect'
+import { detailOf, live, messagesOf, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 const claudeTurnKind = 'agent.external.claude-code'
 const foreignModel = 'opencode-go/deepseek-v4.1-flash'
@@ -264,7 +268,8 @@ describe('a follow-up turn that is refused', () => {
               const settled = yield* messagesOf(threadId).pipe(
                 Effect.repeat({
                   schedule: Schedule.spaced('50 millis'),
-                  until: messages => messages.some(message => message.author.id === 'agent:codex') || textOf(messages).includes('have not been read'),
+                  until: messages =>
+                    textOf(messages.filter(message => message.author.id === 'agent:codex')) !== '' || textOf(messages).includes('have not been read'),
                 }),
                 Effect.timeout('10 seconds'),
               )
@@ -583,5 +588,289 @@ describe("another agent's unread mail when the server starts", () => {
         yield* mailAtServerStart({ moved: 1, same: 2 }, { unreadMailSkips: ['codex'] })
       }),
     spawns(3),
+  )
+})
+
+/** The native agent's turn room: spent while `on.spent` is set, with room otherwise. Replaces the native default, which has room. */
+const nativeRoomOf = (on: { spent: boolean }, resetAt: number) =>
+  definePlugin({
+    id: 'test-native-room',
+    version: '1.0.0',
+    operations: [agentTurnRoom],
+    setup: Effect.succeed([
+      contribute(agentTurnRoom).impl({
+        name: 'test-native-room',
+        strength: 'normal',
+        run: () => Effect.succeed({ waitsUntil: on.spent ? resetAt : null }),
+      }),
+    ]),
+  })
+
+/** The scripted model of the native agent: no CLI runs under it. */
+const nativeModel = 'scripted/default'
+
+/** A native turn on the thread, as a person starts it, with the scripted model. */
+const nativeTurn = (threadId: string, text: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(agentRun, { threadId, agent: 'default', model: nativeModel, message: { parts: [{ _tag: 'Text', text }] }, wait: true }),
+  )
+
+const runsOf = (threadId: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsList, { threadId, limit: 10 }))
+
+/** A guest who writes through the chat bridge: its words are answered for the owner, so its turn starts as the owner. */
+const guest: Participant = { id: 'guest:ann', kind: 'human' }
+
+const guestAnsweredForOwner = definePlugin({
+  id: 'test-guest-answered-for-owner',
+  version: '1.0.0',
+  operations: [agentTurnAdmits],
+  setup: Effect.succeed([
+    contribute(agentTurnAdmits).impl({
+      name: 'guest-for-owner',
+      strength: 'normal',
+      run: ({ writer }) => Effect.succeed(writer.id === guest.id ? { joins: true, startsAs: localParticipant } : { joins: true }),
+    }),
+  ]),
+})
+
+/** Each agent in `spent` has no room until `resetAt`; the others have room. The runtimes ask it through `agent.external.room`. */
+const roomsOf = (spent: ReadonlySet<string>, resetAt: number) =>
+  definePlugin({
+    id: 'test-rooms',
+    version: '1.0.0',
+    operations: [agentExternalRoom],
+    setup: Effect.succeed([
+      contribute(agentExternalRoom).impl({
+        name: 'test-room',
+        run: ({ agent }) => Effect.succeed({ waitsUntil: spent.has(agent) ? resetAt : null, proven: spent.has(agent) }),
+      }),
+    ]),
+  })
+
+/** The kinds of runs, in order, for a failing assertion to name what started. */
+const kindsOf = (runs: ReadonlyArray<{ readonly kind: string }>) => runs.map(run => run.kind).join(', ')
+
+/** The thread's runs, once `count` of them exist and every one settled; the last one is the turn that read the input. */
+const runsSettled = (threadId: string, count: number) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(runsList, { threadId, limit: 10 }).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced('50 millis'),
+        until: runs => runs.length >= count && runs.every(run => RunStates.isTerminal(run.state)),
+      }),
+      Effect.timeout('10 seconds'),
+    ),
+  )
+
+describe('unread input the thread’s present agent reads', () => {
+  live(
+    'is read by the native agent the thread last ran on, not by the CLI that ran there before',
+    () =>
+      Effect.gen(function* () {
+        const { layer, pass } = yield* passLog
+        const routes = new Map<string, string>()
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              routes.set(threadId, nativeModel)
+              yield* nativeTurn(threadId, 'native request')
+              yield* say(threadId, 'read by the native agent')
+              yield* pass
+
+              const runs = yield* runsSettled(threadId, 3)
+              assert.lengthOf(
+                runs.filter(run => run.kind === turnRunKind),
+                2,
+                `the native agent reads the input in a turn of its own; runs: ${kindsOf(runs)}`,
+              )
+              assert.lengthOf(
+                runs.filter(run => run.kind === claudeTurnKind),
+                1,
+                `the CLI that ran there before starts no turn; runs: ${kindsOf(runs)}`,
+              )
+            }),
+          { plugins: [threadRoutes(routes)] },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
+  live(
+    'with no model saved, reads on the model its last native turn ran, and the CLI starts no turn',
+    () =>
+      Effect.gen(function* () {
+        const { layer, pass } = yield* passLog
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              yield* nativeTurn(threadId, 'native request')
+              yield* say(threadId, 'read by the native agent')
+              yield* pass
+
+              const runs = yield* runsSettled(threadId, 3)
+              const native = runs.filter(run => run.kind === turnRunKind)
+              assert.lengthOf(native, 2, `the native agent reads the input in a turn of its own; runs: ${kindsOf(runs)}`)
+              assert.isTrue(
+                native.every(run => run.agent?.model === nativeModel),
+                `the turn starts on the model its last native turn ran: ${JSON.stringify(native.map(run => run.agent))}`,
+              )
+              assert.lengthOf(
+                runs.filter(run => run.kind === claudeTurnKind),
+                1,
+                `the CLI that ran there before starts no turn; runs: ${kindsOf(runs)}`,
+              )
+            }),
+          { plugins: [threadRoutes(new Map())] },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
+  live(
+    'waits, unread, while the native agent has no room, and is read once it has room',
+    () =>
+      Effect.gen(function* () {
+        const on = { spent: false }
+        const { layer, pass } = yield* passLog
+        const routes = new Map<string, string>()
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              routes.set(threadId, nativeModel)
+              yield* nativeTurn(threadId, 'native request')
+              on.spent = true
+              yield* say(threadId, 'waits for room')
+              yield* pass
+
+              assert.lengthOf(yield* runsOf(threadId), 2, 'no turn starts while the native agent has no room')
+
+              on.spent = false
+              const runs = yield* runsSettled(threadId, 3)
+              assert.lengthOf(
+                runs.filter(run => run.kind === turnRunKind),
+                2,
+                `the retry round reads the input once there is room; runs: ${kindsOf(runs)}`,
+              )
+              assert.lengthOf(
+                runs.filter(run => run.kind === claudeTurnKind),
+                1,
+                'the CLI that ran there before starts no turn',
+              )
+            }),
+          { plugins: [threadRoutes(routes), nativeRoomOf(on, Date.UTC(2100, 0, 1))], runtimeOptions: { unreadRetryMs: 100 } },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
+  live(
+    'on its own route, waits while every account is spent, though its last turn completed',
+    () =>
+      Effect.gen(function* () {
+        const spent = new Set<string>()
+        const { layer, pass } = yield* passLog
+        yield* withSession(
+          'claude',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              spent.add('claude-code')
+              yield* say(threadId, 'waits for the account')
+              yield* pass
+
+              assert.lengthOf(yield* runsOf(threadId), 1, 'no turn starts while every account is spent')
+
+              spent.delete('claude-code')
+              const runs = yield* runsSettled(threadId, 2)
+              assert.lengthOf(
+                runs.filter(run => run.kind === claudeTurnKind),
+                2,
+                'the retry round starts the turn once there is room',
+              )
+            }),
+          { plugins: [roomsOf(spent, Date.UTC(2100, 0, 1))], runtimeOptions: { unreadRetryMs: 100 } },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
+  live(
+    'a guest’s message is read by a turn that runs for the owner, the one its writer answers for',
+    () =>
+      Effect.gen(function* () {
+        const { layer, pass } = yield* passLog
+        yield* withSession(
+          'claude',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              yield* say(threadId, 'written by a guest').pipe(
+                withInvocation({ participant: guest, scope: { thread: threadId }, correlationId: 'guest-writes' }),
+              )
+              yield* pass
+
+              const runs = yield* runsSettled(threadId, 2)
+              const users = yield* Effect.forEach(runs, run =>
+                detailOf(run.runId).pipe(Effect.map(detail => Option.getOrThrow(Schema.decodeUnknownOption(ExternalTurnInput)(detail.input)).user.id)),
+              )
+              assert.deepStrictEqual(users.toSorted(), ['local', 'local'], 'the turn for the guest runs for the person its writer answers for')
+            }),
+          { plugins: [guestAnsweredForOwner] },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
+  live(
+    'carries the name of the agent’s mail that waited, not the person’s, when the person did not write it',
+    () =>
+      Effect.gen(function* () {
+        const { layer, pass } = yield* passLog
+        yield* withSession(
+          'claude',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              yield* say(threadId, 'mailed meanwhile').pipe(
+                withInvocation({
+                  participant: { id: 'mail:thread-sender', kind: 'automation', onBehalfOf: localParticipant },
+                  scope: { thread: threadId },
+                  correlationId: 'mailed-meanwhile',
+                }),
+              )
+              yield* pass
+
+              const runs = yield* runsSettled(threadId, 2)
+              const users = yield* Effect.forEach(runs, run =>
+                detailOf(run.runId).pipe(Effect.map(detail => Option.getOrThrow(Schema.decodeUnknownOption(ExternalTurnInput)(detail.input)).user.id)),
+              )
+              assert.deepStrictEqual(
+                users.toSorted(),
+                ['local', 'mail:thread-sender'],
+                'the turn that reads the mail is started for the mail’s writer, not the person it acts for',
+              )
+            }),
+          {},
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
   )
 })

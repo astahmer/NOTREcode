@@ -29,6 +29,12 @@ const CliOverride = Schema.Struct({
    * `fastMode: false` is given back and `/fast` works again in those profiles.
    */
   fastMode: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Let Claude Code move a turn its safety check flags onto an older fallback model (Claude only). Off by default: every
+   * Claude profile this installation writes says `switchModelsOnFlag: false`, so a thread never goes on, unnoticed, on a
+   * model nobody picked. On, our `switchModelsOnFlag: false` is given back and the CLI decides again.
+   */
+  switchModelsOnFlag: Schema.optionalKey(Schema.Boolean),
 })
 
 /**
@@ -164,6 +170,15 @@ export const AiAccountsOptions = Schema.Struct({
     default: false,
   }),
   /**
+   * The accounts left out of the usage popover, by id. Hiding one there changes only that list: the account stays on,
+   * keeps its place in routing and its chip in the status bar. The popover says how many are hidden and shows them again.
+   */
+  usageHidden: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'The accounts left out of the usage popover, by id. Hiding one there changes only that list: the account stays on, keeps its place in routing and its chip in the status bar. The popover says how many are hidden and shows them again.',
+    default: [],
+  }),
+  /**
    * How many points before a full plan window an account stops, when its provider would bill extra usage and the account
    * does not allow it: a full window no longer refuses a turn there, it bills it. Default 2.
    */
@@ -252,6 +267,15 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   /** A profile's recorded catalog is read again after this. Default 10 minutes: a CLI's model list rarely changes. */
   catalogTtlMs: Schema.optionalKey(Millis).annotate({ description: "A profile's recorded model catalog is read again after this. Default 10 minutes." }),
+  /**
+   * Also read an Antigravity account's model list in the background every this many milliseconds, so a model Google adds
+   * shows up by itself. Off by default: it starts `agy models` while nobody asks. `cli.antigravity.models` keeps it off:
+   * that list replaces what agy offers.
+   */
+  catalogFollowMs: Schema.optionalKey(Millis).annotate({
+    description:
+      "Also read an Antigravity account's model list in the background every this many milliseconds (`agy models`, no tokens), so new models show up by themselves. Off by default: it starts a process while nobody asks. Setting `cli.antigravity.models` keeps it off.",
+  }),
   /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe', antigravity: 'antigravity' }`; `{}` turns the integration off. */
   agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']))).annotate({
     description:

@@ -17,6 +17,7 @@ const drawsError = /PanelParts\.error\(/u
 export const drawnBy = new Map(
   Object.entries({
     'apps/web/src/web/shell/settings-follow.ts': 'plugins/webmcp/src/web/pairing-strip.ts',
+    'packages/web-plugin/src/shared-panel-state.ts': 'plugins/artifacts/src/ui/render-card.ts',
   }),
 )
 

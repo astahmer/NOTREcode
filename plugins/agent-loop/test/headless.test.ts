@@ -115,6 +115,9 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'runs.run',
         // Its status sections: the runs here and the ones on other machines.
         'here',
+        // Its running limits: the Settings section and the part the Runs page shows.
+        'runs.limits',
+        'runs.here',
         'elsewhere',
         // Its run chip for a run id an answer writes as inline code.
         'runs.run-code',

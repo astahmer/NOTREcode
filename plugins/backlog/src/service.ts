@@ -444,8 +444,9 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         .filter(item => search === undefined || `b:${item.id}\n${item.title}\n${item.body}`.toLowerCase().includes(search))
         .filter(item => input.thread === undefined || item.links.some(link => link.type === 'thread' && link.target === input.thread))
         .toSorted(byPriority)
-        .slice(0, input.limit ?? 1000)
-      return { columns: board.columns, items }
+      const limit = input.limit ?? 1000
+
+      return { columns: board.columns, items: items.slice(0, limit), ...(items.length > limit ? { more: true } : {}) }
     })
 
   /** Readiness with its reasons, for one item or every open one; ready items first, then highest priority. */
@@ -982,7 +983,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         if (write === undefined)
           return yield* new ItemInvalid({
             message: `the ${input.field} of b:${item.id} is not a field an edit writes back`,
-            hint: 'A title, description, priority, label list, assignee, parent, estimate or due day restores; a claim, a link and an attention flag keep their own operations.',
+            hint: 'A title, description, priority, label list, assignee, parent, project, estimate or due day restores; a claim, a link and an attention flag keep their own operations.',
           })
         yield* edit({ id: item.id, ...write, expectedRevision: item.revision }, reason)
       }

@@ -48,6 +48,12 @@ describe('agy arguments', () => {
     assert.deepStrictEqual(antigravityProtocol.args(turn).slice(4), ['--model', 'claude-opus-5-5-medium'])
   })
 
+  it('passes no effort to an orchestrator, which agy refuses one for', () => {
+    const turn = { prompt: 'hi', sessionId: null, fullAccess: false, effort: 'high' as const }
+    for (const model of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon'])
+      assert.deepStrictEqual(antigravityProtocol.args({ ...turn, model }).slice(4), ['--model', model])
+  })
+
   it('skips the permission check only on a full-access thread', () => {
     assert.include(antigravityProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true }), '--dangerously-skip-permissions')
     assert.notInclude(antigravityProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--dangerously-skip-permissions')

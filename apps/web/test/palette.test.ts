@@ -525,6 +525,26 @@ describe('command palette rows', () => {
     )
   })
 
+  it('lists a thread once when its title and its messages both match, and keeps the message hit on its own tab', () => {
+    const messagesScope: PaletteScope = { ...threadsScope, id: 'threads.messages', title: 'Messages', prefix: 'm', rank: 20 }
+    const scoped: ScopedRows = {
+      scopes: [threadsScope, messagesScope],
+      rows: {
+        [threadsScope.id]: [{ target: 't2', label: 'cart total', detail: '', state: '' }],
+        [messagesScope.id]: [
+          { target: 't2', label: 'the cart total is wrong', detail: '', state: '' },
+          { target: 't3', label: 'a cart total elsewhere', detail: '', state: '' },
+        ],
+      },
+    }
+    const found = (scope?: string) =>
+      rowsOf({ query: 'cart total', scoped, context, ...(scope === undefined ? {} : { scope }) })
+        .map(row => row.key)
+        .filter(key => key.startsWith('scope:'))
+    assert.deepStrictEqual(found(), ['scope:threads.threads:t2', 'scope:threads.messages:t3'])
+    assert.deepStrictEqual(found(messagesScope.id), ['scope:threads.messages:t2', 'scope:threads.messages:t3'])
+  })
+
   it('copies the focused thread’s ID or link from the palette, as Linear’s ⌘K copies an issue ID or URL', () => {
     const copies = (query: string, threadId: string) =>
       rowsOf({ query, context: { ...context, threadId } })

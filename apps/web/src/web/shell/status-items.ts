@@ -3,7 +3,8 @@ import type { Html } from '@effect/ui/html'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { Effect, Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
-import { RegionLayout, type RegionPrefs, ShellMessage, type ShellModel } from './shell-model.ts'
+import type { RegionPrefs } from './region-prefs.ts'
+import { RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
 
 /**
  * The status bar's items as a person arranges them (owner round 35, r35-img7): each item is declared data

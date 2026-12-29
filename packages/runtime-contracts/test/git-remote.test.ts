@@ -17,4 +17,11 @@ describe('git remotes read from text', () => {
     const config = ['[core]', '\turl = no', '[remote "origin"]', '\turl = one', '\turl = two', '\tfetch = +refs', '[branch "main"]', '\turl = no'].join('\n')
     assert.deepStrictEqual(GitRemote.inConfig(config), [{ name: 'origin', url: 'one' }])
   })
+
+  it('reads the fetch URL of origin in jj’s list, without the push URL jj appends when it differs', () => {
+    assert.strictEqual(GitRemote.originInJjList('fork https://a.test/x/y\norigin https://a.test/o/r (push: DISABLED)\n'), 'https://a.test/o/r')
+    assert.strictEqual(GitRemote.originInJjList('origin git@a.test:o/r.git\n'), 'git@a.test:o/r.git')
+    assert.isUndefined(GitRemote.originInJjList('fork https://a.test/x/y\n'))
+    assert.isUndefined(GitRemote.originInJjList(''))
+  })
 })

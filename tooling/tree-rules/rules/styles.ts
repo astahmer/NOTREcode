@@ -66,6 +66,24 @@ const hoverOffenders = ({ path, text: source }: TreeFile): ReadonlyArray<string>
   return found
 }
 
+/** One level of a selector's parentheses, or two: `:not([data-a]:has([data-b]) *)`. */
+const inner = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*`
+const pageWideHas = new RegExp(String.raw`:(?:is|not|where)\(${inner}:has\(${inner}\)[^(),]*[\s>+~][^(),]*[),]`, 'u')
+
+/**
+ * A `:has()` that `:is()`, `:not()` or `:where()` asks of an ancestor: `&:is(:root:has(#bar) *)`. A browser cannot tell
+ * which nodes such a rule reaches, so every node put anywhere restyles the whole page. On 2026-12-29 four of them made a
+ * terminal, which measures each new letter, block a thread for seconds.
+ */
+const pageWideHasOffenders = ({ path, text: source }: TreeFile): ReadonlyArray<string> => {
+  if (!source.includes(':has(')) return []
+  const text = withoutComments(source)
+  return [...text.matchAll(/'([^'\n]*)'|"([^"\n]*)"/gu)].flatMap(match => {
+    const selector = match[1] ?? match[2] ?? ''
+    return pageWideHas.test(selector) ? [`${path}:${text.slice(0, match.index).split('\n').length}: '${selector}' restyles the whole page`] : []
+  })
+}
+
 /**
  * The two pane rules a ported recipe keeps (the web design port, WW3). A pane is drawn inside a dock panel that can be
  * 360 px wide on a 1280 px screen, so its own layout cannot be keyed off the viewport: it sizes to its box (a container
@@ -134,11 +152,22 @@ export const hoverRules = treeRule({
   },
 })
 
+/** Rules that make a browser restyle the whole page for each node put anywhere. */
+export const pageWideHasRules = treeRule({
+  id: 'page-wide-has',
+  reads: path => scanned.test(path) && path.endsWith('.ts') && !path.endsWith('.d.ts'),
+  scan: file => {
+    const found = pageWideHasOffenders(file)
+    return found.length === 0 ? undefined : found
+  },
+})
+
 /** The literal durations and viewport layouts of the ported pane recipes. */
 export const paneRecipes = treeRule({ id: 'pane-recipes', reads: path => paneBaseline.has(path), scan: file => paneStyleDebt(file.text) })
 
-/** The two readings, for the fixtures that prove what they match. */
+/** The readings, for the fixtures that prove what they match. */
 export class StyleScan {
   static readonly hoverOffenders = hoverOffenders
+  static readonly pageWideHasOffenders = pageWideHasOffenders
   static readonly paneStyleDebt = paneStyleDebt
 }

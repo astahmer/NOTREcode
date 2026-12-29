@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { PairOptions } from '@notrecode/relay/pair-options'
+import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import snapshot from './exposure-audiences.snapshot.json' with { type: 'json' }
 import { expand } from './distributed-operations.ts'
 
@@ -16,6 +17,15 @@ const audiences: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 ]
 
 describe('the exposure audiences', () => {
+  it('keeps shared invitations out of generated commands and every client audience', () => {
+    const commands = builtinOperations.map(entry => entry.operation)
+    assert.include(commands, 'sharedWork.preview')
+    for (const id of ['sharedWork.invite', 'sharedWork.join']) {
+      assert.notInclude(commands, id)
+      for (const [group] of audiences) assert.notInclude(expand([group]), id)
+    }
+  })
+
   for (const [group, expected] of audiences)
     it(`${group} serves exactly the pinned operations`, () => {
       assert.deepStrictEqual([...new Set(expand([group]))].sort(), [...expected].sort())

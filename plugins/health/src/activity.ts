@@ -15,9 +15,13 @@ const healthEntry = (entry: HealthEntry): ActivityEntry => ({
   id: `health:${entry.key}`,
   kind: 'health',
   at: entry.lastAt,
-  // A failure still failing is an error; a recovery closes the streak and is informational.
-  level: entry.state === 'failing' ? 'error' : 'info',
-  title: entry.state === 'failing' ? `${entry.source} keeps failing (${entry.count}×): ${entry.problem}` : `${entry.source} recovered: ${entry.problem}`,
+  level: entry.state === 'failing' ? 'error' : entry.state === 'unconfirmed' ? 'warn' : 'info',
+  title:
+    entry.state === 'failing'
+      ? `${entry.source} keeps failing (${entry.count}×): ${entry.problem}`
+      : entry.state === 'unconfirmed'
+        ? `${entry.source} failure not seen since restart: ${entry.problem}`
+        : `${entry.source} recovered: ${entry.problem}`,
   detail: entry.hint,
   thread: null,
   project: null,

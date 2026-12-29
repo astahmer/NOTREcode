@@ -3,6 +3,12 @@ import { css } from '@notrecode/design/css'
 import { iconMasks } from './icons.ts'
 
 /**
+ * A padded heading's whole height, its hairline included, and so the scroll margin of the rows under it. `phoneStatus`
+ * is the phone's 53 px plus the 44 px title of its Status sheet. Whole strings, because YumCSS folds no template string.
+ */
+const paddedHeight = { desktop: '41px', phone: '53px', phoneStatus: '97px' } as const
+
+/**
  * One group's heading over its rows, shared by every list a person folds: the Workstream line's stages and the
  * Subagents list's states. A chevron that turns, the group's word, its count, and — the whole line — the press target,
  * with Enter and Space doing what a press does. It stays at the top of what scrolls while its rows pass under it, so it
@@ -76,6 +82,26 @@ export const groupHeading = {
     '&[data-tone="danger"]': { color: 'danger-ink' },
   }),
   note: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  /**
+   * A heading that is padded to its whole height (the turn's Subagents): the line is centred by `head`, its hairline is
+   * inside that height. The rows' scroll margin (`rows`) reads the same constant, so the two cannot drift apart.
+   */
+  padded: css.class({
+    boxSizing: 'border-box',
+    height: paddedHeight.desktop,
+    phone: { height: paddedHeight.phone },
+  }),
+  /**
+   * The rows under a heading: a row reached from the keyboard stops below the heading, not under it. The margin is the
+   * heading's whole height; a phone's Status adds its 44 px sheet title above.
+   */
+  rows: css.class({
+    '& button': { scrollMarginTop: paddedHeight.desktop },
+    phone: { '& button': { scrollMarginTop: paddedHeight.phone } },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+      '& button': { scrollMarginTop: paddedHeight.phoneStatus },
+    },
+  }),
 }
 
 /** One group's heading: its words, how many rows it holds, and whether it is open. */

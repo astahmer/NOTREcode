@@ -6,7 +6,7 @@ import { fill, openSession, platform, press, seeAttached, type Viewport } from '
  * Stop on a turn that does not reach a step boundary, in the real app at 1280 and 390 px: a scripted turn starts two
  * background commands, then runs one held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only
  * records the cancel and the turn keeps running. The next frame after the press says Stopping…, on the button at a desk
- * and in the line above it on a phone. Once the turn ran on past `web.forceStopAfter` (3 s here), the same seat reads
+ * and in the line above it on a phone and in a pane whose row has no room for the word. Once the turn ran on past `web.forceStopAfter` (3 s here), the same seat reads
  * Force stop, that line names the background commands it also ends, and pressing it ends the turn `cancelled` at once and
  * names on the thread what it ended.
  *
@@ -17,9 +17,9 @@ import { fill, openSession, platform, press, seeAttached, type Viewport } from '
  */
 
 /** Each page starts commands of its own names, so what one page ended never reads as the other's. */
-const viewports: ReadonlyArray<Viewport & { readonly background: ReadonlyArray<string> }> = [
-  { name: 'desktop', width: 1280, height: 800, background: ['tail -f /dev/null', 'sleep 600'] },
-  { name: 'phone', width: 390, height: 844, touch: true, background: ['tail -F /dev/null', 'sleep 900'] },
+const viewports: ReadonlyArray<Viewport & { readonly background: ReadonlyArray<string>; readonly panes: ReadonlyArray<string> }> = [
+  { name: 'desktop', width: 1280, height: 800, background: ['tail -f /dev/null', 'sleep 600'], panes: ['1100px', '420px'] },
+  { name: 'phone', width: 390, height: 844, touch: true, background: ['tail -F /dev/null', 'sleep 900'], panes: [''] },
 ]
 
 describe('web: Stop becomes Force stop on a turn that runs on', () => {
@@ -72,35 +72,52 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             yield* Effect.promise(() => page.locator('[data-part="calls-head"][data-status="running"]', { hasText: 'while' }).waitFor({ timeout: 60_000 }))
             yield* paths.shoot(page, `force-stop/${viewport.name}-00-running.png`)
             const drawn = yield* Effect.promise(() =>
-              page.locator('#interrupt[aria-label="Stop"]').evaluate(async button => {
+              page.locator('#interrupt[aria-label="Stop"]').evaluate(async (button, panes) => {
                 const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+                const setPane = (width: string) => {
+                  const panel = document.querySelector<HTMLElement>('[data-thread-panel]')
+                  if (panel !== null) panel.style.width = width
+                }
+                const read = () => {
+                  const pressed = document.querySelector<HTMLElement>('#interrupt')
+                  const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+                  const box = pressed?.getBoundingClientRect()
+                  return {
+                    label: pressed?.getAttribute('aria-label'),
+                    // What a person reads: the button's own word at a desk, the line above the row where the word has no room.
+                    words: [document.querySelector<HTMLElement>('[data-part="stop-note"]'), pressed].map(element =>
+                      element?.checkVisibility() === true ? element.innerText.trim() : '',
+                    ),
+                    inside: card !== undefined && box !== undefined && box.left >= card.left && box.right <= card.right,
+                    least: box === undefined ? 0 : Math.round(Math.min(box.width, box.height)),
+                  }
+                }
+                setPane(panes[0] ?? '')
+                await frame()
                 if (button instanceof HTMLElement) button.click()
                 // The first callback runs before the press is painted, the second after.
                 await frame()
                 await frame()
-                const pressed = document.querySelector<HTMLElement>('#interrupt')
-                const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
-                const box = pressed?.getBoundingClientRect()
-                return {
-                  label: pressed?.getAttribute('aria-label'),
-                  // What a person reads: the button's own word at a desk, the line above the row on a phone.
-                  words: [document.querySelector<HTMLElement>('[data-part="stop-note"]'), pressed].map(element =>
-                    element?.checkVisibility() === true ? element.innerText.trim() : '',
-                  ),
-                  inside: card !== undefined && box !== undefined && box.left >= card.left && box.right <= card.right,
-                  least: box === undefined ? 0 : Math.round(Math.min(box.width, box.height)),
+                const readings = [read()]
+                for (const pane of panes.slice(1)) {
+                  setPane(pane)
+                  await frame()
+                  await frame()
+                  readings.push(read())
                 }
-              }),
+                setPane('')
+                return readings
+              }, viewport.panes),
             )
             assert.deepStrictEqual(
               drawn,
-              {
-                label: 'Stopping…',
-                words: viewport.name === 'phone' ? ['Stopping…', ''] : ['', 'Stopping…'],
-                inside: true,
-                least: viewport.name === 'phone' ? 44 : 32,
-              },
-              `${viewport.name}: the frame after the press`,
+              viewport.name === 'phone'
+                ? [{ label: 'Stopping…', words: ['Stopping…', ''], inside: true, least: 44 }]
+                : [
+                    { label: 'Stopping…', words: ['', 'Stopping…'], inside: true, least: 32 },
+                    { label: 'Stopping…', words: ['Stopping…', ''], inside: true, least: 32 },
+                  ],
+              `${viewport.name}: the frame after the press, then a narrow pane`,
             )
             yield* paths.shoot(page, `force-stop/${viewport.name}-03-stopping.png`)
             const force = page.locator('#interrupt[aria-label="Force stop"]')

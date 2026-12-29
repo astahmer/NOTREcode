@@ -97,6 +97,9 @@ describe('Health on Effect UI', () => {
         .expect(inEntry(key, Locator.text(failing.hint)))
         .toExist()
         .expect(inEntry(key, Locator.text('SqlError: database is locked')))
+        .toBeAbsent()
+        .click(inEntry(key, button('Last error')))
+        .expect(inEntry(key, Locator.text('SqlError: database is locked')))
         .toExist()
         .click(inEntry(key, button('Dismiss')))
         .expectExact(Dismiss.make({ key }))
@@ -105,6 +108,35 @@ describe('Health on Effect UI', () => {
         .toExist()
         .expectExact(LoadHealth)
         .resolve(LoadHealth, loaded(entriesOf('health-empty')))
+    }),
+  )
+
+  it.effect('the busy list puts failures first, folds the trace independently and keeps the recovered entries together', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HealthNoDeps, {})
+      const entries = entriesOf('health-many')
+      const first = entries[0]
+      assert.isDefined(first)
+      const toggle = Locator.attr('data-health-recovered')
+      s.resolve(LoadHealth, loaded([...entries].reverse()))
+        .expect(Locator.attr('data-health-state', 'failing'))
+        .toHaveCount(5)
+        .expect(Locator.attr('data-health-state', 'recovered'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-health-error-text'))
+        .toBeAbsent()
+        .click(inEntry(first.key, button('Last error')))
+        .expect(Locator.attr('data-health-error-text'))
+        .toHaveCount(1)
+        .click(toggle)
+        .expect(Locator.attr('data-health-state', 'recovered'))
+        .toHaveCount(21)
+      const rows = Locator.elements(s.root).filter(node => node.attrs?.['data-health-state'] !== undefined)
+      assert.strictEqual(rows[0]?.attrs?.['data-health-state'], 'failing')
+      assert.strictEqual(rows[4]?.attrs?.['data-health-state'], 'failing')
+      assert.strictEqual(rows[5]?.attrs?.['data-health-state'], 'unconfirmed')
+      assert.strictEqual(rows[6]?.attrs?.['data-health-state'], 'recovered')
+      s.click(toggle).expect(Locator.attr('data-health-state', 'recovered')).toBeAbsent()
     }),
   )
 
@@ -134,7 +166,7 @@ describe('Health on Effect UI', () => {
       s.resolve(LoadHealth, loaded(entriesOf('health-populated')))
         .click(button('Run doctor'))
         .expectExact(RunDoctor.make({}))
-        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: doctorOf('health-populated') }))
+        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: doctorOf('health-populated'), now }))
         .expect(Locator.attr('data-doctor-worst', 'warn'))
         .toHaveText('1 warning · 1 passed · 1 skipped')
         .expect(Locator.attr('data-doctor-check', 'database'))
@@ -145,6 +177,8 @@ describe('Health on Effect UI', () => {
         .toExist()
         .expect(Locator.text('`'))
         .toBeAbsent()
+        // The passed and skipped checks fold into one line: the skipped one is read once the line opens.
+        .click(Locator.attr('data-doctor-passed'))
         .expect(Locator.attr('data-doctor-status', 'skipped'))
         .toExist()
     }),
@@ -159,6 +193,7 @@ describe('Health on Effect UI', () => {
           RunDoctor,
           HealthMessage.LoadedDoctor({
             report: { worst: 'ok', findings: [{ check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null }] },
+            now,
           }),
         )
         .expect(Locator.attr('data-doctor-worst', 'ok'))
@@ -171,8 +206,10 @@ describe('Health on Effect UI', () => {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
       s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
         .click(button('Run doctor'))
-        .resolve(RunDoctor, HealthMessage.Failed({ message: 'OperationDenied: installation.doctor is not exposed by this server' }))
+        .resolve(RunDoctor, HealthMessage.FailedDoctor({ message: 'OperationDenied: installation.doctor is not exposed by this server', now }))
         .expect(HtmlLocator.role('alert'))
+        .toExist()
+        .expect(Locator.attr('data-panel-error-message'))
         .toHaveText('OperationDenied: installation.doctor is not exposed by this server')
     }),
   )

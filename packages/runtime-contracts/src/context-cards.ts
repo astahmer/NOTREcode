@@ -523,10 +523,10 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   ]
 }
 
-/**
- * What a card shows when its query runs past the read budget: its place in the column and its title, no words. A busy
- * server is transient, so the card says nothing until a read answers (owner 2026-12-17: "Could not read now" read as broken).
- */
+/** The same quiet status in the folded line and the open phone strip. */
+export const cardStillReading = (title: string): string => `${title}: still reading`
+
+/** A slow first read keeps the card's place and title without inventing a summary or a failure. */
 const unavailable = (card: ContextCard): ContextCardView => ({
   id: `${card.plugin}.${card.id}`,
   plugin: card.plugin,

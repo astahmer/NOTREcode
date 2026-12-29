@@ -9,7 +9,7 @@ import { runsStatusLines } from '@notrecode/runs/contracts'
 import { runsStatusItem } from '@notrecode/runs/ui-metadata'
 import { StatusItems } from '@notrecode/runtime-contracts/status-items'
 import { threadsAtWork } from '@notrecode/threads/at-work'
-import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { type ThreadCounts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { ThreadTally } from '@notrecode/threads/thread-counts'
@@ -21,8 +21,9 @@ const agent: Invocation = { participant: { id: 'agent:fixture', kind: 'agent' },
 
 /** A thread list row's facts, read for a page at once: the agent loop's state and activity, the caller's unread. */
 
-const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
+/** `timeout` is 10 s unless a test makes hundreds of threads and runs; those name the longer one they need. */
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout = 10_000) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
 describe('threads.facts', () => {
   live('a turn held back for its project never works: it waits for the person, or only for the next check of its settings', () =>
@@ -604,6 +605,140 @@ describe('threads.facts', () => {
             assert.isAbove(reads.length, 0, 'the read asks for the newest runs')
             for (const threads of reads) assert.deepStrictEqual(threads?.toSorted(), both)
           }
+        }),
+      )
+    }),
+  )
+
+  // A coordinator with hundreds of subagents shows the ones that failed beside its newest page, however old they are.
+  live(
+    'threads.list with failed reads the subagents whose last turn failed, however old, and reads their facts only',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const reads = yield* Ref.make({ runsList: 0, placed: 0 })
+        const measuring = Context.Reference<boolean>('thread-facts-failed-measuring', { defaultValue: () => false })
+        const counter = definePlugin({
+          id: 'fixture-failed-children-reads',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsList).prepare({
+              name: 'count-failed-runs-list',
+              map: input =>
+                Effect.as(
+                  Effect.flatMap(measuring, on => (on ? Ref.update(reads, current => ({ ...current, runsList: current.runsList + 1 })) : Effect.void)),
+                  input,
+                ),
+            }),
+            contribute(threadsPlacementFacts).prepare({
+              name: 'count-failed-placements',
+              map: input =>
+                Effect.as(
+                  Effect.flatMap(measuring, on =>
+                    on ? Ref.update(reads, current => ({ ...current, placed: current.placed + (input.threads?.length ?? 0) })) : Effect.void,
+                  ),
+                  input,
+                ),
+            }),
+          ]),
+        })
+        const runs = definePlugin({
+          id: 'fixture-child-runs',
+          version: '1.0.0',
+          setup: Effect.succeed(
+            runKind({
+              kind: 'agent.external.fixture',
+              description: 'A fixture CLI turn that fails or completes at once.',
+              input: Schema.Struct({ agent: Schema.String, model: Schema.String, fail: Schema.Boolean }),
+              output: Schema.Struct({ ok: Schema.Boolean }),
+              run: input => (input.fail ? Effect.die('the CLI crashed') : Effect.succeed({ ok: true })),
+            }),
+          ),
+        })
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [counter, runs] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+            const childOf = (title: string) =>
+              Effect.gen(function* () {
+                const child = yield* kernel.invoke(threadsCreate, { title })
+                yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' })
+
+                return child.id
+              })
+            const turn = (threadId: string, runId: string, fail: boolean) =>
+              kernel.invoke(runsStart, {
+                kind: 'agent.external.fixture',
+                input: { agent: 'vibe', model: 'vibe/deepseek', fail },
+                threadId,
+                runId,
+              })
+            // Five old subagents, created first: three whose last turn failed, one that failed and then completed, and one
+            // that failed and that the person marked done.
+            const failedA = yield* childOf('old 1')
+            const failedB = yield* childOf('old 2')
+            const failedC = yield* childOf('old 3')
+            const failedThenDone = yield* childOf('old 4')
+            const failedMarkedDone = yield* childOf('old 5')
+            for (const threadId of [failedA, failedB, failedC, failedThenDone, failedMarkedDone]) {
+              yield* turn(threadId, `${threadId}-failed`, true)
+              yield* settled(`${threadId}-failed`)
+            }
+            yield* turn(failedThenDone, `${failedThenDone}-completed`, false)
+            yield* settled(`${failedThenDone}-completed`)
+            yield* kernel.invoke(threadsMark, { thread: failedMarkedDone, done: true })
+            // Six hundred children in all: the rest completed, and they are the newest page.
+            yield* Effect.forEach(
+              Array.from({ length: 595 }, (_, index) => index),
+              index =>
+                Effect.gen(function* () {
+                  const threadId = yield* childOf(`new ${index}`)
+                  yield* turn(threadId, `${threadId}-completed`, false)
+                }),
+            )
+
+            yield* Ref.set(reads, { runsList: 0, placed: 0 })
+            const listed = yield* kernel.invoke(threadsList, { parent: parent.id, failed: true }).pipe(Effect.provideService(measuring, true))
+            const counted = yield* Ref.get(reads)
+            assert.sameMembers(
+              listed.threads.map(thread => thread.id),
+              [failedA, failedB, failedC],
+              'the three old failed subagents, and neither the one that completed later nor the one marked done',
+            )
+            assert.isAtMost(counted.placed, 5, 'the placement facts are read for the failed subagents only, five at most')
+            // Measured 5 on cachyos (2026-12-28) for 600 children: a fixed handful of bulk reads, not one per child.
+            assert.isAtMost(counted.runsList, 5, 'the runs are read in a fixed handful of bulk reads, not one per child')
+          }),
+        )
+      }),
+    120_000,
+  )
+
+  live('threads.list with failed fails when the runs cannot be listed, instead of answering no subagents', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const broken = definePlugin({
+        id: 'fixture-failed-runs-down',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).around({
+            name: 'runs-down',
+            band: 'outermost',
+            wrap: () => () => Effect.fail({ _tag: 'RunsDown', message: 'the runs store is down' } as never),
+          }),
+        ]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [broken] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' })
+          const failure = yield* Effect.flip(kernel.invoke(threadsList, { parent: parent.id, failed: true }))
+          assert.instanceOf(failure, ThreadsStorageFailure, 'a failed runs read fails the list with the threads storage failure')
+          assert.include(failure.message, 'RunsDown', 'the failure names the runs read that failed')
         }),
       )
     }),

@@ -1,6 +1,7 @@
 import type { Message } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { CallSubagent } from './contracts.ts'
+import { stepStampOf } from './step-stamp.ts'
 import { cliTurnChildren } from './turn-children.ts'
 
 /**
@@ -8,9 +9,6 @@ import { cliTurnChildren } from './turn-children.ts'
  * subagent row (`cliTurnChildren`), and each `SendMessage` names the subagent it went to through the agent id that
  * subagent was started as, then says whether the message arrived.
  */
-
-const StepStamp = Schema.Struct({ runId: Schema.String })
-const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
 const Started = Schema.Struct({
   parent: Schema.String,
@@ -41,11 +39,6 @@ const sendTool = 'SendMessage'
 /** Claude Code's own agent ids (`a37375830eac894ae`): one a person cannot read, unlike a teammate it names (`reviewer`). */
 const agentIdPattern = /^a[0-9a-f]{12,}$/u
 
-const stampOf = (message: Message) => {
-  for (const part of message.parts) if (part._tag === 'Extension' && part.kind === 'agent.step') return decodeStamp(part.data)
-  return Option.none()
-}
-
 const deliveryOf = (
   result: { readonly output: Schema.Json; readonly isError: boolean } | undefined,
 ): Extract<CallSubagent, { readonly _tag: 'Message' }>['delivery'] => {
@@ -70,7 +63,7 @@ const of = (input: {
   const startedBy = new Map<string, string | undefined>()
   const ownThreads = new Map<string, string>()
   for (const message of input.messages) {
-    const runId = Option.getOrNull(Option.map(stampOf(message), stamp => stamp.runId))
+    const runId = Option.getOrNull(Option.map(stepStampOf(message), stamp => stamp.runId))
     for (const part of message.parts) {
       if (part._tag === 'ToolCall') calls.set(part.callId, { tool: part.tool, input: part.input, runId, order: message.seq })
       // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
@@ -129,7 +122,7 @@ const launchingRuns = (messages: ReadonlyArray<Message>): ReadonlyArray<string> 
   ...new Set(
     messages.flatMap(message =>
       message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent')
-        ? Option.toArray(Option.map(stampOf(message), stamp => stamp.runId))
+        ? Option.toArray(Option.map(stepStampOf(message), stamp => stamp.runId))
         : [],
     ),
   ),

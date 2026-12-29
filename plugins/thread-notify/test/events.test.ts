@@ -5,7 +5,8 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { type Message, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop'
 import { questionsAnswer, questionsList } from '@notrecode/agent-loop/questions'
-import { Effect, Queue } from 'effect'
+import { Effect, Queue, Schema } from 'effect'
+import { threadNoticeExtension, ThreadNotice } from '../src/notice-data.ts'
 import { agentThread, noticeFeed, prompt, scratch, session, textOf } from './harness.ts'
 
 /** Cold SQLite boots with scripted turns; the default is too tight for a runtime boot plus several turns. */
@@ -24,15 +25,19 @@ const script = (request: ModelRequest) => {
   return { text: ['done'] }
 }
 
-const kindOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Extension' ? [part.kind] : []))[0]
+const payloadOf = (message: Message): ThreadNotice => {
+  const data = message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === threadNoticeExtension ? [part.data] : []))
+  assert.strictEqual(data.length, 1, 'a notice carries one typed payload')
+  return Schema.decodeUnknownSync(ThreadNotice)(data[0])
+}
 
-/** The next notice of one kind; turn-end notices of the same thread arrive in between and are skipped. */
-const nextOfKind = (queue: Queue.Queue<Message>, kind: string) =>
+/** The next notice of one `_tag`; turn-end notices of the same thread arrive in between and are skipped. */
+const nextOfKind = (queue: Queue.Queue<Message>, tag: ThreadNotice['_tag']) =>
   Effect.gen(function* () {
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice at a time, in arrival order
     while (true) {
       const message = yield* Queue.take(queue)
-      if (kindOf(message) === kind) return message
+      if (payloadOf(message)._tag === tag) return message
     }
   }).pipe(Effect.timeout('6 seconds'))
 
@@ -56,9 +61,13 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             const kernel = yield* Kernel
             const { child, feed } = yield* childOf(kernel, 'Flaky child')
             yield* prompt(kernel, child.id, 'break it').pipe(Effect.ignore)
-            const notice = yield* nextOfKind(feed, 'thread-notify.turn')
+            const notice = yield* nextOfKind(feed, 'Turn')
             assert.include(textOf(notice), 'status: failed')
             assert.match(textOf(notice), /reason: .+/u)
+            const payload = payloadOf(notice)
+            assert.strictEqual(payload._tag, 'Turn')
+            if (payload._tag !== 'Turn') return assert.fail('expected a turn notice')
+            assert.isNotNull(payload.reason)
           }),
         )
       }),
@@ -77,9 +86,13 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             const { child, feed } = yield* childOf(kernel, 'Curious child')
             yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'ask me' }] })
             yield* kernel.invoke(agentRun, { threadId: child.id })
-            const notice = yield* nextOfKind(feed, 'thread-notify.question')
+            const notice = yield* nextOfKind(feed, 'Question')
             assert.include(textOf(notice), 'Which parser should I fix?')
             assert.include(textOf(notice), 'questions answer')
+            const payload = payloadOf(notice)
+            assert.strictEqual(payload._tag, 'Question')
+            if (payload._tag !== 'Question') return assert.fail('expected a question notice')
+            assert.strictEqual(payload.questions[0]?.question, 'Which parser should I fix?')
             const pending = yield* kernel.invoke(questionsList, { threadId: child.id })
             assert.strictEqual(pending.length, 1, 'the notice arrives before the answer, not after it')
             yield* kernel.invoke(questionsAnswer, { id: pending[0]?.id ?? '', selected: ['json'] })
@@ -101,16 +114,27 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             const { child, feed } = yield* childOf(kernel, 'Goal child')
             const done = yield* kernel.invoke(goalsCreate, { threadId: child.id, objective: 'Ship the parser fix', start: false })
             yield* kernel.invoke(goalsComplete, { id: done.id, evidence: 'pnpm test passed on the parser suite' })
-            const completed = yield* nextOfKind(feed, 'thread-notify.goal')
+            const completed = yield* nextOfKind(feed, 'Goal')
             assert.include(textOf(completed), 'goal complete')
             assert.include(textOf(completed), 'Ship the parser fix')
             assert.include(textOf(completed), 'pnpm test passed')
+            const completedPayload = payloadOf(completed)
+            assert.strictEqual(completedPayload._tag, 'Goal')
+            if (completedPayload._tag !== 'Goal') return assert.fail('expected a goal notice')
+            assert.strictEqual(completedPayload.phase, 'complete')
+            assert.strictEqual(completedPayload.objective, 'Ship the parser fix')
+            assert.strictEqual(completedPayload.detail?.text, 'pnpm test passed on the parser suite')
 
             const stuck = yield* kernel.invoke(goalsCreate, { threadId: child.id, objective: 'Publish the release', start: false })
             yield* kernel.invoke(goalsBlock, { id: stuck.id, reason: 'the registry token is missing on this host' })
-            const blocked = yield* nextOfKind(feed, 'thread-notify.goal')
+            const blocked = yield* nextOfKind(feed, 'Goal')
             assert.include(textOf(blocked), 'goal blocked')
             assert.include(textOf(blocked), 'registry token is missing')
+            const blockedPayload = payloadOf(blocked)
+            assert.strictEqual(blockedPayload._tag, 'Goal')
+            if (blockedPayload._tag !== 'Goal') return assert.fail('expected a goal notice')
+            assert.strictEqual(blockedPayload.phase, 'blocked')
+            assert.strictEqual(blockedPayload.detail?.text, 'the registry token is missing on this host')
           }),
         )
       }),
@@ -135,7 +159,7 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             const liveGoal = yield* kernel.invoke(goalsCreate, { threadId: live.id, objective: 'Live objective', start: false })
             yield* kernel.invoke(goalsComplete, { id: liveGoal.id, evidence: 'the live objective was met' })
 
-            const notice = yield* nextOfKind(feed, 'thread-notify.goal')
+            const notice = yield* nextOfKind(feed, 'Goal')
             assert.include(textOf(notice), 'Live objective')
             assert.notInclude(textOf(notice), 'Archived objective')
           }),

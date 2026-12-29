@@ -74,6 +74,7 @@ const counts = (input: {
   readonly working?: number
   readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'waiting' | 'failed' | 'idle' | 'done', number>>
   readonly activeSubagents?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
+  readonly runningThreads?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
 }) => ({
   all: input.all ?? 0,
   archived: 0,
@@ -97,7 +98,7 @@ const counts = (input: {
     done: input.sections.done ?? 0,
   },
   activeSubagents: input.activeSubagents ?? [],
-  runningThreads: [],
+  runningThreads: input.runningThreads ?? input.activeSubagents ?? [],
   subagents: [],
 })
 
@@ -123,7 +124,7 @@ const scene = (
   const instance = IslandInstance.of({ id: options.panel ?? 'p1', live: id => (options.live ?? []).includes(id) })
   return Effect.gen(function* () {
     window.history.replaceState(null, '', options.search ?? '/')
-    const laid = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+    const laid = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
     laid.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: rows, next: options.next ?? null, append: false, empty: [] }))
     laid.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     laid.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -395,7 +396,16 @@ describe('a section folded in the list leaves the board as it was', () => {
       { ...facts('lead'), state: 'working' as const },
       { ...facts('mid'), parent: 'lead', state: 'working' as const },
     ],
-    counts: counts({ all: 2, working: 1, sections: { active: 1 }, activeSubagents: [{ thread: 'mid', ancestors: ['lead'] }] }),
+    counts: counts({
+      all: 2,
+      working: 2,
+      sections: { active: 1 },
+      activeSubagents: [{ thread: 'mid', ancestors: ['lead'] }],
+      runningThreads: [
+        { thread: 'lead', ancestors: [] },
+        { thread: 'mid', ancestors: ['lead'] },
+      ],
+    }),
   }
 
   it.effect('draws Running as it draws it unfolded', () =>

@@ -1365,7 +1365,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcode ?mode\b/i],
     operations: ['codemode.'],
     curated: {
-      notrecode: yes('`codemode.run`/`codemode.api` through the opt-in codemode built-in; its host sandbox is a child process, so no Workers sandbox'),
+      notrecode: yes('`codemode.run`/`codemode.api` through the codemode built-in, on by default; its host sandbox is a child process, so no Workers sandbox'),
       opencode: yes('packages/codemode, core/src/codemode'),
       dsh: partial('workflow scripts orchestrate subagents'),
       pi: yes('packages/codemode: QuickJS, tools only'),

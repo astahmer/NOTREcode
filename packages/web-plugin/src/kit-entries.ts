@@ -37,6 +37,7 @@ import { statusChipKit } from './status-chip.kit.ts'
 import { statusDotKit } from './status-dot.kit.ts'
 import { statusGlyphKit } from './status-glyph.kit.ts'
 import { switchKit } from './switch.kit.ts'
+import { sliderKit } from './slider.kit.ts'
 import { tabStripKit } from './tab-strip.kit.ts'
 import { identityKit } from './identity.kit.ts'
 import { referenceChipKit } from './reference-chip.kit.ts'
@@ -55,6 +56,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   headerChipKit,
   statusChipKit,
   switchKit,
+  sliderKit,
   cardTabsKit,
   checkboxKit,
   codeViewKit,

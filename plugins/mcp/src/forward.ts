@@ -19,6 +19,8 @@ export const ForwardedCaller = Schema.Struct({
   include: Schema.optionalKey(Schema.Array(Schema.String)),
   exclude: Schema.optionalKey(Schema.Array(Schema.String)),
   core: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Operation ids the server lists alone (a code-mode gateway lists `codemode.run`). */
+  only: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ForwardedCaller = typeof ForwardedCaller.Type
 

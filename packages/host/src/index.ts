@@ -1,4 +1,5 @@
 export { type HostAddress, type HostShape, type ProcessUse } from './contracts.ts'
+export { writeEmbeddedFiles } from './embedded-files.ts'
 export { type FileChangeStamp, FileStamp, FileStamps, isRacyStamp, sameFileStamp } from './file-stamp.ts'
 export { Host, layerNode } from './host.ts'
 export { HeavyRuns } from './heavy-runs.ts'

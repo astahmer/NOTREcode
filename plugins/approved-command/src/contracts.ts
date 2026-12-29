@@ -46,7 +46,7 @@ export const RestartResult = Schema.Struct({
 export type RestartResult = typeof RestartResult.Type
 
 export const restartRequest = defineOperation({
-  id: 'approved-command.restart',
+  id: 'approvedCommand.restart',
   kind: 'mutation',
   // A refused or dropped request never runs again on its own: a repeat is a new ask, with a new fingerprint.
   description:
@@ -76,7 +76,7 @@ export const WaitingRequest = Schema.Struct({
 export type WaitingRequest = typeof WaitingRequest.Type
 
 export const pendingRequests = defineOperation({
-  id: 'approved-command.pending',
+  id: 'approvedCommand.pending',
   kind: 'query',
   description:
     "The requests waiting for a fingerprint on this machine right now: the machine, the command's arguments as the helper wrote them into the signed bytes, the reason the agent gave, who asked and when the request runs out. A phone may read this and refuse; only the Mac can approve.",
@@ -93,7 +93,7 @@ export const RefuseResult = Schema.Struct({
 export type RefuseResult = typeof RefuseResult.Type
 
 export const refuseRequest = defineOperation({
-  id: 'approved-command.refuse',
+  id: 'approvedCommand.refuse',
   kind: 'mutation',
   personOnly: 'refuse it yourself: `notre approved-command refuse --id <id>`, or from your phone',
   description:
@@ -138,7 +138,7 @@ export const StatusReport = Schema.Struct({
 export type StatusReport = typeof StatusReport.Type
 
 export const statusOf = defineOperation({
-  id: 'approved-command.status',
+  id: 'approvedCommand.status',
   kind: 'query',
   description:
     'Whether this is the Mac that approves requests, whether its window and key are built, and which machines are set: with the one step that is missing for each. Reads this server only, unless `check` is true, which also asks every machine whether its helper is installed.',
@@ -166,7 +166,7 @@ export const PrepareResult = Schema.Struct({
 export type PrepareResult = typeof PrepareResult.Type
 
 export const prepareMachine = defineOperation({
-  id: 'approved-command.prepare',
+  id: 'approvedCommand.prepare',
   kind: 'mutation',
   changesFiles: 'machine',
   personOnly:
@@ -192,7 +192,7 @@ export const AddMachineResult = Schema.Struct({
 export type AddMachineResult = typeof AddMachineResult.Type
 
 export const addMachine = defineOperation({
-  id: 'approved-command.add-machine',
+  id: 'approvedCommand.addMachine',
   kind: 'mutation',
   personOnly: 'pin it yourself: `notre approved-command add-machine --machine <name> --public-key <line>` fixes the key that machine signs with',
   description:
@@ -216,17 +216,17 @@ export const RemoveResult = Schema.Struct({
 export type RemoveResult = typeof RemoveResult.Type
 
 export const removeSetup = defineOperation({
-  id: 'approved-command.remove',
+  id: 'approvedCommand.remove',
   kind: 'mutation',
   personOnly:
     'run it yourself: `notre approved-command remove --machine <name> --yes` takes the machine out and answers the one command that removes the helper there',
   description:
-    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the user asked.',
+    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Only the installation that made the key removes it; any other one names that installation and changes nothing. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the user asked.',
   input: Schema.Struct({
     /** One machine to forget. Leave it out with `everything` to remove the window itself. */
     machine: Schema.optionalKey(MachineName),
     everything: Schema.optionalKey(PlainOptIn).annotate({
-      description: 'Also remove the approval window, its key and its folder on this Mac.',
+      description: 'Also remove the approval window, its key and its folder on this Mac, when this installation made the key.',
     }),
     confirm: Schema.optionalKey(ConfirmOptIn),
   }),

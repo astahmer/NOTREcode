@@ -8,6 +8,7 @@ import { DisplayChoice, resolveListDisplay } from '../src/ui/list-display.ts'
  */
 
 const defaults = {
+  runningShows: 'subagents',
   dense: true,
   modelLogos: true,
   modelNames: false,
@@ -25,7 +26,7 @@ const defaults = {
 
 const choice = (value: Record<string, boolean>): DisplayChoice => Schema.decodeUnknownSync(DisplayChoice)(value)
 
-const fields: ReadonlyArray<keyof typeof defaults> = [
+const fields: ReadonlyArray<Exclude<keyof typeof defaults, 'runningShows'>> = [
   'dense',
   'modelLogos',
   'modelNames',

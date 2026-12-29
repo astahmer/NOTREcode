@@ -41,6 +41,8 @@ describe('main-check --deferred-system', () => {
         assert.include(result.stdout, 'pass=')
         assert.include(result.stdout, ' fail=0')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    120_000,
+    // The stub runs 50 checks; on cachyos the 120 s limit ended it before it printed its pass line (run 40b2e77edd7c206a,
+    // 2026-12-28), so the limit is raised to 240 s.
+    240_000,
   )
 })

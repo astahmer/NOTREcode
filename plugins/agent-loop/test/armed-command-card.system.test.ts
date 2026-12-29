@@ -80,15 +80,18 @@ describe('web: the approval of a command that runs again and again', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'again and again, every 5m')
             yield* seeVisible(page, '#approve')
+            yield* Effect.promise(() => page.locator('#approval-preview').scrollIntoViewIfNeeded())
             yield* paths.shoot(page, `armed-command/${viewport.name}-01-card.png`)
             assert.strictEqual(yield* readsWhole(page, '#approval-preview'), 'whole', `${viewport.name}: the call's own arguments`)
+            // The body scrolls independently so the answers stay in reach. Read the sentence after the arguments.
+            yield* Effect.promise(() => page.locator('#approval-reason').scrollIntoViewIfNeeded())
             assert.strictEqual(yield* readsWhole(page, '#approval-reason'), 'whole', `${viewport.name}: the sentence`)
             assert.strictEqual(yield* timesSaid(page, '#approval'), 2, `${viewport.name}: the arguments and the sentence, no third time`)
             yield* Effect.promise(() => page.locator('#approve').scrollIntoViewIfNeeded())
             yield* paths.shoot(page, `armed-command/${viewport.name}-01-card-answers.png`)
 
             if (viewport.name === 'phone') {
-              // The bottom bar steps aside while a field has the focus.
+              // Put the caret down first, as a tap elsewhere does.
               yield* Effect.promise(() => page.locator('#message-draft').blur())
               yield* Effect.promise(() => page.locator('#phone-nav-inbox').click())
             } else {

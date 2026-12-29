@@ -123,11 +123,11 @@ describe('a short viewport', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* Effect.promise(() => page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 }))
           yield* paths.shoot(page, 'quality-short-viewport/phone-light.png')
-          // The bar steps aside while the composer has the caret: put the caret down first, as a tap elsewhere does.
+          // The bar stays while the composer has the caret: put it down first, as a tap elsewhere does.
           yield* Effect.promise(() => page.locator('#message-draft').blur())
           yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
-          // The new thread's composer takes the caret a moment later, so the bar steps aside again until it is put down.
+          // The new thread's composer takes the caret a moment later: put it down first, as a tap elsewhere does.
           yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 10_000 }))
           yield* Effect.promise(() => page.locator('#message-draft').blur())
           yield* Effect.promise(() => page.locator('#phone-nav-threads').click())

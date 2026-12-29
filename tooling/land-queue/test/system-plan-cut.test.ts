@@ -10,7 +10,7 @@ describe.concurrent('the system plan and its deferred list', () => {
   stubParts('./system-deadline-stub.sh', {
     'plans the floor within the wall, names what it leaves out and queues the list a repeat keeps': {
       part: 'plan',
-      checks: 19,
+      checks: 29,
       timeoutMs: 240_000,
     },
   })

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { LeadNotice } from '../lead-notice.ts'
 import { SystemProject } from '../system-project.ts'
+import { chooseDeferred, unitLimit } from '../deferred-choice.ts'
 import { SystemDeferred } from '../system-deferred.ts'
 
 const sha = (letter: string) => letter.repeat(40)
@@ -19,8 +20,141 @@ describe('SystemDeferred', () => {
         { kind: 'reached', file: 'b.test.ts', stops: 2, leftOver: '' },
         { kind: 'near', file: 'c.test.ts', stops: 1, leftOver: '2026-12-27' },
       ],
+      skipped: [],
     })
     assert.deepStrictEqual(SystemDeferred.parse(sha('a'), SystemDeferred.format(list)), list)
+  })
+
+  it('keeps every system file and at most 300 unit files, and counts the cut unit files as skipped', () => {
+    const system = [
+      { kind: 'own' as const, file: 'sys/own.test.ts' },
+      { kind: 'cut' as const, file: 'sys/cut.system.test.ts' },
+      { kind: 'reached' as const, file: 'sys/reached.test.ts' },
+      { kind: 'unit' as const, file: 'sys/named.system.test.ts' },
+    ]
+    const unitFiles = Array.from({ length: unitLimit + 5 }, (_, index) => ({
+      kind: 'unit' as const,
+      file: `u/${String(index).padStart(3, '0')}.test.ts`,
+    }))
+    const chosen = chooseDeferred({ files: [...unitFiles, ...system], changed: [] })
+    assert.strictEqual(unitLimit, 300)
+    assert.strictEqual(chosen.kept.length, system.length + 300)
+    assert.deepStrictEqual(
+      chosen.kept
+        .filter(entry => system.some(each => each.file === entry.file))
+        .map(entry => entry.file)
+        .toSorted(),
+      system.map(entry => entry.file).toSorted(),
+    )
+    assert.deepStrictEqual(
+      chosen.kept.filter(entry => entry.file.startsWith('u/')).map(entry => entry.file),
+      unitFiles.slice(0, 300).map(entry => entry.file),
+    )
+    assert.deepStrictEqual(
+      chosen.skipped,
+      unitFiles.slice(300).map(entry => entry.file),
+    )
+  })
+
+  it('orders the closest unit files first, one case for each pair of neighbouring ranks', () => {
+    const changed = ['packages/a/src/a.ts']
+    type Candidate = Readonly<{ kind: 'unit' | 'near' | 'own' | 'cut' | 'reached'; file: string; reason?: string; direct?: boolean }>
+    const cases: ReadonlyArray<readonly [string, Candidate, Candidate]> = [
+      [
+        'a direct test before a joins link',
+        { kind: 'unit', file: 'u/direct.test.ts', direct: true },
+        { kind: 'unit', file: 'u/joins.test.ts', reason: 'joins an-op' },
+      ],
+      [
+        'a joins link before a traced file outside package.json',
+        { kind: 'unit', file: 'u/joins.test.ts', reason: 'joins an-op' },
+        { kind: 'unit', file: 'u/traced.test.ts', reason: 'traced packages/a/src/a.ts' },
+      ],
+      [
+        'a traced file outside package.json before a probe',
+        { kind: 'unit', file: 'u/traced.test.ts', reason: 'traced packages/a/src/a.ts' },
+        { kind: 'unit', file: 'u/probed.test.ts', reason: 'probed data/a.json' },
+      ],
+      [
+        'a probe before a test in a changed package',
+        { kind: 'unit', file: 'u/probed.test.ts', reason: 'probed data/a.json' },
+        { kind: 'unit', file: 'packages/a/test/same.test.ts' },
+      ],
+      [
+        'a test in a changed package before a trace through package.json only',
+        { kind: 'unit', file: 'packages/a/test/same.test.ts' },
+        { kind: 'unit', file: 'u/manifest.test.ts', reason: 'traced apps/cli/package.json' },
+      ],
+      [
+        'a trace through package.json only before another link kind',
+        { kind: 'unit', file: 'u/manifest.test.ts', reason: 'traced apps/cli/package.json' },
+        { kind: 'unit', file: 'u/table.test.ts', reason: 'table-reader' },
+      ],
+      [
+        'another link kind before a file with no link',
+        { kind: 'unit', file: 'u/table.test.ts', reason: 'table-reader' },
+        { kind: 'unit', file: 'u/plain.test.ts' },
+      ],
+    ]
+    for (const [name, first, second] of cases) {
+      const ordered = chooseDeferred({ files: [second, first], changed }).kept.map(entry => entry.file)
+      assert.deepStrictEqual(ordered, [first.file, second.file], name)
+    }
+    assert.deepStrictEqual(
+      chooseDeferred({
+        files: [
+          { kind: 'unit', file: 'u/traced-package.test.ts', reason: 'traced apps/cli/package.json' },
+          { kind: 'unit', file: 'u/marks.test.ts', reason: 'marks x.md' },
+          { kind: 'unit', file: 'u/table.test.ts', reason: 'table-reader' },
+        ],
+        changed,
+      }).kept.map(entry => entry.file),
+      ['u/traced-package.test.ts', 'u/table.test.ts', 'u/marks.test.ts'],
+    )
+    assert.deepStrictEqual(
+      chooseDeferred({
+        files: [
+          { kind: 'unit', file: 'u/later.test.ts', reason: 'joins an-op' },
+          { kind: 'unit', file: 'u/failed.test.ts', reason: 'failed an earlier gate' },
+          { kind: 'unit', file: 'u/moved.test.ts', direct: true },
+        ],
+        changed,
+      }).kept.map(entry => entry.file),
+      ['u/failed.test.ts', 'u/moved.test.ts', 'u/later.test.ts'],
+    )
+  })
+
+  it('keeps skipped rows in the list file apart from the files to run', () => {
+    const text = 'branch\tline/a\nskipped\tcut1.test.ts\nown\ta.system.test.ts\nnear\tb.test.ts\nskipped\tcut2.test.ts\n'
+    const list = SystemDeferred.parse(sha('a'), text)
+    assert.deepStrictEqual(
+      list.files.map(entry => entry.file),
+      ['a.system.test.ts', 'b.test.ts'],
+    )
+    assert.deepStrictEqual(list.skipped, ['cut1.test.ts', 'cut2.test.ts'])
+    assert.deepStrictEqual(SystemDeferred.parse(sha('a'), SystemDeferred.format(list)), list)
+  })
+
+  it('never queues, finishes or counts a skipped file as run or green', () => {
+    const list = SystemDeferred.parse(sha('a'), 'own\town.test.ts\nskipped\tcut.test.ts\n')
+    assert.deepStrictEqual(SystemDeferred.queue([list]), ['own.test.ts'])
+    assert.deepStrictEqual(SystemDeferred.queue([{ ...list, files: [] }]), [])
+    const done = SystemDeferred.after(list, { cached: [], done: ['own.test.ts'], interrupted: undefined, notRun: [] })
+    assert.deepStrictEqual(done.files, [])
+    assert.deepStrictEqual(done.skipped, ['cut.test.ts'])
+    const reported = SystemDeferred.after(list, { cached: [], done: ['cut.test.ts'], interrupted: undefined, notRun: [] })
+    assert.deepStrictEqual(
+      reported.files.map(entry => entry.file),
+      ['own.test.ts'],
+    )
+    assert.deepStrictEqual(reported.skipped, ['cut.test.ts'])
+    assert.deepStrictEqual(
+      SystemDeferred.reds({
+        before: ['cut.test.ts > keeps', 'own.test.ts > old'],
+        report: { cached: [], done: ['own.test.ts'], reds: [], notRun: [] },
+      }),
+      ['cut.test.ts > keeps'],
+    )
   })
 
   it('runs a file a day left over first, before a newer one of any kind, and marks what a limit left over', () => {

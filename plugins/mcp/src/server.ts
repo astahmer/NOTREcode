@@ -6,8 +6,10 @@ import { lockedThreads } from '@notrecode/threads/ancestry'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { agentTurnPerson } from '@notrecode/runtime-contracts/turn-admission'
+import { CallerTools, type CallerToolsShape, ApprovalWait } from '@notrecode/runtime-contracts/caller-tools'
+import { codemodeApiId, codemodeCodeDescription, codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
-import { agentPresetsResolve, ToolPolicy } from '@notrecode/runtime-contracts/tool-policy'
+import { agentPresetsResolve, type PresetOverlay, ToolPolicy } from '@notrecode/runtime-contracts/tool-policy'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
@@ -16,7 +18,7 @@ import { CardApprovals } from './card-approvals.ts'
 import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
 import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
-import { presetCallOperations, toolsCall, toolsSurface } from './contracts/tools.ts'
+import { presetCallOperations, toolsCall, toolsIds, toolsSurface } from './contracts/tools.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpServeOptions {
@@ -42,6 +44,11 @@ export interface McpServeOptions {
   readonly core?: ReadonlyArray<string>
   /** Maps bearer tokens to participants (the HTTP endpoint). Without it a request carrying a token is refused. */
   readonly authenticate?: Authenticate['Service']
+  /**
+   * Operation ids this server lists alone (a Claude Code code-mode gateway lists `codemode.run`), hiding every other
+   * tool from `tools/list`, meta-tools included. The catalog stays the exposed list plus `include` less `exclude`.
+   */
+  readonly only?: ReadonlyArray<string>
 }
 
 /** The HTTP request headers of the current MCP request (empty on stdio), placed by a global MCP middleware. */
@@ -186,70 +193,81 @@ const asCaller =
 /** Read as the service, not as the caller: a guest's rights must not make a thread's preset unreadable. */
 const presetReader = { participant: { id: 'mcp-tool-policy', kind: 'service' as const }, scope: {}, correlationId: 'mcp-tool-policy' }
 
-interface PresetRefusal {
-  readonly reason: string
-  readonly hint: string
-}
-
 /**
  * Whether the calling thread's own preset leaves this call: the list part, then its call rules. Only the calling thread's
  * preset counts, never a parent's. `undefined` when it may run, when it has no preset, when presets are not loaded, or
  * when the call has no thread. The resolve fails closed: a preset that cannot be read refuses the call.
  */
-const presetRefusal = (
+const presetOf = (options: McpServeOptions, caller: Caller): Effect.Effect<PresetOverlay | null | 'unreadable'> => {
+  const threadId = caller.invocation.scope.thread
+  if (threadId === undefined) return Effect.succeed(null)
+  return Effect.gen(function* () {
+    if (Option.isNone(yield* Effect.option(options.kernel.operation(agentPresetsResolve.id)))) return null
+    const resolved = yield* options.kernel
+      .invoke(agentPresetsResolve, caller.preset === undefined ? { threadId } : { threadId, agentPreset: caller.preset })
+      .pipe(withInvocation(presetReader), Effect.exit)
+
+    return resolved._tag === 'Failure' ? 'unreadable' : resolved.value.preset
+  })
+}
+
+/**
+ * Whether the calling thread's own preset leaves this call: the list part, then its call rules. `listExempt` skips the list
+ * part only: a server that lists just `codemode.run` must not refuse that one, and its calls are checked one by one.
+ */
+const presetRefusal = Effect.fn('mcp preset check')(function* (
   options: McpServeOptions,
   caller: Caller,
   operationId: string,
   input: Schema.Json | undefined,
-): Effect.Effect<PresetRefusal | undefined> => {
+  listExempt = false,
+) {
   const threadId = caller.invocation.scope.thread
-  if (threadId === undefined) return Effect.succeed(undefined)
-  return Effect.gen(function* () {
-    if (Option.isNone(yield* Effect.option(options.kernel.operation(agentPresetsResolve.id)))) return undefined
-    const resolved = yield* options.kernel
-      .invoke(agentPresetsResolve, caller.preset === undefined ? { threadId } : { threadId, agentPreset: caller.preset })
-      .pipe(withInvocation(presetReader), Effect.exit)
-    if (resolved._tag === 'Failure')
-      return {
-        reason: `the agent preset of thread ${threadId} could not be resolved, so ${operationId} was not run`,
-        hint: `Check \`notre presets resolve ${threadId}\` and \`notre presets list\`; a preset that does not resolve refuses every call in its thread.`,
-      }
-    const preset = resolved.value.preset
-    if (preset === null) return undefined
-    const wider = ToolPolicy.permits(preset.tools, 'agent.delegate')
-      ? `Hand the work to a helper with agent.delegate; a person can also choose a wider preset with \`notre presets set none ${threadId}\`.`
-      : `A person can choose a wider preset with \`notre presets set none ${threadId}\`.`
-    if (!ToolPolicy.permits(preset.tools, operationId))
-      return {
-        reason: `preset ${preset.id} does not allow ${operationId}`,
-        hint: wider,
-      }
-    const listed = ToolPolicy.listRefusal({
-      preset,
-      operationId,
-      input: input ?? {},
-      ownAgent: caller.agent,
-      operations: presetCallOperations,
-    })
-    if (listed !== undefined) return { reason: listed, hint: wider }
-    const ruled = ToolPolicy.ruleRefusal(preset, operationId, input ?? {})
-
-    return ruled === undefined ? undefined : { reason: ruled, hint: wider }
+  if (threadId === undefined) return undefined
+  const preset = yield* presetOf(options, caller)
+  if (preset === 'unreadable')
+    return {
+      reason: `the agent preset of thread ${threadId} could not be resolved, so ${operationId} was not run`,
+      hint: `Check \`notre presets resolve ${threadId}\` and \`notre presets list\`; a preset that does not resolve refuses every call in its thread.`,
+    }
+  if (preset === null) return undefined
+  const wider = ToolPolicy.permits(preset.tools, 'agent.delegate')
+    ? `Hand the work to a helper with agent.delegate; a person can also choose a wider preset with \`notre presets set none ${threadId}\`.`
+    : `A person can choose a wider preset with \`notre presets set none ${threadId}\`.`
+  if (!listExempt && !ToolPolicy.permits(preset.tools, operationId))
+    return {
+      reason: `preset ${preset.id} does not allow ${operationId}`,
+      hint: wider,
+    }
+  const listed = ToolPolicy.listRefusal({
+    preset,
+    operationId,
+    input: input ?? {},
+    ownAgent: caller.agent,
+    operations: presetCallOperations,
   })
+  if (listed !== undefined) return { reason: listed, hint: wider }
+  const ruled = ToolPolicy.ruleRefusal(preset, operationId, input ?? {})
+
+  return ruled === undefined ? undefined : { reason: ruled, hint: wider }
+})
+
+/** The `include`/`exclude` filter both `tools.list` and `tools.surface` take, set only when the serve options set them. */
+const filtersOf = (options: McpServeOptions) => {
+  const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
+  if (options.include !== undefined) filters.include = options.include
+  if (options.exclude !== undefined) filters.exclude = options.exclude
+  return filters
 }
 
-/** A tool the caller's own credential leaves out: refused here, before anything runs, with the way to fix the credential. */
-const notGranted = (operationId: string) =>
-  errorResult(
-    new OperationDenied({
-      operationId,
-      // Not the exposure: the served catalog still lists it. This caller's grant, after its ceiling, does not carry it.
-      by: 'credential',
-      reason: 'this credential’s grant does not include it',
-      hint: `Ask the installation’s owner for a credential whose grant includes ${operationId}, then reconnect; \`notre ops describe ${operationId}\` shows it at their own CLI.`,
-    }),
-  )
+/** This MCP server lists the tools the `mcp` channel reaches: a tool whose exposure omits it stays off `tools/list`. */
+const mcpFilters = (options: McpServeOptions) => ({ ...filtersOf(options), channel: 'mcp' as const })
 
+/** The catalog the server serves: the exposed list plus `include` less `exclude`, and the `only` operations (a code-mode gateway lists `codemode.run`). */
+const catalogFilters = (options: McpServeOptions) => ({
+  ...mcpFilters(options),
+  ...(options.only === undefined ? {} : { include: [...(options.include ?? []), ...options.only] }),
+})
 const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
 
 const toolResult = (output: Schema.Json) =>
@@ -378,7 +396,8 @@ const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
   const reverse = yield* Effect.serviceOption(McpSchema.McpServerClient)
   const context = yield* McpSchema.McpRequestContext
   if (Option.isNone(reverse) || context.clientCapabilities.elicitation === undefined) return undefined
-  return yield* CardApprovals.approve({
+  const wait = yield* ApprovalWait
+  const approve = CardApprovals.approve({
     threadId: options.threadId,
     call: Effect.gen(function* () {
       const operation = yield* options.kernel.operation(options.operation)
@@ -394,7 +413,98 @@ const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
     }).pipe(Effect.orDie),
     ask: tellTurn(reverse.value, options.operation),
   })
+  return yield* wait === undefined ? approve : wait.wait(approve)
 })
+
+/**
+ * Calls one operation as the MCP caller and answers the encoded result or the wire error a direct call gets: the
+ * caller's grant, the only-reads refusal, the approval card and standing approvals all apply here, once. Direct
+ * calls, `tools.call` and the `CallerTools` service a code program uses all come through here.
+ */
+const callAs = Effect.fn('mcp call as')(function* (options: McpServeOptions, caller: Caller, operationId: string, payload: Schema.Json | undefined) {
+  const invocation = caller.invocation
+  // The tool is required in the effective grant before anything runs: `tools.call` reaches this with its own target,
+  // so both paths are refused here rather than by the operation the caller may not start.
+  if (caller.granted !== undefined && !caller.granted.has(operationId))
+    return yield* new OperationDenied({
+      operationId,
+      by: 'credential',
+      reason: 'this credential’s grant does not include it',
+      hint: `Ask the installation’s owner for a credential whose grant includes ${operationId}, then reconnect; \`notre ops describe ${operationId}\` shows it at their own CLI.`,
+    })
+  // The thread's own preset, after the grant and before anything else: a program's call is checked here too.
+  const refusedByPreset = yield* presetRefusal(
+    options,
+    caller,
+    operationId,
+    payload,
+    operationId === codemodeRunId && options.only?.includes(codemodeRunId) === true,
+  )
+  if (refusedByPreset !== undefined)
+    return yield* new OperationDenied({ operationId, reason: refusedByPreset.reason, by: 'preset', hint: refusedByPreset.hint })
+  // Before the call: no standing approval lets such a thread write.
+  const onlyReads = yield* OnlyReads.refusal({
+    threadId: invocation.scope.thread,
+    operationId,
+    input: payload,
+    apart: { sandboxed: 'shell.run', forwards: toolsCall.id, programs: codemodeRunId },
+    threads: lockedThreads,
+  }).pipe(Effect.provideService(Kernel, options.kernel))
+  if (onlyReads !== undefined)
+    return yield* new OperationDenied({
+      operationId,
+      reason: onlyReads,
+      by: 'only-reads',
+      hint: 'Go on with what you can read; the user decides whether this thread may write.',
+    })
+  const call = options.kernel.invokeEncoded(operationId, payload ?? {}).pipe(asCaller(caller))
+  const first = yield* Effect.result(call)
+  const approval =
+    first._tag === 'Failure' && first.failure._tag === 'ApprovalRequired'
+      ? yield* cardApproval({
+          kernel: options.kernel,
+          threadId: invocation.scope.thread,
+          operation: operationId,
+          input: payload ?? {},
+          reason: first.failure.reason,
+          change: first.failure.change,
+        })
+      : undefined
+  const ran = approval === undefined ? first : yield* Effect.result(call.pipe(withApproval(approval)))
+
+  return ran._tag === 'Success' ? Option.getOrElse(jsonOf(ran.success), () => null) : yield* ran.failure
+})
+
+/**
+ * The tools a `codemode.run` program may call over MCP: the server's catalog narrowed to the caller's grant and without
+ * code mode itself; each call takes `callAs`, so it asks its own approval and keeps every refusal a direct call gets.
+ */
+const callerToolsFor = (options: McpServeOptions, caller: Caller, requestContext: McpSchema.McpRequestContext['Service']): CallerToolsShape => {
+  // Code mode's own operations would call itself, and `tools.call` would reach tools outside the gateway's list and the caller's grant.
+  const refused = new Set([codemodeRunId, codemodeApiId, toolsCall.id])
+  const list = Effect.gen(function* () {
+    const catalog = yield* options.kernel.invoke(toolsIds, catalogFilters(options)).pipe(asCaller(caller), Effect.orDie)
+    const grant = caller.granted
+    const offered = catalog.operations.filter(id => !refused.has(id) && (grant === undefined || grant.has(id)))
+    // `search` offers only what the thread's preset list allows: a call it would refuse is not found either.
+    const preset = yield* presetOf(options, caller)
+    if (preset === 'unreadable') return []
+
+    return preset === null ? offered : offered.filter(id => ToolPolicy.permits(preset.tools, id))
+  })
+  const call = (operationId: string, input: Schema.Json) =>
+    refused.has(operationId)
+      ? Effect.fail(
+          new OperationDenied({
+            operationId,
+            by: 'codemode',
+            reason: `${operationId} cannot be called from inside a program`,
+            hint: 'Call it directly over MCP instead.',
+          }),
+        )
+      : callAs(options, caller, operationId, input).pipe(Effect.provideService(McpSchema.McpRequestContext, requestContext))
+  return { list, call }
+}
 
 /**
  * Calls the operation as the MCP caller. An `Ask` verdict waits on the thread's approval card when the turn that made the
@@ -404,51 +514,17 @@ const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
 const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schema.Json | undefined, deferred = false) =>
   Effect.gen(function* () {
     const caller = yield* invocationOf(options)
-    const invocation = caller.invocation
-    // The tool is required in the effective grant before anything runs: `tools.call` reaches this with its own target,
-    // so both paths are refused here rather than by the operation the caller may not start.
-    if (caller.granted !== undefined && !caller.granted.has(tool.operation)) return notGranted(tool.operation)
-    // Before the call and before any approval: the thread's preset decides whether this call may run at all.
-    const refusedByPreset = yield* presetRefusal(options, caller, tool.operation, payload)
-    if (refusedByPreset !== undefined)
-      return errorResult(
-        new OperationDenied({ operationId: tool.operation, reason: refusedByPreset.reason, by: 'preset', hint: refusedByPreset.hint }),
-        deferred,
-      )
-    // Before the call: no standing approval lets such a thread write.
-    const onlyReads = yield* OnlyReads.refusal({
-      threadId: invocation.scope.thread,
-      operationId: tool.operation,
-      input: payload,
-      apart: { sandboxed: 'shell.run', forwards: toolsCall.id },
-      threads: lockedThreads,
-    }).pipe(Effect.provideService(Kernel, options.kernel))
-    if (onlyReads !== undefined)
-      return errorResult(
-        new OperationDenied({
-          operationId: tool.operation,
-          reason: onlyReads,
-          by: 'only-reads',
-          hint: 'Go on with what you can read; the user decides whether this thread may write.',
-        }),
-        deferred,
-      )
-    const call = options.kernel.invokeEncoded(tool.operation, payload ?? {}).pipe(asCaller(caller))
-    const first = yield* Effect.result(call)
-    const approval =
-      first._tag === 'Failure' && first.failure._tag === 'ApprovalRequired'
-        ? yield* cardApproval({
-            kernel: options.kernel,
-            threadId: invocation.scope.thread,
-            operation: tool.operation,
-            input: payload ?? {},
-            reason: first.failure.reason,
-            change: first.failure.change,
-          })
-        : undefined
-    const ran = approval === undefined ? first : yield* Effect.result(call.pipe(withApproval(approval)))
-
-    return ran._tag === 'Success' ? toolResult(Option.getOrElse(jsonOf(ran.success), () => null)) : errorResult(ran.failure, deferred, payload)
+    const call = callAs(options, caller, tool.operation, payload)
+    const provided =
+      tool.operation === codemodeRunId
+        ? call.pipe(Effect.provideService(CallerTools, callerToolsFor(options, caller, yield* McpSchema.McpRequestContext)))
+        : call
+    return yield* provided.pipe(
+      Effect.match({
+        onFailure: error => errorResult(error, deferred, payload),
+        onSuccess: output => toolResult(output),
+      }),
+    )
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
 const readResource = Effect.fn('resource read')(function* (options: McpServeOptions, resource: ResourceDescriptor) {
@@ -585,18 +661,8 @@ export const registrations = (options: McpServeOptions) =>
               ),
             )
 
-      /** The `include`/`exclude` filter both `tools.list` and `tools.surface` take, set only when the serve options set them. */
-      const filtersOf = () => {
-        const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
-        if (options.include !== undefined) filters.include = options.include
-        if (options.exclude !== undefined) filters.exclude = options.exclude
-        return filters
-      }
-      /** This MCP server lists the tools the `mcp` channel reaches: a tool whose exposure omits it stays off `tools/list`. */
-      const mcpFilters = () => ({ ...filtersOf(), channel: 'mcp' as const })
-
       const sync = Effect.gen(function* () {
-        const catalog = yield* options.kernel.invoke(toolsList, mcpFilters()).pipe(withInvocation(serverInvocation))
+        const catalog = yield* options.kernel.invoke(toolsList, catalogFilters(options)).pipe(withInvocation(serverInvocation))
         const servable = yield* Effect.forEach(catalog.tools, tool =>
           Effect.map(
             mcpInputSchema(options.kernel, tool),
@@ -605,18 +671,24 @@ export const registrations = (options: McpServeOptions) =>
         ).pipe(Effect.withSpan('mcp input schemas', { attributes: { tools: catalog.tools.length } }))
         const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
         const pinned = options.core === undefined ? {} : { surface: { mode: 'progressive' as const, core: options.core, flatClients: [] } }
-        const surface = yield* options.kernel
-          .invoke(toolsSurface, { channel: 'mcp', ...filtersOf(), ...pinned })
-          .pipe(withInvocation(serverInvocation), Effect.option)
-        const nextListed: typeof listed = Option.match(surface, {
-          // Without `tools.surface` (an older mcp plugin generation) every client gets the flat list.
-          onNone: () => ({ all: true, ids: new Set<string>(), flatClients: [] }),
-          onSome: chosen => ({
-            all: chosen.mode === 'flat',
-            ids: new Set(chosen.tools.map(tool => tool.operation)),
-            flatClients: chosen.flatClients,
-          }),
-        })
+        const surface =
+          options.only !== undefined
+            ? Option.none()
+            : yield* options.kernel
+                .invoke(toolsSurface, { channel: 'mcp', ...filtersOf(options), ...pinned })
+                .pipe(withInvocation(serverInvocation), Effect.option)
+        const nextListed: typeof listed =
+          options.only !== undefined
+            ? { all: false, ids: new Set(options.only), flatClients: [] }
+            : Option.match(surface, {
+                // Without `tools.surface` (an older mcp plugin generation) every client gets the flat list.
+                onNone: () => ({ all: true, ids: new Set<string>(), flatClients: [] }),
+                onSome: chosen => ({
+                  all: chosen.mode === 'flat',
+                  ids: new Set(chosen.tools.map(tool => tool.operation)),
+                  flatClients: chosen.flatClients,
+                }),
+              })
         const removedTools = [...tools.keys()].filter(key => !next.has(key))
         for (const key of removedTools) tools.delete(key)
         const changedTools = [...next.values()].filter(tool => {
@@ -633,12 +705,13 @@ export const registrations = (options: McpServeOptions) =>
         // itself, so a client that caches `tools/list` never keeps a list the server no longer serves.
         if (changedTools.length === 0 && (removedTools.length > 0 || surfaceMoved))
           yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
-        yield* Effect.forEach(changedTools, tool =>
-          server.addTool({
+        yield* Effect.forEach(changedTools, tool => {
+          const description = options.only?.includes(codemodeRunId) === true && tool.operation === codemodeRunId ? codemodeCodeDescription : tool.description
+          return server.addTool({
             tool: new McpSchema.Tool({
               name: tool.operation,
               title: tool.title,
-              description: tool.description,
+              description,
               inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
               annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
             }),
@@ -649,8 +722,8 @@ export const registrations = (options: McpServeOptions) =>
                 if (current === undefined) return Effect.fail(new McpSchema.InvalidParams({ message: `Tool '${tool.operation}' not found` }))
                 return current.operation === toolsCall.id ? metaCall(options, tools, payload) : callTool(options, current, payload)
               }),
-          }),
-        ).pipe(Effect.withSpan('mcp tools registered', { attributes: { tools: changedTools.length } }))
+          })
+        }).pipe(Effect.withSpan('mcp tools registered', { attributes: { tools: changedTools.length } }))
         const nextResources = new Map(catalog.resources.map(resource => [resource.uri, resource]))
         const removedResources = [...resources.keys()].filter(key => !nextResources.has(key))
         for (const key of removedResources) resources.delete(key)
@@ -721,7 +794,7 @@ const forbidden = (reason: string) =>
 export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServeOptions & { readonly path: `/${string}` }) {
   const authenticate = yield* Authenticate
   const scope = yield* Effect.scope
-  const build = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core'>) =>
+  const build = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core' | 'only'>) =>
     HttpRouter.toHttpEffect(
       // Sessions live until a DELETE or a serve restart (~0.2 MB each): add an idle sweep if serve uptime grows past deploy cadence.
       McpServer.layerHttp({
@@ -735,10 +808,10 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
   const app = yield* build({})
   const filtered = new Map<string, Effect.Success<ReturnType<typeof build>>>()
   const building = yield* Semaphore.make(1)
-  const appFor = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core'>) =>
+  const appFor = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core' | 'only'>) =>
     building.withPermit(
       Effect.suspend(() => {
-        const key = JSON.stringify([filters.include ?? null, filters.exclude ?? null, filters.core ?? null])
+        const key = JSON.stringify([filters.include ?? null, filters.exclude ?? null, filters.core ?? null, filters.only ?? null])
         const known = filtered.get(key)
         if (known !== undefined) return Effect.succeed(known)
         return build(filters).pipe(
@@ -761,11 +834,16 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
     })
     if (Result.isFailure(checked)) return forbidden(checked.failure)
     const claim = checked.success
-    if (Option.isNone(claim) || (claim.value.include === undefined && claim.value.exclude === undefined && claim.value.core === undefined)) return yield* app
+    if (
+      Option.isNone(claim) ||
+      (claim.value.include === undefined && claim.value.exclude === undefined && claim.value.core === undefined && claim.value.only === undefined)
+    )
+      return yield* app
     const filters = {
       ...(claim.value.include === undefined ? {} : { include: claim.value.include }),
       ...(claim.value.exclude === undefined ? {} : { exclude: claim.value.exclude }),
       ...(claim.value.core === undefined ? {} : { core: claim.value.core }),
+      ...(claim.value.only === undefined ? {} : { only: claim.value.only }),
     }
     return yield* yield* appFor(filters)
   })

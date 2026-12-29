@@ -142,7 +142,9 @@ const bootFailed = async (error: unknown): Promise<void> => {
 /** The page on its connection, for the page's lifetime: a connected route's page when one takes it (`?setup`), else the shell. */
 const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) =>
   void Effect.runFork(
-    PageMount.open({ container, address: pageAddress(), kernel, connected }).pipe(
+    Effect.gen(function* () {
+      yield* PageMount.open({ container, address: pageAddress(), kernel, connected })
+    }).pipe(
       Effect.andThen(Effect.never),
       Effect.scoped,
       Effect.catchDefect(error => Effect.promise(() => bootFailed(error))),

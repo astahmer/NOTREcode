@@ -44,6 +44,7 @@ const openSettingsDialog = (page: Page, phone: boolean) =>
   Effect.gen(function* () {
     if (phone) {
       yield* Effect.promise(() => page.keyboard.press(`${modKey}+k`))
+      yield* Effect.promise(() => page.locator('#palette-input').fill('open settings'))
       yield* wait(page.locator('#palette-list [role="option"]', { hasText: 'Open settings' }))
       yield* Effect.promise(() => page.locator('#palette-list [role="option"]', { hasText: 'Open settings' }).first().click())
     } else {

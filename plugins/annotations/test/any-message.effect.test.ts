@@ -61,6 +61,7 @@ const facts: TimelineFacts = {
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 }
 
 /** Resolves once `predicate` holds: the timeline draws on its own fiber. */

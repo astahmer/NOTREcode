@@ -57,10 +57,10 @@ describe('the composer’s `web.draftNames`', () => {
     }).pipe(Effect.scoped),
   )
 
-  it('reads `web.draftNames` as asking by itself unless it says press or off', () => {
+  it('reads `web.draftNames` as off unless it says auto or press', () => {
     const read = (draftNames: Schema.Json | undefined) =>
       ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, draftNames }).draftNames
-    assert.deepStrictEqual(['auto', 'press', 'off', undefined, 'always', true, null].map(read), ['auto', 'press', 'off', 'auto', 'auto', 'auto', 'auto'])
+    assert.deepStrictEqual(['auto', 'press', 'off', undefined, 'always', true, null].map(read), ['auto', 'press', 'off', 'off', 'off', 'off', 'off'])
     assert.strictEqual(ThreadViewPart.init().model.draftNames, 'off', 'the default before the setting is read')
   })
 

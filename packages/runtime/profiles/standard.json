@@ -111,6 +111,9 @@
         "agent-browser": {
           "source": "notrecode:standard"
         },
+        "device-cockpit": {
+          "source": "notrecode:standard"
+        },
         "browser-use": {
           "source": "notrecode:standard"
         },
@@ -208,6 +211,9 @@
         "share-links": {
           "source": "notrecode:standard"
         },
+        "shared-work": {
+          "source": "notrecode:standard"
+        },
         "portals": {
           "source": "notrecode:standard"
         },
@@ -247,6 +253,10 @@
         "pr-steward": {
           "source": "notrecode:standard"
         },
+        "pr-cockpit": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "pools": {
           "source": "notrecode:standard"
         },
@@ -254,6 +264,9 @@
           "source": "notrecode:standard"
         },
         "drafts": {
+          "source": "notrecode:standard"
+        },
+        "shared-panels": {
           "source": "notrecode:standard"
         },
         "spaces": {
@@ -463,8 +476,7 @@
           "enabled": false
         },
         "codemode": {
-          "source": "notrecode:standard",
-          "enabled": false
+          "source": "notrecode:standard"
         },
         "watchtower": {
           "source": "notrecode:standard",

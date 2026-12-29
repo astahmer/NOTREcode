@@ -59,6 +59,31 @@
           "kind": "screenshot",
           "desktop": "plugins/health/artifacts/health-02-doctor-desktop.png",
           "phone": "plugins/health/artifacts/health-02-doctor-phone.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/health-threads.test.ts",
+          "test": "a thread made for a row has no message: its text is only returned, never sent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/health-threads.test.ts",
+          "test": "a linked thread that cannot be read is an error that changes nothing: no second thread is made"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/ui-health-threads.effect.test.ts",
+          "test": "a list read that ends or fails while a start waits leaves the start waiting, and clears no error of its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/start-thread-text.test.ts",
+          "test": "a credential that crosses the 500-character cut of the last error is redacted whole, never left half"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/health/test/health-start-thread.system.test.ts",
+          "test": "a failing row and a warning check open a thread whose composer holds the text, sent by nobody"
         }
       ]
     }

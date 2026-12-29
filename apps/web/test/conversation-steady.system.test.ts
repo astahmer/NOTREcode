@@ -19,27 +19,42 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 /**
- * Where a conversation stands and whether it took the room it needs: its column, its scroller, the newest turn and the
- * composer, as boxes. The column is the scroller's own div child, after the `display: contents` follow-tail span.
+ * The resting status row is the foot of the timeline. While a turn is running the status is inside
+ * the working row instead, so the timeline's last child can be the hidden reserve for later messages.
  */
+const answer = '#messages > [data-turn="agent"][data-message-id]'
+const lane = '#messages > [data-part="thread-lane"]'
+
 const conversationBoxes = (page: Page) =>
   Effect.promise(() =>
-    page.evaluate(() => {
-      const box = (element: Element | null | undefined) => {
-        const rect = element?.getBoundingClientRect()
-        return rect === undefined ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) }
-      }
-      const scroll = document.querySelector('#thread-scroll')
-      return {
-        scroll: box(scroll),
-        scrollerHeight: scroll === null ? -1 : scroll.clientHeight,
-        column: box(scroll?.querySelector(':scope > div')),
-        newest: box(document.querySelector('#messages > *:last-child')),
-        composer: box(document.querySelector('[data-part="composer-card"]')),
-        scrollable: scroll === null ? -1 : scroll.scrollHeight - scroll.clientHeight,
-      }
-    }),
+    page.evaluate(
+      ({ answer, lane }) => {
+        const box = (element: Element | null | undefined) => {
+          const rect = element?.getBoundingClientRect()
+          return rect === undefined ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) }
+        }
+        const scroll = document.querySelector('#thread-scroll')
+        return {
+          scroll: box(scroll),
+          scrollerHeight: scroll === null ? -1 : scroll.clientHeight,
+          column: box(scroll?.querySelector(':scope > div')),
+          newest: box([...document.querySelectorAll(answer)].at(-1)),
+          foot: box(document.querySelector(lane)),
+          composer: box(document.querySelector('[data-part="composer-card"]')),
+          scrollable: scroll === null ? -1 : scroll.scrollHeight - scroll.clientHeight,
+        }
+      },
+      { answer, lane },
+    ),
   )
+
+const afterAnswer = (page: Page, text: string) =>
+  Effect.gen(function* () {
+    yield* seeText(page, answer, text)
+    yield* seeAttached(page, lane)
+
+    return yield* conversationBoxes(page)
+  })
 
 describe('web: a short conversation and the empty page', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -56,18 +71,17 @@ describe('web: a short conversation and the empty page', () => {
             const shoot = (name: string) => paths.shoot(page, `timeline-short-${viewport.name}-${name}.png`)
             yield* fill(page, '#message-draft', `Short thread (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeText(page, '#messages', 'First answer.')
-            const short = yield* conversationBoxes(page)
+            const short = yield* afterAnswer(page, 'First answer.')
             yield* shoot('01-short')
             // One more turn: the box the rows arrive in must be the one already drawn.
             yield* fill(page, '#message-draft', 'And one more')
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeText(page, '#messages', 'Second answer.')
-            const grew = yield* conversationBoxes(page)
+            const grew = yield* afterAnswer(page, 'Second answer.')
             yield* shoot('02-second')
             // The empty page keeps the composer where a thread keeps it. A new thread from the palette, which draws on
             // both widths (a phone's New is its bar's, inside the Threads view this page has left).
             yield* Effect.promise(() => page.keyboard.press('ControlOrMeta+k'))
+            if (viewport.touch === true) yield* fill(page, '#palette-input', 'new thread')
             yield* Effect.promise(() => page.locator('#palette-list [data-value="action:thread.new"]').click({ timeout: 20_000 }))
             yield* seeAttached(page, '[data-thread-empty="true"]')
             const empty = yield* conversationBoxes(page)
@@ -83,7 +97,9 @@ describe('web: a short conversation and the empty page', () => {
               assert.strictEqual(grew.column?.height, short.column?.height, at)
             })
             claims[`a short conversation sits at the foot, above the composer (${viewport.name})`] = Effect.sync(() => {
-              const gap = (short.scroll?.bottom ?? 0) - (short.newest?.bottom ?? Number.NaN)
+              assert.isAbove(short.newest?.height ?? 0, 0, at)
+              assert.isAbove(grew.newest?.height ?? 0, 0, at)
+              const gap = (short.scroll?.bottom ?? 0) - (short.foot?.bottom ?? Number.NaN)
               assert.isAtLeast(gap, 16, at)
               assert.isAtMost(gap, 64, at)
             })

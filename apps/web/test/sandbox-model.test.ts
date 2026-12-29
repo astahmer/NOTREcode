@@ -26,7 +26,7 @@ const listedOf = (index: ReadonlyArray<SceneIndexEntry>): ReadonlyArray<ListedPl
 
 describe('the viewer lists every declared scene', () => {
   it.layer(NodeServices.layer)(it => {
-    it.effect('groups the Health declaration into its six scenes, in declaration order, named for their plugin', () =>
+    it.effect('groups the Health declaration into its scenes, in declaration order, named for their plugin', () =>
       Effect.gen(function* () {
         const index = yield* sandboxIndex()
         const listed = listedOf(index)
@@ -34,17 +34,40 @@ describe('the viewer lists every declared scene', () => {
         assert.isDefined(health, 'health declares scenes in plugins/health/ui/scenes.ts')
         assert.deepStrictEqual(
           health.scenes.map(scene => scene.id),
-          ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone'],
+          [
+            'health-empty',
+            'health-loading',
+            'health-error',
+            'health-populated',
+            'health-populated-doctor',
+            'health-many',
+            'health-phone',
+            'health-cache-alert',
+            'health-cache-alert-phone',
+          ],
         )
         assert.deepStrictEqual(
           health.scenes.map(scene => `${scene.state} ${scene.viewport}`),
-          ['empty desktop', 'loading desktop', 'error desktop', 'populated desktop', 'populated desktop', 'phone phone'],
+          [
+            'empty desktop',
+            'loading desktop',
+            'error desktop',
+            'populated desktop',
+            'populated desktop',
+            'populated desktop',
+            'phone phone',
+            'populated desktop',
+            'phone phone',
+          ],
         )
         // Every id one declaration declares, sorted: the same read a capture runner and a feature reference make.
         assert.deepStrictEqual(Scenes.ids(index.filter(entry => entry.scenes.plugin === 'health')), [
+          'health-cache-alert',
+          'health-cache-alert-phone',
           'health-empty',
           'health-error',
           'health-loading',
+          'health-many',
           'health-phone',
           'health-populated',
           'health-populated-doctor',
@@ -62,7 +85,12 @@ describe('the viewer lists every declared scene', () => {
             'usage-meter-tokens',
             'usage-meter-phone',
             'usage-chart-month',
+            'usage-cache-card',
+            'usage-cache-card-phone',
             'usage-chart-year',
+            'usage-forecast',
+            'usage-forecast-single',
+            'usage-forecast-phone',
           ],
         )
       }),

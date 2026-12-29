@@ -120,6 +120,10 @@ Read first, do not repeat here:
    `node tooling/composition/guards.ts`.
 3. For a new registration, run `node --run test:remote -- preflight` on the final version before handover.
    This includes typechecking and lint. Keep the run id for the landing lead.
+4. For a new plugin, run the conformance check by name before handover; the preflight does not include it:
+   `node --run test:remote -- run system packages/conformance/test/builtins.system.test.ts`.
+   It loads the plugin with only the plugins its manifest `requires`, and refuses an operation id that is not in
+   camelCase segments and a mutation whose description does not say "Runs only when …". Keep this run id too.
 
 ## 8. Real app
 

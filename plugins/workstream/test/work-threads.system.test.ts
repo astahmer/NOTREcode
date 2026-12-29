@@ -196,6 +196,34 @@ describe("web: the threads of a task's sheet", () => {
         180_000,
       )
 
+    // A page loaded fresh: the Work panel is back from the layout and the page's command chunk has not been asked for yet,
+    // so the start's own commands wait for it. The thread must open with its text in its message box all the same.
+    it.effect(
+      'starting a thread on a freshly loaded page opens it with the text in its message box',
+      () =>
+        Effect.gen(function* () {
+          const { loginLink, open } = yield* session
+          const viewport = { name: 'desktop', width: 1280, height: 800 }
+          const page = yield* open(viewport, viewport.name)
+          const link = yield* loginLink('owner')
+          yield* Effect.promise(() => page.goto(link))
+          yield* openTask(page, 'tm000001')
+          yield* Effect.promise(() => page.reload())
+          yield* waitStep({ page, step: 'the plugins loaded again', locator: page.locator('[data-plugins="loaded"]') })
+          yield* seeAttached(page, '[id^="work-panel"] [data-work-list]')
+          if ((yield* Effect.promise(() => page.locator('[data-work-detail="tm000001"]').count())) === 0) yield* click(page, '[data-work-row="tm000001"]')
+          yield* waitStep({ page, step: 'the sheet of the task', locator: page.locator('[data-work-detail="tm000001"] [data-work-threads]'), state: 'visible' })
+          yield* click(page, '[data-work-threads-action="start"]')
+          yield* Effect.promise(() =>
+            expect.poll(async () => (await composerValue(page.locator('#message-draft:visible'))).trim(), { timeout: 10_000 }).toBe(task),
+          )
+          yield* Effect.promise(() => expect.poll(() => page.url(), { timeout: 10_000 }).toMatch(/thread=/))
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-message-id]').count()), 0, 'nothing was sent')
+        }).pipe(Effect.scoped),
+      // Justified: one server on a scratch jj repository, Chromium, a reload and a start.
+      180_000,
+    )
+
     it.effect(
       'names who started a thread, how it runs and who is in it, beside a long title, at 1280 and 390 px',
       () =>

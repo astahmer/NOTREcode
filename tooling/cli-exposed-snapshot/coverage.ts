@@ -32,19 +32,22 @@ const servedBy = (operation: ExposedOperation, placement: BuiltinPlacement, plac
   return placement.operations.some(prefix => covers(prefix, operation.operation))
 }
 
-/** An operation the boot registered, with the audiences its definition names. */
+/** An operation the boot registered, with the audiences its definition names and whether the boot classified it as no tool. */
 export interface RegisteredOperation {
   readonly id: string
   readonly exposure?: ReadonlyArray<string> | undefined
+  /** The boot's exposure table classifies it `Internal` or `View`: no channel lists it, so it is no command of its own. */
+  readonly noTool?: boolean | undefined
 }
 
 /**
- * Whether every operation the boot registered for a placement is for the owner's own page (`exposure: ['ui']`): such a
- * plugin has no command to lose. One it registered for anybody else, or none registered at all, is no such proof.
+ * Whether every operation the boot registered for a placement is for the owner's own page (`exposure: ['ui']`) or no
+ * tool of any channel (`Internal`, `View`): such a plugin has no command to lose. One it registered for anybody else,
+ * or none registered at all, is no such proof.
  */
-const pageOnly = (placement: BuiltinPlacement, registered: ReadonlyArray<RegisteredOperation>): boolean => {
+const reachesNoChannel = (placement: BuiltinPlacement, registered: ReadonlyArray<RegisteredOperation>): boolean => {
   const own = registered.filter(operation => placement.operations.some(prefix => covers(prefix, operation.id)))
-  return own.length > 0 && own.every(({ exposure = [] }) => exposure.length > 0 && exposure.every(audience => audience === 'ui'))
+  return own.length > 0 && own.every(({ exposure = [], noTool }) => noTool === true || (exposure.length > 0 && exposure.every(audience => audience === 'ui')))
 }
 
 /** The enabled built-ins that declare operations and contributed none of them, in catalogue order. */
@@ -59,7 +62,7 @@ export const missingBuiltinOperations = (options: {
       placement.enabled &&
       placement.operations.length > 0 &&
       !options.operations.some(operation => servedBy(operation, placement, placedIds)) &&
-      !pageOnly(placement, options.registered),
+      !reachesNoChannel(placement, options.registered),
   )
 }
 

@@ -261,7 +261,7 @@
     {
       "id": "render-card",
       "title": "A stored page or diagram drawn under its tool row",
-      "summary": "When an agent stores a page (text/html) or a Mermaid diagram (text/vnd.mermaid) with artifacts.put, the web timeline draws it under that tool row: a page in a sandboxed frame with no network and no reach into the page, a diagram through the diagrams plugin's local renderer, or its source while that plugin is off. Open full screen covers the page; Escape or Close full screen returns. Any other artifact draws nothing. Turn it off with the artifacts `cards` setting.",
+      "summary": "When an agent stores a page (text/html) or a Mermaid diagram (text/vnd.mermaid) with artifacts.put, the web timeline draws it under that tool row: a page in a sandboxed frame with no network and no reach into the page, a diagram through the diagrams plugin's local renderer, or its source while that plugin is off. Open full screen covers the page; Escape or Close full screen returns. A page whose head names it with a `notre-page` tag keeps what people set on it: a tick is still there after a reload, shows in every browser that has the thread open, and stays on the right thing when the agent stores a changed version; the older card then says that a newer one took over. This needs the shared-panels plugin, which is on by default. Any other artifact draws nothing. Turn it off with the artifacts `cards` setting.",
       "surfaces": ["web"],
       "operations": ["artifacts.put", "artifacts.get"],
       "settings": ["artifacts.cards"],
@@ -287,6 +287,16 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/render-card.effect.test.ts",
           "test": "two cards keep their own state: one opened full screen leaves the other inline"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/render-card.effect.test.ts",
+          "test": "a page that keeps what people set has one port, inline and in full screen, and its notice below the frame"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/shared-page-desktop-light-changed.webp",
+          "phone": "plugins/artifacts/artifacts/shared-page-phone-light-changed.webp"
         },
         {
           "kind": "screenshot",

@@ -35,6 +35,9 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   checkedAt: now - 60_000,
   inUse: false,
   chosen: false,
+  launchCommand: null,
+  profileDir: null,
+  host: 'local',
   rules: [{ words: 'Keeps 10% of Weekly until Mon, Dec 8, 09:00', exhausted: false }],
   ...over,
 })

@@ -27,6 +27,7 @@ const touchesOf = (event: Event): number => {
 }
 
 interface Motion {
+  readonly target: ScrollTarget
   moving: boolean
   touchDown: boolean
   touchMoved: boolean
@@ -60,11 +61,17 @@ class ScrollMotion {
   readonly rest = (): void => {
     const forced = this.forced
     this.forced = false
-    for (const state of Array.from(this.states)) {
-      const moved = state.moving
-      this.clear(state)
-      if (forced || moved) state.onRest?.(moved)
-    }
+    this.end(Array.from(this.states).filter(state => forced || state.moving))
+  }
+
+  /**
+   * One box rests once for all who watch it: every watcher is at rest before the first is told, or the first would still
+   * read `isMoving` and leave undone what it holds for the rest.
+   */
+  private end(states: ReadonlyArray<Motion>): void {
+    const ended = states.map(state => ({ state, moved: state.moving }))
+    for (const { state } of ended) this.clear(state)
+    for (const { state, moved } of ended) state.onRest?.(moved)
   }
 
   /**
@@ -74,6 +81,7 @@ class ScrollMotion {
    */
   watch(target: ScrollTarget, onRest?: (moved: boolean) => void): () => void {
     const state: Motion = {
+      target,
       moving: false,
       touchDown: false,
       touchMoved: false,
@@ -98,15 +106,17 @@ class ScrollMotion {
       state.keyUntil = 0
       state.pointerDown = false
     }
+    /** This watcher's scroll rests, and with it the same scroll as the box's other watchers see it. */
+    const ended = (): void => {
+      this.end(Array.from(this.states).filter(each => each === state || (each.target === target && each.moving)))
+    }
     const schedule = (delay = restAfter): void => {
       if (state.timer !== undefined) clearTimeout(state.timer)
       state.timer = setTimeout(
         () => {
           state.timer = undefined
           if (state.touchDown && state.touchMoved) return
-          const moved = state.moving
-          this.clear(state)
-          state.onRest?.(moved)
+          ended()
         },
         Math.max(0, delay),
       )
@@ -119,13 +129,6 @@ class ScrollMotion {
       state.moving = true
       state.lastScroll = WallClock.currentTimeMillis()
       schedule()
-    }
-    const ended = (): void => {
-      const moved = state.moving
-      if (state.timer !== undefined) clearTimeout(state.timer)
-      state.timer = undefined
-      this.clear(state)
-      state.onRest?.(moved)
     }
 
     listen(

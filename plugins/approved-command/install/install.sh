@@ -105,7 +105,7 @@ done
 [ -d /run/systemd/system ] || die 'this machine does not run systemd, and the helper is started by a systemd socket'
 
 for source in "$HELPER_SOURCE" "$UNIT_SOURCE" "$SOCKET_SOURCE" "$APPROVER_SOURCE" "$REMOVE_SOURCE"; do
-    [ -f "$source" ] || die "$source is missing: run the whole command that approved-command.prepare printed, from its folder"
+    [ -f "$source" ] || die "$source is missing: run the whole command that approvedCommand.prepare printed, from its folder"
 done
 
 check_folder /

@@ -105,7 +105,7 @@ describe('the thread list project header as a project drag source', () => {
   it.effect('a project header drags its project under the shared contract; the no-project header does not drag', () =>
     Effect.gen(function* () {
       root().setAttribute(scopedProjectAttribute, '')
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
       s.expectHas(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
       s.resolve(
         LoadThreadsPage,

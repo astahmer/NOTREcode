@@ -7,7 +7,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Fiber, Option, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { ThreadSubagent } from '../src/contracts.ts'
-import { RecallRowSubagents, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
+import { RecallRowSubagents, RowSubagentsNoDeps, watchHands } from '../src/ui/row-subagents.ts'
 import { RecallCard } from '../src/ui/subagents-card.ts'
 import { ThreadSubagentsSource, type ThreadSubagentsAnswer } from '../src/ui/thread-subagents-source.ts'
 import { RecallTurnSubagents, TurnSubagentsMessage, TurnSubagentsNoDeps } from '../src/ui/turn-subagents.ts'
@@ -68,15 +68,15 @@ describe('the page’s one source of a thread’s subagents', () => {
   // The sidebar row is mounted again by the list (its params change); before, each mount drew nothing until its own read.
   it.effect('a thread row mounted again draws the running subagents the source holds before its own read answers', () =>
     Effect.gen(function* () {
-      yield* ThreadSubagentsSource.publish('orchestrator', answerOf([...fiveRunning, settled]))
+      yield* ThreadSubagentsSource.publish('orchestrator', answerOf([...fiveRunning.map(row => ({ ...row, threadId: null })), settled]))
       const recalled = RecallRowSubagents.recall({ threadId: 'orchestrator', working: true, now: 2_000 })
 
-      const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+      const s = (yield* HtmlScene.make(RowSubagentsNoDeps, {})).expectMount(watchHands())
       s.expectHas(RecallRowSubagents.make()).resolve(RecallRowSubagents, recalled)
       s.expect(Locator.attr('data-row-subagents', '5')).toExist()
       s.expect(Locator.attr('data-row-subagent', 'done')).toBeAbsent()
-      // It tells the list which threads it draws, so the list stops drawing them itself.
-      s.emitted(IslandEvents.RowsDrawn({ ids: fiveRunning.map(row => `child-${row.id}`) }))
+      // The slot reserves no thread row.
+      s.emitted(IslandEvents.RowsDrawn({ ids: [], working: {} }))
     }),
   )
 

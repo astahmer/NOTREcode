@@ -345,6 +345,38 @@ const seeInside = (state: RevealState, hunk: HunkPlace, what: string) => {
   assert.isAtMost(hunk.bottom, lane.bottom + 1, `${what}: the active hunk's header ends inside the lane (${hunk.bottom} vs ${lane.bottom})`)
 }
 
+/**
+ * The active hunk's header in the head side: its index, its distance from the lane's top (the lane the pane scrolls in), and
+ * the width of the code it sits in.
+ */
+const activeHeadHeader = (pane: Locator) =>
+  Effect.promise(() =>
+    pane.first().evaluate(element => {
+      const hunks = element.querySelector('[data-review-hunks]')
+      const header = element.querySelector('.cm-side-head [data-hunk][data-active="true"]')
+      if (hunks === null || header === null) throw new Error('the head side draws no active hunk')
+      let lane: HTMLElement | null = null
+      for (let node = hunks.parentElement; node !== null; node = node.parentElement) {
+        if (!(node instanceof HTMLElement)) continue
+        const overflowY = getComputedStyle(node).overflowY
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+          lane = node
+          break
+        }
+      }
+      if (lane === null) throw new Error('the pane scrolls in no lane')
+      const mark = header.firstElementChild ?? header
+      const editor = header.closest<HTMLElement>('.cm-editor')
+      return {
+        index: Number(header.getAttribute('data-hunk')),
+        offset: mark.getBoundingClientRect().top - lane.getBoundingClientRect().top,
+        codeWidth: editor?.clientWidth ?? 0,
+        // The hunk header's own row: one row is the box the header sits in, the unit the distance is compared in.
+        row: mark.getBoundingClientRect().height,
+      }
+    }),
+  )
+
 describe('web: review hunk keys reveal the hunk', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -411,6 +443,84 @@ describe('web: review hunk keys reveal the hunk', () => {
             assert.strictEqual(forward.windowScroll, 0, 'n never scrolls the window')
             assert.strictEqual(forward.rootScroll, 0, 'n never scrolls the page’s root')
             yield* shoot('02-second-hunk')
+
+            // A real split redraw. At 1280 the pane's code is narrower than the split can be (`narrowWidth` in code-view.ts), so a
+            // switch there draws the same unified file and proves nothing: the row's splitter is moved to widen the pane for this
+            // block and put back after it. Each redraw replaces the file's editor, and the active hunk's header must stay at the same distance from the
+            // lane's top, within one row.
+            if (!isPhoneViewport(viewport)) {
+              yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  for (const editor of document.querySelectorAll('[data-review-panel] .cm-editor')) editor.setAttribute('data-place-old', '')
+                }),
+              )
+              // The pane is the center column (`data-wb-center`), and the code in it is narrower than the split needs because the
+              // dock lists take the rest of the row in px. A dock's splitter (`data-wb-dock-splitter`) sets that width: its key
+              // that moves toward the center shrinks the dock by 64 px per Shift step, which widens the center by the same.
+              const dockSplitter = yield* Effect.promise(() =>
+                page.evaluate(() => document.querySelector('[data-wb-dock-splitter]')?.getAttribute('data-wb-dock-splitter') ?? ''),
+              )
+              assert.include(['left', 'right'], dockSplitter, 'a dock with a splitter is open beside the Review pane')
+              const towardCenter = dockSplitter === 'left' ? 'Shift+ArrowLeft' : 'Shift+ArrowRight'
+              const awayFromCenter = dockSplitter === 'left' ? 'Shift+ArrowRight' : 'Shift+ArrowLeft'
+              const headWidth = () => document.querySelector('[data-review-panel] .cm-side-head')?.clientWidth ?? 0
+              const widthBefore = yield* Effect.promise(() => page.evaluate(headWidth))
+              const dockSelector = `[data-wb-dock-splitter="${dockSplitter}"]`
+              yield* Effect.promise(() => page.locator(dockSelector).focus())
+              for (let step = 0; step < 3; step++) yield* pressKey(page, towardCenter)
+              yield* Effect.promise(() => page.waitForFunction(() => (document.querySelector('[data-review-panel] .cm-side-head')?.clientWidth ?? 0) >= 700))
+              const widthAfter = yield* Effect.promise(() => page.evaluate(headWidth))
+              assert.isAtLeast(widthAfter, 700, `the dock's splitter widens the code past the split's width (${widthBefore}px, then ${widthAfter}px)`)
+              // Unified stays unified at the wider width, so the editor is not replaced here: the head still draws its active hunk.
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.querySelector('[data-review-panel] .cm-side-head [data-hunk][data-active="true"]') !== null),
+              )
+              const unified = yield* activeHeadHeader(pane)
+              assert.strictEqual(unified.index, 1, `the wider pane keeps the second hunk active (the code is ${unified.codeWidth}px wide)`)
+
+              yield* clickSelector(page, '[data-review-layout="split"]')
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  () => document.querySelector('[data-review-panel] .cm-side-head:not([data-place-old]) [data-hunk][data-active="true"]') !== null,
+                ),
+              )
+              const replaced = yield* Effect.promise(() => page.locator('[data-review-panel] [data-place-old]').count())
+              assert.strictEqual(replaced, 0, 'the split redraw replaces the file’s editor')
+              const split = yield* activeHeadHeader(pane)
+              assert.strictEqual(split.index, 1, `split keeps the second hunk active (the code is ${split.codeWidth}px wide)`)
+              // One row is the tolerance: the taller of the two layouts' measured code rows (a split row runs a fraction of a px taller).
+              assert.isAbove(unified.row, 0, 'the head side draws a code row to measure')
+              assert.isAtMost(
+                Math.abs(split.offset - unified.offset),
+                // One row, plus one whole pixel: the lane's scrollTop is set in whole pixels, so the header can land up to a pixel off.
+                Math.max(unified.row, split.row) + 1,
+                `split keeps the hunk within one row (${Math.max(unified.row, split.row)}px, plus 1px of scroll rounding) of its distance from the lane's top: ${unified.offset}px before, ${split.offset}px after`,
+              )
+              console.info(`[review-place] ${viewport.name}: code ${split.codeWidth}px, offset before ${unified.offset}px after ${split.offset}px`)
+
+              yield* clickSelector(page, '[data-review-layout="unified"]')
+              // The splitter goes back to the place the test found it at, so the steps after this block see the same layout.
+              yield* Effect.promise(() => page.locator(dockSelector).focus())
+              for (let step = 0; step < 3; step++) yield* pressKey(page, awayFromCenter)
+            }
+
+            // The file's full texts arrive after its hunks are drawn, and a layout switch redraws it from them: the hunk
+            // `n` reached stays the active one in each layout. In split both sides draw a header, so the read is the head's.
+            if (!isPhoneViewport(viewport)) {
+              const headActive = '.cm-side-head [data-hunk][data-active="true"]'
+              yield* seeAttached(page, '[data-review-hunks][data-review-texts="read"]')
+              yield* clickSelector(page, '[data-review-layout="split"]')
+              yield* seeAttached(page, '[data-review-panel] .cm-side-head [data-hunk="1"][data-active="true"]')
+              assert.strictEqual(yield* Effect.promise(() => pane.locator(headActive).getAttribute('data-hunk')), '1', 'split keeps the second hunk active')
+              yield* seeInsideLane(page, pane, '.cm-side-head [data-hunk="1"][data-active="true"]')
+
+              yield* clickSelector(page, '[data-review-layout="unified"]')
+              yield* seeAttached(page, '[data-review-panel] .cm-side-head [data-hunk="1"][data-active="true"]')
+              assert.strictEqual(yield* Effect.promise(() => pane.locator(headActive).getAttribute('data-hunk')), '1', 'unified keeps the second hunk active')
+              yield* seeInsideLane(page, pane, '.cm-side-head [data-hunk="1"][data-active="true"]')
+              // The layout buttons take the focus: the hunks take it back, so the next `Shift+N` is the panel's.
+              yield* Effect.promise(() => page.locator('[data-review-panel] [data-review-hunks]').first().focus())
+            }
 
             // `N` goes back: the lane moves up to the first hunk's changed lines, in the same lane, and the focus is
             // kept. The code view draws a hunk's header while the lane shows it and no longer, so the step is measured

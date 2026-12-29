@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CutFirst } from './cut-first.ts'
-import { SystemDeferred } from './system-deferred.ts'
+import { chooseDeferred } from './deferred-choice.ts'
+import { type DeferredKind, SystemDeferred } from './system-deferred.ts'
 import { SystemOwn } from './system-own.ts'
 import { SystemPlan } from './system-plan.ts'
 import { SystemProject } from './system-project.ts'
@@ -16,6 +17,7 @@ node tooling/land-queue/system-plan-main.ts kinds
 node tooling/land-queue/system-plan-main.ts prices --book <tsv> --results <vitest results json> -- <test files>
 node tooling/land-queue/system-plan-main.ts reached --base <commit> [--note <file>]
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
+node tooling/land-queue/system-plan-main.ts defer --changed <file> [--cut-first 0|1] [--system <file>] [--direct <file>] [--linked <file>] [--moved <file>] [--unrun <file>]
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note. With --base, a file
         of --own that differs from that commit only in its path or its module specifiers is planned like a reached one;
@@ -30,7 +32,10 @@ kinds     prints the deferred kinds in the order the after-push runner keeps, on
 prices    prints <file><TAB><seconds><TAB>recorded|assumed for each named file: its recorded test seconds, or the fallback
 reached  prints the system files that lead to what changed since --base without having changed (system-reach.ts), and on
         stderr each change too many of them lead to, then each file left out for that; --note gets the verdict's clause
-record  folds a system step's vitest JSON report into the book`
+record  folds a system step's vitest JSON report into the book
+defer   prints the after-push list: every system file and the closest 300 other left-out files, the rest as skipped<TAB>file.
+        Files with no known link (--unrun) take places only with --cut-first 1; otherwise they print as unit<TAB>file and
+        are never queued`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
@@ -118,6 +123,57 @@ const program = Effect.gen(function* () {
   }
   if (command === 'kinds') {
     yield* Console.log(SystemDeferred.kinds.join(' '))
+    return
+  }
+  if (command === 'defer') {
+    const read = (name: string) => {
+      const file = flags.get(name) ?? ''
+      return file === '' ? Effect.succeed('') : fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+    }
+    const [system, direct, linked, moved, unrun, changed] = yield* Effect.all([
+      read('--system'),
+      read('--direct'),
+      read('--linked'),
+      read('--moved'),
+      read('--unrun'),
+      read('--changed'),
+    ])
+    const lines = (text: string) => text.split('\n').filter(line => line !== '')
+    const files: Array<{ readonly kind: DeferredKind; readonly file: string; readonly reason?: string; readonly direct?: boolean }> = []
+    for (const line of lines(system)) {
+      const [word = '', file = ''] = line.split('\t')
+      const kind = SystemDeferred.kinds.find(each => each === word)
+      if (kind !== undefined && file !== '') files.push({ kind, file })
+    }
+    for (const line of lines(direct)) {
+      const file = line.split('\t')[0] ?? ''
+      if (file !== '') files.push({ kind: 'near', file, direct: true })
+    }
+    for (const line of lines(linked)) {
+      const [file = '', reason = ''] = line.split('\t')
+      if (file !== '') files.push({ kind: 'near', file, ...(reason === '' ? {} : { reason }) })
+    }
+    for (const line of lines(moved)) {
+      const file = line.split('\t')[0] ?? ''
+      if (file !== '') files.push({ kind: 'near', file, direct: true })
+    }
+    // Unit files compete for the cap only with LAND_RUN_CUT_FIRST=1 (`--cut-first 1`). Without it they are all named as `unit`
+    // here and `deferred_pending` writes them as skipped: never queued, never run.
+    const cutFirst = flags.get('--cut-first') === '1'
+    const unitRows: Array<string> = []
+    // A unit row whose file is already a near or system row is that row: a file is named once.
+    const named = new Set(files.map(entry => entry.file))
+    for (const line of lines(unrun)) {
+      const file = line.split('\t')[0] ?? ''
+      if (file === '' || named.has(file)) continue
+      named.add(file)
+      if (cutFirst) files.push({ kind: 'unit', file })
+      else unitRows.push(file)
+    }
+    const choice = chooseDeferred({ files, changed: lines(changed) })
+    for (const { kind, file } of choice.kept) yield* Console.log(`${kind}\t${file}`)
+    for (const file of choice.skipped) yield* Console.log(`skipped\t${file}`)
+    for (const file of unitRows) yield* Console.log(`unit\t${file}`)
     return
   }
   if (command === 'prices') {

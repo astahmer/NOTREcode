@@ -11,6 +11,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/shared-panels": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/usage": "workspace:*",

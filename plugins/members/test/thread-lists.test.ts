@@ -216,6 +216,33 @@ const withProcesses = (table: Ref.Ref<Table>) => ({
   ],
 })
 
+/** Ends every `tasks.watch` after its first two changes, so a caller who is told of none of them is known to have been told of none. */
+const twoChanges = builtin({
+  id: 'fixture-two-changes',
+  description: 'Two changes, then the end.',
+  enabledByDefault: true,
+  config: Schema.Struct({}),
+  plugins: () => [
+    definePlugin({
+      id: 'fixture-two-changes',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contributeEach({
+          select: ({ id }) => id === 'tasks.watch',
+          build: () => ({
+            phase: 'around',
+            name: 'fixture-two-changes',
+            wrap: next => input => {
+              const changes = next(input)
+              return Stream.isStream(changes) ? Stream.take(changes, 3) : changes
+            },
+          }),
+        }),
+      ]),
+    }),
+  ],
+})
+
 // The first case pays the cold start of the runtime, which took over 10 s on a busy worker (2026-12-26).
 describe('a list shows the rows of the threads its caller reads', { timeout: 30_000 }, () => {
   it.live('goals, plans, drafts, boards, files and mails', () =>
@@ -333,6 +360,13 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
         for (const { name, who } of everyone)
           assert.strictEqual((yield* said(who, 'backlog.list')).includes('Sweep the hall'), !['no organization', 'guest'].includes(name), name)
         assert.include(yield* said(bob, 'backlog.list', { thread: secret.id }), '"items":[]')
+        yield* read(alice, 'backlog.create', { title: 'Polish the floor' })
+        assert.include(yield* said(alice, 'backlog.list', { limit: 1 }), '"more":true')
+        assert.include(
+          yield* said(bob, 'backlog.list', { thread: secret.id, limit: 1 }),
+          '"more":false',
+          'a cut answer says nothing about items a member may not see',
+        )
       }),
       withLists,
     ),
@@ -443,6 +477,63 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
         for (const operation of ['backlog.list', 'backlog.ready']) assert.include(yield* said(alice, operation, { limit: 1 }), 'Paint the door', operation)
       }).pipe(Effect.provide(NodeServices.layer)),
       { ...withLists, also: [...withLists.also, 'task-collab'] },
+    ),
+  )
+
+  it.live('a change of a task is told to whoever reads its item, and the joined work list names it to nobody else', () =>
+    boot(
+      Effect.gen(function* () {
+        const { kernel, read, said } = yield* lists
+        const fs = yield* FileSystem.FileSystem
+        const studio = yield* Effect.flatMap(fs.makeTempDirectoryScoped({ prefix: 'notrecode-projects-' }), each => fs.realPath(each))
+        yield* read(root, 'orgs.create', { id: 'studio' })
+        yield* read(root, 'members.add', { org: 'studio', participant: 'dave', role: 'member' })
+        yield* read(root, 'orgs.projects.add', { org: 'studio', project: studio })
+        yield* read(root, 'projects.add', { path: studio })
+        const stage = yield* read(root, 'backlog.create', { title: 'Paint the stage', project: studio }).pipe(Effect.flatMap(decodeId))
+        const door = yield* read(root, 'backlog.create', { title: 'Paint the door' }).pipe(Effect.flatMap(decodeId))
+
+        const readers = [
+          { name: 'owner', who: root, items: [stage, door] },
+          { name: 'member with the project', who: dave, items: [stage, door] },
+          { name: 'member without the project', who: alice, items: [door] },
+          { name: 'agent of a member without the project', who: agentOf(alice), items: [door] },
+          { name: 'guest', who: guest, items: [] },
+        ]
+        const told = yield* Effect.forEach(readers, ({ who }) =>
+          Effect.gen(function* () {
+            const subscribed = yield* Deferred.make<void>()
+            const changes = yield* kernel.streamEncoded('tasks.watch', {}).pipe(
+              Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+              Stream.runCollect,
+              withInvocation(who),
+              Effect.forkScoped,
+            )
+            yield* Deferred.await(subscribed)
+
+            return changes
+          }),
+        )
+        for (const { id } of [stage, door]) yield* read(root, 'tasks.publish', { item: id, verification: { _tag: 'Command', command: 'true' } })
+
+        for (const { name, who, items } of readers)
+          for (const input of [{}, { source: 'task-collab' }]) {
+            const answer = yield* said(who, 'workstream.rows', input)
+            for (const item of [stage, door])
+              assert.strictEqual(answer.includes(item.id), items.includes(item), `${name}: workstream.rows ${JSON.stringify(input)} of ${item.id}`)
+            assert.strictEqual(answer.includes('Shared task ·'), items.length > 0, `${name}: the state of a task`)
+          }
+        for (const [at, { name, items }] of readers.entries()) {
+          const changes = told[at]
+          assert.isDefined(changes)
+          assert.deepStrictEqual(
+            [...(yield* Fiber.join(changes))],
+            [{ _tag: 'Subscribed' }, ...items.map(({ id }) => ({ _tag: 'Changed', id }))],
+            `${name}: tasks.watch`,
+          )
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+      { ...withLists, also: [...withLists.also, 'task-collab'], own: [twoChanges] },
     ),
   )
 

@@ -8,7 +8,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem } from 'effect'
 import { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol } from '../src/index.ts'
-import { ContributedInstructions } from '../src/contributed-instructions.ts'
+import { ContributedInstructions, type SessionInstructions } from '../src/contributed-instructions.ts'
+import { SessionKept } from '../src/session-kept.ts'
 
 const cards = { path: 'notrecode:cards', content: 'Draw a card.', hash: 'c1' }
 const pins = { path: 'notrecode:pins', content: 'Read page 7.', hash: 'p1' }
@@ -23,7 +24,7 @@ describe('what a CLI session is told of the documents plugins contribute', () =>
     assert.strictEqual(system, 'Instructions from notrecode:cards:\n\nDraw a card.\n\n---\n\nInstructions from notrecode:pins:\n\nRead page 7.')
     assert.isNull(message)
     assert.isTrue(changed)
-    assert.deepStrictEqual(state, { system, told: { 'notrecode:cards': 'c1', 'notrecode:pins': 'p1' } })
+    assert.deepStrictEqual(state, { system, told: { 'notrecode:cards': 'c1', 'notrecode:pins': 'p1' }, said: [] })
   })
 
   it('a CLI that cannot append to its system prompt reads them at the head of the first message', () => {
@@ -66,7 +67,87 @@ describe('what a CLI session is told of the documents plugins contribute', () =>
     const next = plan({ documents: [cards], stored: null, resumed: true, appends: true })
     assert.isNull(next.system)
     assert.include(next.message ?? '', 'Draw a card.')
-    assert.deepStrictEqual(next.state, { system: null, told: { 'notrecode:cards': 'c1' } })
+    assert.deepStrictEqual(next.state, { system: null, told: { 'notrecode:cards': 'c1' }, said: ['notrecode:cards'] })
+  })
+
+  it('a session that got its documents in a message records them in said, and a turn adds to it, never removes', () => {
+    const first = plan({ documents: [cards], stored: null, resumed: false, appends: false }).state
+    const edited = { ...cards, content: 'Draw two cards.', hash: 'c2' }
+    const next = plan({ documents: [edited, pins], stored: first, resumed: true, appends: false })
+    assert.deepStrictEqual(next.state?.said, ['notrecode:cards', 'notrecode:pins'])
+    const quiet = plan({ documents: [edited, pins], stored: next.state, resumed: true, appends: false })
+    assert.deepStrictEqual(quiet.state, next.state, 'a turn with no message keeps said as it was')
+  })
+
+  it('an old record without said and with no system text reads each of its paths once', () => {
+    const old = { system: null, told: { 'notrecode:cards': 'c1' } }
+    const next = plan({ documents: [cards], stored: old, resumed: true, appends: true })
+    assert.include(next.message ?? '', 'Draw a card.')
+    assert.isNull(plan({ documents: [cards], stored: next.state, resumed: true, appends: true }).message)
+  })
+
+  it('an old record with system text keeps what it says: nothing is sent again', () => {
+    const old = { system: 'Instructions from notrecode:cards:\n\nDraw a card.', told: { 'notrecode:cards': 'c1' } }
+    assert.isNull(plan({ documents: [cards], stored: old, resumed: true, appends: true }).message)
+  })
+
+  describe('a summary of the session', () => {
+    const summarized = (state: SessionInstructions | null, failed = false) => SessionKept.afterCompaction({ state, failed })
+    const edited = { ...cards, content: 'Draw two cards.', hash: 'c2' }
+    const disavowed = (path: string) => `The instructions from ${path} no longer apply. Disregard them.`
+
+    it('a changed document is told again once, the turn after the summary, then not again', () => {
+      const stored = opened([cards]).state
+      const sent = plan({ documents: [edited], stored, resumed: true, appends: true })
+      assert.include(sent.message ?? '', 'Draw two cards.')
+      const emptied = summarized(sent.state)
+      assert.deepStrictEqual(emptied, { system: sent.state?.system ?? null, told: { 'notrecode:cards': '' }, said: [] })
+      const after = plan({ documents: [edited], stored: emptied, resumed: true, appends: true })
+      assert.include(after.message ?? '', 'Draw two cards.')
+      assert.isNull(plan({ documents: [edited], stored: after.state, resumed: true, appends: true }).message)
+    })
+
+    it('a withdrawn document gets its line once, after a summary too', () => {
+      const stored = opened([cards, pins]).state
+      const gone = plan({ documents: [cards], stored, resumed: true, appends: true })
+      assert.include(gone.message ?? '', disavowed('notrecode:pins'))
+      assert.deepStrictEqual(gone.state?.said, ['notrecode:pins'])
+      const again = plan({ documents: [cards], stored: summarized(gone.state), resumed: true, appends: true })
+      assert.include(again.message ?? '', disavowed('notrecode:pins'))
+      assert.isNull(plan({ documents: [cards], stored: again.state, resumed: true, appends: true }).message)
+    })
+
+    it('a changed document withdrawn after a summary gets its line', () => {
+      const stored = opened([cards]).state
+      const changed = plan({ documents: [edited], stored, resumed: true, appends: true })
+      const gone = plan({ documents: [], stored: summarized(changed.state), resumed: true, appends: true })
+      assert.include(gone.message ?? '', disavowed('notrecode:cards'))
+    })
+
+    it('a withdrawn document that comes back after a summary is sent in full', () => {
+      const stored = opened([cards, pins]).state
+      const gone = plan({ documents: [cards], stored, resumed: true, appends: true })
+      const back = plan({ documents: [cards, pins], stored: summarized(gone.state), resumed: true, appends: true })
+      assert.include(back.message ?? '', 'Read page 7.')
+      assert.notInclude(back.message ?? '', 'Draw a card.')
+    })
+
+    it('a failed summary changes nothing', () => {
+      const gone = plan({ documents: [cards], stored: opened([cards, pins]).state, resumed: true, appends: true })
+      assert.isNull(summarized(gone.state, true))
+    })
+
+    it('two summaries in one turn write once: the second finds nothing to empty', () => {
+      const changed = plan({ documents: [edited], stored: opened([cards]).state, resumed: true, appends: true })
+      const once = summarized(changed.state)
+      assert.isNull(summarized(once))
+    })
+
+    it('the emptied record is what a later marker of the turn keeps, after an account change', () => {
+      const changed = plan({ documents: [edited], stored: opened([cards]).state, resumed: true, appends: true })
+      const emptied = summarized(changed.state)
+      assert.deepStrictEqual(SessionKept.keptInstructions({ kept: null, session: 'session-1', state: emptied }), emptied)
+    })
   })
 
   it('no document changes nothing: no launch text, no message, no marker', () => {

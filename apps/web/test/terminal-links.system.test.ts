@@ -5,8 +5,8 @@ import { build } from 'vite'
 
 /**
  * An http(s) address the shell printed, in the terminal panel's own emulator (`xterm-view.ts`) on a real browser: a click
- * opens it in a new tab, and dragging over it selects it and opens nothing. The module is mounted
- * alone, with no shell behind it: what prints the address does not matter to the link.
+ * opens it in a new tab, and dragging over it selects it and opens nothing. A long replay is drawn while it fills in.
+ * The module is mounted alone, with no shell behind it: what prints the text does not matter here.
  */
 
 const address = 'http://links.test/ready?from=terminal'
@@ -86,6 +86,62 @@ describe('an address in the terminal', () => {
           await tab.waitForURL(address)
           assert.strictEqual(await tab.evaluate('window.opener'), null)
         })
+      }).pipe(Effect.scoped),
+    // Builds the emulator's chunk and launches a browser.
+    60_000,
+  )
+})
+
+describe('the saved output a reload replays', () => {
+  it.live(
+    'is drawn while it fills in, down to its newest line',
+    () =>
+      Effect.gen(function* () {
+        const { script, style } = yield* emulator
+        const browser = yield* launchBrowser()
+        const lines = Array.from({ length: 1_500 }, (_, index) => `line ${index} of an invented build`)
+        const replay = [...lines, 'the newest line'].join('\r\n')
+        const screens = yield* Effect.promise(async () => {
+          const page = await browser.newPage()
+          await page.setContent('<div id="host" style="width:800px;height:300px"></div>')
+          await page.addStyleTag({ content: style })
+          await page.addScriptTag({ content: script })
+          // xterm ends a turn by the clock: it steps on every read, so the turns depend on the writes, not on the machine.
+          await page.evaluate(`
+            let clock = 0
+            performance.now = () => (clock += 4)
+            window.screens = new Set()
+            new MutationObserver(() => {
+              const drawn = document.querySelector('.xterm-rows')?.textContent.trim()
+              if (drawn) window.screens.add(drawn)
+            }).observe(document.querySelector('#host'), { childList: true, subtree: true, characterData: true })
+            window.typed = ''
+            window.terminal = emulator.attach(document.querySelector('#host'), {
+              onData: text => { window.typed += text },
+              onResize: () => {},
+              onSelection: () => {},
+              onSendSelection: () => {},
+            })
+            window.terminal.write(${JSON.stringify(replay)})
+          `)
+          // A person types and the shell answers while the replay still fills in: neither overtakes what came before it.
+          await page.evaluate('window.terminal.focus()')
+          await page.keyboard.type('typed')
+          await page.evaluate(`window.terminal.write('\\r\\nthe answer')`)
+          await page.locator('.xterm-rows > div', { hasText: 'the answer' }).waitFor()
+          assert.strictEqual(await page.evaluate('window.typed'), 'typed')
+          const drawn = await page.locator('.xterm-rows > div').allTextContents()
+          assert.deepStrictEqual(
+            drawn
+              .map(row => row.trim())
+              .filter(Boolean)
+              .slice(-3),
+            [lines.at(-1), 'the newest line', 'the answer'],
+            'the answer stands below the replay',
+          )
+          return Number(await page.evaluate('window.screens.size'))
+        })
+        assert.isAtLeast(screens, 5, 'the page draws the output while it fills in, not only once it is all parsed')
       }).pipe(Effect.scoped),
     // Builds the emulator's chunk and launches a browser.
     60_000,

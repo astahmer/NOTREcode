@@ -2,6 +2,7 @@ import { TestSelectCore } from '@notrecode/project-checks/test-select'
 import { Cause, Config, Console, Effect, Path } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { PreflightStamp } from '../preflight/stamp.ts'
+import { type Ending, ending } from './after.ts'
 import { ChangedFiles } from './changed.ts'
 import { detached, detachedUsage, detachedVerbs } from './detached-main.ts'
 import { RemoteTestFailure } from './failure.ts'
@@ -79,7 +80,6 @@ const smallPlan = { files: [], guards: [], note: undefined, left: undefined, sec
  */
 const preflight = Effect.fn('remote tests preflight')(function* (input: { readonly request: TestRequest; readonly root: string }) {
   const { root } = input
-  const path = yield* Path.Path
   // Read before anything else: a line that conflicts with main stops here, and one edited during the run cannot borrow its verdict.
   const line = yield* PreflightStamp.merge(root)
   const tested = `line ${line.commit.slice(0, 12)} merged onto main@origin ${line.base.slice(0, 12)}`
@@ -91,25 +91,15 @@ const preflight = Effect.fn('remote tests preflight')(function* (input: { readon
   const files = plan.files.length === 0 ? plan.files : yield* PreflightStamp.present({ root, tree: identity.tree, files: plan.files })
   if (files.length < plan.files.length)
     yield* Console.error(`[preflight] ${String(plan.files.length - files.length)} of them no longer exist on main@origin and are left out`)
-  const code = yield* detached({ runs: queuedRuns({ ...input.request, files }, plan.seconds), note: plan.left, merged: identity }).pipe(
+  const steps = !full ? ['precheck'] : files.length === 0 ? ['preflight'] : ['unit', 'preflight']
+  const ends: Ending = { _tag: 'preflight', tested, identity, steps, full, left: plan.left }
+  const code = yield* detached({ runs: queuedRuns({ ...input.request, files }, plan.seconds), note: plan.left, merged: identity, ending: ends }).pipe(
     Effect.catchTag('NoHostTakesIt', none =>
       runHere({ request: input.request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
     ),
   )
-  if (plan.left !== undefined) yield* Console.log(plan.left)
-  if (code === 0) {
-    const written = yield* PreflightStamp.write({ root, identity, steps: !full ? ['precheck'] : files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
-    yield* Console.error(
-      written.stamp === undefined
-        ? `[preflight] green on ${tested}. No stamp, because main@origin moved to ${written.movedTo.slice(0, 12)} meanwhile. No need to run it again: queue the line, its gate tests it on the new main (only an enqueue with LANDQ_PREFLIGHT_STAMP=enforce asks for a new run).`
-        : `[preflight] green: stamped ${path.relative(root, written.stamp)}`,
-    )
-  } else
-    yield* Console.error(
-      `[preflight] no stamp for ${tested}: a red that main has too comes from main. After a fix run the same command again; to repeat it on this same tree: node --run test:remote -- preflight${full ? ' --full' : ''} --fresh`,
-    )
 
-  return code
+  return yield* ending(ends, code)
 })
 
 /**
@@ -121,18 +111,14 @@ const handover = Effect.fn('remote tests handover')(function* (input: { readonly
   const line = yield* PreflightStamp.merge(root)
   const tested = `line ${line.commit.slice(0, 12)} merged onto main@origin ${line.base.slice(0, 12)}`
   yield* Console.error(`[handover] testing ${tested}`)
-  const code = yield* detached({ runs: queuedRuns(request), merged: line }).pipe(
+  const ends: Ending = { _tag: 'handover', tested }
+  const code = yield* detached({ runs: queuedRuns(request), merged: line, ending: ends }).pipe(
     Effect.catchTag('NoHostTakesIt', none =>
       runHere({ request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
     ),
   )
-  yield* Console.error(
-    code === 0
-      ? `[handover] green on ${tested}: name the run id above in the handover mail`
-      : `[handover] not green on ${tested}. After a fix run the same command again; to repeat it on this same tree add --fresh`,
-  )
 
-  return code
+  return yield* ending(ends, code)
 })
 
 const run = Effect.fn('test:remote')(function* (words: ReadonlyArray<string>) {
@@ -151,12 +137,12 @@ const run = Effect.fn('test:remote')(function* (words: ReadonlyArray<string>) {
   if (request.project === 'none' && !request.typecheck) return 0
   const allowed = yield* Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault(''))
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: allowed })
-  const code = yield* detached({ runs: queuedRuns(request, seconds), note: left }).pipe(
+  const ends: Ending = { _tag: 'plain', left }
+  const code = yield* detached({ runs: queuedRuns(request, seconds), note: left, ending: ends }).pipe(
     Effect.catchTag('NoHostTakesIt', none => runHere({ request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal, root })),
   )
-  if (left !== undefined) yield* Console.log(left)
 
-  return code
+  return yield* ending(ends, code)
 })
 
 /** The words after `node --run test:remote`, to their exit code; a failure has said what to do next. */

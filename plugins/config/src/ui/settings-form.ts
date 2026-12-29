@@ -825,6 +825,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.afterSend', label: 'After you send a message' },
       { key: 'web.draftNames', label: 'Names in drafts' },
       { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },
+      { key: 'web.pageFreezeRecorder', label: 'Record page freezes' },
       { key: 'web.reloadOnUpdate', label: 'Reload onto a new build by itself' },
     ],
   },

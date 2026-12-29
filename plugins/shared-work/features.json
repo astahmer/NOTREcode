@@ -1,0 +1,136 @@
+{
+  "plugin": "shared-work",
+  "features": [
+    {
+      "id": "shared-review",
+      "title": "Review the exact public text of open tasks before anything is shared",
+      "summary": "sharedWork.preview reads the Workstream board of the project notrecode runs in and returns the Public title and Public text of the open tasks named by id. An ask, a duplicate id, an unknown id, a finished task, a task with no public lines, or a task whose text holds an excluded word is refused. Without Workstreams there is no board to read, so the refusal names the switch that turns it on. The recording shows the refusals; the reviewed text of a connected task is proven by the unit test.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/shared-work/artifacts/shared-work-preview-refused.txt", "plugins/shared-work/artifacts/shared-work-workstream-off.txt"]
+        }
+      },
+      "operations": ["sharedWork.preview", "sharedWork.share"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/shared-preview.test.ts",
+          "test": "selects only explicit public fields and refuses ambiguous or ineligible work"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/switched-off.test.ts",
+          "test": "with workstream off, preview refuses with a typed error that names Workstreams"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/shared-work/artifacts/shared-work-preview-refused.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/shared-work/artifacts/shared-work-workstream-off.txt"
+        }
+      ]
+    },
+    {
+      "id": "shared-person-only",
+      "title": "Only a person connects, shares or disconnects",
+      "summary": "Only a person can connect, disconnect or share reviewed text. Agents can list, preview, take and hand in tasks.",
+      "surfaces": ["agent"],
+      "operations": ["sharedWork.connect", "sharedWork.disconnect", "sharedWork.share"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/shared-person.test.ts",
+          "test": "an agent cannot connect, disconnect, share or invite"
+        }
+      ]
+    },
+    {
+      "id": "shared-origin",
+      "title": "Shared work connects only to an HTTPS origin or a local address",
+      "summary": "sharedWork.connect checks the address before it looks up the installation token: an HTTPS origin, or http on localhost or a loopback address, is accepted; any other origin, scheme or path is refused before the token is read. The recording shows the refusal of a non-HTTPS address on a scratch home; the order of the check is proven by the unit test.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/shared-work/artifacts/shared-work-connect-refused.txt"]
+        }
+      },
+      "operations": ["sharedWork.connect"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/shared-address.test.ts",
+          "test": "checks the origin before looking up the installation token"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/shared-work/artifacts/shared-work-connect-refused.txt"
+        }
+      ]
+    },
+    {
+      "id": "shared-switch",
+      "title": "Shared work switches off on its own, and Workstreams switches off on its own",
+      "summary": "shared-work is a separate built-in, on by default. Switching it off removes its commands and leaves the Workstream board working. Switching Workstreams off leaves the shared list, take and hand in working. The operations of each plugin appear only while that plugin is on. The recording shows the shared-work switch-off; the Workstreams-off case is proven by the unit test.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/shared-work/artifacts/shared-work-plugin-off.txt", "plugins/shared-work/artifacts/workstream-board-plugin-off.txt"]
+        }
+      },
+      "operations": ["workstream.board", "sharedWork.preview"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/switched-off.test.ts",
+          "test": "with workstream alone, the board answers and no registered operation id contains shared"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/switched-off.test.ts",
+          "test": "with both on, every sharedWork operation is registered next to the board"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/shared-work/artifacts/shared-work-plugin-off.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/shared-work/artifacts/workstream-board-plugin-off.txt"
+        }
+      ]
+    },
+    {
+      "id": "shared-claim",
+      "title": "Shared tasks show who holds them, and a take or hand-in is confirmed once",
+      "summary": "sharedWork.list shows each shared task with its availability, holder, expiry and pull request, with no checkout needed; sharedWork.take and sharedWork.handIn are open to agents, and a retried take sends the same operation id. The rule of one holder is held by the service and tested in apps/work-service/test/worker.system.test.ts; the unit tests here prove that the client sends each take and hand-in as given and reads each row as the service wrote it.",
+      "surfaces": ["agent"],
+      "operations": ["sharedWork.list", "sharedWork.take", "sharedWork.handIn"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/shared-claim.test.ts",
+          "test": "a shared row shows whether it can be taken, who holds it, until when and its pull request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-work/test/shared-claim.test.ts",
+          "test": "a take and a hand-in send the claim they were given"
+        }
+      ]
+    }
+  ]
+}

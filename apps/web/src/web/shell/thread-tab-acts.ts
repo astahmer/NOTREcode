@@ -1,4 +1,4 @@
-import { Clock, Effect, Match } from 'effect'
+import { Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
@@ -12,21 +12,6 @@ import type { ThreadAct } from './thread-tab-act.ts'
  * What a thread tab's menu does to its thread (`page.thread.rename`, `.mark`, `.copy`): the kernel call or the
  * clipboard. A chunk of its own, loaded with the first one, so the threads plugin's Schemas stay out of the entry.
  */
-
-/** What a mark sends to `threads.mark`; a snooze's time is read here, where the clock is. */
-const markInput = (mark: Extract<ThreadAct, { readonly _tag: 'Mark' }>['mark'], now: number) => {
-  if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
-  if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
-  if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
-  if (mark === 'snooze-tomorrow') {
-    const tomorrow = new Date(now)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    tomorrow.setHours(9, 0, 0, 0)
-    return { snoozedUntil: tomorrow.getTime() }
-  }
-  if (mark === 'wake') return { snoozedUntil: null }
-  return { unread: true as const }
-}
 
 /** A line for the person: a failure with the way to try again, or what a copy put on the clipboard. */
 const told = (message: string) => Effect.sync(() => toasts.show({ message }))
@@ -72,14 +57,7 @@ export const runThreadAct = (options: {
         Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
       ),
     Mark: act =>
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap(now => {
-          const mark = markInput(act.mark, now)
-          return ThreadGuesses.during({
-            guess: { _tag: 'Marked', threadId: options.threadId, mark },
-            write: ThreadTabOps.mark(options.client, { thread: options.threadId, ...mark }),
-          })
-        }),
+      ThreadTabOps.mark(options.client, { thread: options.threadId, mark: act.mark }).pipe(
         Effect.asVoid,
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       ),

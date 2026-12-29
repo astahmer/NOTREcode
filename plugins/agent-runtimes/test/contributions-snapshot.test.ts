@@ -71,6 +71,7 @@ describe('the registrations of agent-runtimes, unchanged by the split of plugin.
         'agent.backgroundCommands around claude-code band=policy',
         'agent.stopBackgroundCommand around claude-code band=policy',
         'agent.external.sessions.unposted impl claude-code',
+        'agent.external.cacheWarm.claim impl claude-code',
         'agent.external.sessions.wake impl claude-code',
         '(when loaded) finalize claude-code',
       ]),

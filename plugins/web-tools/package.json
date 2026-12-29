@@ -20,7 +20,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
-    "parse5": "8.1.1"
+    "parse5": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:"

@@ -85,6 +85,8 @@ describe('the codex protocol argv', () => {
       '--skip-git-repo-check',
       '--sandbox',
       'read-only',
+      '-c',
+      'project_doc_max_bytes=131072',
       'ping',
     ])
   })
@@ -96,6 +98,8 @@ describe('the codex protocol argv', () => {
       '--skip-git-repo-check',
       '--sandbox',
       'read-only',
+      '-c',
+      'project_doc_max_bytes=131072',
       '--model',
       'gpt-5-codex',
       'ping',
@@ -110,6 +114,8 @@ describe('the codex protocol argv', () => {
       '--skip-git-repo-check',
       '--sandbox',
       'read-only',
+      '-c',
+      'project_doc_max_bytes=131072',
       'resume',
       'thr-1',
       'ping',
@@ -124,6 +130,8 @@ describe('the codex protocol argv', () => {
       '--json',
       '--skip-git-repo-check',
       '--dangerously-bypass-approvals-and-sandbox',
+      '-c',
+      'project_doc_max_bytes=131072',
       'ping',
     ])
   })
@@ -139,6 +147,8 @@ describe('the codex protocol argv', () => {
       'workspace-write',
       '--add-dir',
       '/main/.jj/repo',
+      '-c',
+      'project_doc_max_bytes=131072',
       'ping',
     ])
     // A checkout that keeps its store inside needs no `--add-dir`; a thread whose mode asks stays read-only.
@@ -148,6 +158,8 @@ describe('the codex protocol argv', () => {
       '--skip-git-repo-check',
       '--sandbox',
       'workspace-write',
+      '-c',
+      'project_doc_max_bytes=131072',
       'ping',
     ])
   })
@@ -165,7 +177,7 @@ describe.concurrent('a codex turn on the CLI', () => {
         ])
         // The protocol's own flags follow the fake CLI's own: `exec`, the JSON stream, the flag that makes a workspace
         // without a repository usable, the sandbox the turn can write nothing under, and the prompt last.
-        assert.include(text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only ping]')
+        assert.include(text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only -c project_doc_max_bytes=131072 ping]')
         assert.strictEqual(codexHomeIn(text), profileDir, 'the account profile is the CLI config home, nothing else')
       }),
     spawns(1),
@@ -182,7 +194,10 @@ describe.concurrent('a codex turn on the CLI', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const seen = yield* codexTurnWith(dirs)
-        assert.include(seen.text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only ping]')
+        assert.include(
+          seen.text,
+          'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only -c project_doc_max_bytes=131072 ping]',
+        )
         assert.notInclude(seen.text, 'workspace-write', 'a thread that never opted out of asking gets no writable sandbox')
         // One entry, keyed so a reader finds it, and it comes before the first tool the CLI ran: the policy was settled
         // before the process started, not inferred from what the CLI said afterwards.
@@ -232,7 +247,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             return textOf(yield* messagesOf(threadId))
           }),
         )
-        assert.include(text, '--sandbox read-only -c developer_instructions="Review the diff." ping]')
+        assert.include(text, '--sandbox read-only -c developer_instructions="Review the diff." -c project_doc_max_bytes=131072 ping]')
       }),
     spawns(1),
   )
@@ -257,7 +272,7 @@ describe.concurrent('a codex turn on the CLI', () => {
         // The calls the agent makes through notrecode's server run in its own thread, as its shell commands' `notre` calls do.
         assert.include(
           seen.text,
-          `mcp_servers.notrecode.env={ NOTRECODE_HOME = "${dirs.home}", NOTRE_THREAD_ID = "${seen.threadId}", NOTRE_AGENT_ID = "agent:codex", NOTRE_RUN_ID = "${seen.runId}" } ping]`,
+          `mcp_servers.notrecode.env={ NOTRECODE_HOME = "${dirs.home}", NOTRE_THREAD_ID = "${seen.threadId}", NOTRE_AGENT_ID = "agent:codex", NOTRE_RUN_ID = "${seen.runId}" } -c project_doc_max_bytes=131072 ping]`,
         )
       }),
     spawns(1),
@@ -279,7 +294,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             return textOf(yield* messagesOf(threadId))
           }),
         )
-        assert.include(text, '--sandbox read-only -c model_reasoning_effort="high" ping]')
+        assert.include(text, '--sandbox read-only -c model_reasoning_effort="high" -c project_doc_max_bytes=131072 ping]')
       }),
     spawns(1),
   )

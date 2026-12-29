@@ -27,8 +27,9 @@ import { QuestionCall } from './question-call.ts'
 import { questionChanges } from './question-changes.ts'
 import { QuestionCallRow } from './question-row.ts'
 import { ReviewGroup } from './review-group.ts'
-import { OverWindow, reviewUrl } from './review-open.ts'
 import { MockupSet, mockupProps } from './mockup.ts'
+import { OverWindow, reviewUrl } from './review-open.ts'
+import { ReviewSent } from './review-sent.ts'
 import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
 
 /**
@@ -260,12 +261,21 @@ const pressedOf = (options: { readonly params: Readonly<Record<string, string>>;
  * Where a review that closed puts the focus: back on its own Look while the question still waits, on the thread's message
  * box once every change is answered and the card has nothing left to show.
  */
-const backOnThread = (model: { readonly looking: string; readonly questions: ReadonlyArray<Question>; readonly reviewsOpen: boolean }) => {
+const backOnThread = (model: {
+  readonly looking: string
+  readonly lookingSent: boolean
+  readonly questions: ReadonlyArray<Question>
+  readonly reviewsOpen: boolean
+  readonly thread: string
+}) => {
   const question = findQuestion(model, model.looking)
   if (question !== undefined && OverWindow.any(question)) {
     const folded = OverWindow.review(question) && model.questions.filter(OverWindow.review).length > 1 && !model.reviewsOpen
     return [HtmlCommand.focus(folded ? reviewsFold : reviewLook(question.id), () => QuestionCardMessage.Focused())]
   }
+  // A sent review opened from its line in the messages goes back to that line.
+  if (question !== undefined && model.lookingSent && ReviewSent.is(question, model.thread))
+    return [HtmlCommand.focus(ReviewSent.ref(question.id), () => QuestionCardMessage.Focused())]
   // A phone keeps its keyboard down, as the shell's own focus moves do (`composerFallback`: a phone takes none): the
   // thread is what a review finished on leaves behind there, and the person writes when they choose to.
   return onPhone() ? [] : [FocusMessageBox.make({})]
@@ -545,6 +555,8 @@ const QuestionCardModel = Schema.Struct({
   callId: Schema.String,
   /** The review this card draws over the whole window, by its question's id; `''` for none. */
   looking: Schema.String,
+  /** It was opened from its line once it was sent: closed, the focus goes back onto that line. */
+  lookingSent: Schema.Boolean,
   /** How often a review drawn here asked for its questions at once: a send refused for an answer another window gave
    * reads them again, so the person can send what is saved. */
   reviewAsked: Schema.Int,
@@ -724,6 +736,7 @@ export const QuestionCardNoDeps = Def.make({
       typing: false,
       callId: '',
       looking: '',
+      lookingSent: false,
       reviewAsked: 0,
       reviewsOpen: false,
       large: '',
@@ -895,12 +908,13 @@ export const QuestionCardNoDeps = Def.make({
     Folded: $ => $.evolve({ folded: !$.model.folded }),
     Looked: ($, { id }) => {
       const question = findQuestion($.model, id)
-      if (question === undefined || !OverWindow.any(question)) return $
+      // A review the person sent from this thread opens too, from its line in the messages, as it was sent.
+      if (question === undefined || !(OverWindow.any(question) || ($.model.place === 'timeline' && ReviewSent.is(question, $.model.thread)))) return $
       // The address keeps it, so Back closes the review and stays in the thread instead of leaving it. A name a reload or
       // a link left behind goes first: pressing Look opens one review with one step back, never a walk back through them.
       reviewUrl.writeShared({ review: '' })
       reviewUrl.writeShared({ review: id }, 'push')
-      return $.evolve({ looking: id })
+      return $.evolve({ looking: id, lookingSent: !OverWindow.any(question) })
     },
     ToggledReviews: $ => {
       ReviewGroup.remember($.model.thread, !$.model.reviewsOpen)
@@ -909,7 +923,7 @@ export const QuestionCardNoDeps = Def.make({
     ReviewAll: $ => $.emit(IslandEvents.OpenPanel({ kind: reviewsPanel.id, params: { thread: $.model.thread } })),
     ReviewClosed: $ => {
       reviewUrl.writeShared({ review: '' })
-      return $.evolve({ looking: '' }).run(...backOnThread($.model))
+      return $.evolve({ looking: '', lookingSent: false }).run(...backOnThread($.model))
     },
     ReviewChanged: $ => $.evolve({ reviewAsked: $.model.reviewAsked + 1 }),
     ReviewNext: ($, { id }) => {
@@ -931,7 +945,7 @@ export const QuestionCardNoDeps = Def.make({
         return $
       }
       reviewUrl.writeShared({ review: '' })
-      return $.evolve({ looking: '' }).run(...backOnThread($.model))
+      return $.evolve({ looking: '', lookingSent: false }).run(...backOnThread($.model))
     },
     OpenedLarge: ($, { id }) => {
       if (!formOf($.model).some(question => question.id === id)) return $
@@ -1172,6 +1186,11 @@ export const QuestionCardNoDeps = Def.make({
       )
     if (docked && formOf(model).length === 0) return withReview(h.span.attr('data-question-dock', '').attr('hidden', ''))
     const open = formOf(model)
+    // A review relayed here and sent from here is the person's to see on their side, not a row of the agent's (`review-sent.ts`).
+    if (!docked && open.length === 0 && model.questions.length > 0 && model.questions.every(question => ReviewSent.is(question, model.thread)))
+      return withReview(
+        h.div.children(...model.questions.map(question => ReviewSent.view(h, { question, opened: QuestionCardMessage.Looked({ id: question.id }) }))),
+      )
     // In the messages the questions are told, never answered: their one form is above the composer.
     const row =
       open.length === 0

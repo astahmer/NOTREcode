@@ -37,12 +37,26 @@ export const codexHookArgs = (gateway: McpGatewayServer | null | undefined, only
 }
 
 /**
+ * Codex's default `project_doc_max_bytes` set to the raised limit: a turn reads the whole project AGENTS.md (Codex keeps
+ * the first 32 KiB of a longer one and drops the rest without a word). Installations change it with
+ * `agent-runtimes.codexProjectDocBytes`.
+ */
+const codexDefaultProjectDocBytes = 131_072
+
+/**
  * The `-c` overrides a Codex turn runs with, the same for `codex exec` and `codex app-server` (both read root-level
  * overrides): notrecode's MCP server for this run and the turn's reasoning effort.
  */
 export const codexConfigArgs = (input: {
   readonly gateway: McpGatewayServer | null | undefined
   readonly effort: ReasoningEffort | null | undefined
+  /** The limit on the project AGENTS.md bytes a turn reads; a missing value takes `codexDefaultProjectDocBytes`. */
+  readonly projectDocBytes?: number | undefined
+  /**
+   * The turn is isolated: it sets its own `project_doc_max_bytes=0` (`codexIsolatedArgs`), so this flag is left out here
+   * whatever the caller asks, and no launch path can raise an isolated turn's limit by forgetting it.
+   */
+  readonly isolated?: boolean | undefined
   /** The brief of the turn's agent profile: Codex's `developer_instructions`, a TOML string (JSON's quoting is valid TOML). */
   readonly instructions?: string | null | undefined
   /** The thread only reads (`ReadingHold`). */
@@ -59,4 +73,5 @@ export const codexConfigArgs = (input: {
   ...(input.onlyReads === true && input.fullAccess === true ? ['-c', 'web_search="live"'] : []),
   ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(Efforts.providerName(input.effort))}`]),
   ...(input.instructions == null || input.instructions === '' ? [] : ['-c', `developer_instructions=${JSON.stringify(input.instructions)}`]),
+  ...(input.isolated === true ? [] : ['-c', `project_doc_max_bytes=${input.projectDocBytes ?? codexDefaultProjectDocBytes}`]),
 ]

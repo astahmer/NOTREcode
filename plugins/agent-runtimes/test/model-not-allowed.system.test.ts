@@ -74,6 +74,30 @@ describe('a CLI that reports a model the installation does not allow', () => {
     spawns(1),
   )
 
+  /**
+   * Claude Code names the session's model once at its start and again on every answer: a switch in the middle of a turn
+   * (`switchModelsOnFlag` moving a flagged request onto an older fallback model) shows only on the answers after it, and
+   * the turn ends on it all the same.
+   */
+  live(
+    'a switch in the middle of a turn, seen only on an answer, fails the turn too',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('switch-model:claude-opus-5-6 midturn-model:claude-opus-5 read the readme')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', model: 'claude-code/claude-opus-5-6', wait: true })
+            const detail = yield* detailOf(run.runId)
+            assert.strictEqual(detail.state, 'failed', 'the turn ends on the switch, it does not go on as the fallback model')
+            assert.include(detail.reason ?? '', 'claude-opus-5 is not', 'the reason names the model the answer came from')
+          }),
+        { plugins: [onlyOpusAndHaiku] },
+      ),
+    spawns(1),
+  )
+
   live(
     'a model the list allows is adopted as it always was',
     () =>

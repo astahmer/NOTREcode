@@ -1,12 +1,36 @@
 import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsList } from '@notrecode/agent-loop'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { detailOf, findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+
+/** A stand-in for `@notrecode/ai-accounts`: what agy listed, one model without levels among them. */
+const listedModels = definePlugin({
+  id: 'fixture-antigravity-models',
+  version: '1.0.0',
+  operations: [agentExternalModels],
+  setup: Effect.succeed([
+    contribute(agentExternalModels).impl({
+      name: 'listed',
+      run: () =>
+        Effect.succeed({
+          choices: [
+            { id: 'gemini-next', source: 'discovered' as const, accounts: [], available: true, efforts: ['low' as const, 'high' as const] },
+            { id: 'gemini-plain', source: 'discovered' as const, accounts: [], available: true, efforts: [] },
+          ],
+          state: 'discovered' as const,
+          detail: 'listed by the fixture',
+        }),
+    }),
+  ]),
+})
 
 describe.concurrent('agy -p --output-format stream-json', () => {
   live(
@@ -50,6 +74,28 @@ describe.concurrent('agy -p --output-format stream-json', () => {
         }),
       ),
     spawns(1),
+  )
+
+  live(
+    'sends the asked effort to a model agy lists levels for, and none to one it lists without a level',
+    () =>
+      withSession(
+        'antigravity',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const answered = Effect.fnUntraced(function* (model: string) {
+              const threadId = yield* threadWith('hello')
+              yield* kernel.invoke(agentRun, { threadId, model: `antigravity/${model}`, reasoningEffort: 'high', wait: true })
+
+              return textOf(yield* messagesOf(threadId))
+            })
+            assert.include(yield* answered('gemini-next'), 'effort:high')
+            assert.include(yield* answered('gemini-plain'), 'effort:none')
+          }),
+        { plugins: [listedModels] },
+      ),
+    spawns(2),
   )
 
   live(

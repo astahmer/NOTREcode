@@ -17,7 +17,7 @@ const OrderBy = Schema.Literals(['manual', 'priority', 'created', 'updated', 'du
 type OrderBy = typeof OrderBy.Type
 
 /** What a card or row shows beside its title (Linear's "display properties"). */
-const DisplayProperty = Schema.Literals(['id', 'priority', 'assignee', 'labels', 'estimate', 'due', 'subs'])
+const DisplayProperty = Schema.Literals(['id', 'priority', 'assignee', 'project', 'labels', 'estimate', 'due', 'subs'])
 type DisplayProperty = typeof DisplayProperty.Type
 
 export const BoardView = Schema.Struct({
@@ -37,11 +37,13 @@ export const BoardView = Schema.Struct({
   assignees: Schema.Array(Schema.String),
   labels: Schema.Array(Schema.String),
   statuses: Schema.Array(Schema.String),
+  /** One project's items, by its folder; `none` keeps the items of no project, '' every item. */
+  project: Schema.String,
   search: Schema.String,
 })
 export type BoardView = typeof BoardView.Type
 
-const defaultProps: ReadonlyArray<DisplayProperty> = ['id', 'priority', 'assignee', 'labels', 'estimate', 'due', 'subs']
+const defaultProps: ReadonlyArray<DisplayProperty> = ['id', 'priority', 'assignee', 'project', 'labels', 'estimate', 'due', 'subs']
 
 const defaultView: BoardView = {
   layout: 'board',
@@ -56,11 +58,27 @@ const defaultView: BoardView = {
   assignees: [],
   labels: [],
   statuses: [],
+  project: '',
   search: '',
 }
 
 /** The URL parameters a view is written as (`p.backlog.board.<name>`): every one optional, absent means the default. */
-const viewParamNames = ['layout', 'group', 'order', 'desc', 'props', 'empty', 'subs', 'filter', 'priority', 'assignee', 'label', 'status', 'q'] as const
+const viewParamNames = [
+  'layout',
+  'group',
+  'order',
+  'desc',
+  'props',
+  'empty',
+  'subs',
+  'filter',
+  'priority',
+  'assignee',
+  'label',
+  'status',
+  'project',
+  'q',
+] as const
 type ViewParams = Partial<Record<(typeof viewParamNames)[number], string>>
 
 const list = (text: string | undefined) =>
@@ -87,6 +105,7 @@ const viewFromParams = (params: ViewParams): BoardView => ({
   assignees: list(params.assignee),
   labels: list(params.label),
   statuses: list(params.status),
+  project: params.project ?? '',
   search: params.q ?? '',
 })
 
@@ -105,12 +124,16 @@ const viewToParams = (view: BoardView) =>
     assignee: view.assignees.join(','),
     label: view.labels.join(','),
     status: view.statuses.join(','),
+    project: view.project,
     q: view.search,
   }) satisfies Required<ViewParams>
 
 const priorityOrder: ReadonlyArray<Priority> = ['urgent', 'high', 'medium', 'low', 'none']
 const decodePriority = Schema.decodeUnknownOption(Schema.Literals(['urgent', 'high', 'medium', 'low', 'none']))
 const priorityRank = (priority: Priority) => priorityOrder.indexOf(priority)
+
+/** The project filter's value for the items of no project; a folder is an absolute path, so none is ever called this. */
+const noProject = 'none'
 
 /** Linear's priority menu keys: 0 none, 1 urgent … 4 low. */
 const priorityKeys: ReadonlyArray<Priority> = ['none', 'urgent', 'high', 'medium', 'low']
@@ -122,6 +145,7 @@ const matches = (view: BoardView, item: Item) => {
   if (view.assignees.length > 0 && !view.assignees.includes(item.assignee?.id ?? 'none')) return false
   if (view.labels.length > 0 && !item.tags.some(tag => view.labels.includes(tag))) return false
   if (view.statuses.length > 0 && !view.statuses.includes(item.status)) return false
+  if (view.project !== '' && view.project !== (item.project ?? noProject)) return false
   const search = view.search.trim().toLowerCase()
   return search === '' || item.title.toLowerCase().includes(search) || `b:${item.id}`.includes(search) || item.body.toLowerCase().includes(search)
 }
@@ -248,6 +272,10 @@ const neighbourInList = (groups: ReadonlyArray<Group>, id: string, direction: 'u
   return rows[index + (direction === 'up' ? -1 : 1)]
 }
 
+/** The projects the board's items are in, each once, by path: what the project filter offers. */
+const projectsOf = (items: ReadonlyArray<Item>): ReadonlyArray<string> =>
+  [...new Set(items.flatMap(item => (item.project === null ? [] : [item.project])))].toSorted((left, right) => left.localeCompare(right))
+
 /** A parent's progress: its children that reached a done column, of all its children. */
 const subProgress = (columns: ReadonlyArray<Column>, items: ReadonlyArray<Item>, id: string) => {
   const children = items.filter(item => item.parent === id)
@@ -300,6 +328,8 @@ export class BoardViews {
   static readonly priorities = priorityOrder
   /** Linear's priority menu keys: 0 none, 1 urgent … 4 low. */
   static readonly priorityKeys = priorityKeys
+  static readonly noProject = noProject
+  static readonly projects = projectsOf
   static readonly fromParams = viewFromParams
   static readonly toParams = viewToParams
   static readonly groups = viewGroups

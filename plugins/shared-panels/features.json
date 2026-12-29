@@ -1,0 +1,74 @@
+{
+  "plugin": "shared-panels",
+  "features": [
+    {
+      "id": "shared-values",
+      "title": "A panel keeps what people set in it, for everybody in the thread",
+      "summary": "What a person sets in a shared panel shows at once, is saved, and appears in every other browser that has the thread open, without a reload. Changes to different things made at the same time both stay; of one thing the later stays. A lost connection does not undo what somebody else set since. An agent reads the values with sharedPanels.get. Whoever may read the thread reads the values; changing them needs the right to write in it.",
+      "surfaces": ["agent"],
+      "operations": ["sharedPanels.set", "sharedPanels.get"],
+      "settings": ["shared-panels.ceiling"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/shared-panels.test.ts",
+          "test": "a value set through one connection reaches a second and is there after a new kernel opens the file"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/shared-panels.test.ts",
+          "test": "two clients change different keys at once and both stay; of one key the later stays, on both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/open-shared-panel.test.ts",
+          "test": "a call whose answer was lost does not undo what somebody set since"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/open-shared-panel.test.ts",
+          "test": "is shown to a person who may only read, and a later value goes over it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/shared-panels/test/counter.system.test.ts",
+          "test": "every copy follows, a reload and another thread keep their numbers, and without shared-panels it says that nothing is saved"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/shared-panels/artifacts/counter-desktop-light.webp",
+          "phone": "plugins/shared-panels/artifacts/counter-phone-light.webp"
+        }
+      ]
+    },
+    {
+      "id": "share-a-panel",
+      "title": "Any plugin shares a panel with one declaration",
+      "summary": "A plugin puts sharePanel in its contributions and opens the panel in the browser with openSharedPanel; it imports nothing of this plugin and loads without it. One plugin owns a kind of panel, says what a value must be and who may write, and may say which stored values an id stands for. sharedPanels.kinds lists the kinds and their owners.",
+      "surfaces": ["agent"],
+      "operations": ["sharedPanels.kinds", "sharedPanels.check", "sharedPanels.refresh"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/counter.test.ts",
+          "test": "two people follow it, one sets it, both see it, and a text is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/counter.test.ts",
+          "test": "it loads without shared-panels too"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/counter-isolated.test.ts",
+          "test": "isolated, as an installed plugin is by default, it shares its panel and refuses a text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/shared-panels/test/shared-panels.test.ts",
+          "test": "the kernel refuses to load a second owner of one kind"
+        }
+      ]
+    }
+  ]
+}

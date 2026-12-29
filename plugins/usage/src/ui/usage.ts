@@ -12,6 +12,7 @@ import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import {
   defaultFilters,
   LoadDashboard,
+  LoadForecast,
   LoadQuota,
   LoadRequests,
   LoadSkills,
@@ -35,6 +36,7 @@ import {
 import { quotaColumns, requestsColumns, skillsColumns, toolsColumns } from './usage-columns.ts'
 import { overview } from './usage-overview.ts'
 import { UsageSort } from './usage-sort.ts'
+import { quotaForecastView } from './usage-forecast.ts'
 import { UsageTabs } from './usage-tabs.ts'
 
 /**
@@ -44,7 +46,19 @@ import { UsageTabs } from './usage-tabs.ts'
  * `usage.requests`, `analytics.operations`, `accounts.list`); the view only lays them out.
  */
 
-export { LoadDashboard, LoadQuota, LoadRequests, LoadSkills, LoadTools, ReadInstance, SeedDays, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
+export {
+  LoadDashboard,
+  LoadForecast,
+  LoadQuota,
+  LoadRequests,
+  LoadSkills,
+  LoadTools,
+  ReadInstance,
+  SeedDays,
+  UsageMessage,
+  UsageUrl,
+  usageUrl,
+} from './usage-model.ts'
 
 /** What the island tells the page: a thread row opens the thread, the empty state starts one (`RunCommand`). */
 export const UsageEvents = IslandEvents
@@ -54,11 +68,11 @@ const UsageDef = Html.component({ name: 'Usage', model: UsageShape, message: Usa
 /** Whether this instance holds the thread titles its rows name: once read, a usage reload does not read them again. */
 const hasTitles = (model: UsageModel) => Object.keys(model.titles).length > 0
 
-/** The reads a tab needs for its filters; Quota reads the dashboard too, for each account's spend in the window. */
+/** The reads a tab needs for its filters; Quota's accounts read the dashboard too, for each one's spend in the window. */
 const loadsOf = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters, withTitles = true) => {
   const dashboard = LoadDashboard.make({ key: UsageUrl.dashboardKey(filters), filters, withTitles })
   if (tab === 'overview') return [dashboard]
-  if (tab === 'quota') return [LoadQuota.make({}), dashboard]
+  if (tab === 'quota') return filters.quotaView === 'accounts' ? [LoadQuota.make({}), dashboard] : [LoadForecast.make({})]
   if (tab === 'requests') return [LoadRequests.make({ key: UsageUrl.requestsKey(filters, requests, 0), filters, requests, offset: 0, withTitles })]
   if (tab === 'skills') return [LoadSkills.make({ key: UsageUrl.toolsKey(filters), filters })]
   return [LoadTools.make({ key: UsageUrl.toolsKey(filters), filters })]
@@ -71,7 +85,7 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   spanAmount: null,
   requestFilters: requests,
   dashboardKey: UsageUrl.dashboardKey(filters),
-  dashboardLoading: tab === 'overview' || tab === 'quota',
+  dashboardLoading: tab === 'overview' || (tab === 'quota' && filters.quotaView === 'accounts'),
   dashboardError: '',
   cache: null,
   history: null,
@@ -83,8 +97,10 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   toolsError: '',
   skillsLoading: tab === 'skills',
   skillsError: '',
-  quotaLoading: tab === 'quota',
+  quotaLoading: tab === 'quota' && filters.quotaView === 'accounts',
   quotaError: '',
+  forecastLoading: tab === 'quota' && filters.quotaView !== 'accounts',
+  forecastError: '',
 })
 
 /** A new filter set: written to the URL; the fields to reset and the reads the tab on screen starts again. */
@@ -214,6 +230,10 @@ const body = (h: Html.H<UsageMsg>, model: UsageModel) => {
       })
     return model.skills === null ? loading(h) : UsageTabs.skillsTab(h, model, model.skills)
   }
+  if (model.filters.quotaView !== 'accounts') {
+    if (model.forecastError !== '') return failure(h, model.forecastError)
+    return model.forecast === null ? loading(h) : quotaForecastView(h, model.forecast)
+  }
   if (model.quotaError !== '') return failure(h, model.quotaError)
   return model.quota === null ? loading(h) : UsageTabs.quotaTab(h, model, model.quota, model.dashboard)
 }
@@ -240,6 +260,7 @@ export const UsageNoDeps = UsageDef.make({
       skills: null,
       skillsUnavailable: false,
       quota: null,
+      forecast: null,
       accountNames: [],
       titles: {},
       now: 0,
@@ -275,6 +296,7 @@ export const UsageNoDeps = UsageDef.make({
       // The orders are drawn from the model, never read: a Back or Forward that only turns a table redraws it.
       const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, skillsSort: sorts.skills, quotaSort: sorts.quota }
       return tab === $.model.tab &&
+        filters.quotaView === $.model.filters.quotaView &&
         UsageUrl.dashboardKey(filters) === UsageUrl.dashboardKey($.model.filters) &&
         UsageUrl.requestsKey(filters, requests, 0) === UsageUrl.requestsKey($.model.filters, $.model.requestFilters, 0)
         ? $.evolve(orders)
@@ -341,6 +363,10 @@ export const UsageNoDeps = UsageDef.make({
       const change = refilter({ model: $.model, filters: { ...$.model.filters, purpose }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },
+    ChoseQuotaView: ($, { view }) => {
+      const change = refilter({ model: $.model, filters: { ...$.model.filters, quotaView: view }, requests: $.model.requestFilters })
+      return $.evolve(change.fields).run(...change.loads)
+    },
     ChoseAccount: ($, { account }) => {
       const change = refilter({ model: $.model, filters: { ...$.model.filters, account }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
@@ -403,12 +429,14 @@ export const UsageNoDeps = UsageDef.make({
       key === $.model.toolsKey ? $.evolve({ skills, now, skillsLoading: false, skillsError: '', skillsUnavailable: false }) : $,
     SkillsUnavailable: ($, { key }) =>
       key === $.model.toolsKey ? $.evolve({ skills: [], skillsLoading: false, skillsError: '', skillsUnavailable: true }) : $,
+    LoadedForecast: ($, { forecast }) => $.evolve({ forecast, now: forecast.now, forecastLoading: false, forecastError: '' }),
     LoadedQuota: ($, { accounts }) => $.evolve({ quota: accounts, quotaLoading: false, quotaError: '' }),
     FailedLoad: ($, { part, key, message }) => {
       if (part === 'dashboard') return key === $.model.dashboardKey ? $.evolve({ dashboardLoading: false, dashboardError: message }) : $
       if (part === 'requests') return key === $.model.requestsKey ? $.evolve({ requestsLoading: false, requestsError: message }) : $
       if (part === 'tools') return key === $.model.toolsKey ? $.evolve({ toolsLoading: false, toolsError: message }) : $
       if (part === 'skills') return key === $.model.toolsKey ? $.evolve({ skillsLoading: false, skillsError: message }) : $
+      if (part === 'forecast') return $.evolve({ forecastLoading: false, forecastError: message })
       return $.evolve({ quotaLoading: false, quotaError: message })
     },
   },
@@ -426,7 +454,10 @@ export const UsageNoDeps = UsageDef.make({
       .attr('id', 'usage')
       .attr('data-panel-page', '')
       .attr('data-tab', model.tab)
-      .attr('aria-busy', String(model.dashboardLoading || model.requestsLoading || model.toolsLoading || model.skillsLoading || model.quotaLoading))
+      .attr(
+        'aria-busy',
+        String(model.dashboardLoading || model.requestsLoading || model.toolsLoading || model.skillsLoading || model.quotaLoading || model.forecastLoading),
+      )
       .class(panelClasses.page, styles.root)
       .children(
         PanelParts.header(h, { title: 'Usage', subtitle: 'Cost, tokens, requests and limits across models, accounts and projects.' }),
@@ -447,6 +478,7 @@ export const Usage = UsageNoDeps.pipe(
   Component.provide(LoadTools.layer),
   Component.provide(LoadSkills.layer),
   Component.provide(LoadQuota.layer),
+  Component.provide(LoadForecast.layer),
 )
 
 export default { component: Usage, events: UsageEvents } satisfies IslandModule

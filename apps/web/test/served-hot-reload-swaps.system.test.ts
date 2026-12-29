@@ -34,6 +34,7 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
           yield* Effect.promise(() => page.goto(served.serve.url))
           yield* seen(composer(page), 'the composer')
           yield* seen(page.getByText('All threads').first(), 'the thread list')
+          yield* seen(page.locator('#hot[data-phase="idle"]'), 'the hot watcher before the first save')
           page.on('load', () => (loads += 1))
           const session = yield* Effect.promise(() => page.context().newCDPSession(page))
           // `Runtime.getHeapUsage` is the JS heap, after a collection so one swap's garbage is not read as growth.
@@ -60,9 +61,11 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
           for (let index = 1; index <= swaps; index++) {
             yield* view.write(view.original.replaceAll("'All threads'", `'All threads ${index}'`))
             yield* seen(page.getByText(`All threads ${index}`).first(), `the thread list of swap ${index}`)
+            yield* seen(page.locator('#hot[data-phase="idle"]'), `swap ${index} to finish`)
             if (index === 1) first = yield* measure
           }
           const last = yield* measure
+          process.stdout.write(`[hmr] JS heap after swaps 1 and 10: ${first.heapMb.toFixed(2)} and ${last.heapMb.toFixed(2)} MB\n`)
           assert.strictEqual(last.links, first.links, "the preload links stay flat: the old build's hints are released on the swap")
           assert.strictEqual(last.listeners, first.listeners, 'the listeners stay flat: the old view is unmounted with its handlers')
           assert.isAtMost(last.elements - first.elements, 5, 'the drawn elements stay flat apart from a lazy view')

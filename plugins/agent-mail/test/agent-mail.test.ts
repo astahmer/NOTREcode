@@ -1379,5 +1379,27 @@ describe('agent mail', () => {
         }),
       30_000,
     )
+
+    it.live(
+      'the posted mail ends with the line that says a thanks or a plain status goes with wake false',
+      () =>
+        Effect.gen(function* () {
+          const posted = yield* session(
+            { pingPong: false, mail: {} },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const sent = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'Thanks, landed.' })
+              assert.strictEqual(sent.state, 'delivered', 'the mail is posted to the recipient’s thread')
+              const { messages } = yield* kernel.invoke(messagesList, { thread: sent.thread ?? '', limit: 100 })
+
+              return messages.find(message => message.id === sent.messageId)
+            }),
+          )
+          if (posted === undefined) return assert.fail('the mail was posted to the recipient’s thread')
+          const last = textOf(posted).split('\n').at(-1) ?? ''
+          assert.match(last, /^Answer it with agents_send \{ .*\}\. A thanks or a plain status goes with "wake": false\.$/u)
+        }),
+      15_000,
+    )
   })
 })

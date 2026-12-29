@@ -779,7 +779,18 @@ export class PaletteRows {
       )
       return [...scopeRows(namer, [named], namer.title), ...leading, ...actions, ...tools, ...rest]
     }
-    const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
+    // One object, one row (a thread whose title and messages both match): the first scope that lists it keeps it, and the
+    // later one's own tab still holds its hit.
+    const taken = new Set<string>()
+    const scopes = scoped.scopes
+      .flatMap(scope => listed(scope, everythingPerScope))
+      .filter(row => {
+        if (row.object === undefined) return true
+        const key = `${row.object.kind}:${row.object.id}`
+        if (taken.has(key)) return false
+        taken.add(key)
+        return true
+      })
     const capturedScope = input.captured === undefined ? undefined : scoped.scopes.find(scope => scope.id === input.captured?.scope)
     const capturedRows = capturedScope === undefined || input.captured === undefined ? [] : madeRows(capturedScope, input.captured.items)
     if (query !== '') {

@@ -2,9 +2,8 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import { cardStillReading, ContextCardView, uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
@@ -1967,11 +1966,11 @@ const bodyView = (
  * The one line a phone shows above the composer: what needs you first, then the first card's line. The first need's
  * short anchor ("since Sun") follows its count, apart, so the line can cut the anchor before the count.
  */
-const stripText = (cards: Cards, phone: boolean) => {
+const stripText = (cards: Cards, model: ContextColumnModel, props: Props) => {
   // A need or a summary that starts with a count ("3 wait", "1 running") names no subject: the strip, with no header,
   // adds its card's name. What is new rides with its need ("Questions · 3 wait · 2 new"), as the card's header says it.
   const named = (card: Cards[number], text: string) => (/^\d/u.test(text) ? `${card.title} · ${text}` : text)
-  const inStrip = (card: Cards[number]) => card.strip === 'always' || (card.strip === 'phone' && phone)
+  const inStrip = (card: Cards[number]) => card.strip === 'always' || (card.strip === 'phone' && props.phone)
   const needing = cards
     .filter(card => card.needs !== null && inStrip(card))
     .map(card => {
@@ -1992,6 +1991,18 @@ const stripText = (cards: Cards, phone: boolean) => {
   // Nothing left to say beyond what the header and the rows over the strip show: it says what it opens, not their names
   // again. Its tip and its accessible name keep them.
   if (said.length === 0) {
+    // The column leaves unanswered cards without a body out of its rows. Name them in the existing phone strip
+    // until they answer. A slow refresh keeps the earlier answer in keptViews.
+    if (props.phone) {
+      const late = model.cards.filter(
+        card => inStrip(card) && !(props.answering && card.answeredInPlace !== undefined) && !hasSomethingToShow(card, props.threadId),
+      )
+      const reading = ContextArrangement.drawn({ cards: late, arrangement: props.arrangement })
+        .slice(0, 2)
+        .map(card => cardStillReading(card.title))
+        .join(' · ')
+      if (reading !== '') return { whole: reading, text: reading, anchor: null, rest: '', settled }
+    }
     const titles = cards
       .filter(card => card.summary !== null)
       .map(card => card.title)
@@ -2376,7 +2387,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   // While the run card asks in place it sits right above the strip: "1 waiting" there would only repeat it.
   const cards = ordered(model, props).filter(card => !(props.answering && card.answeredInPlace !== undefined))
   if (cards.length === 0) return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
-  const strip = stripText(cards, props.phone)
+  const strip = stripText(cards, model, props)
   if (strip.whole === '') return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
   const needs = cards.some(card => card.needs !== null && (card.strip === 'always' || (card.strip === 'phone' && props.phone)))
   const text = strip.whole

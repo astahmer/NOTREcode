@@ -587,6 +587,47 @@
       ]
     },
     {
+      "id": "questions-panel-pages",
+      "title": "The Questions panel counts every question and reads the rest 50 at a time",
+      "summary": "The panel's tabs (Open, Answered, History) show the count the server holds, not the rows drawn. A tab reads its rows 50 at a time as the list is scrolled to its end, so the last open row is reached at 1280 and 390 px. A question answered from the second page leaves Open, and both counts move by one; a live change keeps the rows already loaded instead of cutting the list back to its first page.",
+      "surfaces": ["web"],
+      "operations": ["questions.board", "questions.answer"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/questions-pages.system.test.ts",
+          "test": "counts every question, reads the rest 50 at a time, and moves the counts when a second-page question is answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-ui.effect.test.ts",
+          "test": "a live change re-reads the rows loaded so far, and keeps them until the re-read lands"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-ui.effect.test.ts",
+          "test": "a second live change after a re-read of one page reads the loaded rows again and keeps them"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/questions-pages/open-1280.webp",
+          "phone": "plugins/agent-loop/artifacts/questions-pages/open-390.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/questions-pages/answered-1280.webp",
+          "phone": "plugins/agent-loop/artifacts/questions-pages/answered-390.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-questions-panel-populated", "agent-loop-questions-panel-phone"],
+          "screenshots": ["plugins/agent-loop/artifacts/questions-pages/open-1280.webp", "plugins/agent-loop/artifacts/questions-pages/open-390.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "visual-review",
       "title": "Visual review: pictures wait until a person looked at them",
       "summary": "questions.ask with `review` takes stored before and after pictures and opens as a window over the app: one change at a time, before and after switching in place, what differs outlined when both have one size, real size on a press, desktop and phone. Each change is answered on its own, Good or Change this with words that may be empty; every answer is saved as it is given, also from two windows, and can be changed until the person sends the review, or refuses all of it with the reason. Several waiting in a thread are one line, and a tab does them one after the other. A picture replaced afterwards asks again and says why. No timeout answers it, archiving its thread does not withdraw it, only a person answers, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at and when, and the clean-up of stored files takes only those, after its waiting days.",

@@ -18,7 +18,7 @@ export const codexResetsBuiltin = {
   enabledByDefault: false,
   personSettings: ['enabled', 'windowHours', 'savedResets'],
   config,
-  manifest: { capabilities: { operations: ['codex-resets.*'] }, area: 'models' as const, tags: ['integrations'] as const },
+  manifest: { capabilities: { operations: ['codexResets.*'] }, area: 'models' as const, tags: ['integrations'] as const },
   notificationKinds: async () => (await import('./notice.ts')).kinds,
   load: async (options: typeof config.Type) => {
     const { codexResetsPlugin } = await import('./plugin.ts')

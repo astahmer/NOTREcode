@@ -914,6 +914,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
             instructions: request.instructions,
             onlyReads: held,
             fullAccess,
+            projectDocBytes: request.projectDocBytes,
+            isolated: request.isolation != null,
           }),
         ],
         launchPriority: request.launchPriority,

@@ -74,7 +74,7 @@ const run = () => {
     return
   }
   step({ step_index: 1, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters, output: 'README.md' } })
-  const text = `prompt:${prompt} resume:${resumed ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} skips:${skips}`
+  const text = `prompt:${prompt} resume:${resumed ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} skips:${skips} effort:${flag('--effort') ?? 'none'}`
   step({ step_index: 2, state: 'ACTIVE', step_type: 'agent_response', text_delta: text })
   step({ step_index: 2, state: 'DONE', step_type: 'agent_response', text_delta: '\n', usage })
   write({ event: 'result', result: { conversation_id: conversation, status: 'SUCCESS', response: `${text}\ndone\n`, num_turns: 1, usage } })

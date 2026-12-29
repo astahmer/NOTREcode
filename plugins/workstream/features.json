@@ -208,6 +208,58 @@
       ]
     },
     {
+      "id": "joined-list",
+      "title": "Every plugin's work in one list, by state",
+      "summary": "With the backlog or shared tasks on, the Workstreams list holds their work beside the work files' items and the asks: Active, Review, To do, Done and Dropped, newest first, each row with its source and that source's own word, a shared task as a line under its backlog item. A press opens a row where it lives, filters choose a state or a source, and Needs you counts what waits on the person in all of them. In To do a row drags to another place in its own plan or board column. A source that is slow, fails or is switched off never holds the others back. Open it from the rail's Workstreams button, or run `notre workstream rows`.",
+      "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["workstream-work-joined", "workstream-work-joined-phone"],
+          "screenshots": ["plugins/workstream/artifacts/work-joined-desktop-01-list.webp", "plugins/workstream/artifacts/work-joined-phone-01-list.webp"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/workstream/artifacts/workstream-rows.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.rows", "workstream.sources"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/work-joined.effect.test.ts",
+          "test": "draws what has come: a slow board or a source that failed never holds the others back, and each says so"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/work-joined.effect.test.ts",
+          "test": "a queued row drags among the rows of its own plan, another plugin’s among its own order, and none across"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream/test/work-joined.system.test.ts",
+          "test": "shows the backlog’s items and shared tasks among the work files’, opens each in its own place, and lives on without them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/rows-cli.test.ts",
+          "test": "lists the work of every source through the generated command, and records it"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/workstream/artifacts/workstream-rows.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/workstream/artifacts/work-joined-desktop-01-list.webp",
+          "phone": "plugins/workstream/artifacts/work-joined-phone-01-list.webp"
+        }
+      ]
+    },
+    {
       "id": "board-listing",
       "title": "The board and the asks list take filters and read by stage",
       "summary": "workstream.board and workstream.asks.list answer the same projection, narrowed by stage, needs-you, kind, workstream, plan, project, a text query and a limit, grouped needs-you first then one stage at a time. `notre workstream board --needs-you` names each ask waiting for the person, its next action and the command that does it; the TUI /workstream screen reads the same filters (`stage:built needs-you`) and opens the person's close, decline or decision from a row.",

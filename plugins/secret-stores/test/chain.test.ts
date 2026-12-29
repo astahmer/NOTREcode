@@ -15,7 +15,8 @@ import {
   secretsSet,
 } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Redacted } from 'effect'
+import { TestClock } from 'effect/testing'
 import { fileBackend } from '../src/file.ts'
 import { secretStoresPlugin } from '../src/plugin.ts'
 
@@ -76,6 +77,9 @@ const memoryBackend = (options: {
   readonly order: number
   readonly values?: Record<string, string>
   readonly failReads?: boolean
+  /** `refuses`: the store takes no write. `shortens`: it takes the write and keeps only the first 8 characters. */
+  readonly writes?: 'refuses' | 'shortens'
+  readonly failRemoves?: boolean
 }): SecretBackend => {
   const values = new Map(Object.entries(options.values ?? {}))
   const failure = new SecretBackendFailure({
@@ -93,14 +97,15 @@ const memoryBackend = (options: {
     get: alias => (options.failReads === true ? Effect.fail(failure) : Effect.succeed(Option.map(Option.fromNullishOr(values.get(alias)), Redacted.make))),
     names: options.failReads === true ? Effect.fail(failure) : Effect.succeed([...values.keys()]),
     set: input =>
-      options.failReads === true
+      options.failReads === true || options.writes === 'refuses'
         ? Effect.fail(failure)
         : Effect.sync(() => {
-            values.set(input.alias, Redacted.value(input.value))
+            const value = Redacted.value(input.value)
+            values.set(input.alias, options.writes === 'shortens' ? value.slice(0, 8) : value)
             return { location: `the ${options.id} store` }
           }),
     remove: alias =>
-      options.failReads === true
+      options.failReads === true || options.failRemoves === true
         ? Effect.fail(failure)
         : Effect.sync(() => {
             const held = values.delete(alias)
@@ -203,6 +208,196 @@ describe('secrets.set', () => {
       assert.deepInclude(first, { alias: 'ANTHROPIC_API_KEY', reference: 'secret:ANTHROPIC_API_KEY' })
       const second = yield* kernel.invoke(secretsSet, { value: Redacted.make('another'), for: 'anthropic' })
       assert.strictEqual(second.alias, 'ANTHROPIC_API_KEY_2')
+    }),
+  )
+})
+
+describe('secrets.set with replace over several stores', () => {
+  const held = (backend: SecretBackend) => Effect.map(backend.get('K'), value => Option.getOrNull(Option.map(value, Redacted.value)))
+  const replace = (kernel: KernelShape) => kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'K', replace: true })
+
+  it.effect('moves the key: the new value is in the store new keys go to, and the others are cleared', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10 })
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const external = memoryBackend({ id: 'external', order: 30, values: { K: 'older' } })
+      const { kernel, secrets } = yield* session({ backends: [target, other], writeTo: 'target', external })
+      const stored = yield* replace(kernel)
+      assert.strictEqual(stored.store, 'target')
+      assert.deepStrictEqual([yield* held(target), yield* held(other), yield* held(external)], [sentinel, null, null])
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), sentinel)
+    }),
+  )
+
+  it.effect('a refused write keeps the value every other store holds, and the message says so', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10, writes: 'refuses' })
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const { kernel, secrets } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.strictEqual(yield* held(other), 'old')
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), 'old')
+      assert.include(refused.message, 'the store could not be read')
+      assert.include(refused.message, 'K was not replaced')
+      assert.include(refused.message, 'other')
+    }),
+  )
+
+  it.effect('a store that keeps something else than the new value is put back, and no other store is cleared', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10, writes: 'shortens' })
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const { kernel, secrets } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.deepStrictEqual([yield* held(target), yield* held(other)], [null, 'old'])
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), 'old')
+      assert.include(refused.message, 'K was not replaced')
+      assert.notInclude(JSON.stringify(refused), sentinel.slice(0, 8))
+    }),
+  )
+
+  it.effect('the only store gets its earlier value back when it did not keep the new one', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10, values: { K: 'old' }, writes: 'shortens' })
+      const { kernel } = yield* session({ backends: [target] })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.strictEqual(yield* held(target), 'old')
+      assert.include(refused.message, 'K was not replaced')
+    }),
+  )
+
+  it.effect('an earlier value the store did not take back whole is reported as not put back', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10, values: { K: 'an-earlier-longer-value' }, writes: 'shortens' })
+      const { kernel } = yield* session({ backends: [target] })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.include(refused.message, 'target could not be put back as it was')
+      assert.notInclude(refused.message, 'the earlier value is still in')
+      assert.notInclude(JSON.stringify(refused), 'an-earli')
+    }),
+  )
+
+  it.effect('a store that says it cleared the wrong value and still holds it is reported as not put back', () =>
+    Effect.gen(function* () {
+      const target: SecretBackend = { ...memoryBackend({ id: 'target', order: 10, writes: 'shortens' }), remove: () => Effect.succeed(true) }
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const { kernel } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.include(refused.message, 'target could not be put back as it was')
+      assert.strictEqual(yield* held(other), 'old')
+    }),
+  )
+
+  it.effect.each([
+    { store: 'one that shortens', writes: 'shortens' as const, left: ['old', 'older'] },
+    { store: 'a sound one', writes: undefined, left: [sentinel, null] },
+  ])('a caller that goes away during the write leaves one whole value ($store)', ({ writes, left }) =>
+    Effect.gen(function* () {
+      const store = memoryBackend({ id: 'target', order: 10, values: { K: 'old' }, ...(writes === undefined ? {} : { writes }) })
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'older' } })
+      const written = yield* Deferred.make<void>()
+      const answer = yield* Deferred.make<void>()
+      const target: SecretBackend = {
+        ...store,
+        set: input =>
+          (store.set?.(input) ?? Effect.die('no set')).pipe(Effect.tap(() => Effect.andThen(Deferred.succeed(written, undefined), Deferred.await(answer)))),
+      }
+      const { kernel } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const caller = yield* Effect.forkChild(Effect.exit(replace(kernel)))
+      yield* Deferred.await(written)
+      const gone = yield* Effect.forkChild(Fiber.interrupt(caller), { startImmediately: true })
+      yield* Deferred.succeed(answer, undefined)
+      yield* Fiber.join(gone)
+      assert.deepStrictEqual([yield* held(target), yield* held(other)], left)
+    }),
+  )
+
+  it.effect("a store's own time limit still ends a write that hangs", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>()
+      const late = new SecretBackendFailure({ backend: 'target', message: 'target did not answer within 10s', hint: 'Retry.' })
+      const target: SecretBackend = {
+        ...memoryBackend({ id: 'target', order: 10, values: { K: 'old' } }),
+        set: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.timeoutOrElse({ duration: '10 seconds', orElse: () => Effect.fail(late) }),
+          ),
+      }
+      const { kernel } = yield* session({ backends: [target] })
+      const caller = yield* Effect.forkChild(Effect.flip(replace(kernel)))
+      yield* Deferred.await(started)
+      yield* TestClock.adjust('10 seconds')
+      const refused = yield* Fiber.join(caller)
+      assert.include(refused.message, 'did not answer within 10s')
+      assert.include(refused.message, 'the earlier value is still in target')
+    }),
+  )
+
+  it.effect('an earlier value the store can no longer read does not stop the replace', () =>
+    Effect.gen(function* () {
+      const store = memoryBackend({ id: 'target', order: 10, values: { K: 'unreadable' } })
+      const unreadable = new SecretBackendFailure({ backend: 'target', message: 'the value could not be read', hint: 'Replace it.' })
+      const target: SecretBackend = {
+        ...store,
+        get: alias =>
+          Effect.flatMap(store.get(alias), value =>
+            Option.isSome(value) && Redacted.value(value.value) === 'unreadable' ? Effect.fail(unreadable) : Effect.succeed(value),
+          ),
+      }
+      const { kernel } = yield* session({ backends: [target] })
+      yield* replace(kernel)
+      assert.strictEqual(yield* held(target), sentinel)
+    }),
+  )
+
+  it.effect('a store that reports a failure after it wrote is put back, so the message stays true', () =>
+    Effect.gen(function* () {
+      const store = memoryBackend({ id: 'target', order: 10 })
+      const late = new SecretBackendFailure({ backend: 'target', message: 'the list of names could not be written', hint: 'Retry.' })
+      const target: SecretBackend = { ...store, set: input => Effect.andThen(store.set?.(input) ?? Effect.void, Effect.fail(late)) }
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const { kernel, secrets } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.include(refused.message, 'K was not replaced')
+      assert.deepStrictEqual([yield* held(target), yield* held(other)], [null, 'old'])
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), 'old')
+    }),
+  )
+
+  it.effect('a read that runs across a replace finds the key', () =>
+    Effect.gen(function* () {
+      const store = memoryBackend({ id: 'target', order: 10 })
+      const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const during: Array<Effect.Effect<unknown>> = []
+      // The replace runs whole between this store's answer to the reader and the reader's look at the next store.
+      const target: SecretBackend = { ...store, get: alias => Effect.tap(store.get(alias), () => during.pop() ?? Effect.void) }
+      const { kernel, secrets } = yield* session({ backends: [target, other], writeTo: 'target' })
+      during.push(Effect.orDie(replace(kernel)))
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:K')), sentinel)
+      assert.strictEqual(yield* held(other), null)
+    }),
+  )
+
+  it.effect('a store that refuses to be cleared leaves the new value stored, and the message names both', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 20 })
+      const other = memoryBackend({ id: 'other', order: 10, values: { K: 'old' }, failRemoves: true })
+      const { kernel } = yield* session({ backends: [target, other], writeTo: 'target' })
+      const refused = yield* Effect.flip(replace(kernel))
+      assert.deepStrictEqual([yield* held(target), yield* held(other)], [sentinel, 'old'])
+      assert.include(refused.message, 'the new K is stored in target')
+      assert.include(refused.message, 'other still holds the earlier one')
+    }),
+  )
+
+  it.effect('a store that can never be cleared refuses the replace before anything is written', () =>
+    Effect.gen(function* () {
+      const target = memoryBackend({ id: 'target', order: 10 })
+      const { remove: _remove, set: _set, ...readOnly } = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
+      const { kernel } = yield* session({ backends: [target, readOnly], writeTo: 'target' })
+      yield* Effect.flip(replace(kernel))
+      assert.deepStrictEqual([yield* held(target), yield* held(readOnly)], [null, 'old'])
     }),
   )
 })

@@ -188,6 +188,10 @@
     "apps/landing-store-worker": {
       "entry": ["alchemy.run.ts"],
     },
+    "apps/work-service": {
+      // `alchemy plan alchemy.run.ts` loads the stack by path, as the other Workers' stacks do.
+      "entry": ["alchemy.run.ts"],
+    },
     "plugins/docklayout": {
       // The bundle-size script and budget test bundle test/bundle-entry.ts by path.
       "entry": ["bench/*.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
@@ -222,8 +226,10 @@
     "plugins/*/test": {
       // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/; a test
       // package's `fixtures/*.{ts,mjs}` are processes its tests spawn by path (fake MCP servers),
-      // and so are the ones in a folder of their own.
-      "entry": ["smoke.ts", "fixtures/*.{ts,mjs}", "fixtures/*/*.mjs"],
+      // and so are the ones in a folder of their own; `<name>/src/ui/panel.ts` is the island of a plugin a test builds and
+      // installs (`buildIslands` takes its path), and `<name>/src/plugin.ts` is what its `notrecode.plugin.json` names as
+      // the entry of a plugin a test installs, so the `contracts` it exports are read by the isolation runner, not imported.
+      "entry": ["smoke.ts", "fixtures/*.{ts,mjs}", "fixtures/*/*.mjs", "*/src/ui/panel.ts", "*/src/plugin.ts"],
     },
     "plugins/integration-queue": {
       // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
@@ -357,6 +363,7 @@
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "apps/landing-store-worker/alchemy.run.ts": ["exports"],
+    "apps/work-service/alchemy.run.ts": ["exports"],
     // workerd finds the Durable Object by the class name the Worker's entry exports; no module imports it from there.
     "apps/work-service/src/worker.ts": ["exports"],
     // Vitest imports a reporter's default export from the path `--reporter` names (tooling/test-remote/host.sh).
@@ -366,6 +373,10 @@
     "tooling/land-queue/{orphan-sweep,setup-lander,static-diff-main,verdict-notes}.ts": ["exports"],
     "tooling/land-shard/rerun-alone.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
+    // A test plugin's `contracts` names the operations its contributions target without defining them; an isolated
+    // child reads `module.contracts` by path (`packages/plugin-host/src/isolation/isolate-runner.ts`), so nothing
+    // imports it, and `includeEntryExports` reports every other declaration of a file launched by path.
+    "plugins/*/test/*/src/plugin.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.
     "plugins/themes/src/vendor/**": ["exports", "types"],

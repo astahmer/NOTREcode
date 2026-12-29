@@ -350,6 +350,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     ...fingerReach,
+    // Grow the hit area toward the name while leaving the arrow aligned with the rows below.
+    phone: { ...fingerReach.phone, width: '44px', paddingInlineEnd: '20px', marginInlineEnd: '-20px', zIndex: 1 },
   }),
   chevron: css.class({
     color: 'fg-subtle',

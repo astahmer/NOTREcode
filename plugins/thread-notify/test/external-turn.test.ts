@@ -24,7 +24,7 @@ const Mode = Schema.Literals(['answer', 'silent', 'fail', 'hold'])
  * A CLI turn as the external runtimes journal it: its own run kind, its answer posted as an agent under `<runId>:…`.
  * `held` opens when a `hold` turn is in flight, so the test cancels it only once it runs.
  */
-const fixtureRuntime = (held: Deferred.Deferred<void>) =>
+const fixtureRuntime = (held: Deferred.Deferred<void>, release?: Deferred.Deferred<void>) =>
   definePlugin({
     id: 'fixture-external-runtime',
     version: '1.0.0',
@@ -42,7 +42,9 @@ const fixtureRuntime = (held: Deferred.Deferred<void>) =>
             if (input.mode === 'fail') return yield* Effect.die('the fixture turn broke')
             if (input.mode === 'hold') {
               yield* Deferred.succeed(held, undefined)
-              return yield* Effect.never
+              if (release === undefined) return yield* Effect.never
+              yield* Deferred.await(release)
+              return {}
             }
             if (input.mode === 'answer')
               yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: 'SOURCE-ENDED' }] }).pipe(
@@ -81,7 +83,56 @@ const watching = (kernel: KernelShape) =>
     return { lead, source, feed: yield* noticeFeed(kernel, lead.id) }
   })
 
+const until = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
+  read.pipe(
+    Effect.tap(() => Effect.yieldNow),
+    Effect.repeat({ until: done }),
+  )
+
 describe('thread-notify: a CLI runtime turn', () => {
+  it.live(
+    'a completed notice in a running external turn waits while armed, then wakes the reader once when it ends',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const held = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        yield* session(
+          { home: dirs.home, script: () => ({ text: ['acknowledged'] }), plugins: [fixtureRuntime(held, release)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const { lead, source, feed } = yield* watching(kernel)
+            yield* Effect.forkChild(kernel.invoke(runsStart, { kind, input: { threadId: lead.id, mode: 'hold' }, threadId: lead.id, runId: 'reader-turn' }))
+            yield* Deferred.await(held)
+
+            const started = yield* kernel.invoke(runsStart, { kind, input: { threadId: source.id, mode: 'answer' }, threadId: source.id })
+            yield* settled(kernel, started.runId)
+            const notice = yield* nextNotice(feed)
+            assert.include(textOf(notice), 'SOURCE-ENDED')
+            const extension = notice.parts.find(part => part._tag === 'Extension' && part.kind === 'thread-notify.notice')
+            assert.isTrue(
+              extension?._tag === 'Extension' &&
+                typeof extension.data === 'object' &&
+                extension.data !== null &&
+                'wake' in extension.data &&
+                extension.data.wake === false,
+              'a waiting notice carries wake:false so an external follow-up leaves it quiet',
+            )
+
+            yield* Effect.repeat(Effect.yieldNow, { times: 50 })
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }), 0, 'the armed reader is not woken meanwhile')
+
+            yield* Deferred.succeed(release, undefined)
+            yield* settled(kernel, 'reader-turn')
+            const woken = yield* until(kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }), runs => runs.length >= 1)
+            assert.lengthOf(woken, 1, 'the notice woke the reader exactly once when its turn ended')
+            yield* settled(kernel, woken[0]?.runId ?? assert.fail('no woken turn'))
+          }),
+        )
+      }),
+    15_000,
+  )
+
   it.live(
     'a turn-end subscription posts the notice, with its answer, and wakes the subscriber after an external turn',
     () =>

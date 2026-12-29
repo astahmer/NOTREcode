@@ -70,7 +70,7 @@ export type AgentModelChoice = typeof AgentModelChoice.Type
 
 /** How far an agent's catalog read got, so a picker says `configured` instead of pretending discovery. */
 export const AgentModelCatalog = Schema.Struct({
-  state: Schema.Literals(['discovered', 'configured', 'unread', 'unavailable']),
+  state: Schema.Literals(['discovered', 'configured', 'unread', 'excluded', 'unavailable']),
   detail: Schema.String,
 })
 export type AgentModelCatalog = typeof AgentModelCatalog.Type
@@ -224,7 +224,7 @@ export const agentRun = defineOperation({
   asksAs: { does: 'starts a turn in a thread of another installation', elsewhere: 'threadId' },
   exposure: ['ui', 'guest'],
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. An active turn returns its own run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
+    "Runs the agent on a thread's pending messages as a durable run and returns its id; follow it with agent.events or runs.watch. An active turn returns its own run and takes new messages at its next model call. `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -406,7 +406,7 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call or read is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command ends with its child processes, any other started change finishes first, and the run ends `cancelled`. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Background commands the thread started go on after a stop; `force` ends them too and names them on the thread (agent.backgroundCommands lists them first). `force` is a person’s to use, and an agent’s only in full access. Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call, read or command is cut at once, any other started change finishes first, and the run ends `cancelled`. `force` ends a turn that never reaches a step boundary, and the background commands the thread started, which otherwise go on (agent.backgroundCommands lists them). `force` is a person’s to use, and an agent’s only in full access. Runs only when the user asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
@@ -469,7 +469,7 @@ export const agentsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The configured agents (the default one included) with model, system prompt, tools and approval mode. `includeModels: true` adds each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it: process time, no tokens. `model` answers only the CLI agents that run that model id.",
+    "The configured agents with model, system prompt, tools and approval mode. `includeModels: true` adds each agent CLI's recorded models (`modelChoices`); `readModels: true` starts each stale CLI profile once to read them, without tokens. `model` answers only the CLI agents that run that model id.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Also return each agent CLI's recorded model catalog in `modelChoices`; no CLI starts. Off by default.",
@@ -546,7 +546,7 @@ export const contextCompact = defineOperation({
   id: 'context.compact',
   kind: 'mutation',
   description:
-    "Shrinks a thread's agent prompt: prunes large old tool results, then summarizes older turns with a model call; recent turns stay verbatim and stored messages never change. Below the threshold it needs `force`. Spends model tokens: runs only when the user asked or a turn needs it.",
+    "Shrinks a thread's agent prompt: prunes large old tool results, then summarizes older turns; recent turns and stored messages stay as they are. Below the threshold it needs `force`. Spends model tokens: runs only when the user asked or a turn needs it.",
   input: Schema.Struct({
     threadId: Schema.String,
     agent: Schema.optionalKey(Schema.String),

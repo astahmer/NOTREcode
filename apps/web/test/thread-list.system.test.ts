@@ -137,6 +137,7 @@ describe('archiving a selection of threads', () => {
           yield* pickByKeyboard(page, 'Batch alpha')
           yield* pickByKeyboard(page, 'Batch beta')
           yield* seeText(page, '#selection-count', '2 selected')
+          yield* seeText(page, '#thread-archived', 'Archived · 0')
           yield* Effect.promise(() => page.locator('#archive-selected').click())
 
           // Both rows leave the list on their own confirmation, and the shell closes exactly their two tabs.
@@ -145,6 +146,7 @@ describe('archiving a selection of threads', () => {
           yield* seeText(page, '#threads [data-thread]', 'Batch gamma')
           // One notice for the batch, on the page's toast: the count once, and the Undo of exactly those two ids.
           yield* seeText(page, '#toast', '2 threads archived')
+          yield* seeText(page, '#thread-archived', 'Archived · 2')
           yield* seeAttached(page, '#toast-undo')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'the third row is the only one left')
           // The shell closes the tabs as it hears each row leave, a moment after the row itself.
@@ -163,6 +165,7 @@ describe('archiving a selection of threads', () => {
           yield* Effect.promise(() => page.locator('#toast-undo').click())
           yield* seeText(page, '#threads [data-thread]', 'Batch alpha')
           yield* seeText(page, '#threads [data-thread]', 'Batch beta')
+          yield* seeText(page, '#thread-archived', 'Archived · 0')
           yield* Effect.promise(() => page.locator('#toast').waitFor({ state: 'detached', timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 3, 'all three rows are back')
           yield* paths.shoot(page, 'thread-archive-selected-desktop-03-undone.png')

@@ -24,6 +24,7 @@ import {
   accountsQuota,
   accountsRefresh,
   accountsRemove,
+  accountsRemoved,
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
@@ -1215,6 +1216,9 @@ describe('the accounts an active profile declares', () => {
         const { kernel } = yield* accountsKernel({ profile: mine })
         assert.lengthOf(yield* kernel.invoke(accountsList, {}), 1)
         yield* kernel.invoke(accountsRemove, { account: 'claude-work', confirm: true })
+        const ids = ['claude-work', 'never-added']
+        assert.deepStrictEqual(yield* kernel.invoke(accountsRemoved, { ids }), [{ id: 'claude-work', removedAt: yield* Clock.currentTimeMillis }])
+        assert.deepStrictEqual(yield* kernel.invoke(accountsRemoved, { ids: ['never-added'] }), [])
         // What every new process does with the active profile on its first read.
         const again = yield* kernel.invoke(accountsDeclare, { declarations: mine })
         assert.deepStrictEqual([again.created, again.removed, again.manual], [[], ['claude-work'], []])
@@ -1225,6 +1229,7 @@ describe('the accounts an active profile declares', () => {
         yield* kernel.invoke(accountsAdd, { id: 'claude-work', kind: 'claude' })
         const back = yield* kernel.invoke(accountsDeclare, { declarations: mine })
         assert.deepStrictEqual([back.present, back.removed], [['claude-work'], []])
+        assert.deepStrictEqual(yield* kernel.invoke(accountsRemoved, { ids }), [])
       }).pipe(withEnv({ HOME: home }))
     }).pipe(Effect.provide(NodeServices.layer)),
   )

@@ -1,0 +1,14 @@
+{
+  "id": "counter",
+  "name": "Counter",
+  "description": "Counts the seats to book for a thread, together with everybody who has it open.",
+  "version": "1.0.0",
+  "area": "general",
+  "tags": ["ui"],
+  "icon": "panel",
+  "entry": "src/plugin.ts",
+  "capabilities": {
+    "operations": ["sharedPanels.kinds", "sharedPanels.check", "ui.contributions", "ui.module"],
+    "permissions": []
+  }
+}

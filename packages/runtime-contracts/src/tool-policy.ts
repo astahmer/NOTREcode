@@ -116,13 +116,16 @@ const ruleRefusal = (preset: { id: string; tools: PresetToolPolicy }, operationI
 /** Whether any call rule names this operation. */
 const hasRule = (policy: PresetToolPolicy, operationId: string): boolean => (policy.rules ?? []).some(candidate => matches(candidate.tool, operationId))
 
-const ListCall = Schema.Struct({
+const WakeListCall = Schema.Struct({
   on: Schema.optionalKey(Schema.String),
   agent: Schema.optionalKey(Schema.String),
+})
+const wakeListCallOf = Schema.decodeUnknownOption(WakeListCall)
+const SendListCall = Schema.Struct({
   to: Schema.optionalKey(Schema.String),
   wake: Schema.optionalKey(Schema.Boolean),
 })
-const listCallOf = Schema.decodeUnknownOption(ListCall)
+const sendListCallOf = Schema.decodeUnknownOption(SendListCall)
 const agentKey = (value: string | undefined) => (value !== undefined && value.startsWith('agent:') ? value.slice('agent:'.length) : value)
 
 /**
@@ -141,16 +144,22 @@ const listRefusal = (options: {
 }): string | undefined => {
   const { preset, operations } = options
   if (!hasList(preset.tools)) return undefined
-  const call = Option.getOrUndefined(listCallOf(options.input))
-  if (call === undefined) return undefined
   if (options.operationId === operations.wake) {
+    const call = Option.getOrUndefined(wakeListCallOf(options.input))
+    // A malformed own field returns undefined here; wake.me's own decoding refuses the call before it runs.
+    if (call === undefined) return undefined
     if (call.agent !== undefined && call.agent !== '' && agentKey(call.agent) !== agentKey(options.ownAgent))
       return `preset ${preset.id} refuses this ${operations.wake} call: it names agent ${call.agent}, not the agent that called it. Leave \`agent\` out and the wake runs this thread’s own agent`
     if ((call.on === 'poll' || call.on === 'script') && !permits(preset.tools, operations.shell))
       return `preset ${preset.id} refuses this ${operations.wake} call: its source ${call.on} runs a command, and this preset does not allow ${operations.shell}`
   }
-  if (options.operationId === operations.send && call.wake !== false && call.to !== undefined && call.to.startsWith('run:'))
-    return `preset ${preset.id} refuses this ${operations.send} call: a run address resumes that run’s thread as that run’s agent, which can be another agent on this thread; address agent:<id> or thread:<id> instead`
+  if (options.operationId === operations.send) {
+    const call = Option.getOrUndefined(sendListCallOf(options.input))
+    // A malformed own field returns undefined here; agents.send's own decoding refuses the call before it runs.
+    if (call === undefined) return undefined
+    if (call.wake !== false && call.to !== undefined && call.to.startsWith('run:'))
+      return `preset ${preset.id} refuses this ${operations.send} call: a run address resumes that run’s thread as that run’s agent, which can be another agent on this thread; address agent:<id> or thread:<id> instead`
+  }
 
   return undefined
 }

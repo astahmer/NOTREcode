@@ -116,20 +116,12 @@ export class TellLine extends Command.Service<TellLine>()('catch-up/TellLine', {
   )
 }
 
-// Two lines at most: a phone keeps the status and the answer's start instead of cutting after the counts.
-const clampTwo = {
-  flex: '1',
-  minWidth: 0,
-  display: '-webkit-box',
-  WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: '2',
-  overflow: 'hidden',
-  overflowWrap: 'anywhere',
-} as const
+// One line, cut to an ellipsis at the row's edge (owner 2026-12-29: "truncate earlier to keep it 1 line max").
+const oneLine = { flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const
 
 const styles = {
   host: css.class({ display: 'contents' }),
-  text: css.class(clampTwo),
+  text: css.class(oneLine),
   label: css.class({ color: 'fg', fontWeight: 'semibold' }),
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),

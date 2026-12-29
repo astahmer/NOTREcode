@@ -1,6 +1,6 @@
 # Does searching inside code help?
 
-**Keep it off, for everyone, for now.** On work made of many NOTREcode calls, code mode with search inside is the cheapest way Claude Opus has had here: 81 of 81 runs passed, so no difference in success was found, and it cost about half of tool search and about a third of what Claude gets today. But that kind of work is rare. In one real, busy week of the account we measured it would have saved about 3% of the list price from a shorter start, and at most 0.7% from merging calls ([below](#what-it-would-save-in-a-real-week)). The article is right about the mechanism, and our first two trials did test a weaker version; the gain is just small for how this account is used.
+**On by default, for one measured pair.** The owner read the runs below and chose code mode as the default for Claude Opus 5.6 turns in Claude Code: every other model and CLI keeps its list of tools, and Vibe too, whose own code mode is a separate thing. On work made of many NOTREcode calls, code mode with search inside is the cheapest way Claude Opus has had here: 81 of 81 runs passed, so no difference in success was found, and it cost about half of tool search and about a third of what Claude gets today. But that kind of work is rare. In one real, busy week of the account we measured it would have saved about 3% of the list price from a shorter start, and at most 0.7% from merging calls ([below](#what-it-would-save-in-a-real-week)). On eight real tasks from this repository no overall difference was found ([below](#real-tasks-27-and-28-december-code-mode-against-tool-search)). The article is right about the mechanism, and our first two trials did test a weaker version; the gain is just small for how this account is used.
 
 ## Opus round, 26 December: before and after
 
@@ -25,9 +25,42 @@ Claude Opus 5.6 in Claude Code, one fresh session per run, 9 tasks x 3 settings 
 
 **What it does not separate.** Code mode differs from tool search in three ways at once: a shorter prompt, another search and calls merged in a program. The round shows that the whole wins on these tasks, not how much of it the program earns. A tool search with an equally short prompt and answer was not tested.
 
-**What it does not cover.** Claude had no general shell, and real sessions do 78% of their calls there. Approvals were off: one approval covers one program today, and a second one in the same program is refused. Sessions were short and fresh, on one model. Code edits are one small task. The tested tool text (1,622 characters, because Claude Code cuts a description at about 2,000) and the one-tool list are in the test setup, not in the product. On an installed build the code sandbox does not start at all ([IBC1](../../plans/17-verification-debt.md)).
+**What it does not cover.** Claude had no general shell, and real sessions do 78% of their calls there. Approvals were off: one approval covered one program, and a second one in the same program was refused. Sessions were short and fresh, on one model. Code edits are one small task. The tested tool text (1,724 characters, because Claude Code cuts a description at about 2,000) and the one-tool list are in the test setup, not in the product. The sentence on NOTREcode tool names in that text (`tools.agents.send(input)`) was added after the measurement, so the measured text was 1,622 characters. On an installed build the code sandbox did not start at all until 28 December ([IBC1](../../plans/17-verification-debt.md), closed).
 
 **Set aside, and repeated:** two `create` runs that failed on an ambiguous full stop in the task text; `receipts` in code mode with a cut description; `trigger` in code mode before its search answer was shortened (it passed at $0.165 billed, then $0.092); two runs at a restart of the live server.
+
+## Real tasks, 27 and 28 December: code mode against tool search
+
+Eight tasks from this repository, each done once with code mode and once with tool search by Claude Opus 5.6 in Claude Code, at medium effort, from a fresh session. Four are open work items with a hidden test written before any run (`c1` to `c4`); four are office work with an answer a program checks (`q1` to `q4`). **No overall difference was found**, and the owner read this table and chose code mode as the default for these turns. It was cheaper on 6 of 8 real tasks (median 5 %), faster on 3 of 8, both passed all 8, one run per task: 5 % on the median is below the bar set before the runs, and one run per task cannot tell it from chance. The owner chose with both known.
+
+| Model, 8 tasks per setting        | Setting     | Passed       | Cost per task, empty cache, median | All 8 together | Billed, median (highest) | Model + tool time, median (slowest) | Tokens sent, median | Turns, all 8 | Failed calls, all 8 |
+| --------------------------------- | ----------- | ------------ | ---------------------------------- | -------------- | ------------------------ | ----------------------------------- | ------------------- | ------------ | ------------------- |
+| Claude Opus 5.6                   | code mode   | 8 of 8       | $1.08                              | $7.53          | $1.05 ($1.42)            | 171 s (240 s)                       | 551,000             | 113          | 2                   |
+| Claude Opus 5.6                   | tool search | 8 of 8       | $1.10                              | $7.97          | $1.05 ($1.37)            | 141 s (388 s)                       | 605,000             | 127          | 5                   |
+| Claude Haiku 5.5, one run of `q3` | tool search | 1 of 1       | $0.03                              | not measured   | $0.03                    | not measured                        | 785,000             | 23           | 0                   |
+| Claude Haiku 5.5                  | code mode   | not measured |                                    |                |                          |                                     |                     |              |                     |
+
+Code mode against tool search for Opus, per task; a minus means code mode needed less.
+
+| Task                                             | Cost, empty cache | Model + tool time | NOTREcode calls, code mode | NOTREcode calls, tool search |
+| ------------------------------------------------ | ----------------- | ----------------- | -------------------------- | ---------------------------- |
+| q3, link five reports to work items              | -36%              | +9%               | 3 (21 inside programs)     | 13                           |
+| q1, numbers for a changelog                      | -25%              | -16%              | 0                          | 0                            |
+| q2, report on asks                               | -12%              | +10%              | 0                          | 0                            |
+| c1, a match on a poll wake                       | -6%               | -40%              | 2                          | 3                            |
+| q4, which items are already done                 | -5%               | +11%              | 0                          | 0                            |
+| c3, words of a refused entry in the terminal app | -5%               | +26%              | 2                          | 3                            |
+| c2, large frames through a portal                | 0%                | -9%               | 2                          | 3                            |
+| c4, what is in a typecheck key                   | +7%               | +34%              | 2                          | 3                            |
+
+- **Success:** no difference found. Eight runs per setting would only show a very large gap.
+- **Cost:** code mode was lower on six of eight tasks, by 5% on the median. The bar set before the runs was seven of eight for a strong hint, and 15% for a win.
+- **Time:** code mode was faster on three of eight. Most of the spread is tests and searches in the shell, so no time difference is called real.
+- **Where it helped:** `q3`, the one task with many NOTREcode calls, cost $0.28 against $0.45. It is a single pair, but it agrees with the round above. Three tasks made no NOTREcode call and the four coding tasks made two or three, so a program had little to merge.
+
+**Limits.** One run per task and setting, so a small effect cannot be told from chance. Claude's own Read, Edit and Grep were taken away in both settings and replaced by one remote shell. Every command went over ssh to another machine, which other jobs also used, so the times cannot be compared with the round above. The two halves of `q2` ran almost five hours apart, the others back to back. Two starts were refused before the model was called (heat, disk space); no run was repeated or left out.
+
+**The second model.** Mistral Vibe was meant to be the second model and was left out before anything was spent. Vibe 3.2.7 has a code mode of its own, on by default: its model reaches MCP tools only from inside its own programs, and it was offered the same eleven tools in both settings. `--disabled-tools` had no effect on that. The two settings would not have been comparable, so there are no passes and no costs for Vibe, and our code mode stays off there. Claude Haiku 5.5 took its place. Its one run, with tool search, found and called the same tools as Opus and passed; the comparison itself has not been run.
 
 ## What it would save in a real week
 
@@ -50,13 +83,13 @@ The many-call turns are dear because of the shell work inside them, not the NOTR
 
 ## Decision
 
-1. Nothing is switched on. `codemode.searchInside` ships as a setting, off.
+1. `codemode.searchInside` ships as a setting, off: the own agent loop's code mode stays opt-in, and the real tasks of 27 and 28 December did not change that. The one-tool list is a second, separate thing, on for the one measured pair (point 3).
 2. Search inside is meant to replace the older code mode, which declares every offered tool in the prompt. That waits for the round in our own loop in January, because only that loop uses it.
-3. Not built for Claude Code now: a one-tool list as a setting. It comes back if a week shows NOTREcode calls in a row worth 3% or more. Before it could be a default: it starts on an installed build, several approvals in one program work one by one, a denied call stops the writes that depend on it, a program that fails halfway repeats no write, it costs less over whole sessions with a shell and a warm cache than a tool search with an equally short prompt, and single small calls get no slower.
+3. **A one-tool list for Claude Opus 5.6 in Claude Code: chosen as the default for that pair.** Every other model and CLI keeps its list, and Vibe too. It comes back as a question for anything wider if a week shows NOTREcode calls in a row worth 3% or more. The conditions it was held to, and where they stand: it starts on an installed build, proven on the fleet by a test that builds the bundle and runs a program through `notre ops run codemode.run` on a scratch home; several approvals in one program work one after another, each on its own card naming the operation and its input, and waiting for the person does not count against the program's time limit; a refused call stops the writes that depend on it, and a program repeats no finished write, because over MCP nothing is replayed; and an operation outside the turn's tool list, outside the caller's grant, or on a thread that only reads is refused both ways, inside a program as in a direct call. Not measured: it costs less over whole sessions with a shell and a warm cache than a tool search with an equally short prompt, and single small calls get no slower.
 4. **Programs that survive a restart: wait.** First a kill-and-resume test, with the crash also between a write and its record, that shows exactly one effect.
 5. **Saving a program as an automation: wait** until people are seen writing the same one again. Then a person picks it, with typed inputs, and the approval is bound to that version, its inputs and its operations.
 
-Two council seats, Claude Opus and GPT Astra, attacked this decision and gave it 7 of 10 each. Both agree that nothing is switched on and that the last two wait; most of the tests asked for in point 3 and the limit above are theirs.
+Two council seats, Claude Opus and GPT Astra, attacked this decision and gave it 7 of 10 each. Both agreed, before the real tasks were run, that nothing was switched on then and that the last two wait; most of the tests asked for in point 3 and the limit above are theirs.
 
 ## What others do
 

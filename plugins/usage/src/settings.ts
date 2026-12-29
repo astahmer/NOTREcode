@@ -18,5 +18,19 @@ export const UsageSettings = Schema.Struct({
       }),
     }),
   ).annotate({ description: 'Growth control: old calls rolled up and copied to zstd segments by `usage.archive`.' }),
+  /** The cache alert: a model whose cache hit falls well below its usual gets a health warning, and `usage.cacheFalls` judges it on demand. */
+  cacheAlert: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Look at the cache hit of each model every hour and warn when it falls. Default true.',
+      }),
+      dropPoints: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 50 }))).annotate({
+        description: 'How many points below its usual cache hit a model must fall to count as a fall. Default 1.5.',
+      }),
+      minCalls: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))).annotate({
+        description: 'Model calls a day needs before its cache hit counts, so a quiet day never raises a warning. Default 500.',
+      }),
+    }),
+  ).annotate({ description: 'Warn when the cache hit of a model falls below its usual; see `usage.cacheFalls`.' }),
 })
 export type UsageSettings = typeof UsageSettings.Type

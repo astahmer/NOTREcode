@@ -14,9 +14,9 @@ import { bootShell, shellRegistry, until, untilDrawn } from './fixtures/shell-ro
 
 /**
  * The phone's Search screen (`web.searchOpensIn: 'screen'`): one screen in the work area above the phone's bar, which
- * stays visible and pressable; tiles under category chips that follow the scroll and scroll their group into view; the
- * palette's own results once text is typed, first result as a large card and an Ask row last. Desktop and the default
- * `palette` value keep the palette sheet.
+ * stays visible and pressable; tiles over category chips that follow the scroll and scroll their group into view; the
+ * palette's own results once text is typed, growing up from the field: first result as a large card, Ask row on top. The
+ * `palette` value keeps the plain list.
  */
 
 const extraKinds = [
@@ -307,7 +307,7 @@ describe('the phone Search screen', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('5 · typed results end with one "Ask the agent" row that runs the palette ask, and nothing matches adds none', () =>
+  it.effect('5 · typed results have one "Ask the agent" row that runs the palette ask, and nothing matches adds none', () =>
     Effect.gen(function* () {
       const page = yield* boot()
       openFromPlace(page)
@@ -329,6 +329,34 @@ describe('the phone Search screen', () => {
       yield* search(empty, 'zzzz-nothing-matches')
       yield* appeared(empty.element, '#palette-empty')
       assert.isNull(empty.element.querySelector('#palette-ask-row'), 'no second Ask row when nothing matches')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('one hand: the filters stand between the list and the field, and the up arrow climbs from the best result', () =>
+    Effect.gen(function* () {
+      const page = yield* boot()
+      openFromPlace(page)
+      const follows = (first: string, second: string) => {
+        const [before, after] = [page.element.querySelector(first), page.element.querySelector(second)]
+        return before !== null && after !== null && (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      }
+      yield* appeared(page.element, '#search-screen [data-search-category="code"]')
+      assert.isTrue(follows('[data-search-tiles-scroll]', '[data-search-category]'), 'the categories come after the tiles')
+      assert.isTrue(follows('[data-search-category]', '#palette-input'), 'and before the field')
+
+      yield* search(page, 'new')
+      yield* appeared(page.element, '[data-palette-card]')
+      assert.isTrue(follows('#palette-ask-row', '#palette-list'), 'Ask stands over the results')
+      assert.isTrue(follows('#palette-list', '[data-palette-scope-chip]'), 'the scopes come after the results')
+      const options = () => [...page.element.querySelectorAll('#palette-list [role="option"]')]
+      const chosen = () => options().findIndex(option => option.getAttribute('aria-selected') === 'true')
+      assert.isAbove(options().length, 1)
+      assert.strictEqual(chosen(), 0, 'the best result is chosen')
+      const input = page.element.querySelector('#palette-input') ?? page.element
+      press(input, 'ArrowUp')
+      yield* until(page.element, () => chosen() === 1)
+      press(input, 'ArrowDown')
+      yield* until(page.element, () => chosen() === 0)
     }).pipe(Effect.scoped),
   )
 

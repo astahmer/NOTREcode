@@ -1,6 +1,6 @@
 $ NOTRECODE_HOME=<scratch> notre config set models.accounts '[{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]'
 models.accounts = [{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]  [installation: <scratch>/config.json]
-A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.
 
 $ NOTRECODE_HOME=<scratch> notre -p "hi" --model opencode-go/deepseek-v4.1-flash   # OPENCODE_GO_KEY unset: the account is chosen, its secret is not
 [run failed]

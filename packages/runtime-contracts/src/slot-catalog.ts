@@ -150,6 +150,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "A project page's tabs: each item is a tab (its `title` is the label) and the project page draws the selected item's body; `project` is the project's absolute path.",
   },
   {
+    name: 'workstream.item',
+    params: ['id', 'project', 'kind'],
+    what: "A work file's item or ask opened in Workstreams, under its threads: `id` is its `^id`, `project` the project's root and `kind` `item` or `ask`. An item draws its own rows and buttons, and may ask the page to open a panel or run a command.",
+  },
+  {
     name: 'pull-request.sections',
     params: ['root', 'number'],
     what: 'Under a pull request in its detail panel: `root` is the repository root and `number` the pull request number.',

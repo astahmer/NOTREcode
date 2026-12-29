@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess } from 'effect/process'
 import { RemoteTestFailure } from '../test-remote/failure.ts'
@@ -66,6 +66,16 @@ const merge = Effect.fn('preflight merge')(function* (root: string) {
 
 type Line = Effect.Success<ReturnType<typeof merge>>
 
+/** What the stamp binds: the tree, main@origin, and a hash of the plan and of the toolchain. Kept across a run that ends elsewhere. */
+export const Identity = Schema.Struct({
+  head: Schema.String,
+  tree: Schema.String,
+  base: Schema.String,
+  plan: Schema.String,
+  toolchain: Schema.String,
+})
+export type Identity = typeof Identity.Type
+
 /** What the stamp binds, read before the run so a working copy edited during it cannot borrow its verdict. */
 const identify = Effect.fn('preflight identify')(function* (input: {
   readonly root: string
@@ -99,8 +109,6 @@ const present = Effect.fn('preflight files present')(function* (input: {
 
   return input.files.filter(file => listed.has(file))
 })
-
-type Identity = Effect.Success<ReturnType<typeof identify>>
 
 /** Writes the stamp for a green run through the queue's writer. A main@origin that moved while it ran is the answer `movedTo`; a changed `@` fails. */
 const write = Effect.fn('preflight stamp write')(function* (input: {

@@ -20,10 +20,21 @@ export interface CliCacheWarmer {
     readonly ping: Effect.Effect<PingUsage | undefined>
     readonly lifetimeMs: number
     readonly durationMs: number
-    /** The prompt the turn's last request sent: a small one rewrites for less than the pings would cost. */
+    /**
+     * The size the next request finds: the prompt of the turn's last request and the answer to it, 0 when it was not measured.
+     * A small one rewrites for less than the pings would cost.
+     */
     readonly promptTokens: number
-    /** The prompt size at which the CLI compacts the session; absent when the runtime does not know it. */
+    /** The prompt size at which the CLI compacts the session; absent when the runtime does not know it, and nothing is sent. */
     readonly compactAt?: number | undefined
+    /** When the turn's cache was last written: the origin of the duration. Absent: now. */
+    readonly cachedAt?: number | undefined
+    /** When the thread's last call started (a restored wait after earlier calls): the first due call counts from it. Absent: the origin. */
+    readonly sentAt?: number | undefined
+    /** The first call not before this time (a restored call that is overdue waits for its place in the stagger). */
+    readonly notBefore?: number | undefined
+    /** Arms only when the thread has no wait: a restored wait never replaces the live one a turn armed meanwhile. */
+    readonly onlyIfMissing?: boolean | undefined
   }) => Effect.Effect<void>
   /** A turn is starting on the thread: it refreshes the cache itself. */
   readonly disarm: (threadId: string) => Effect.Effect<void>
@@ -45,10 +56,14 @@ export const claudeCacheWarmDefaultMs = 3_600_000
 export const claudeCacheWarmMinPromptTokens = 50_000
 
 /**
- * How far under its compaction limit a session must be for a ping. The ping's prompt also holds the turn's last answer, and
- * over the limit the CLI compacts first: about $0.50 for a summary nobody keeps, because a ping saves nothing.
+ * How far under its compaction limit a session must be for a ping. Over the limit the CLI compacts first, for a summary
+ * nobody keeps, because a ping saves nothing. The notes a resume adds are in no reading, hence the distance.
  */
-const compactionMargin = 5_000
+const compactionMargin = 10_000
+
+/** Whether a session is known to have room for one more request: an unknown size or limit is a no. */
+const hasRoom = (input: { readonly promptTokens: number; readonly compactAt?: number | undefined }) =>
+  input.promptTokens > 0 && input.compactAt !== undefined && input.promptTokens + compactionMargin < input.compactAt
 
 /** What a CLI reported spending, the running totals included when it reports them. */
 interface Spent {
@@ -80,11 +95,14 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
 
   const warm = (input: Parameters<CliCacheWarmer['arm']>[0]) =>
     Effect.gen(function* () {
-      const armed = yield* Clock.currentTimeMillis
-      let sent = armed
+      // The duration counts from the turn's cache write, not from when this wait was armed (a restored wait arms later).
+      const origin = input.cachedAt ?? (yield* Clock.currentTimeMillis)
+      let sent = input.sentAt ?? origin
+      let first = true
       while (true) {
-        const due = sent + input.lifetimeMs * 0.9
-        if (due >= armed + input.durationMs) return
+        const due = Math.max(sent + input.lifetimeMs * 0.9, first ? (input.notBefore ?? 0) : 0)
+        first = false
+        if (due >= origin + input.durationMs) return
         yield* Effect.sleep(Duration.millis(Math.max(0, due - (yield* Clock.currentTimeMillis))))
         sent = yield* Clock.currentTimeMillis
         const usage = yield* gates
@@ -98,10 +116,13 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
       }
     })
   const warmer: CliCacheWarmer = {
-    arm: input =>
-      input.promptTokens < options.minPromptTokens || (input.compactAt !== undefined && input.promptTokens + compactionMargin >= input.compactAt)
-        ? FiberMap.remove(loops, input.threadId)
-        : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid),
+    arm: input => {
+      const skipped = input.promptTokens < options.minPromptTokens || !hasRoom(input)
+      // `onlyIfMissing` is checked and forked in one step by FiberMap, so a live wait armed meanwhile is kept, never replaced.
+      if (input.onlyIfMissing === true)
+        return skipped ? Effect.void : FiberMap.run(loops, input.threadId, warm(input), { onlyIfMissing: true }).pipe(Effect.asVoid)
+      return skipped ? FiberMap.remove(loops, input.threadId) : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid)
+    },
     disarm: threadId => Effect.andThen(FiberMap.remove(loops, threadId), () => Effect.sync(() => refreshed.delete(threadId))),
     refreshedAt: threadId => refreshed.get(threadId) ?? null,
   }

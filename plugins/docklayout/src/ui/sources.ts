@@ -643,6 +643,7 @@ const registerContributions = <R>(options: {
     // The composer's menus read their rows from `ui.contributions` themselves; a sent `/<slash> <words>` finds its command here.
     if (entry._tag === 'ComposerCommand') return [options.registry.registerComposerCommand(entry)]
     if (entry._tag === 'MenuItem') return [options.registry.registerMenuItem(entry)]
+    if (entry._tag === 'Walkthrough') return [options.registry.registerWalkthrough(entry)]
     if (entry._tag === 'PathOpener') return [options.registry.registerPathOpener(entry)]
     if (entry._tag === 'CodeBlockAction') return [options.registry.registerCodeBlockAction(entry)]
     if (entry._tag === 'ApprovalView') return [options.registry.registerApprovalView(entry)]

@@ -11,7 +11,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
-import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
+import { runsGet } from '@notrecode/runs/contracts'
 import { type MovedThread, threadsArchive, threadsArchiveHolds, threadsGet, ThreadsStorageFailure, threadsUnarchive } from '@notrecode/threads/contracts'
 import {
   type Leftover,
@@ -68,6 +68,7 @@ import { defaultMaxDepth, makePipeline, TriggerIdentity } from './pipeline.ts'
 import { SourceEnd, triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { makePullRequestListeners, type PullRequestListeners } from './sources/pull-request-listeners.ts'
+import { cliTurnsOf } from './cli-turns.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
 import { guardSource } from './sources/guard.ts'
 import { armLanding, landingSource } from './sources/landing.ts'
@@ -334,26 +335,6 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           return settled._tag === 'Success'
         })
 
-      /**
-       * The CLI runtime (Claude Code, Codex…: `agent.external.<runtime>`) the thread's last turn ran on, if any, and every
-       * CLI runtime there is. A queued wake runs there through agent.queue; a wake naming no agent, a bare model id, or (from
-       * an agent) another provider's model runs there too.
-       */
-      const externalRuntimeOf = (threadId: string) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const turnKinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
-          // One list over every kind, newest first: a read per kind asked nine times for a thread that runs one CLI.
-          const latest = yield* kernel.invoke(runsList, { kinds: turnKinds, threadId, limit: 20 })
-          // `wake-` runs are a CLI's own background work: a turn someone started says more, unless there is none among them.
-          const last = latest.find(run => !run.runId.startsWith('wake-')) ?? latest[0]
-
-          const runtimeOf = (kind: string) => (kind.startsWith('agent.external.') ? kind.slice('agent.external.'.length) : undefined)
-          const runtimes = new Set(turnKinds.flatMap(kind => runtimeOf(kind) ?? []))
-
-          return { served: last === undefined ? undefined : runtimeOf(last.kind), runtimes }
-        }).pipe(Effect.orElseSucceed(() => ({ served: undefined, runtimes: new Set<string>() })))
-
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -383,7 +364,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               ),
             )
             if (wake.agent !== undefined) continue
-            const cli = yield* externalRuntimeOf(wake.threadId)
+            const cli = yield* cliTurnsOf(wake.threadId)
             const runtime = cli.served
             if (wake.model !== undefined) {
               const [namespace, ...rest] = wake.model.split('/')

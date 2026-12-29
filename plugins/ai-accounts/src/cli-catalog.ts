@@ -1,9 +1,11 @@
 import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, Option, Record, Schema } from 'effect'
+import { AntigravityModels } from './antigravity-models.ts'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
+import { ProviderLists } from './provider-models.ts'
 
 /**
  * The model catalog of one subscription CLI, read in one account profile's environment: which exact model ids that CLI
@@ -33,8 +35,11 @@ export interface CatalogReading {
   readonly aliases?: Readonly<Record<string, string>> | undefined
   /** The reasoning efforts each id takes, when the CLI says; `maintainedEffortsOf` answers for an id it does not name. */
   readonly efforts?: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>> | undefined
-  /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
-  readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
+  /**
+   * `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). `excluded`: it listed models,
+   * and `cli.<kind>.only` allows none of them.
+   */
+  readonly state: 'discovered' | 'configured' | 'unread' | 'excluded' | 'unavailable'
   /** The ids among `ids` the installation added (`cli.<kind>.extraModels`): `configured`, whatever `state` says. */
   readonly extra?: ReadonlyArray<string> | undefined
   /** One line a picker can show: what was read, or why nothing could be. Never a path, a token or a CLI's raw output. */
@@ -414,6 +419,26 @@ const opencodeCatalog: CatalogSource = {
 }
 
 /**
+ * `agy models` asks Google for the login's list and prints one id per model and reasoning level, spending no tokens. A
+ * signed-out agy prints nothing and still exits 0.
+ */
+const antigravityCatalog: CatalogSource = {
+  args: ['models'],
+  stdin: () => [],
+  parse: lines => {
+    const models = AntigravityModels.grouped(lines)
+    return models.length === 0
+      ? Option.none()
+      : Option.some({
+          ids: models.map(model => model.id),
+          efforts: Object.fromEntries(models.map(model => [model.id, model.efforts])),
+          state: 'discovered',
+          detail: `${models.length} model(s) from the CLI's own catalog`,
+        })
+  },
+}
+
+/**
  * The Copilot CLI's Agent Client Protocol answer to `session/new`: the models its own `/model` picker offers the login
  * (`availableModels`), each flagged by whether the plan enables it. `auto` is the CLI's own choice, not a model to pick.
  */
@@ -479,8 +504,7 @@ const catalogUnknown = {
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   copilot: 'The Copilot CLI lists its models when an ACP session opens; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   vibe: 'Vibe lists its models once the account ran a turn (its own model cache); until then its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them, cli.vibe.extraModels adds to them).',
-  antigravity:
-    'agy lists its models with `agy models` only after a network fetch; its catalog is the ids AI accounts keeps for it (cli.antigravity.models replaces them, cli.antigravity.extraModels adds to them).',
+  antigravity: 'agy lists its models with `agy models`, after a network fetch; a login that did not answer falls back to the ids AI accounts keeps for it.',
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */
@@ -494,6 +518,8 @@ const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
       return opencodeCatalog
     case 'copilot':
       return copilotCatalog
+    case 'antigravity':
+      return antigravityCatalog
     default:
       return undefined
   }
@@ -505,7 +531,8 @@ const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
  * becomes `configured` with them. Then the allow-list (`ai-accounts.cli.<kind>.only`), cut last so neither the read nor those
  * additions can offer an id it leaves out: an older release a CLI keeps under "more", or one it gains later, stays off
  * until someone names it. An alias row survives only while its own id is allowed — the exact ids a person blessed are
- * the rows. An unset (or empty) list leaves the reading whole, and a read that allowed nothing says so in `detail`.
+ * the rows. An unset (or empty) list leaves the reading whole, and one that names none of its ids is
+ * `excluded`, with what to allow instead in `detail`.
  */
 export const withAllowedModels = ({
   reading,
@@ -533,6 +560,10 @@ export const withAllowedModels = ({
   // A reading that lists nothing but allowed ids is already what the list says: its own detail stays as it answered.
   if (added.ids.every(id => allowed.includes(id))) return added
   const ids = added.ids.filter(id => allowed.includes(id))
+  if (ids.length === 0) {
+    const { message, hint } = ProviderLists.noneListed({ kind, only: allowed, listed: added.ids })
+    return { ids, state: 'excluded', detail: `${message}. ${hint}` }
+  }
   const aliases = Record.filter(added.aliases ?? {}, (_, alias) => ids.includes(alias))
 
   return {
@@ -540,11 +571,7 @@ export const withAllowedModels = ({
     ids,
     ...(added.aliases === undefined ? {} : { aliases }),
     ...(added.extra === undefined ? {} : { extra: added.extra.filter(id => ids.includes(id)) }),
-    state: ids.length === 0 ? 'unavailable' : added.state,
-    detail:
-      ids.length === 0
-        ? `${added.detail} None of its ids is one ai-accounts.cli.${kind}.only allows (${allowed.join(', ')}).`
-        : `${added.detail} ${added.ids.length - ids.length} id(s) left out by ai-accounts.cli.${kind}.only.`,
+    detail: `${added.detail} ${added.ids.length - ids.length} id(s) left out by ai-accounts.cli.${kind}.only.`,
   }
 }
 

@@ -1,0 +1,41 @@
+{
+  "name": "@notrecode/pr-cockpit",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts/pr-cockpit-operations.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/pull-request-list": "./src/ui/pull-request-list.ts",
+    "./ui/pull-request-detail": "./src/ui/pull-request-detail.ts",
+    "./ui/thread-pull-requests": "./src/ui/thread-pull-requests.ts",
+    "./ui/thread-pull-request-badge": "./src/ui/thread-pull-request-badge.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "hast-util-raw": "9.2.2",
+    "hast-util-sanitize": "5.0.2",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-newline-to-break": "2.0.0",
+    "mdast-util-to-hast": "13.2.2",
+    "micromark-extension-gfm": "3.0.0"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*",
+    "@types/hast": "3.0.5"
+  },
+  "notrecode": {
+    "id": "pr-cockpit"
+  }
+}

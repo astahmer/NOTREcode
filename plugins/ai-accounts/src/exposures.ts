@@ -2,7 +2,8 @@ import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 /** Every accounts operation on every channel, moved next to the plugin that owns them (composition wave 6c). */
 export const entries: ReadonlyArray<Exposure> = [
-  { _tag: 'Internal', operation: 'accounts.announcement', reason: 'Quota guard input. codex-resets.status exposes the tracker reading.' },
+  { _tag: 'Internal', operation: 'accounts.announcement', reason: 'Quota guard input. codexResets.status exposes the tracker reading.' },
+  { _tag: 'Internal', operation: 'accounts.removed', reason: 'Doctor checks missing declarations against deliberate removals. Only the finding is public.' },
   {
     _tag: 'Tool',
     operation: 'accounts.list',

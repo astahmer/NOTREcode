@@ -39,7 +39,12 @@ case "\$1" in
   tooling/test-select/main.ts) echo '{"_tag":"Selected","files":["guard.test.ts"],"added":["tree-guards"]}'; exit 0 ;;
   tooling/cache/main.ts) exit 1 ;;
   *landing-regate-main.ts) case "\$*" in *" failing "*) cat "$T/prior" 2>/dev/null; exit 0 ;; esac; exit 1 ;;
-  tooling/land-queue/system-plan-main.ts) [ -f "$T/planner" ] || exit 1; shift; exec "$REAL_NODE" "$SETUPDIR/system-plan-main.ts" "\$@" ;;
+  *system-plan-main.ts)
+    case " \$* " in *" kinds "*|*" defer "*)
+      case " \$* " in *" defer "*) [ -f "$T/no-helper" ] && exit 1 ;; esac
+      shift; exec "$REAL_NODE" "$SETUPDIR/system-plan-main.ts" "\$@" ;;
+    esac
+    [ -f "$T/planner" ] || exit 1; shift; exec "$REAL_NODE" "$SETUPDIR/system-plan-main.ts" "\$@" ;;
   --run) exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
@@ -203,11 +208,60 @@ rm -f "$T/planner"; run_gate
 check "with no planner every changed file is in the floor" 'floor_has imports.system && floor_has kit/moved.system'
 fi
 
-# 9. The post-push list keeps the system files and the near unit files; another unit file only with LAND_RUN_CUT_FIRST=1.
+# 9. Without LAND_RUN_CUT_FIRST=1 a cut unit file is named skipped in the per-sha list, never queued; near and system rows stay.
 pending() { PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; shift; "$@"' _ "$LG" "$@"; }
 printf 'own\ta.system.test.ts\ncut\tb.system.test.ts\nnear\tnear.test.ts\nunit\tother.test.ts\nreached\tr.system.test.ts\n' >"$G/cut.files"
-check "the post-push list keeps system and near unit files, not the other unit files" '[ "$(pending deferred_pending "$G/cut.files")" = "$(printf "own\ta.system.test.ts\ncut\tb.system.test.ts\nnear\tnear.test.ts\nreached\tr.system.test.ts")" ]'
+check "without LAND_RUN_CUT_FIRST the post-push list names the unit file skipped, not queued" '[ "$(pending deferred_pending "$G/cut.files")" = "$(printf "own\ta.system.test.ts\ncut\tb.system.test.ts\nnear\tnear.test.ts\nskipped\tother.test.ts\nreached\tr.system.test.ts")" ]'
 check "LAND_RUN_CUT_FIRST=1 queues the other cut unit files too" '[ "$(LAND_RUN_CUT_FIRST=1 pending deferred_pending "$G/cut.files")" = "$(printf "own\ta.system.test.ts\ncut\tb.system.test.ts\nnear\tnear.test.ts\nunit\tother.test.ts\nreached\tr.system.test.ts")" ]'
+# 9c. A gate that writes no changed.files (LAND_STEP_SELECT=0, or a failed diff) still gets one before the cap ranks.
+rm -f "$G/changed.files"; pending cut_files_build "$G" "$G/cut.files.nochanged" >/dev/null 2>&1
+check "cut_files_build writes changed.files when the planner did not" '[ -f "$G/changed.files" ]'
+
+# 9b. More left-out unit files than the cap: every system file stays, 300 unit files stay, the rest are named skipped
+# and counted under nobody runs. The cap always holds; LAND_RUN_CUT_FIRST=1 only lets unit files compete for those places.
+rm -rf "$G"/*; mkdir -p "$G"
+for i in $(seq 0 301); do printf 'u%03d.test.ts\n' "$i"; done >"$G/unrun.files"
+printf 'own\town.system.test.ts\n' >"$G/system.deferred"
+: >"$G/changed.files"
+LAND_RUN_CUT_FIRST=1 pending cut_files_build "$G" "$G/cut.files"
+check "the cap keeps every system file and 300 unit files, and names the rest skipped" '[ "$(awk -F"\t" "\$1 != \"skipped\"" "$G/cut.files" | wc -l)" -eq 301 ] && [ "$(grep -c "^skipped	" "$G/cut.files")" -eq 2 ] && grep -q "^own	own.system.test.ts$" "$G/cut.files" && grep -q "^skipped	u300.test.ts$" "$G/cut.files" && grep -q "^skipped	u301.test.ts$" "$G/cut.files" && ! grep -q "^unit	u301.test.ts$" "$G/cut.files"'
+check "the verdict counts 301 queued and the 2 cut unit files as nobody runs" 'echo "$(LAND_RUN_CUT_FIRST=1 pending cut_clause "$G/cut.files")" | grep -q "^cut 303 test file(s): own.system.test.ts, u000.test.ts.*and 293 more in cut.files; 301 queued to run after the push within a daily time limit, nobody runs the other 2$"'
+check "the per-sha list keeps the skipped rows" '[ "$(LAND_RUN_CUT_FIRST=1 pending deferred_pending "$G/cut.files" | grep -c "^skipped	")" -eq 2 ]'
+
+: >"$T/no-helper"; FALLBACK=$(pending cut_files_build "$G" "$G/cut.files.uncapped" 2>&1); rm -f "$T/no-helper"
+check "a helper that fails keeps the uncapped list and prints one land-git: WARNING line" '[ "$(wc -l <"$G/cut.files.uncapped")" -eq 303 ] && [ "$(printf "%s\n" "$FALLBACK" | grep -c "land-git: WARNING")" -eq 1 ] && ! grep -q "^skipped" "$G/cut.files.uncapped" && grep -q "^unit	u301.test.ts$" "$G/cut.files.uncapped"'
+
+# 9d. The gate's own run with LAND_RUN_CUT_FIRST unset: 302 linked files (real <file><TAB><reason> rows) and 2 unit files.
+# The cap holds: 300 near rows, both system files kept, 2 linked files skipped; unit files take none of the 300 places.
+# The reason reaches the order: u300 and u301 say changed, a closer reason than traced, so they are kept.
+count() { awk -F'\t' -v k="$2" '$1 == k' "$1" | wc -l | tr -d ' '; }
+lines_for() { awk -F'\t' '$2 == "u300.test.ts" || $2 == "u301.test.ts"' "$1"; }
+rm -rf "$G"/*; mkdir -p "$G"
+for i in $(seq 0 301); do
+  if [ "$i" -ge 300 ]; then r=changed; else r='traced plugins/x/src/a.ts'; fi
+  printf 'u%03d.test.ts\t%s\n' "$i" "$r"
+done >"$G/linked.unrun"
+printf 'x0.test.ts\nx1.test.ts\n' >"$G/unrun.files"
+printf 'own\town.system.test.ts\nreached\tr.system.test.ts\n' >"$G/system.deferred"
+: >"$G/changed.files"
+(unset LAND_RUN_CUT_FIRST; pending cut_files_build "$G" "$G/cut.gate")
+check "gate run without LAND_RUN_CUT_FIRST keeps 300 near rows, both system files, names 2 linked skipped, unit files take no place" '[ "$(count "$G/cut.gate" near)" -eq 300 ] && [ "$(count "$G/cut.gate" own)" -eq 1 ] && [ "$(count "$G/cut.gate" reached)" -eq 1 ] && [ "$(count "$G/cut.gate" skipped)" -eq 2 ] && [ "$(count "$G/cut.gate" unit)" -eq 2 ]'
+check "the changed rows u300 and u301 are kept, and the 2 skipped files are other files" '[ "$(lines_for "$G/cut.gate" | grep -c "^near")" -eq 2 ] && [ "$(lines_for "$G/cut.gate" | grep -c "^skipped")" -eq 0 ]'
+check "the verdict counts 306 files, 302 queued and nobody runs the other 4 when LAND_RUN_CUT_FIRST is unset" '(unset LAND_RUN_CUT_FIRST; pending cut_clause "$G/cut.gate") | grep -q "^cut 306 test file(s): .* 302 queued to run after the push within a daily time limit, nobody runs the other 4$"'
+check "deferred_pending gives the same 302 queued rows and every other row skipped" '(unset LAND_RUN_CUT_FIRST; pending deferred_pending "$G/cut.gate") > "$G/pending.out"; [ "$(grep -vc "^skipped" "$G/pending.out")" -eq 302 ] && [ "$(grep -c "^skipped" "$G/pending.out")" -eq 4 ]'
+
+if want plan; then
+# 9e. A refusal keeps only the system list. Reuse that step with the same unit selection and require the
+# same post-push rows, down to which four names are skipped. No fresh system plan can supply the two files.
+pending keep_deferred "$KEPT" "$G/system.deferred"
+carried >"$G/system.deferred"
+(
+  unset LAND_RUN_CUT_FIRST
+  pending cut_files_build "$G" "$G/cut.repeat"
+  pending deferred_pending "$G/cut.repeat" >"$G/pending.repeat"
+)
+check "reusing the system step preserves the capped list and all skipped names" 'cmp "$G/pending.out" "$G/pending.repeat"'
+fi
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

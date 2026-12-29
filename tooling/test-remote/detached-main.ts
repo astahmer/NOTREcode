@@ -23,6 +23,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
 import { HostRoster } from '../../plugins/fleet/src/host-roster.ts'
 import { acquireLock, pidIsAlive } from '../fleet-lead/lock.ts'
+import { type After, afterFor, combine, type Ending, ending, exitStillRunning, handedFor } from './after.ts'
 import { configuredWorkers } from './configured.ts'
 import { sshArgs } from './connection.ts'
 import {
@@ -49,6 +50,7 @@ import {
   replacedBy,
   senderWordOf,
   verdictOf,
+  recordingSwitchRefusal,
   watchedFolders,
   wholeTreeNotice,
   withoutResult,
@@ -73,15 +75,15 @@ class NoHostTakesIt extends Schema.TaggedError<NoHostTakesIt>()('NoHostTakesIt',
 
 /**
  * Lets another program take the place of this process, with its id, its output and its caller. Only the command itself offers it
- * (main.ts): a client inside another process keeps its wait.
+ * (main.ts), and only where the system can replace a process: a client in another process, or on Windows, keeps its wait.
  */
 export class InPlace extends Context.Service<
   InPlace,
   {
     /** The words that start this command again, before its arguments. */
     readonly command: ReadonlyArray<string>
-    /** Comes back only where the system cannot do it (Windows): the wait then goes on here. */
-    readonly become: (program: string, args: ReadonlyArray<string>) => Effect.Effect<void>
+    /** The program takes this process's id; the environment entries are added to what this process passes on. */
+    readonly become: (program: string, args: ReadonlyArray<string>, environment: Readonly<Record<string, string>>) => Effect.Effect<void>
   }
 >()('test-remote/InPlace') {}
 
@@ -106,7 +108,6 @@ export const detachedUsage = [
   '--urgent (submit, run) is for a run that the person or agent who leads the work named; ls --all shows everyone who used it.',
 ].join('\n')
 
-const exitStillRunning = 75
 /** `log` answers short by default; the host cuts each line too. */
 const logLines = 40
 const maxLogLines = 2000
@@ -285,6 +286,8 @@ export interface HeldRuns {
   readonly merged?: MergedTree | undefined
   /** Takes what the hosts said about each run once it has ended, for a caller that words the verdict itself. */
   readonly heard?: ((reports: ReadonlyArray<PartReport>) => Effect.Effect<void>) | undefined
+  /** The caller finishes the command on return. After an exec, the returning wait finishes it instead. */
+  readonly ending?: Ending | undefined
 }
 
 /** A run as this workspace sent it, kept beside `sentFolder`'s list of hosts: enough to send a part again. */
@@ -373,6 +376,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     // The recording switches (golden rule 9): they travel with the run, and what it rewrites comes back as a patch.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
     commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
+    renderBaseline: Config.String('NOTRECODE_RENDER_BASELINE').pipe(Config.withDefault('')),
     cache: Config.String('XDG_CACHE_HOME').pipe(Config.withDefault('')),
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // One look. A wait takes as many as the run needs: a connection that broke is made again, and a part that still waits can move.
@@ -380,10 +384,18 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     // Set by hold.pl for the wait it becomes again: the host it asked, how many lines it has shown, and whether that host answered.
     held: Config.String('NOTRECODE_TEST_REMOTE_HELD').pipe(Config.withDefault('')),
   })
-  const recording = [
-    ...(env.screenshots === '' ? [] : [`NOTRECODE_SCREENSHOTS=${env.screenshots}`]),
-    ...(env.commandBudget === '' ? [] : [`NOTRE_COMMAND_BUDGET=${env.commandBudget}`]),
-  ].join(',')
+  const switches = [
+    ['NOTRECODE_SCREENSHOTS', env.screenshots],
+    ['NOTRE_COMMAND_BUDGET', env.commandBudget],
+    ['NOTRECODE_RENDER_BASELINE', env.renderBaseline],
+  ] as const
+  const refusedSwitch = switches.map(([name, value]) => recordingSwitchRefusal(name, value)).find(message => message !== undefined)
+  if (refusedSwitch !== undefined)
+    return yield* new DetachedFailure({ message: refusedSwitch, hint: 'Nothing was sent: run it again with one value per switch.' })
+  const recording = switches
+    .filter(([, value]) => value !== '')
+    .map(([name, value]) => `${name}=${value}`)
+    .join(',')
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
   const { parsed, home, everyHost } = yield* configuredWorkers(path.resolve('.'))
   if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })
@@ -483,6 +495,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   /** How many lines of each run each host's output has shown while it ran: a red report does not repeat them. */
   const shown = new Map<string, number>()
   const shownAs = (id: string, workerId: string) => `${id} ${workerId}`
+  const livePrefix = (worker: RemoteWorker) => (parsed.workers.length > 1 ? `[${worker.workerId}] ` : '')
   /** Prints a run's output as its host writes it, whole lines only. The lines after `@@live` ones are the report. */
   const showLive = (id: string, worker: RemoteWorker) => {
     const key = shownAs(id, worker.workerId)
@@ -497,7 +510,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (live.length === 0) return Effect.void
         shown.set(key, (shown.get(key) ?? 0) + live.length)
 
-        return Console.log(live.map(line => (parsed.workers.length > 1 && line !== '' ? `[${worker.workerId}] ${line}` : line)).join('\n'))
+        return Console.log(live.map(line => (line === '' ? '' : livePrefix(worker) + line)).join('\n'))
       })
   }
 
@@ -1184,28 +1197,58 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             Effect.andThen(Console.error('[remote] stopped on the hosts too')),
           ),
     )
+  // An embedded client needs its reports in memory. A terminal needs to keep the interruption handler above.
+  const offered = yield* Effect.serviceOption(InPlace)
+  const inPlace = !person && Option.isSome(offered) && (yield* fs.exists(perl)) ? offered.value : undefined
+  /** Waits for each run in turn, carrying the earlier exit codes across process replacements. */
+  const waitEach = Effect.fn('detached wait each')(function* (
+    ids: ReadonlyArray<string>,
+    start: {
+      readonly codes: ReadonlyArray<number>
+      readonly note: string | undefined
+      readonly ending: Ending | undefined
+      /** What hold.pl saw of the first run only: the process that came back holds the lines of that run and no other. */
+      readonly held: string
+    },
+    heard?: ((reports: ReadonlyArray<PartReport>) => Effect.Effect<void>) | undefined,
+  ) {
+    const codes = [...start.codes]
+    for (const [at, id] of ids.entries()) {
+      const code =
+        start.ending === undefined || heard !== undefined
+          ? yield* hold(id, start.note).pipe(
+              Effect.tap(held => heard?.(held.reports) ?? Effect.void),
+              Effect.map(held => held.code),
+            )
+          : yield* waitFor(id, { ids: ids.slice(at + 1), codes, note: start.note, ending: start.ending }, at === 0 ? start.held : '')
+      codes.push(code)
+    }
+
+    return codes
+  })
   /**
-   * `wait <id>`: as `hold`, but between its looks hold.pl stands in for this process. For one part only, because hold.pl listens
-   * to one host. In a terminal it stays: only this client knows a person's width and keys.
+   * `wait <id>`: as `hold`, but between its looks hold.pl stands in for this process, and it carries `rest` to the process that
+   * comes back (after.ts). For one part only, because hold.pl listens to one host. In a terminal it stays: only this client knows a
+   * person's width and keys. Without a way to replace the process it is `hold`.
    */
-  const waitFor = Effect.fn('detached wait')(function* (id: string) {
-    const offered = yield* Effect.serviceOption(InPlace)
-    if (Option.isNone(offered) || person || !(yield* fs.exists(perl))) return (yield* hold(id)).code
-    const inPlace = offered.value
-    const [heldBy = '', lines = '0', how = ''] = env.held.split(' ')
+  const waitFor = Effect.fn('detached wait')(function* (id: string, rest: Omit<After, 'waiting'>, held: string) {
+    if (inPlace === undefined) return (yield* hold(id, rest.note)).code
+    const [heldBy = '', lines = '0', how = ''] = held.split(' ')
     if (Number(lines) > 0) shown.set(shownAs(id, heldBy), Number(lines))
     // A host that did not answer hold.pl is asked with this client's own patience, not in a circle.
     const own = env.waitSeconds
     let seconds = how === 'broken' ? own : Math.min(own, shortLook)
     let soon = how === ''
     for (let silent = 0; silent < silentRounds;) {
-      const answer = yield* look(id, (yield* Clock.currentTimeMillis) + seconds * 1000, { goesOn: true })
+      const answer = yield* look(id, (yield* Clock.currentTimeMillis) + seconds * 1000, { goesOn: true, note: rest.note })
       seconds = own
       if (answer.state === 'ended') return answer.code
       silent = answer.state === 'silent' ? silent + 1 : 0
-      const [part, ...others] = newestParts(answer.reports).filter(report => report.state !== 'done')
-      const worker = parsed.workers.find(candidate => candidate.workerId === part?.workerId)
-      if (answer.state === 'silent' || part === undefined || worker === undefined || others.length > 0) continue
+      // The stand-in carries one host's line count. Keep all counts here even after one part of a split run finishes.
+      const [part, ...others] = newestParts(answer.reports)
+      if (answer.state === 'silent' || part === undefined || others.length > 0 || part.whole > part.wanted.length) continue
+      const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
+      if (worker === undefined) continue
       const movable = part.state === 'waiting' && pauses.kept.length > 1
       if (movable && soon) {
         soon = false
@@ -1215,18 +1258,35 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       const until = String(movable ? standInMovable : standIn)
       const seen = String(shown.get(shownAs(id, worker.workerId)) ?? 0)
       const asking = ['ssh', ...sshArgs(worker.sshTarget, `${place}; ${settings}; ${asks(['wait', id, until, 'live', seen])}`, 10, 'wait')]
-      const standsIn = [path.join(import.meta.dirname, 'hold.pl'), worker.workerId, until, seen, String(asking.length)]
-      yield* inPlace.become(perl, [...standsIn, ...asking, ...inPlace.command, 'wait', id])
+      const standsIn = [path.join(import.meta.dirname, 'hold.pl'), worker.workerId, until, seen, livePrefix(worker), String(asking.length)]
+      const environment = yield* afterFor({ waiting: id, ids: rest.ids, codes: rest.codes, note: rest.note, ending: rest.ending })
+      yield* inPlace.become(perl, [...standsIn, ...asking, ...inPlace.command, 'wait', id], environment)
     }
 
     return exitStillRunning
   })
   if (verb === 'wait') {
     const [id = '', seconds] = rest
-    if (seconds === undefined) return yield* waitFor(id)
+    if (seconds === undefined) {
+      // A process that came back from hold.pl carries the rest of its command (after.ts); a plain wait has none and ends with the run.
+      const handed = yield* handedFor(id)
+      const ids = handed === undefined ? [id] : [handed.waiting, ...handed.ids]
+      const start =
+        handed === undefined
+          ? { codes: [], note: undefined, ending: { _tag: 'plain' as const }, held: '' }
+          : { codes: handed.codes, note: handed.note, ending: handed.ending, held: env.held }
+
+      const code = combine(yield* waitEach(ids, start))
+
+      return handed === undefined ? code : yield* ending(handed.ending, code)
+    }
 
     return (yield* look(id, (yield* Clock.currentTimeMillis) + Number(seconds) * 1000, { goesOn: false })).code
   }
+  // A single eligible run already checks for a freer host in waitFor's first look. Settling it separately here
+  // would keep Node alive for the full wait interval on a busy queue. Several runs still need to move in parallel.
+  const settleFirst = (moves: Moves, until: number, single: boolean) =>
+    single && inPlace !== undefined && moves.parts.length === 1 ? Effect.void : settle(moves, until)
   if ('runs' in asked) {
     const snapshot = yield* snapshotCommit(asked.merged)
     const sent = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
@@ -1234,17 +1294,16 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
     const codes = yield* Effect.gen(function* () {
       const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000
-      yield* Effect.forEach(sent, run => (run.moves === undefined ? Effect.void : settle(run.moves, until)), { concurrency: 'unbounded', discard: true })
+      const single = ids.length === 1 && asked.ending !== undefined && asked.heard === undefined
+      yield* Effect.forEach(sent, run => (run.moves === undefined ? Effect.void : settleFirst(run.moves, until, single)), {
+        concurrency: 'unbounded',
+        discard: true,
+      })
 
-      return yield* Effect.forEach(ids, id =>
-        hold(id, asked.note ?? '').pipe(
-          Effect.tap(held => asked.heard?.(held.reports) ?? Effect.void),
-          Effect.map(held => held.code),
-        ),
-      )
+      return yield* waitEach(ids, { codes: [], note: asked.note ?? '', ending: asked.ending, held: '' }, asked.heard)
     }).pipe(stopWhenAsked(ids))
 
-    return codes.find(code => code !== 0 && code !== exitStillRunning) ?? Math.max(0, ...codes)
+    return combine(codes)
   }
   if ('report' in asked) {
     const head = yield* execText({ binary: 'git', args: ['rev-parse', 'HEAD'] })
@@ -1308,8 +1367,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   }
 
   return yield* Effect.gen(function* () {
-    if (moves !== undefined) yield* settle(moves, (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000)
+    if (moves !== undefined) yield* settleFirst(moves, (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000, true)
 
-    return (yield* hold(id, '')).code
+    return combine(yield* waitEach([id], { codes: [], note: '', ending: { _tag: 'plain' }, held: '' }))
   }).pipe(stopWhenAsked([id]))
 })

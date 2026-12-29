@@ -1,0 +1,1 @@
+export const DEVICE_RECONNECT_DELAY_MS = 3000

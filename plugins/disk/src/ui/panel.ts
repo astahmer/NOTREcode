@@ -7,7 +7,7 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
@@ -566,7 +566,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
 
 const receiptView = DiskDef.fragment((h, model: DiskModel) => {
   const receipt = model.receipt
-  if (receipt === null) return h.div
+  if (receipt === null) return undefined
   return h.div
     .attr('data-disk-receipt', '')
     .class(styles.receipt)
@@ -786,8 +786,7 @@ export const DiskNoDeps = DiskDef.make({
         .attr('data-disk-panel', '')
         .attr('aria-busy', String(model.busy))
         .attr('data-panel-page', '')
-        .class(panelClasses.pageLane)
-        .class(phoneTargets)
+        .class(classes(panelClasses.pageLane, phoneTargets))
         .children(
           PanelParts.header(h, { title: 'Storage' }),
           model.error === ''
@@ -813,8 +812,7 @@ export const DiskNoDeps = DiskDef.make({
       .attr('data-disk-panel', '')
       .attr('aria-busy', String(model.busy))
       .attr('data-panel-page', '')
-      .class(panelClasses.pageLane)
-      .class(phoneTargets)
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
         PanelParts.header(h, { title: 'Storage' }),
         h.div
@@ -885,66 +883,65 @@ export const DiskNoDeps = DiskDef.make({
               ),
             model.caveatOpen && usage.scan.uncertainty !== null ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
           ),
-        model.error === '' ? h.span : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+        model.error !== '' && h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         HintActions.buttons(h, model.error),
-        model.notice === '' ? h.span : h.p.attr('data-disk-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
-        cleanups === 0
-          ? h.span
-          : h.div.children(
-              h.h2.class(panelClasses.sectionTitle).children('Clean up'),
-              h.ul
-                .attr('data-disk-cleanups', '')
-                .class(panelClasses.list)
-                .children(
-                  usage.gone.length === 0
-                    ? []
-                    : h.li
-                        .key('gone')
-                        .attr('data-disk-cleanup', 'gone')
-                        .class(panelClasses.row)
-                        .children(
-                          h.div.class(panelClasses.rowMain).children(
-                            h.span.class(panelClasses.rowTitle).children(staleWords(usage.gone.length)),
-                            h.span.class(panelClasses.rowMeta).children(
-                              someTitles(
-                                usage.gone.map(row => row.title),
-                                ' · ',
-                              ),
+        model.notice !== '' && h.p.attr('data-disk-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
+        cleanups !== 0 &&
+          h.div.children(
+            h.h2.class(panelClasses.sectionTitle).children('Clean up'),
+            h.ul
+              .attr('data-disk-cleanups', '')
+              .class(panelClasses.list)
+              .children(
+                usage.gone.length === 0
+                  ? []
+                  : h.li
+                      .key('gone')
+                      .attr('data-disk-cleanup', 'gone')
+                      .class(panelClasses.row)
+                      .children(
+                        h.div.class(panelClasses.rowMain).children(
+                          h.span.class(panelClasses.rowTitle).children(staleWords(usage.gone.length)),
+                          h.span.class(panelClasses.rowMeta).children(
+                            someTitles(
+                              usage.gone.map(row => row.title),
+                              ' · ',
                             ),
                           ),
-                          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedForget() })
-                            .attr('data-disk-action', 'forget')
-                            .class(buttonClasses.secondarySm)
-                            .children('Forget…'),
                         ),
-                  usage.scan.errors.length === 0
-                    ? []
-                    : h.li
-                        .key('errors')
-                        .attr('data-disk-cleanup', 'errors')
-                        .class(panelClasses.row)
-                        .class(panelClasses.rowStack)
-                        .children(
-                          h.div.class(styles.head).children(
-                            h.span
-                              .class(panelClasses.rowTitle)
-                              .children(`${String(usage.scan.errors.length)} ${usage.scan.errors.length === 1 ? 'folder' : 'folders'} not read`),
-                            h.button
-                              .attr('type', 'button')
-                              .attr('data-disk-action', 'errors')
-                              .attr('aria-expanded', String(model.showErrors))
-                              .class(styles.linkButton)
-                              .on('click', DiskMessage.ToggledErrors())
-                              .children(model.showErrors ? 'Hide' : 'Show'),
-                          ),
-                          model.showErrors
-                            ? h.ul
-                                .class(styles.errorList)
-                                .children(...usage.scan.errors.map(error => h.li.key(error.path).children(`${error.path}: ${error.reason}`)))
-                            : h.span,
+                        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedForget() })
+                          .attr('data-disk-action', 'forget')
+                          .class(buttonClasses.secondarySm)
+                          .children('Forget…'),
+                      ),
+                usage.scan.errors.length === 0
+                  ? []
+                  : h.li
+                      .key('errors')
+                      .attr('data-disk-cleanup', 'errors')
+                      .class(panelClasses.row)
+                      .class(panelClasses.rowStack)
+                      .children(
+                        h.div.class(styles.head).children(
+                          h.span
+                            .class(panelClasses.rowTitle)
+                            .children(`${String(usage.scan.errors.length)} ${usage.scan.errors.length === 1 ? 'folder' : 'folders'} not read`),
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-disk-action', 'errors')
+                            .attr('aria-expanded', String(model.showErrors))
+                            .class(styles.linkButton)
+                            .on('click', DiskMessage.ToggledErrors())
+                            .children(model.showErrors ? 'Hide' : 'Show'),
                         ),
-                ),
-            ),
+                        model.showErrors
+                          ? h.ul
+                              .class(styles.errorList)
+                              .children(...usage.scan.errors.map(error => h.li.key(error.path).children(`${error.path}: ${error.reason}`)))
+                          : h.span,
+                      ),
+              ),
+          ),
         h.div.class(styles.sectionHead).children(
           h.h2.class(panelClasses.sectionTitle).children(`Threads (${String(measured.length)})`),
           PanelParts.segmented(h, {
@@ -1020,41 +1017,39 @@ export const DiskNoDeps = DiskDef.make({
                     ),
                 ),
               ),
-        usage.unattributed.length === 0
-          ? h.span
-          : h.div.children(
-              h.h2.class(panelClasses.sectionTitle).children('Unattributed'),
-              h.ul
-                .attr('data-disk-unattributed', '')
-                .class(panelClasses.list)
-                .children(
-                  ...usage.unattributed.map(row =>
-                    h.li
-                      .key(row.path)
-                      .class(styles.row)
-                      .children(h.span.class(styles.title).children(row.label), h.span.class(styles.facts).children(`${bytes(row.sizeBytes)} · ${row.hint}`)),
-                  ),
+        usage.unattributed.length > 0 &&
+          h.div.children(
+            h.h2.class(panelClasses.sectionTitle).children('Unattributed'),
+            h.ul
+              .attr('data-disk-unattributed', '')
+              .class(panelClasses.list)
+              .children(
+                ...usage.unattributed.map(row =>
+                  h.li
+                    .key(row.path)
+                    .class(styles.row)
+                    .children(h.span.class(styles.title).children(row.label), h.span.class(styles.facts).children(`${bytes(row.sizeBytes)} · ${row.hint}`)),
                 ),
-            ),
+              ),
+          ),
         receiptView(h, model),
-        usage.ledger.length === 0
-          ? h.span
-          : h.div.children(
-              h.h2.class(panelClasses.sectionTitle).children('Last reclaims'),
-              h.ul
-                .attr('data-disk-ledger', '')
-                .class(panelClasses.list)
-                .children(
-                  ...usage.ledger.map(row =>
-                    h.li
-                      .key(`${String(row.at)}-${row.kind}`)
-                      .class(styles.facts)
-                      .children(
-                        `${minutesAgo(row.at)}: ${row.kind}, ${String(row.items)} item(s), promised ${bytes(row.promisedBytes)}, freed ${bytes(row.freedBytes)}`,
-                      ),
-                  ),
+        usage.ledger.length > 0 &&
+          h.div.children(
+            h.h2.class(panelClasses.sectionTitle).children('Last reclaims'),
+            h.ul
+              .attr('data-disk-ledger', '')
+              .class(panelClasses.list)
+              .children(
+                ...usage.ledger.map(row =>
+                  h.li
+                    .key(`${String(row.at)}-${row.kind}`)
+                    .class(styles.facts)
+                    .children(
+                      `${minutesAgo(row.at)}: ${row.kind}, ${String(row.items)} item(s), promised ${bytes(row.promisedBytes)}, freed ${bytes(row.freedBytes)}`,
+                    ),
                 ),
-            ),
+              ),
+          ),
       )
   },
 })

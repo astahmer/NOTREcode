@@ -11,7 +11,7 @@
 │ │   ○ terminal                builtin · no version · ## ops                │ │
 │ │   ○ codex-resets            builtin · no version · ## op                 │ │
 │ │   ○ code-intel              builtin · no version · ## op                 │ │
-│ │   ○ codemode                builtin · no version · ## op                 │ │
+│ │   ● codemode                builtin · 0.1.0 · ## ops                     │ │
 │ │   ○ watchtower              builtin · no version · ## ops                │ │
 │ │   ○ Session archive         builtin · no version · ## op                 │ │
 │ │   ○ AI accounts             builtin · no version · ## ops                │ │

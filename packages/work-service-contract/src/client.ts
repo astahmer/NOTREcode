@@ -9,16 +9,29 @@ class WorkServiceFailed extends Schema.TaggedError<WorkServiceFailed>()('WorkSer
   status: Schema.optionalKey(Schema.Int),
 }) {}
 
+/** The machine itself: the only place where a token may travel without encryption. */
+const here = new Set(['localhost', '127.0.0.1', '[::1]'])
+export const isWorkServiceAddress = (address: string) => {
+  const url = URL.parse(address)
+
+  return url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && here.has(url.hostname)))
+}
+
 const encodeCommand = Schema.encodeSync(WorkCommand)
 const Problem = Schema.Struct({ message: Schema.String, hint: Schema.String })
 
 export const makeWorkService = Effect.fnUntraced(function* (input: {
-  /** One workspace's root, e.g. `https://<host>/workspaces/<name>`. */
+  /** One workspace's root, e.g. `https://<host>/workspaces/<name>`: https, or http on localhost. */
   readonly url: string
   /** Absent only to join: the answer to `Join` is the token. */
   readonly token?: Redacted.Redacted
   readonly timeout?: Duration.Input
 }) {
+  if (!isWorkServiceAddress(input.url))
+    return yield* new WorkServiceFailed({
+      message: 'The address of a work service starts with https://.',
+      hint: 'Use the https address the maintainer gave you. Plain http works only for a service on this computer (localhost).',
+    })
   const client = yield* HttpClient.HttpClient
 
   const ask = <S extends Schema.Codec<unknown, unknown>>(what: string, schema: S, request: HttpClientRequest.HttpClientRequest) =>
@@ -36,7 +49,7 @@ export const makeWorkService = Effect.fnUntraced(function* (input: {
         status: response.status,
         ...Option.getOrElse(problem, () => ({
           message: `The work service answered ${String(response.status)} to ${what}.`,
-          hint: 'Try again later. The free daily limit of the service ends at 00:00 UTC.',
+          hint: 'Try again later. If it goes on, tell the maintainer of this list.',
         })),
       })
     }).pipe(

@@ -11,6 +11,9 @@ export const unreadMailMaxAgeDefaultMs = 6 * 60 * 60 * 1000
 /** Vibe's CLI does not say whether a turn past its plan is billed, so only a start by name may spend it. */
 export const unreadMailSkipsDefault: ReadonlyArray<string> = ['vibe']
 
+/** Extension kinds that carry `wake: false` when their message belongs in the next prompt but must not start one. */
+const quietKinds: ReadonlySet<string> = new Set(['agent-mail', 'thread-notify.notice'])
+
 /**
  * Which unread mail of other agents may start a turn by itself. A person's message always may. Mail may not when it is old
  * news (2026-12-26: three threads finished five days before each started a turn on an "Ack, landed" at a server start), nor
@@ -27,7 +30,7 @@ export class UnreadMail {
     !message.parts.some(
       part =>
         part._tag === 'Extension' &&
-        part.kind === 'agent-mail' &&
+        quietKinds.has(part.kind) &&
         typeof part.data === 'object' &&
         part.data !== null &&
         'wake' in part.data &&

@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, it } from '@effect/vitest'
-import { agentLoopPlugin, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
+import { agentLoopPlugin, agentRun, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsPlugin, type RunsOptions } from '@notrecode/runs'
+import { runsGet, runsList, runsPlugin, type RunsOptions } from '@notrecode/runs'
+import { RunStates } from '@notrecode/runs/contracts'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
@@ -14,13 +16,13 @@ import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-eff
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Queue, Schedule, Schema, type Scope } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalAccount, agentExternalPlanCheck } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
@@ -215,6 +217,8 @@ export interface SessionOptions {
         readonly unreadMailSkips?: ReadonlyArray<string>
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
+        /** The prompt size a keep-warm call needs before it is armed: 0 arms every turn, unset is the default (50,000). */
+        readonly claudeCacheWarmMinTokens?: number
         readonly claudeCompactWindowTrial?: CompactWindowTrial
         /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */
         readonly launchPriority?: number | null
@@ -585,3 +589,216 @@ export const gone = (pid: number) =>
     const host = yield* Host
     yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
   })
+
+/** A `claude` shim for this scratch home: the fake it runs, with the files it reads and writes. */
+export const shim = (dirs: Scratch, fake: 'replay' | 'warm', environment: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const script =
+      fake === 'replay'
+        ? yield* path.fromFileUrl(new URL('./fixtures/claude-live/fake-claude.mjs', import.meta.url))
+        : yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+    const file = path.join(path.dirname(dirs.home), 'claude')
+    const exports = Object.entries(environment)
+      .map(([name, value]) => `${name}='${value}' `)
+      .join('')
+    yield* fs.writeFileString(file, `#!/bin/sh\nexec env ${exports}'${process.execPath}' '${script}' "$@"\n`)
+    yield* fs.chmod(file, 0o755)
+
+    return file
+  })
+
+export const turn = (threadId: string, text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
+    const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+
+    return yield* kernel.invoke(runsGet, { runId: run.runId })
+  })
+
+/** What a thread's runs say about the wakes of its session: those not ended, and those put aside with the reason shown. */
+export const wakesNow = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { threadId, limit: 100 })
+    const wakes = runs.filter(run => run.runId.startsWith('wake-'))
+
+    return {
+      wakes,
+      open: wakes.filter(run => !RunStates.isTerminal(run.state)).map(run => run.runId),
+      aside: runs.flatMap(run => {
+        const reason = run.state === 'waiting' ? run.pendingWait?.reason : undefined
+        return reason?.label === 'Waiting for an earlier report to be posted' ? [reason.detail ?? ''] : []
+      }),
+      settled: runs.every(run => RunStates.isTerminal(run.state)),
+      all: runs.map(run => `${run.runId} ${run.state} ${run.pendingWait?.reason?.label ?? ''}`),
+    }
+  })
+
+export const wakesUntil = (threadId: string, until: (now: Effect.Success<ReturnType<typeof wakesNow>>) => boolean) =>
+  wakesNow(threadId).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until }),
+    Effect.timeoutOption('20 seconds'),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.flatMap(wakesNow(threadId), now => Effect.die(new Error(`the wakes never got there: ${now.all.join('; ')}`))),
+        onSome: Effect.succeed,
+      }),
+    ),
+  )
+
+/** Files beside a scratch home the warm fake reads and writes. */
+export const filesOf = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+
+    const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+    return {
+      spawns: beside('spawns.log'),
+      gate: beside('gate'),
+      tasks: beside('task-gate'),
+      report: beside('report-gate'),
+      inputs: beside('inputs.log'),
+      tool: beside('tool.pid'),
+      profiles: beside('profiles.log'),
+      interrupts: beside('interrupts.log'),
+      backgrounds: beside('backgrounds.log'),
+    }
+  })
+
+/** The warm session keeper of a home (one thread), once it runs. */
+export const sessionKeeper = (home: string) =>
+  Effect.gen(function* () {
+    // The record appears once the session's keeper bound: wait for it, and never take a pending wake's file for it.
+    const [name] = yield* sessionsOf(home).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
+      Effect.timeout('10 seconds'),
+    )
+    const record = yield* KeeperClient.find({ home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => Option.exists(found, each => each.childPid !== null) }),
+      Effect.timeout('10 seconds'),
+    )
+    const live = Option.getOrThrow(record)
+    // A signal to process group 0 would be this test's own: no CLI pid is a failure, never a fallback.
+    if (live.childPid === null) return yield* Effect.die('the session keeper never named its CLI')
+
+    return { ...live, childPid: live.childPid }
+  })
+
+type Spawner = ChildProcessSpawner.ChildProcessSpawner['Service']
+
+export const argsOf = (command: ChildProcess.Command): ReadonlyArray<string> =>
+  ChildProcess.isStandardCommand(command) ? command.args.map(word => String(word)) : []
+
+/** The keep-warm ping is the one command that saves nothing: `--no-session-persistence`. */
+export const isPing = (command: ChildProcess.Command) => argsOf(command).includes('--no-session-persistence')
+
+/**
+ * A spawner that records each command a boot starts. A ping's exit completes `pinged`, so the case waits on the call
+ * itself, not on a sleep. Every command runs through the real spawner.
+ */
+export const watching = (into: Array<ChildProcess.Command>, real: Spawner, pinged: Deferred.Deferred<void>): Spawner =>
+  ChildProcessSpawner.make(command =>
+    Effect.gen(function* () {
+      into.push(command)
+      const handle = yield* real.spawn(command)
+      if (isPing(command)) yield* Effect.forkDetach(Effect.andThen(handle.exitCode, Deferred.succeed(pinged, undefined)))
+
+      return handle
+    }),
+  )
+
+/**
+ * The routing read a restored call makes first (`accounts.thread`): the thread stays on the one account the first boot
+ * leased, on both boots. No plan limit.
+ */
+const routingOf = defineOperation({
+  id: 'accounts.thread',
+  kind: 'query',
+  description: 'Fixture: the accounts a thread is routed to.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: Schema.String, account: Schema.String, pinned: Schema.Boolean })) }),
+})
+
+export const routingFixture = definePlugin({
+  id: 'fixture-restart-routing',
+  version: '1.0.0',
+  operations: [routingOf, agentExternalPlanCheck],
+  setup: Effect.succeed([
+    contribute(routingOf).impl({
+      name: 'fixture',
+      strength: 'normal',
+      run: () => Effect.succeed({ accounts: [{ kind: 'claude', account: 'acct-1', pinned: false }] }),
+    }),
+    contribute(agentExternalPlanCheck).impl({ name: 'fixture', strength: 'normal', run: () => Effect.succeed({ stop: null, nextCheckMs: 600_000 }) }),
+  ]),
+})
+
+/** The keep-warm wait is due at 90% of its hour: 54 minutes after the cache's last read. 55 minutes ahead makes it overdue. */
+const shiftMs = 55 * 60_000
+
+/** The real clock moved `shiftMs` ahead, for the second boot only. */
+export const shiftedClock = Clock.clockWith(real =>
+  Effect.succeed(
+    // The real clock's methods stay as they are (sleep, monotonic time); only the wall-clock reads move.
+    Object.assign(Object.create(real), {
+      currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + shiftMs,
+      currentTimeMillis: Effect.map(real.currentTimeMillis, time => time + shiftMs),
+      currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + BigInt(shiftMs) * 1_000_000n,
+      currentTimeNanos: Effect.map(real.currentTimeNanos, time => time + BigInt(shiftMs) * 1_000_000n),
+    }),
+  ),
+)
+
+/** A keep-warm wait is 54 minutes from its cache's last read: a sleep of 50 to 55 minutes is the one the test holds. */
+const keepWarmWaitMinMs = 50 * 60_000
+const keepWarmWaitMaxMs = 55 * 60_000
+
+/**
+ * A test-only clock inside one boot: `advance` moves the wall clock `shiftMs` ahead and releases every held keep-warm wait.
+ * A keep-warm wait is held, not slept: it is published on `registrations` (its length in ms) and waits on its own Deferred,
+ * so an interrupted wait leaves the held set. Every other sleep runs on the real clock.
+ */
+interface MovableClock {
+  readonly clock: Clock.Clock
+  readonly registrations: Queue.Queue<number>
+  readonly held: Effect.Effect<number>
+  readonly advance: Effect.Effect<void>
+}
+
+export const movableClock = Effect.gen(function* () {
+  const real = yield* Clock.Clock
+  const registrations = yield* Queue.make<number>()
+  const held = new Set<Deferred.Deferred<void>>()
+  // Mutable by design: the wall-clock reads below read it when they run.
+  const moved = { ms: 0 }
+  const clock = Object.assign(Object.create(real), {
+    currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + moved.ms,
+    currentTimeMillis: Effect.map(real.currentTimeMillis, time => time + moved.ms),
+    currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + BigInt(moved.ms) * 1_000_000n,
+    currentTimeNanos: Effect.map(real.currentTimeNanos, time => time + BigInt(moved.ms) * 1_000_000n),
+    sleep: (duration: Duration.Duration) => {
+      const ms = Duration.toMillis(duration)
+      if (ms < keepWarmWaitMinMs || ms > keepWarmWaitMaxMs) return real.sleep(duration)
+      return Effect.gen(function* () {
+        const release = yield* Deferred.make<void>()
+        held.add(release)
+        yield* Queue.offer(registrations, ms)
+        yield* Deferred.await(release).pipe(Effect.ensuring(Effect.sync(() => held.delete(release))))
+      })
+    },
+  })
+  const movable: MovableClock = {
+    clock,
+    registrations,
+    held: Effect.sync(() => held.size),
+    advance: Effect.suspend(() => {
+      moved.ms += shiftMs
+      return Effect.forEach([...held], release => Deferred.succeed(release, undefined), { discard: true })
+    }),
+  }
+
+  return movable
+})

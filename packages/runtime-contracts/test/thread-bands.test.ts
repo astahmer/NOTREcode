@@ -254,6 +254,119 @@ describe('ThreadBands.read', () => {
   )
 })
 
+// The page asks the two parts at once and draws each as it answers (orchestrator's decision, 2026-12-28): a late card never holds a band.
+describe('ThreadBands.read by part', () => {
+  const checks = {
+    _tag: 'ContextCard',
+    plugin: 'other',
+    id: 'checks',
+    title: 'Checks',
+    query: { operation: 'other.checks' },
+    needs: { field: 'red', reason: ['{red} red'] },
+    summary: ['{red}'],
+  } as const satisfies ContextCard
+  const contributions = (operation: string): Effect.Effect<Schema.Json> | undefined =>
+    operation === 'ui.contributions' ? Effect.succeed([queue, checks]) : undefined
+  const waiting = Effect.succeed({ messages: [{ state: 'waiting' }] })
+
+  it.effect('a: with the cards that never answer, the bands are all there at once and the card is a quiet fact at its cut-off', () =>
+    Effect.gen(function* () {
+      const answer = (operation: string): Effect.Effect<Schema.Json> => contributions(operation) ?? (operation === 'demo.queue' ? waiting : Effect.never)
+      const bands = yield* ThreadBands.read(answer, 't9', 'bands')
+      assert.deepStrictEqual(
+        bands.map(each => [each.state, each.text]),
+        [['quiet', '1 queued']],
+      )
+      const cards = yield* Effect.forkChild(ThreadBands.read(answer, 't9', 'cards'), { startImmediately: true })
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(
+        (yield* Fiber.join(cards)).map(each => [each.state, each.text]),
+        [['quiet', 'Checks: still reading']],
+      )
+      // Without a part the same reading says nothing of a card still reading, as before.
+      const both = yield* Effect.forkChild(ThreadBands.read(answer, 't9'), { startImmediately: true })
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(
+        (yield* Fiber.join(both)).map(each => each.text),
+        ['1 queued'],
+      )
+    }),
+  )
+
+  it.effect('b: with the bands that never answer, a card that needs the person is still drawn', () =>
+    Effect.gen(function* () {
+      const answer = (operation: string): Effect.Effect<Schema.Json> =>
+        contributions(operation) ?? (operation === 'other.checks' ? Effect.succeed({ red: 2 }) : Effect.never)
+      const bands = yield* Effect.forkChild(ThreadBands.read(answer, 't9', 'bands'), { startImmediately: true })
+      const cards = yield* ThreadBands.read(answer, 't9', 'cards')
+      assert.deepStrictEqual(
+        cards.map(each => [each.state, each.text]),
+        [['needs', 'Checks: 2 red']],
+      )
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(yield* Fiber.join(bands), [])
+    }),
+  )
+
+  it('c: a late need leads the line, and the bands keep their order among themselves', () => {
+    const live = fact('live', '2 processes running')
+    const failed = fact('failed', '1 message not sent')
+    const card: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'needs', text: 'Checks: 2 red' }
+    // Before the card joins: the line is the bands alone.
+    assert.deepStrictEqual(
+      ThreadBands.pick([live], 2).facts.map(each => each.text),
+      ['2 processes running'],
+    )
+    // Joined: the need leads, as a band's need would, and the live band keeps its place after it.
+    assert.deepStrictEqual(
+      ThreadBands.pick([live, card], 2).facts.map(each => each.text),
+      ['Checks: 2 red', '2 processes running'],
+    )
+    // A failed band still comes first; the bands keep the order they were given.
+    assert.deepStrictEqual(
+      ThreadBands.pick([live, failed, card], 3).facts.map(each => each.text),
+      ['1 message not sent', 'Checks: 2 red', '2 processes running'],
+    )
+    // A narrow line shows the need and counts the band it leaves out.
+    const narrow = ThreadBands.pick([live, card], 1)
+    assert.deepStrictEqual(
+      narrow.facts.map(each => each.text),
+      ['Checks: 2 red'],
+    )
+    assert.strictEqual(narrow.more, '1 more')
+    // The counts keep the order they were given: the line passes a card still reading first, so it is the first count.
+    // It is never a fact.
+    const reading: ThreadBandView = { id: 'other.checks', title: 'Checks', state: 'quiet', text: 'Checks: still reading' }
+    const counted = ThreadBands.pick([reading, fact('quiet', '3 queued')], 1)
+    assert.deepStrictEqual(
+      counted.counts.map(each => each.text),
+      ['Checks: still reading', '3 queued'],
+    )
+    assert.deepStrictEqual(counted.facts, [])
+  })
+
+  it.effect('the operation answers each part, and both when no part is named', () =>
+    Effect.gen(function* () {
+      const demo = definePlugin({
+        id: 'demo',
+        version: '1.0.0',
+        operations: [demoQueue, demoGoal],
+        setup: Effect.succeed([
+          contribute(demoQueue).impl({ name: 'queue', run: () => Effect.succeed({ messages: [{ state: 'waiting' }, { state: 'waiting' }] }) }),
+          contribute(demoGoal).impl({ name: 'goal', run: () => Effect.die('broken') }),
+          contributeUi({ plugin: 'demo', entries: [queue] }),
+        ]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
+      assert.deepStrictEqual(yield* kernel.invoke(uiThreadBands, { threadId: 't9', part: 'bands' }), [
+        { id: 'demo.queue', title: 'Queue', state: 'quiet', text: '2 queued' },
+      ])
+      assert.deepStrictEqual(yield* kernel.invoke(uiThreadBands, { threadId: 't9', part: 'cards' }), [])
+      assert.deepStrictEqual(yield* kernel.invoke(uiThreadBands, { threadId: 't9' }), [{ id: 'demo.queue', title: 'Queue', state: 'quiet', text: '2 queued' }])
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('ThreadBands.changes', () => {
   it.effect('opens a watch that takes a list of threads with the thread in it', () =>
     Effect.gen(function* () {

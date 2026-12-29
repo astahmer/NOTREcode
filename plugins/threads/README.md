@@ -8,8 +8,8 @@ The web composer can ask which file or recent thread you mean. Yes turns the wor
 `@file:` or `@thread:` reference. No shows the next match if there is one. Escape dismisses the suggestion.
 Enter sends immediately, leaving unconfirmed words alone.
 
-**Names in drafts** (`web.draftNames`) asks automatically by default. Choose **Only when I press** to use
-**Check names**, or **Off** to skip indexing. On first use the composer reads up to 20,000 paths from
+**Names in drafts** (`web.draftNames`) is off by default and indexes nothing. Choose **Ask by itself** to be
+asked as you type, or **Only when I press** to use **Check names**. On first use the composer reads up to 20,000 paths from
 `fs.mentions` once for that editor and uses the shell's recent titles. Typing searches those names locally.
 No draft goes to a model for matching.
 

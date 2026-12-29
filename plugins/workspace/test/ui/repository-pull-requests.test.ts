@@ -12,10 +12,12 @@ import { pageOperations, pageSlots, slotSource } from '@notrecode/web-plugin/pag
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { Effect, Option } from 'effect'
 import { workspacePlugin } from '../../src/index.ts'
-import type { PullRequestCheck, PullRequestFile, PullRequestRow } from '../../src/repository-pull-request-contracts.ts'
-import { vcsPullRequestOverview } from '../../src/repository-pull-request-contracts.ts'
+import type { PullRequestCheck, PullRequestFile, PullRequestMerge, PullRequestRow } from '../../src/repository-pull-request-contracts.ts'
+import { vcsPullRequestMerge, vcsPullRequestOverview } from '../../src/repository-pull-request-contracts.ts'
 import {
   LoadPullRequestDetail,
+  LoadPullRequestPicture,
+  MergePullRequest,
   ReadPullRequestOpening,
   RepositoryPullRequestMessage,
   RepositoryPullRequestNoDeps,
@@ -242,7 +244,9 @@ const file = (fields: Partial<PullRequestFile> & Pick<PullRequestFile, 'path' | 
   ...fields,
 })
 
-const detailOf = (fields: Partial<PullRequestRow> & Pick<PullRequestRow, 'number' | 'state' | 'title'>) => {
+const ready: PullRequestMerge = { state: 'ready', reason: null, methods: ['squash', 'merge'] }
+
+const detailOf = (fields: Partial<PullRequestRow> & Pick<PullRequestRow, 'number' | 'state' | 'title'>, merge: PullRequestMerge | null = ready) => {
   const row = rowOf(fields)
   return RepositoryPullRequestMessage.Loaded({
     root,
@@ -259,9 +263,19 @@ const detailOf = (fields: Partial<PullRequestRow> & Pick<PullRequestRow, 'number
       check({ name: 'Type check', state: 'passing', startedAt: now - 18_000, completedAt: now }),
       check({ name: 'Build', state: 'passing', startedAt: null, completedAt: null }),
     ],
+    merge,
     now,
   })
 }
+
+const cartTax = { number: 42, state: 'open', title: 'Count tax once in the cart' } as const
+
+/** The operations the page's plugins serve, for one test. */
+const serving = (ids: ReadonlyArray<string>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => pageOperations.provide(new Set(ids))),
+    () => Effect.sync(() => pageOperations.provide(null)),
+  )
 
 const currentRowNumber = (row: { readonly number: number } | null): number | null => row?.number ?? null
 
@@ -281,7 +295,7 @@ describe('Pull request detail panel', () => {
       s.expectExact(LoadPullRequestDetail.make({ root, number: 42 }))
       s.resolve(LoadPullRequestDetail, detailOf({ number: 42, state: 'open', title: 'Count tax once in the cart' }))
       s.expect(Locator.attr('data-pull-request-detail-number')).toHaveText('#42')
-      s.expect(Locator.attr('data-pull-request-detail-title')).toHaveText('Count tax once in the cart')
+      s.expect(Locator.attr('data-panel-title')).toHaveText('Count tax once in the cart')
       s.expect(Locator.attr('data-pull-request-detail-branches')).toHaveText(/cart-tax into main/)
       s.expect(Locator.attr('data-pull-request-detail-author')).toHaveText(/Claude Work/)
       s.expect(Locator.attr('data-pull-request-detail-body')).toHaveText(/Each line already had its tax/)
@@ -300,6 +314,92 @@ describe('Pull request detail panel', () => {
       s.resolve(LoadPullRequestDetail, { ...detail, body: '## Why\n\n- `cartTotal` counts once' })
       s.expect(Locator.inside(Locator.attr('data-pull-request-detail-body'), Locator.tag('li'))).toHaveText('cartTotal counts once')
       s.click(Locator.attr('data-pull-request-back')).emitted(IslandEvents.RunCommand({ command: 'history.back', input: {} }))
+    }),
+  )
+
+  it.effect('scene: a picture of the description is read once, drawn in place, and one that cannot be read stays a link', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const shown = 'https://github.com/user-attachments/assets/0b6c1d7e'
+      const lost = 'https://elsewhere.example/shot.png'
+      const detail = {
+        ...detailOf({ number: 42, state: 'open', title: 'Count tax once in the cart' }),
+        body: `<img width="300" alt="Cart" src="${shown}">\n\n![Lost shot](${lost})`,
+      }
+      const read = (uri: string, src: string | null) => RepositoryPullRequestMessage.PictureRead({ root, number: 42, uri, src })
+      s.resolve(LoadPullRequestDetail, detail)
+      s.expect(Locator.attr('data-pull-request-picture', 'reading')).toHaveCount(2)
+      s.resolve(LoadPullRequestPicture, read(shown, 'data:image/png;base64,AAAA'))
+      s.resolve(LoadPullRequestPicture, read(lost, null))
+      const picture = Locator.attr('data-pull-request-picture', 'shown')
+      s.expect(picture).toHaveCount(1)
+      s.expect(picture).toHaveAttribute('href', shown)
+      s.expect(Locator.inside(picture, Locator.tag('img'))).toHaveAttribute('alt', 'Cart')
+      s.expect(Locator.inside(picture, Locator.tag('img'))).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+      s.expect(Locator.attr('href', lost)).toHaveText('Lost shot')
+      // Refresh asks again only for the one that is missing.
+      s.click(Locator.attr('data-pr-refresh'))
+      s.resolve(LoadPullRequestDetail, detail)
+      s.expectExact(LoadPullRequestPicture.make({ root, number: 42, uri: lost }))
+      s.resolve(LoadPullRequestPicture, read(lost, null))
+      s.expect(picture).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: a folded part of the description is one, and GitLab’s own upload address opens on the project’s host', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const uri = '/uploads/0123abcd/shot.png'
+      const detail = detailOf({ number: 42, state: 'open', title: 'Tax', url: 'https://gitlab.com/example/potager/-/merge_requests/42' })
+      s.resolve(LoadPullRequestDetail, { ...detail, body: `<details><summary>Shots</summary>\n\n![Cart](${uri})\n</details>` })
+      s.resolve(LoadPullRequestPicture, RepositoryPullRequestMessage.PictureRead({ root, number: 42, uri, src: 'data:image/png;base64,AAAA' }))
+      s.expect(Locator.inside(Locator.attr('data-pull-request-fold'), Locator.tag('summary'))).toHaveText('Shots')
+      s.expect(Locator.attr('data-pull-request-picture', 'shown')).toHaveAttribute('href', `https://gitlab.com/example/potager${uri}`)
+    }),
+  )
+
+  it.effect('scene: failing checks come first and many passing ones fold into one line', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const passing = Array.from({ length: 6 }, (_, index) => check({ name: `Job ${index}`, state: 'passing' }))
+      const detail = detailOf({ number: 42, state: 'open', title: 'Tax' })
+      s.resolve(LoadPullRequestDetail, { ...detail, checks: [...passing, check({ name: 'Lint', state: 'failing' })] })
+      const folded = Locator.attr('data-pull-request-passing')
+      s.expect(folded).toHaveText(/^6 passing checks/)
+      s.expect(Locator.inside(folded, Locator.attr('data-pull-request-check', 'Lint'))).toBeAbsent()
+      s.expect(Locator.attr('data-pull-request-check', 'Lint')).toExist()
+    }),
+  )
+
+  it.effect('scene: the checks bar has a part per check, then a part per state past 40', () =>
+    Effect.gen(function* () {
+      const detail = detailOf({ number: 42, state: 'open', title: 'Tax' })
+      const partsOf = (passing: number) =>
+        Effect.gen(function* () {
+          const s = yield* openedDetail()
+          const checks = Array.from({ length: passing }, (_, index) => check({ name: `Job ${index}`, state: 'passing' }))
+          s.resolve(LoadPullRequestDetail, { ...detail, checks: [check({ name: 'Lint', state: 'failing' }), ...checks] })
+
+          return s.expect(Locator.attr('data-pull-request-ci-part'))
+        })
+      const few = yield* partsOf(2)
+      few.toHaveCount(3)
+      const many = yield* partsOf(40)
+      many.toHaveCount(2)
+    }),
+  )
+
+  it.effect('scene: the state is said in one word: draft, merged or closed', () =>
+    Effect.gen(function* () {
+      for (const [fields, word] of [
+        [{ state: 'open', draft: true }, 'Draft'],
+        [{ state: 'merged' }, 'Merged'],
+        [{ state: 'closed' }, 'Closed'],
+      ] as const) {
+        const s = yield* openedDetail()
+        s.resolve(LoadPullRequestDetail, detailOf({ number: 42, title: 'Tax', ...fields }))
+        s.expect(Locator.attr('data-pull-request-state')).toHaveText(word)
+      }
     }),
   )
 
@@ -358,6 +458,7 @@ describe('Pull request detail panel', () => {
           files: [file({ path: 'src/app.ts', status: 'modified', additions: null, deletions: null })],
           filesCapped: false,
           checks: [],
+          merge: null,
           now,
         }),
       )
@@ -449,14 +550,14 @@ describe('Pull request detail panel', () => {
       const capped = yield* openedDetail()
       capped.resolve(
         LoadPullRequestDetail,
-        RepositoryPullRequestMessage.Loaded({ root, number: 42, row, body: '', files: [], filesCapped: true, checks: [], now }),
+        RepositoryPullRequestMessage.Loaded({ root, number: 42, row, body: '', files: [], filesCapped: true, checks: [], merge: null, now }),
       )
       capped.expect(Locator.text('No files changed')).toBeAbsent()
       capped.expect(Locator.attr('data-pull-request-files-capped')).toExist()
       const empty = yield* openedDetail()
       empty.resolve(
         LoadPullRequestDetail,
-        RepositoryPullRequestMessage.Loaded({ root, number: 42, row, body: '', files: [], filesCapped: false, checks: [], now }),
+        RepositoryPullRequestMessage.Loaded({ root, number: 42, row, body: '', files: [], filesCapped: false, checks: [], merge: null, now }),
       )
       empty.expect(Locator.text('No files changed')).toExist()
     }),
@@ -468,5 +569,128 @@ describe('Pull request detail panel', () => {
       s.expect(Locator.attr('data-pull-request-no-params')).toHaveText(/Open a pull request/)
       s.expectNone()
     }),
+  )
+
+  it.effect('scene: files stand under their folder by name, and a press opens the viewer on that file', () =>
+    Effect.gen(function* () {
+      yield* serving(['vcs.pullRequest.refs'])
+      const s = yield* openedDetail()
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      s.expect(Locator.attr('data-pull-request-folder')).toHaveCount(2)
+      s.expect(Locator.attr('data-pull-request-folder', 'src/cart')).toHaveText(/src\/cart.*1 file.*cart-total\.ts/s)
+      s.click(Locator.attr('data-pull-request-file-open', 'src/cart/cart-total.ts')).emitted(
+        IslandEvents.RunCommand({
+          command: 'codeviewer.open',
+          input: { source: { _tag: 'PullRequest', root, number: 42 }, path: 'src/cart/cart-total.ts' },
+        }),
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('scene: running checks say how long so far, and a pull request without checks says so', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const detail = detailOf({ ...cartTax, checks: 'pending' })
+      s.resolve(
+        LoadPullRequestDetail,
+        RepositoryPullRequestMessage.Loaded({
+          ...detail,
+          checks: [
+            check({ name: 'Lint', state: 'passing' }),
+            check({ name: 'Deploy', state: 'pending', startedAt: null, completedAt: null }),
+            check({ name: 'Build', state: 'pending', startedAt: now - 72_000, completedAt: null }),
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-pull-request-ci-summary')).toHaveText('1 of 3 passed 1 running 1 not started')
+      s.expect(Locator.attr('data-pull-request-ci-live')).toHaveText('updates by itself')
+      s.expect(Locator.attr('data-pull-request-check', 'Deploy')).toHaveText(/Deploy not started$/)
+      s.expect(Locator.attr('data-pull-request-check', 'Build')).toHaveText(/1m 12s so far/)
+      const none = yield* openedDetail()
+      none.resolve(LoadPullRequestDetail, RepositoryPullRequestMessage.Loaded({ ...detailOf({ ...cartTax, checks: 'none' }), checks: [] }))
+      none.expect(Locator.attr('data-pull-request-ci-empty')).toHaveText('No check runs on this pull request.')
+    }),
+  )
+
+  it.effect('the page reads again by itself while a check runs, silently, and stops once it is settled or failed', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(RepositoryPullRequestNoDeps, {})
+      s.resolve(ReadPullRequestOpening, RepositoryPullRequestMessage.Opened({ root, number: '42' }))
+      s.resolve(LoadPullRequestDetail, detailOf({ ...cartTax, checks: 'pending' }))
+      s.send(RepositoryPullRequestMessage.Followed())
+      assert.isFalse(s.model.loading, 'nothing on screen moves for a read the page makes by itself')
+      const failed = detailOf({ ...cartTax, checks: 'failing' })
+      const running = check({ name: 'Browser tests', state: 'pending', completedAt: null })
+      s.resolve(LoadPullRequestDetail, { ...failed, checks: [check({ name: 'Lint', state: 'failing' }), running] })
+      s.send(RepositoryPullRequestMessage.Followed())
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      s.send(RepositoryPullRequestMessage.Followed())
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: a merge takes two presses, by the picked method and at the commit on screen, then reads the result', () =>
+    Effect.gen(function* () {
+      yield* serving([vcsPullRequestMerge.id])
+      const s = yield* openedDetail()
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      s.expect(Locator.attr('data-pull-request-merge-standing')).toHaveText('Ready to merge into main.')
+      s.click(Locator.attr('data-pull-request-merge-press'))
+      s.expectNone()
+      s.expect(Locator.attr('data-pull-request-merge-asks')).toHaveText(/Merge #42 into main: its commits become one/)
+      s.click(Locator.attr('data-pull-request-merge-cancel'))
+      s.expect(Locator.attr('data-pull-request-merge-asks')).toBeAbsent()
+      s.click(Locator.attr('data-pull-request-merge-press'))
+      s.click(Locator.attr('data-pull-request-merge-confirm'))
+      s.expectExact(MergePullRequest.make({ root, number: 42, method: 'squash', headCommit: 'head-42' }))
+      s.resolve(MergePullRequest, RepositoryPullRequestMessage.Merged({ root, number: 42 }))
+      s.expect(Locator.attr('data-pull-request-merge')).toBeAbsent()
+      s.resolve(LoadPullRequestDetail, detailOf({ ...cartTax, state: 'merged' }, null))
+      s.expect(Locator.attr('data-pull-request-merge')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('scene: a refused merge keeps its reason and next step over the read that follows', () =>
+    Effect.gen(function* () {
+      yield* serving([vcsPullRequestMerge.id])
+      const s = yield* openedDetail()
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      s.click(Locator.attr('data-pull-request-merge-press'))
+      s.click(Locator.attr('data-pull-request-merge-confirm'))
+      s.resolve(MergePullRequest, RepositoryPullRequestMessage.MergeRefused({ root, number: 42, message: 'It moved.', hint: 'Look again.' }))
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      s.expect(Locator.attr('data-pull-request-merge-problem')).toHaveText(/It moved\..*Look again\./s)
+      s.expect(Locator.attr('data-pull-request-merge-press')).toExist()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('new commits between the two presses take the question back: nothing merges unseen', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(RepositoryPullRequestNoDeps, {})
+      s.resolve(ReadPullRequestOpening, RepositoryPullRequestMessage.Opened({ root, number: '42' }))
+      s.resolve(LoadPullRequestDetail, detailOf({ ...cartTax, checks: 'pending' }))
+      s.send(RepositoryPullRequestMessage.ClickedMerge())
+      assert.isTrue(s.model.confirming)
+      s.send(RepositoryPullRequestMessage.Followed())
+      s.resolve(LoadPullRequestDetail, detailOf({ ...cartTax, headCommit: 'newer' }))
+      assert.isFalse(s.model.confirming)
+      assert.include(s.model.mergeProblem?.message, 'New commits arrived')
+      s.send(RepositoryPullRequestMessage.ConfirmedMerge())
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: a blocked pull request says why and offers no Merge, nor does a page where nothing serves it', () =>
+    Effect.gen(function* () {
+      const unserved = yield* openedDetail()
+      unserved.resolve(LoadPullRequestDetail, detailOf(cartTax))
+      unserved.expect(Locator.attr('data-pull-request-merge', 'ready')).toExist()
+      unserved.expect(Locator.attr('data-pull-request-merge-press')).toBeAbsent()
+      yield* serving([vcsPullRequestMerge.id])
+      const s = yield* openedDetail()
+      s.resolve(LoadPullRequestDetail, detailOf(cartTax, { state: 'blocked', reason: 'It conflicts with main.', methods: ['squash'] }))
+      s.expect(Locator.attr('data-pull-request-merge-standing')).toHaveText('It conflicts with main.')
+      s.expect(Locator.attr('data-pull-request-merge-press')).toBeAbsent()
+    }).pipe(Effect.scoped),
   )
 })

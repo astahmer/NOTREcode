@@ -6,7 +6,7 @@ import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Queue, Schema, Stream } from 'effect'
-import { lineViews } from './line-views.ts'
+import { lineCards, lineViews } from './line-views.ts'
 
 /**
  * The buttons on the composer's top edge while the reader is back in the messages (plans/work/web-thread-ux.md RM-6): the
@@ -63,6 +63,8 @@ const ThreadEdgeProps = Schema.Struct({
 export const ThreadEdgeMessage = UiSchema.TaggedEnum({
   Counted: { below: Schema.Number },
   Said: { views: Schema.Array(ThreadBandView) },
+  /** What the context cards that need the person said last: named only when no band failed or needs. */
+  SaidCards: { cards: Schema.Array(ThreadBandView) },
   /** The keyboard's focus came to one of the row's buttons. */
   Held: {},
   /** It left the row, or went out with a button that went away: the row draws what the reader's place asks for again. */
@@ -367,6 +369,7 @@ export const ThreadEdge = Html.component({
   model: Schema.Struct({
     below: Schema.Number,
     views: Schema.Array(ThreadBandView),
+    cards: Schema.Array(ThreadBandView),
     /**
      * The keyboard's focus is on one of the row's buttons. The reader reaching the newest message takes those buttons
      * away, so a keyboard that had just Tabbed onto one was left with nothing: this keeps them drawn until it moves on.
@@ -376,15 +379,21 @@ export const ThreadEdge = Html.component({
   message: ThreadEdgeMessage,
   events: ThreadEdgeEvents,
 }).make({
-  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), held: false, below: 0 }),
+  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), cards: lineCards.of($.props.threadId).current(), held: false, below: 0 }),
   // What the thread's line read last: it stays mounted at the end of the messages, so nothing is read twice.
   subscriptions: $ => [
     ...($.props.away ? [Subscription.make('below', $.props.scroller, countBelow)] : []),
-    Subscription.make('said', $.props.threadId, id => lineViews.of(id).changes.pipe(Stream.map(views => ThreadEdgeMessage.Said({ views })))),
+    Subscription.make('said', $.props.threadId, id =>
+      Stream.merge(
+        lineViews.of(id).changes.pipe(Stream.map(views => ThreadEdgeMessage.Said({ views }))),
+        lineCards.of(id).changes.pipe(Stream.map(cards => ThreadEdgeMessage.SaidCards({ cards }))),
+      ),
+    ),
   ],
   update: {
     Counted: ($, { below }) => $.evolve({ below }),
     Said: ($, { views }) => $.evolve({ views }),
+    SaidCards: ($, { cards }) => $.evolve({ cards }),
     Held: $ => $.evolve({ held: true }),
     Released: $ => $.evolve({ held: false }),
     PressedBottom: $ => $.emit(ThreadEdgeEvents.Returned()),
@@ -402,7 +411,10 @@ export const ThreadEdge = Html.component({
     // A button never goes out from under the keyboard: while the keyboard's focus is on one, the row draws what it drew,
     // though the reader's place has moved on to the newest message.
     const stay = away || model.held
-    const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
+    // What failed or needs the person comes first, a card's need as much as a band's: a live band never hides it.
+    const urgent = ThreadBands.pick([...model.views, ...model.cards], model.views.length + model.cards.length).facts.find(
+      fact => fact.state === 'failed' || fact.state === 'needs',
+    )
     const needing = urgent?.count ?? 0
     const partial = reading && h.props.partial
     // A page not loaded holds one message at the least.

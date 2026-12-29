@@ -99,6 +99,15 @@ export const rightsPanel = {
   source: { _tag: 'Island', module: '@notrecode/runs/ui/rights' },
 } satisfies RunsPanelKind
 
+export const poolChip = {
+  _tag: 'SlotItem',
+  plugin: 'runs',
+  slot: 'statusbar.items',
+  id: 'runs.here',
+  title: 'Running here',
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/pool-chip' },
+} satisfies UiContribution
+
 /**
  * What runs on this machine, as a status item: the bar's count of threads running and in line for a slot (or, with none, of those parked), and the rows `notre status` prints
  * under Activity (`runs.statusLines`). On the bar without a setting (owner, 2026-12-25); it draws nothing while nothing runs.
@@ -107,6 +116,7 @@ export const runsStatusItem = {
   _tag: 'StatusItem',
   plugin: 'runs',
   id: 'here',
+  drawnBy: poolChip.id,
   title: 'Running here',
   icon: 'play',
   // Re-read when a run starts, parks or settles, never on a timer: the rows are runs' states.
@@ -148,4 +158,16 @@ export const runChip = {
   title: 'Run',
   when: [{ param: 'value', matches: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }],
   source: { _tag: 'Island', module: '@notrecode/runs/ui/run-chip' },
+} satisfies UiContribution
+
+export const runsSettings = {
+  _tag: 'SettingsSection',
+  plugin: 'runs',
+  id: 'runs.limits',
+  description: 'Set how many agents can run at once and when work starts automatically.',
+  title: 'Runs',
+  group: 'plugins',
+  keywords: 'minimum maximum running agents limits',
+  draws: ['runs.minRunningTurns', 'runs.maxRunningTurns'],
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/pool-control' },
 } satisfies UiContribution

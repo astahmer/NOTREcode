@@ -32,6 +32,27 @@ export interface PressedAnswer {
 const encodedInput = <I>(operation: OperationDef<I, unknown, unknown, UnaryKind>, input: I): Schema.Json =>
   Schema.encodeSync(Codecs.json(operation.input))(input)
 
+/** How many `questions.board` inputs one connection remembers: the newest reads a view drew or watched. */
+const rememberedBoardLimit = 50
+
+/** A `questions.board` input a connection drew or watched, with its encoded key. */
+interface RememberedBoardInput {
+  readonly key: string
+  readonly input: Schema.Json
+}
+
+// The `questions.board` inputs each connection drew or watched, newest last, keyed by the connection's `optimistic` (below).
+const boardInputsOn = new WeakMap<NonNullable<TransportClient['optimistic']>, ReadonlyArray<RememberedBoardInput>>()
+
+/** Remembers a board read's input on its connection, so a press can settle the read the view holds (`boardPatches`). */
+const rememberBoardInput = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, encoded: Schema.Json) => {
+  const optimistic = client.optimistic
+  if (optimistic === undefined || operation.id !== questionsBoard.id) return
+  const key = JSON.stringify(encoded)
+  const kept = (boardInputsOn.get(optimistic) ?? []).filter(each => each.key !== key)
+  boardInputsOn.set(optimistic, [...kept, { key, input: encoded }].slice(-rememberedBoardLimit))
+}
+
 /**
  * The answers of one read as a view draws them: the last answer a `remember`ed read kept, each optimistic guess on top,
  * then every change. Nothing on a client that remembers nothing (a scene, a playback): the view keeps its own reads.
@@ -39,38 +60,65 @@ const encodedInput = <I>(operation: OperationDef<I, unknown, unknown, UnaryKind>
 const watched = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, input: I): Stream.Stream<O> => {
   const watch = client.watch
   if (watch === undefined) return Stream.empty
+  rememberBoardInput(client, operation, encodedInput(operation, input))
   const decode = Schema.decodeUnknownOption(Codecs.json(operation.output))
   return watch(operation.id, encodedInput(operation, input)).pipe(
     Stream.filterMap(answer => Result.fromOption(answer === undefined ? Option.none() : decode(answer), () => answer)),
   )
 }
 
+/** The key a read's input is watched and remembered under: its encoded input, as text. */
+const keyOf = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I): string => JSON.stringify(encodedInput(operation, input))
+
+/** A key written by `keyOf` back to its input: it is always valid JSON, so a decode that fails is a bug, not an input to show. */
+const decodeKey = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+
+/** The answer a read's key watches, as every view of it draws it now: the head of the watch, each change after it. */
+const watchedKey = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, key: string): Stream.Stream<O> => {
+  const watch = client.watch
+  if (watch === undefined) return Stream.empty
+  const decode = Schema.decodeUnknownOption(Codecs.json(operation.output))
+  return watch(operation.id, decodeKey(key)).pipe(
+    Stream.filterMap(answer => Result.fromOption(answer === undefined ? Option.none() : decode(answer), () => answer)),
+  )
+}
+
 /**
- * One read as its views draw it: the kernel's answer with every guess still pending on top, so a read that lands while
- * an answer is in flight does not draw the question waiting again. The answer as it came on a client that remembers nothing.
+ * One read as its views draw it: the kernel's own answer (`board`) and the same answer with every guess still pending on
+ * top (`drawn`), so a read that lands while an answer is in flight does not draw the question waiting again. On a client
+ * that remembers nothing, `drawn` is `board`.
  */
-const drawnRead = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
+const readPair = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
   client.invoke(operation, input).pipe(
-    Effect.flatMap(answer => {
+    Effect.flatMap(board => {
       const watch = client.watch
-      if (watch === undefined) return Effect.succeed(answer)
+      if (watch === undefined) return Effect.succeed({ board, drawn: board })
+      rememberBoardInput(client, operation, encodedInput(operation, input))
       const decode = Schema.decodeUnknownOption(Codecs.json(operation.output))
       // A watch draws the read's current answer first, at once: its head is what every view of the read shows now.
       return watch(operation.id, encodedInput(operation, input)).pipe(
         Stream.runHead,
-        Effect.map(shown => Option.getOrElse(Option.flatMap(Option.flatMap(shown, Option.fromUndefinedOr), decode), () => answer)),
+        Effect.map(shown => ({ board, drawn: Option.getOrElse(Option.flatMap(Option.flatMap(shown, Option.fromUndefinedOr), decode), () => board) })),
       )
     }),
   )
 
+/** The answer of one read as its views draw it (`readPair`'s `drawn`). */
+const drawnRead = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
+  readPair(client, operation, input).pipe(Effect.map(read => read.drawn))
+
 /** A guess at one read's answer, typed: an answer that does not decode is drawn as it came, never guessed over. */
-const patchOf = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, update: (answer: O) => O): OptimisticPatch => {
+const patchOf = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, update: (answer: O) => O): OptimisticPatch =>
+  patchOfEncoded(operation, encodedInput(operation, input), update)
+
+/** `patchOf` for an input already encoded, as a connection remembers it. */
+const patchOfEncoded = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: Schema.Json, update: (answer: O) => O): OptimisticPatch => {
   const codec = Codecs.json(operation.output)
   const decode = Schema.decodeUnknownOption(codec)
   const encode = Schema.encodeSync(codec)
   return {
     operation: operation.id,
-    input: encodedInput(operation, input),
+    input,
     update: answer =>
       answer === undefined
         ? undefined
@@ -122,16 +170,28 @@ const settledQuestion = (options: { readonly question: Question; readonly presse
 /** The board's row id of a question: `q:<question id>`. */
 const rowIdOf = (questionId: string) => `q:${questionId}`
 
-const boardPatches = (options: { readonly answers: ReadonlyArray<PressedAnswer>; readonly now: number }) => {
+const boardPatches = (options: {
+  readonly answers: ReadonlyArray<PressedAnswer>
+  readonly now: number
+  readonly remembered: ReadonlyArray<RememberedBoardInput>
+}) => {
   const threads = [...new Set(options.answers.flatMap(pressed => (pressed.threadId === null ? [] : [pressed.threadId])))]
+  const settleRow = (row: QuestionRow, viewer: string) => {
+    const pressed = options.answers.find(each => rowIdOf(each.id) === row.id)
+    return pressed === undefined ? row : settledRow({ row, pressed, viewer, now: options.now })
+  }
+  // `opened` is the review window's row, on no page: a press settles it as it settles a page's row.
   const settle = (board: QuestionBoard): QuestionBoard => ({
     ...board,
-    rows: board.rows.map(row => {
-      const pressed = options.answers.find(each => rowIdOf(each.id) === row.id)
-      return pressed === undefined ? row : settledRow({ row, pressed, viewer: board.viewer, now: options.now })
-    }),
+    rows: board.rows.map(row => settleRow(row, board.viewer)),
+    opened: board.opened === null ? null : settleRow(board.opened, board.viewer),
   })
-  return [patchOf(questionsBoard, {}, settle), ...threads.map(threadId => patchOf(questionsBoard, { threadId }, settle))]
+  // Every input the connection drew or watched, the all-rows and thread reads among them, each patched once. A settled row
+  // stays in its page with its new status: the panel keeps the rows of its tab and moves the counts.
+  const inputs = new Map<string, Schema.Json>()
+  for (const input of [{}, ...threads.map(threadId => ({ threadId }))]) inputs.set(JSON.stringify(input), input)
+  for (const each of options.remembered) inputs.set(each.key, each.input)
+  return [...inputs.values()].map(input => patchOfEncoded(questionsBoard, input, settle))
 }
 
 const threadPatches = (options: { readonly answers: ReadonlyArray<PressedAnswer>; readonly by: string; readonly now: number }) =>
@@ -182,7 +242,7 @@ const answerOptimistically = <A, E, R>(options: {
     for (const answer of options.answers) pressed.add(answer.id)
     return optimistic({
       patches: [
-        ...boardPatches({ answers: options.answers, now }),
+        ...boardPatches({ answers: options.answers, now, remembered: boardInputsOn.get(optimistic) ?? [] }),
         ...threadPatches({ answers: options.answers, by: options.client.participant.id, now }),
         ...bandPatches({ client: options.client, answers: options.answers, pressed }),
       ],
@@ -227,6 +287,9 @@ const answerTogether = Effect.fn('question answers together')(function* <A, E, R
 
 export class AnswerOverlay {
   static readonly watched = watched
+  static readonly keyOf = keyOf
+  static readonly watchedKey = watchedKey
+  static readonly readPair = readPair
   static readonly drawnRead = drawnRead
   static readonly answerOptimistically = answerOptimistically
   static readonly answerTogether = answerTogether

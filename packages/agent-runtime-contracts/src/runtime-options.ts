@@ -9,6 +9,9 @@ export const CompactWindowTrial = Schema.Struct({
 })
 export type CompactWindowTrial = typeof CompactWindowTrial.Type
 
+/** A Claude Code output cap in characters: 0 is off, else 4000 to 30000. */
+export const OutputCap = Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 4_000, maximum: 30_000 }))])
+
 /** How long a background task of Claude Code may run at most when the runtime names no `claudeBackgroundPinMs`: 4 h, as t3code pins. */
 export const claudeBackgroundPinDefaultMs = 4 * 60 * 60 * 1000
 
@@ -104,6 +107,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   claudePassUnmatchedGlobs: Schema.optionalKey(Schema.Boolean),
   /**
+   * Claude Code only: the claude.ai skills (`anthropic-skills:*`) are listed to it by name, without their descriptions, so every
+   * prompt is shorter; naming a skill still loads it. On by default; a thread may set its own (`agent-runtimes.claudeAiSkillsByName`). Default true.
+   */
+  claudeAiSkillsByName: Schema.optionalKey(Schema.Boolean),
+  /**
    * Claude Code only: the window the CLI auto-compacts against (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, at least 100k), or
    * `auto` for the CLI's own (400k on Opus). Default 200k.
    */
@@ -114,6 +122,12 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * it gives no more sessions a window; the ones that have one keep it. Off by default.
    */
   claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial),
+  claudeOutputCap: Schema.optionalKey(OutputCap),
+  claudeOutputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(OutputCap)),
+  /** The trial stops after this many cut results (`claudeOutputCapTrial`); default 50. */
+  claudeOutputCapTrialMinCuts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  /** The trial stops once more than this share of its cut results were read again, in percent; default 35. */
+  claudeOutputCapTrialReadShare: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
   /** How long after a Claude Code turn its idle session's prompt cache is kept warm; 0 turns it off. Default 1 h (one ping). */
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -125,6 +139,13 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * milliseconds (at least 2000); 0 leaves it to the command's own timeout. Default 30 s.
    */
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])),
+  /** Codex only: the bytes of the project AGENTS.md a turn reads (`codexDefaultProjectDocBytes` when unset). */
+  codexProjectDocBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))),
+  /**
+   * Claude Code only: the word count its compaction summary is held to, through a `PreCompact` hook that adds the limit to
+   * the summary's instructions; 0 (or unset) leaves the summary to the CLI. 300 to 10000.
+   */
+  claudeSummaryWords: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 10_000 }))])),
   /**
    * Pi only: how long a command may run when the agent named no timeout, in milliseconds; it is then stopped. 0 leaves it
    * without an end, as Pi does. Local turns only. Default 30 min.

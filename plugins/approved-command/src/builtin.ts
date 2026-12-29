@@ -19,7 +19,7 @@ export const approvedCommandBuiltin = {
     area: 'advanced' as const,
     name: 'Approved command',
     capabilities: {
-      operations: ['approved-command.*'],
+      operations: ['approvedCommand.*'],
       permissions: ['process', 'fs', 'net'] as const,
     },
   },

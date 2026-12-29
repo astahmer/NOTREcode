@@ -642,6 +642,7 @@ describe('one list per provider, drawn as rows', () => {
           availableModels: ['claude-opus-5-6'],
           enforceAvailableModels: true,
           fastMode: false,
+          switchModelsOnFlag: false,
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
@@ -828,6 +829,7 @@ describe('one list per provider, drawn as rows', () => {
           availableModels: ['claude-opus-5-6'],
           enforceAvailableModels: true,
           fastMode: false,
+          switchModelsOnFlag: false,
         })
         const saved = yield* kernel.invoke(configGet, { key: 'ai-accounts.cli' })
         assert.deepInclude(saved.settings[0]?.value, { claude: { only: ['claude-opus-5-6'] } }, 'the setting a restart reads holds the list')
@@ -845,6 +847,7 @@ describe('one list per provider, drawn as rows', () => {
         assert.notProperty(after, 'availableModels')
         assert.notProperty(after, 'enforceAvailableModels')
         assert.isFalse(after.fastMode, 'fast mode stays off')
+        assert.isFalse(after.switchModelsOnFlag, 'and so does the flagged-turn fallback')
         const clearedSetting = yield* kernel.invoke(configGet, { key: 'ai-accounts.cli' })
         assert.notInclude(JSON.stringify(clearedSetting.settings[0]?.value), 'only', 'the list is gone from the field a restart reads')
       }).pipe(Effect.provide(NodeServices.layer)),

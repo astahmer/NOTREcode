@@ -200,11 +200,78 @@ export const notrecodePreset = define.preset(
       composerFull: '[data-phone] [data-part="composer-bar"]:is([data-every-send], :has([data-mode="plan"])) &',
       /** The same row while Stop, Steer and Queue stand side by side in it. */
       composerSends: '[data-phone] [data-part="composer-bar"][data-every-send] &',
-      /** Plan mode's row in a desktop pane beside other panes: Status folds into ⋯ and the model's name gives way, never a button. */
-      composerPane: ['@container (inline-size < 30rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
-      /** The same row a step narrower: Plan and Approve keep their glyphs. */
-      composerPaneTight: ['@container (inline-size < 28rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
-      /** That row with no readable room for the model's name: its mark alone. */
+      /** The model chip in a pane: its words stand beside the mark only where a few letters of the name fit. */
+      composerWords: '[data-part="composer-bar"]:not([data-phone] *) &',
+      /** The same with a mouse, in a row wide enough to name the effort too (`paneCompact` hides it), which needs more room. */
+      composerWordsWide: ['@container (inline-size >= 42rem)', '@media (hover: hover)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /**
+       * The message box's row in a desktop pane, by its own width; a phone uses `composerFull` and `composerSends`. Each step
+       * keeps what the wider ones did. In plan mode the folder chip, the auto-retry tick and the context gauge fold into ⋯ first.
+       */
+      composerCompact: ['@container (inline-size < 45rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** The same with touch in every mode: its buttons are 44 px. Without either, `paneCompact` folds them. */
+      composerTouchCompact: ['@container (inline-size < 45rem)', '@media (hover: none)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /**
+       * Then the words of Send, the running tool's chip and Status go. A thread beside its context column in a 1280 px window
+       * has a row of 472 px, which holds them all: this step stays under it.
+       */
+      composerCramped: ['@container (inline-size < 29rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /** Plan mode's chip and Approve take the room of those words earlier. */
+      composerPaneCramped: ['@container (inline-size < 36rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** And the room of Status. */
+      composerPaneFolded: ['@container (inline-size < 30rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** With touch the running tool's chip goes earlier too. */
+      composerTouchCramped: ['@container (inline-size < 36rem)', '@media (hover: none)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /** And Status, with the model chip's arrow. */
+      composerTouchFolded: ['@container (inline-size < 30rem)', '@media (hover: none)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /**
+       * A touch pane's row that holds every way to send a draft beside Stop, or plan mode's chip and Approve: what
+       * `composerFull` is on a phone. The model, the agent and the approval mode are their marks alone.
+       */
+      composerTouchFull: [
+        '@container (inline-size < 45rem)',
+        '@media (hover: none)',
+        '[data-part="composer-bar"]:not([data-phone] *):is([data-every-send], :has([data-mode="plan"])) &',
+      ],
+      /** That row a step narrower: Status, the agent and the approval mode fold into ⋯. */
+      composerTouchLess: [
+        '@container (inline-size < 36rem)',
+        '@media (hover: none)',
+        '[data-part="composer-bar"]:not([data-phone] *):is([data-every-send], :has([data-mode="plan"])) &',
+      ],
+      /** Last, Approve folds into ⋯ and plan mode's chip loses its ×, so the sends stay whole. */
+      composerTouchLeast: [
+        '@container (inline-size < 27rem)',
+        '@media (hover: none)',
+        '[data-part="composer-bar"]:not([data-phone] *):is([data-every-send], :has([data-mode="plan"])) &',
+      ],
+      /** Then Approve folds into ⋯ and the approval mode is its mark alone. */
+      composerTight: ['@container (inline-size < 28rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /** Then the agent is its mark alone, and with touch the model too. */
+      composerBare: ['@container (inline-size < 24rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /** Last, the model is its mark alone with a mouse too, and plan mode's chip goes: ⋯ turns the mode off. */
+      composerMark: ['@container (inline-size < 18rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      /**
+       * Where the model keeps a readable name while a turn runs: down to the width that leaves only its mark, and not beside
+       * every send or plan mode's chip. The row is named here, above the chip: a chip asking `:not(row:has(…) *)` itself
+       * made a browser restyle the whole page for each node put anywhere.
+       */
+      composerRunning: [
+        '@container (18rem <= inline-size < 42rem)',
+        '@media (hover: hover)',
+        '[data-part="composer-bar"]:not([data-phone] *):not([data-every-send], :has([data-mode="plan"])) &',
+      ],
+      /** The same with touch, whose 44 px buttons leave the mark alone earlier. */
+      composerRunningTouch: [
+        '@container (24rem <= inline-size < 42rem)',
+        '@media (hover: none)',
+        '[data-part="composer-bar"]:not([data-phone] *):not([data-every-send], :has([data-mode="plan"])) &',
+      ],
+      /** Plan mode's row where its chip and Approve take the running tool's room. */
+      composerPaneRunning: ['@container (inline-size < 43.5rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** Plan mode's row a step narrower: Plan and Approve keep their glyphs. */
+      composerPane: ['@container (inline-size < 40rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** Plan mode's desktop row with no readable room for the model's name: its mark alone. */
       composerPaneBare: ['@container (inline-size < 24rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
       /** The same row while Stop, Steer and Queue stand side by side in it: the model is its mark alone. */
       composerPaneSends: ['@container (inline-size < 30rem)', '[data-part="composer-bar"][data-every-send]:not([data-phone] *):has([data-mode="plan"]) &'],

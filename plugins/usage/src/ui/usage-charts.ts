@@ -42,6 +42,17 @@ const styles = {
     textAlign: 'right',
     transform: 'translateY(-0.5em)',
   }),
+  // Round labels at their own height: the column is as wide as its widest label ("100%").
+  ticks: css.class({
+    position: 'relative',
+    height: '160px',
+    minWidth: '4.5ch',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'right',
+  }),
+  tick: css.class({ position: 'absolute', right: 0, transform: 'translateY(-50%)', lineHeight: 1, whiteSpace: 'nowrap' }),
   plot: css.class({
     position: 'relative',
     height: '160px',
@@ -51,6 +62,10 @@ const styles = {
     // The four grid lines: one quarter of the plot apart, in the border colour.
     $raw: { backgroundImage: 'linear-gradient(to bottom, var(--notre-color-border) 1px, transparent 1px)', backgroundSize: '100% 25%' },
   }),
+  // A plot with round ticks: no quarter lines, its grid lines are one per tick (see gridLine).
+  plotRound: css.class({ position: 'relative', height: '160px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
+  // One line per round tick, at the label's height, behind the data (it comes first in the plot).
+  gridLine: css.class({ position: 'absolute', left: 0, right: 0, height: '1px', transform: 'translateY(-50%)', backgroundColor: 'border' }),
   columns: css.class({ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', gap: 0.25 }),
   // Hundreds of columns: a gap between each would take more room than a phone's plot has, and leave the bars none.
   denseColumns: css.class({ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end' }),
@@ -113,7 +128,7 @@ interface Stack {
 }
 
 /** One line: a value per column, `null` where nothing was measured (the line breaks there). */
-interface Line {
+export interface Line {
   readonly key: string
   readonly label: string
   readonly tone: string
@@ -145,11 +160,27 @@ const legend = <M>(h: Html.H<M>, items: ReadonlyArray<{ readonly key: string; re
       ),
     )
 
-const axis = <M>(h: Html.H<M>, top: number, format: (value: number) => string) =>
+const axis = <M>(h: Html.H<M>, top: number, format: (value: number) => string, bottom = 0) =>
   h.div
     .attr('aria-hidden', 'true')
     .class(styles.axis)
-    .children([4, 3, 2, 1, 0].map(step => h.span.key(String(step)).children(format((top * step) / 4))))
+    .children([4, 3, 2, 1, 0].map(step => h.span.key(String(step)).children(format(bottom + ((top - bottom) * step) / 4))))
+
+/** Round labels, each set at its own height on the plot's scale (they are not evenly spaced when the steps are round). */
+const ticksAxis = <M>(h: Html.H<M>, ticks: ReadonlyArray<number>, tickTop: (value: number) => number, format: (value: number) => string) =>
+  h.div
+    .attr('aria-hidden', 'true')
+    .attr('data-part', 'chart-ticks')
+    .class(styles.ticks)
+    .children(
+      ticks.map(value =>
+        h.span
+          .key(String(value))
+          .class(styles.tick)
+          .style({ top: `${tickTop(value)}%` })
+          .children(format(value)),
+      ),
+    )
 
 /** The names under a chart: one per column, or one per group of neighbours, starting where the group's first column does. */
 const xLabels = <M>(h: Html.H<M>, columns: ReadonlyArray<string>) => {
@@ -239,23 +270,40 @@ const lineChart = <M>(
     readonly lines: ReadonlyArray<Line>
     readonly format: (value: number) => string
     readonly max?: number
+    /** The bottom line; default 0. A chart of values all near one level starts above zero, so their differences show. */
+    readonly min?: number
+    /** Round values the axis labels at their own height; default: five evenly spaced labels from the bottom to the top. */
+    readonly ticks?: ReadonlyArray<number>
   },
 ) => {
   const measured = options.lines.flatMap(line => line.values.flatMap(value => (value === null ? [] : [value])))
   if (measured.length === 0) return h.div.attr('id', options.id).class(styles.empty).children('Nothing measured in this window.')
   const top = options.max ?? UsageFormat.niceMax(Math.max(...measured))
+  const bottom = options.min ?? 0
   const width = options.columns.length
   /** A column's centre in the plot's 0–100 box. */
   const xOf = (index: number) => ((index + 0.5) / width) * 100
-  const yOf = (value: number) => 100 - (value / top) * 100
+  const yOf = (value: number) => 100 - ((value - bottom) / (top - bottom)) * 100
+  /** A value's `top` on the plot, in percent: the labels and the grid lines of round ticks share it. */
+  const tickTop = (value: number) => ((top - value) / (top - bottom)) * 100
+  // With round ticks the grid lines sit at the labels' heights; without them the plot keeps its quarter lines.
+  const gridLines =
+    options.ticks?.map(value =>
+      h.div
+        .key(String(value))
+        .class(styles.gridLine)
+        .attr('data-part', 'chart-grid')
+        .style({ top: `${tickTop(value)}%` }),
+    ) ?? []
   return h.figure
     .attr('id', options.id)
     .attr('role', 'img')
     .attr('aria-label', options.label)
     .class(styles.figure)
     .children(
-      axis(h, top, options.format),
-      h.div.class(styles.plot).children(
+      options.ticks === undefined ? axis(h, top, options.format, bottom) : ticksAxis(h, options.ticks, tickTop, options.format),
+      h.div.class(options.ticks === undefined ? styles.plot : styles.plotRound).children(
+        gridLines,
         h
           .el('svg')
           .attr('viewBox', '0 0 100 100')

@@ -261,5 +261,19 @@ check "the same day it is named briefly instead of in full" 'ran "" && grep -q "
 rm -f "$D/$TWO"; go "$T/landq-none.conf"
 check "with no waiting file it says nothing about machines" 'ran "" && ! grep -q "no machine may run" "$T/out"'
 
+# 13. A landing that capped its list leaves skipped rows: main-check writes their names to a file per sha, says how many
+# were not run and where they are, never runs them, and a list with only skipped rows left is finished.
+: >"$T/src/s/green2.system.test.ts"; : >"$T/src/x/cut1.test.ts"; : >"$T/src/x/cut2.test.ts"
+CUT=$(commit cut-list); push
+defer one "$CUT" line-cut own=s/green2.system.test.ts
+printf 'skipped\tx/cut1.test.ts\nskipped\tx/cut2.test.ts\n' >>"$T/one/state/system-deferred/$CUT"
+: >"$T/runs"; go
+check "the cut names are written to a file per sha and the log line says how many and where" 'ran "one green2 " && grep -q "${CUT:0:12}: 2 file(s) were not run" "$T/out" && grep -q "$D/not-run/$CUT.txt" "$T/out" && [ "$(cat "$D/not-run/$CUT.txt")" = "$(printf "x/cut1.test.ts\nx/cut2.test.ts")" ] && [ ! -e "$D/$CUT" ]'
+CUT2=$(commit only-cut); push
+defer one "$CUT2" line-cut2
+printf 'skipped\tx/cut1.test.ts\n' >>"$T/one/state/system-deferred/$CUT2"
+: >"$T/runs"; go
+check "a skipped file never runs and a list with only skipped rows counts as finished" 'ran "" && grep -q "${CUT2:0:12}: 1 file(s) were not run" "$T/out" && [ ! -e "$D/$CUT2" ] && [ "$(cat "$D/not-run/$CUT2.txt")" = x/cut1.test.ts ]'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

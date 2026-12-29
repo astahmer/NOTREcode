@@ -32,7 +32,11 @@ const awayTurns = (round: string) => [
   { text: [long(`Wrote the first notes (${round})`)] },
   { toolCalls: [{ id: `${round}-2`, name: 'fs_read', params: { path: 'package.json', limit: 3 } }] },
   { text: [long(`Wrote the second notes (${round})`)] },
-  { text: [`${round}: all three turns are done.\n\nDetails below.`] },
+  {
+    text: [
+      `**${round}**: all three turns are done, and [the notes](https://example.com/notes) list every change to the tab shortcuts, the closed tab list and the settings page.\n\nDetails below.`,
+    ],
+  },
 ]
 const away = ['Keep going', 'And the second notes', 'Wrap up']
 
@@ -246,7 +250,7 @@ describe('web: what ran while you were away', () => {
           yield* seeText(back, '[data-catch-up="recap"]', '3 turns · 2 tool calls')
           yield* rowsAreOneStack(back)
           yield* endsOnTheMessageBox(back)
-          yield* seeText(back, '[data-catch-up="recap"]', 'away: all three turns are done.')
+          yield* seeText(back, '[data-catch-up="recap"]', 'away: all three turns are done, and the notes list')
           const landed = yield* place(back)
           assert.isNotNull(landed.line, 'the line is drawn')
           assert.isFalse(landed.atBottom, 'the pane did not open at its end')
@@ -367,7 +371,7 @@ describe('web: what ran while you were away', () => {
           yield* paths.shoot(back, 'desktop-far-back.png')
           yield* Effect.promise(() => back.close())
 
-          // One more turn away, then the phone: the row quotes the long first line only and never overflows the pane.
+          // One more turn away, then the phone: the row quotes the long first line only, on one line, and never overflows the pane.
           yield* turn(thread, 'One last thing')
           const onPhone = yield* openAt(phone, at(thread))
           yield* seeAttached(onPhone, '[data-catch-up-phase="landed"]')
@@ -379,12 +383,20 @@ describe('web: what ran while you were away', () => {
               overflow: bar.scrollWidth - bar.clientWidth,
               right: bar.getBoundingClientRect().right,
               height: bar.getBoundingClientRect().height,
+              // The recap is one line cut to an ellipsis: it is wider than the room it gets, and one line high.
+              recap: (() => {
+                const recap = bar.querySelector('[data-catch-up="recap"]')
+                return recap === null
+                  ? null
+                  : { cut: recap.scrollWidth > recap.clientWidth, lines: recap.getClientRects().length, ellipsis: getComputedStyle(recap).textOverflow }
+              })(),
             })),
           )
           assert.notInclude(row.text, 'A second line the row never shows')
           assert.isAtMost(row.overflow, 0, 'the row does not scroll sideways')
           assert.isAtMost(row.right, phone.width, 'the row fits the phone')
-          assert.isBelow(row.height, 100, 'two lines at most')
+          assert.deepStrictEqual(row.recap, { cut: true, lines: 1, ellipsis: 'ellipsis' }, 'one line, cut with an ellipsis')
+          assert.isBelow(row.height, 60, 'one line')
           yield* paths.shoot(onPhone, 'phone-long-answer.png')
           yield* Effect.promise(() => onPhone.close())
           assert.deepStrictEqual(pageErrors, [])

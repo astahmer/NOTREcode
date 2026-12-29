@@ -18,7 +18,7 @@ export interface ApprovedCommandPrograms {
   readonly arch: string
   /** This plugin's own data folder: the built window, the built helper and the approver public key. */
   readonly data: string
-  /** Where the approval window keeps its own files (`key.blob`, `machines.json`). */
+  /** Where the approval window keeps its own files (`key.blob`, `machines.json`): below the person's home, as macOS gives it to the window. */
   readonly support: string
   /** This plugin's folder, holding `mac/`, `native/` and `install/`: what `prepare` builds and copies. */
   readonly sources: string
@@ -66,6 +66,10 @@ export const pathsOf = (programs: ApprovedCommandPrograms) => ({
   approverCode: join(programs.data, 'approver.code'),
   /** The approver key the window signs with: its presence is what "a key exists" means. */
   keyBlob: join(programs.support, 'key.blob'),
+  /** The machine keys the window pinned. */
+  pinnedMachines: join(programs.support, 'machines.json'),
+  /** The data folder of the installation that made the key (`owner.ts`). */
+  owner: join(programs.support, 'installation'),
   /** The window's `mac/build.sh` and the Swift files beside it. */
   macSources: join(programs.sources, 'mac'),
   /** The helper's Go sources and the two systemd units. */
@@ -83,5 +87,5 @@ export const remoteFolderName = 'notrecode-approved-command-install'
 export const remoteHelper = '/usr/local/libexec/notrecode-approved-command'
 const remoteRemove = '/usr/local/libexec/notrecode-approved-command-remove'
 
-/** The one command that removes the helper on a machine, which `approved-command.remove` answers. */
+/** The one command that removes the helper on a machine, which `approvedCommand.remove` answers. */
 export const remoteRemoveCommand = `sudo ${remoteRemove}`

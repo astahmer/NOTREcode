@@ -125,19 +125,23 @@ describe('the landing places of a board', () => {
         const kernel = yield* makeKernel([fleet, workstreamPlugin()])
         const read = Effect.gen(function* () {
           started = 0
-          const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false })
+          const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false, waitMs: 30_000 })
+          assert.strictEqual(board.projects[0]?.commits, 'current', 'the count includes the completed refresh')
 
           return { started, places: Object.fromEntries(board.rows.filter(row => row.id.startsWith('cccc')).map(row => [row.id, row.queue])) }
         })
         yield* kernel.invoke(workstreamLink, { threadId: 't0', root: scratch.root, nodes: ['cccc0002'] })
-        // The first read fills the kept history, so both counted reads start from the same state.
+        // Warm the trunk cache, then move the operation heads before each count without changing the queued workspace.
         yield* read
+        yield* jj(scratch.root, 'bookmark', 'create', 'measure-one', '-r', 'base')
         const one = yield* read
         yield* Effect.forEach(
           Array.from({ length: builtThreads - 1 }, (_, index) => `t${String(index + 1)}`),
           threadId => kernel.invoke(workstreamLink, { threadId, root: scratch.root, nodes: ['cccc0001'] }),
         )
+        yield* jj(scratch.root, 'bookmark', 'create', 'measure-fifty', '-r', 'base')
         const fifty = yield* read
+        assert.strictEqual((yield* read).started, 0, 'an unchanged board starts no process')
 
         assert.deepStrictEqual(fifty.places, { cccc0001: null, cccc0002: { position: 2, status: 'waiting' } }, 'only the queued thread has a place')
         assert.deepStrictEqual(inspected, [], 'no workspace is asked by itself')
@@ -174,7 +178,7 @@ describe('the landing places of a board', () => {
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([records, workstreamPlugin()])
         yield* kernel.invoke(workstreamLink, { threadId: 't0', root: scratch.root, nodes: ['cccc0002'] })
-        const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false })
+        const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false, waitMs: 30_000 })
         assert.deepStrictEqual(board.rows.find(row => row.id === 'cccc0002')?.queue, { position: 2, status: 'waiting' })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

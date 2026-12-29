@@ -90,6 +90,12 @@ const sameBesideThreads = (left: Snapshot, right: Snapshot) => {
 const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events'])
 
 /**
+ * What names no thread and shows nothing of one: the kinds of shared values the plugins declared. Reading or setting the
+ * values of a thread asks for them again as the same person, who may have a right on that one thread and no role here.
+ */
+const namesNoThread = new Set(['sharedPanels.kinds'])
+
+/**
  * Operations whose input names a portal, not a thread. The portals plugin resolves the portal's thread and calls
  * `threads.access` as the caller itself (the same members decision, one lookup later), so refusing here for a missing
  * thread input would refuse a guest's gateway ticket or a paired device's channel before the portal could answer. The
@@ -192,6 +198,7 @@ const lookedUpWrites = [
   'vcs.revert',
   'vcs.tag.set',
   'vcs.undo',
+  'vcs.pullRequest.merge',
   'vcs.pullRequest.refs',
   'vcs.snapshot.release',
 ]
@@ -234,7 +241,21 @@ const outlivesThread = new Set([
   'handoff.brief',
   'notreui.closed.watch',
   'notreui.state.get',
+  'sharedPanels.get',
+  'sharedPanels.watch',
   'thread.pullRequest.list',
+  'prCockpit.threads.pullRequests',
+  'prCockpit.threads.linkPullRequest',
+  'prCockpit.threads.unlinkPullRequest',
+  'deviceCockpit.accessibility.read',
+  'deviceCockpit.action.run',
+  'deviceCockpit.close',
+  'deviceCockpit.detail.read',
+  'deviceCockpit.eventLog.watch',
+  'deviceCockpit.foreground.watch',
+  'deviceCockpit.live.ticket',
+  'deviceCockpit.open',
+  'deviceCockpit.screenshot',
   'turns.summary',
   'ui.contextCards',
   'ui.threadBands',
@@ -277,6 +298,7 @@ const outlivesThread = new Set([
   'drafts.create',
   'drafts.append',
   'notreui.state.put',
+  'sharedPanels.set',
   'notreui.saved.save',
   'threads.side.open',
   'threads.side.ask',
@@ -920,7 +942,8 @@ export const makeAccess = (options: AccessOptions) => {
         return Verdict.deny(
           `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`notre spaces list\` (or enable spaces with \`notre plugins enable spaces\`), then retry.`,
         )
-      if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
+      if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation) || namesNoThread.has(operation)))
+        return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
       // Decided before anything is copied: a fork its maker could not open would stay behind with nobody to use it.

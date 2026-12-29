@@ -10,7 +10,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
-import { PanelParts } from '@notrecode/web-plugin/panel'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Option, Redacted, Schema } from 'effect'
@@ -361,7 +361,6 @@ const forget = (model: SecretsModel) => {
 }
 
 const styles = {
-  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, color: 'fg' }),
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }),
   menuWrap: css.class({ position: 'relative', display: 'flex', flex: '1 1 160px', minWidth: 0 }),
   menuLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -979,7 +978,8 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
       .attr('data-secrets-settings', entries === null ? 'loading' : 'loaded')
       .attr('aria-label', 'Secrets')
       .attr('aria-busy', String(model.busy))
-      .class(styles.section)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .on('keydown', ({ key }) => {
         if (key !== 'Escape') return undefined
         if (model.menu !== '') return SecretsMessage.MenuToggled({ menu: '' })

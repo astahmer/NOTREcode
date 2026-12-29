@@ -116,11 +116,15 @@ const chromeGoOn = defineOperation({
   output: Done,
   ...errors,
 })
+const ownPageInstruction =
+  ' On NOTREcode pages, approve, deny, answer or send only when the person explicitly requested that action in this task. Your own permission request never counts. Never change Browser use, permissions, accounts or other person-only settings unless the person requested that exact change in this task.'
+
 const chromeOpen = defineOperation({
   id: 'chrome.open',
   kind: 'mutation',
   description:
-    'Open a web page in this thread’s own tab of the person’s Chrome, with their sign-ins. An address of their own computer or network waits up to two minutes for their yes; so does the first page when they set that agents ask first. Runs only when the user asked.',
+    'Open a web page in this thread’s own tab of the person’s Chrome, with their sign-ins. An address of their own computer or network waits up to two minutes for their yes; so does the first page when they set that agents ask first. Runs only when the user asked.' +
+    ownPageInstruction,
   input: Schema.Struct({ threadId, url: Schema.NonEmptyString }),
   output: Done,
   ...errors,
@@ -141,7 +145,8 @@ const chromeClick = defineOperation({
   id: 'chrome.click',
   kind: 'mutation',
   description:
-    'Click an element. It acts in the person’s name at once: pay, send or delete only what they asked for. When they set that agents ask first, anything but a plain link waits up to two minutes for their yes. Runs only when the user asked.',
+    'Click an element. It acts in the person’s name at once: pay, send or delete only what they asked for. When they set that agents ask first, anything but a plain link waits up to two minutes for their yes. Runs only when the user asked.' +
+    ownPageInstruction,
   input: Schema.Struct({ threadId, ref }),
   output: Done,
   ...errors,
@@ -150,7 +155,8 @@ const chromeFill = defineOperation({
   id: 'chrome.fill',
   kind: 'mutation',
   description:
-    'Type into a field, without sending it. Refused for a password, code or card field: hand the tab over. A line break may send the text. When the person set that agents ask first, text of several lines waits for their yes. Runs only when the user asked.',
+    'Type into a field, without sending it. Refused for a password, code or card field: hand the tab over. A line break may send the text. When the person set that agents ask first, text of several lines waits for their yes. Runs only when the user asked.' +
+    ownPageInstruction,
   input: Schema.Struct({ threadId, ref, value: Schema.String.check(Schema.isMaxLength(20_000)) }),
   output: Done,
   ...errors,
@@ -159,7 +165,8 @@ const chromeChoose = defineOperation({
   id: 'chrome.choose',
   kind: 'mutation',
   description:
-    'Choose an option of a list by its name. When the person set that agents ask first, one whose words look like paying or sending waits for their yes. Runs only when the user asked.',
+    'Choose an option of a list by its name. When the person set that agents ask first, one whose words look like paying or sending waits for their yes. Runs only when the user asked.' +
+    ownPageInstruction,
   input: Schema.Struct({ threadId, ref, value: Schema.String }),
   output: Done,
   ...errors,
@@ -168,7 +175,8 @@ const chromePress = defineOperation({
   id: 'chrome.press',
   kind: 'mutation',
   description:
-    'Press one key on the focused element. Enter and Space can send a form; when the person set that agents ask first, they wait for their yes. Runs only when the user asked.',
+    'Press one key on the focused element. Enter and Space can send a form; when the person set that agents ask first, they wait for their yes. Runs only when the user asked.' +
+    ownPageInstruction,
   input: Schema.Struct({
     threadId,
     key: Schema.Literals([

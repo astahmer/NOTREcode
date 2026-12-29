@@ -156,7 +156,23 @@ const routeBrandsOf = (model: string): ReadonlyArray<Brand> => {
 }
 
 /** The provider brand set: each brand's mark class, the two sizes, the brand a name means, the mark as a span and a route's two brands. */
+/** What each kind of AI account is called, on every page. */
+const kindNames = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode Go',
+  copilot: 'GitHub Copilot',
+  vibe: 'Vibe CLI',
+  antigravity: 'Antigravity CLI',
+  api: 'API key',
+}
+
+/** The name of an account's kind; a kind a plugin added is named by its id. */
+const kindNameOf = (kind: string) => new Map<string, string>(Object.entries(kindNames)).get(kind) ?? kind
+
 export class BrandMarks {
+  static readonly kindNames = kindNames
+  static readonly kindNameOf = kindNameOf
   static readonly classes = brandMarks
   static readonly of = brandOf
   static readonly mark = brandMark

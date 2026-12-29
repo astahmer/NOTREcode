@@ -195,36 +195,48 @@ const contentBytes = (content: string): number => new TextEncoder().encode(conte
 /**
  * The rows in load order. `instructions.list` reports every file considered, so its order carries the refusals too, next
  * to the document that referenced them; `applyTo` rules that matched nothing are not rows — they are not files that apply
- * here. Without a list, the resolved documents are the rows.
+ * here. Without a list, the resolved documents are the rows; with one, those it does not name follow it.
  */
-const rowsOf = (model: InstructionsModel): ReadonlyArray<Row> =>
-  model.entries === null
-    ? model.documents.map(document => ({
-        path: document.path,
-        scope: document.scope,
-        reason: document.reason,
-        bytes: contentBytes(document.content),
-        applyTo: document.applyTo,
-        matched: document.matched,
-        content: document.content,
-        refusal: null,
-      }))
-    : model.entries.flatMap((entry): ReadonlyArray<Row> => {
-        if (entry.status._tag === 'NotApplicable') return []
-        const content = model.documents.find(document => document.path === entry.path)?.content ?? null
-        return [
-          {
-            path: entry.path,
-            scope: entry.scope,
-            reason: entry.reason,
-            bytes: entry.bytes ?? (content === null ? null : contentBytes(content)),
-            applyTo: entry.applyTo,
-            matched: entry.matched,
-            content,
-            refusal: entry.status._tag === 'Skipped' ? { problem: entry.status.problem, recovery: entry.status.recovery } : null,
-          },
-        ]
-      })
+const rowsOf = (model: InstructionsModel): ReadonlyArray<Row> => {
+  const entries = model.entries ?? []
+  const listed = entries.flatMap((entry): ReadonlyArray<Row> => {
+    if (entry.status._tag === 'NotApplicable') return []
+    const content = model.documents.find(document => document.path === entry.path)?.content ?? null
+    return [
+      {
+        path: entry.path,
+        scope: entry.scope,
+        reason: entry.reason,
+        bytes: entry.bytes ?? (content === null ? null : contentBytes(content)),
+        applyTo: entry.applyTo,
+        matched: entry.matched,
+        content,
+        refusal: entry.status._tag === 'Skipped' ? { problem: entry.status.problem, recovery: entry.status.recovery } : null,
+      },
+    ]
+  })
+  // The list reports files only: a document a plugin added applies here all the same, so it is a row after them.
+  const added = model.documents.filter(document => !listed.some(row => row.path === document.path))
+  return [
+    ...listed,
+    ...added.map(document => ({
+      path: document.path,
+      scope: document.scope,
+      reason: document.reason,
+      bytes: contentBytes(document.content),
+      applyTo: document.applyTo,
+      matched: document.matched,
+      content: document.content,
+      refusal: null,
+    })),
+  ]
+}
+
+/** How many of the rows an agent reads here: a refused file is a row, and not one of them. */
+const appliedText = (rows: ReadonlyArray<Row>): string => {
+  const applied = rows.filter(row => row.refusal === null).length
+  return applied === 1 ? '1 file applies here' : `${applied} files apply here`
+}
 
 /** Why the document was considered, in the words a reader can act on. */
 const reasonText = (row: { readonly reason: DocumentRow['reason'] }): string =>
@@ -370,7 +382,7 @@ export const InstructionsNoDeps = InstructionsDef.make({
                 h.p
                   .attr('data-workspace-root', model.workspaceRoot)
                   .class(styles.facts)
-                  .children(`${model.workspaceRoot} · ${model.documents.length} file(s) apply here.`),
+                  .children(rows.length === 0 ? model.workspaceRoot : `${model.workspaceRoot} · ${appliedText(rows)}.`),
                 h.div.class(styles.actions).children(
                   Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InstructionsMessage.ClickedReload() })
                     .attr('data-action', 'reload')

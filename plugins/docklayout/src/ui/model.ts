@@ -2,7 +2,7 @@ import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture } from '../gesture-schema.ts'
 import { PanelSource } from '@notrecode/runtime-contracts/layout'
-import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Panel, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
+import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Panel, PresetShape } from '@notrecode/runtime-contracts/layout'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
 export const KeyCommand = Schema.Literals([
@@ -289,7 +289,6 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   ChoseGroupAction: { group: Schema.String, action: GroupAction },
   /** `at`: the right click's pointer, which the menu opens at; absent (or 0, 0 from the context-menu key) on its control. */
   ToggledMenu: { menu: Schema.NullOr(Schema.String), at: Schema.optionalKey(Schema.Struct(point)) },
-  MovedFloating: { group: Schema.String, rect: Rect },
   ChangedViewport: { phone: Schema.Boolean },
   ChangedKinds: { version: Schema.Int },
   ShownBody: { key: Schema.String },

@@ -1,10 +1,11 @@
 import { answerPictures, Draft, FileEvent, UploadAnswer, FileDraft, DraftFiles } from '@notrecode/threads/web/answer-files'
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { threadsTitles } from '@notrecode/threads/contracts'
+import { projectsList } from '@notrecode/threads/projects'
 import { threadsSeenMany } from '@notrecode/threads/seen'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
@@ -13,6 +14,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { Meta } from '@notrecode/web-plugin/identity'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -21,8 +23,14 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Array, Effect, Record, Schema, Stream } from 'effect'
-import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
-import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
+import { QuestionBoardRows, QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
+import {
+  QuestionBoard as QuestionBoardSchema,
+  QuestionRow as QuestionRowSchema,
+  type QuestionRow,
+  questionsAnswer,
+  questionsBoard,
+} from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
 import { questionChanges } from './question-changes.ts'
@@ -58,6 +66,8 @@ const questionsUrlFields = {
   status: Group,
   direction: DirectionSchema,
   q: Schema.String,
+  /** One project's rows across threads, by its folder; '' for every project. A panel pinned to a thread ignores it. */
+  project: Schema.String,
   /** The visual review open over the window, by row id; '' for none. */
   review: Schema.String,
 }
@@ -66,10 +76,8 @@ const QuestionsUrlValues = Schema.Struct(questionsUrlFields)
 export const questionsUrl = PanelUrl.make({
   plugin: 'questions',
   fields: questionsUrlFields,
-  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '', review: '' },
+  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '', project: '', review: '' },
 })
-
-type QuestionsUrl = typeof questionsUrl.defaults
 
 /** One open row's draft: the choices pressed and the words typed, kept per row so two rows never share a draft. */
 
@@ -84,19 +92,72 @@ const groups: ReadonlyArray<{ readonly id: Group; readonly title: string; readon
   { id: 'history', title: 'History', empty: 'Nothing settled.' },
 ]
 
+/**
+ * One loaded page: `key` is the `questions.board` input it was read for (`AnswerOverlay.keyOf`), `board` the kernel's own
+ * answer (what the server counted), `drawn` the same answer with every pressed answer still pending on top (what shows).
+ */
+const PageSchema = Schema.Struct({ key: Schema.String, board: QuestionBoardSchema, drawn: QuestionBoardSchema })
+type Page = typeof PageSchema.Type
+/** A page as `pageRead` reads it: its titles too. */
+type PageRead = Page & { readonly threads: ReadonlyArray<ThreadRef> }
+
 export const QuestionsMessage = UiSchema.TaggedEnum({
   /** The panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String, review: Schema.String },
+  ReadUrl: {
+    thread: Schema.String,
+    item: Schema.String,
+    status: Group,
+    direction: DirectionSchema,
+    q: Schema.String,
+    project: Schema.String,
+    review: Schema.String,
+  },
   /** The params the panel was opened with: what the thread card pressed. */
   Opened: { thread: Schema.String, item: Schema.String, review: Schema.String },
-  Loaded: { board: QuestionBoardSchema, threads: Schema.optionalKey(Schema.Array(ThreadRef)), now: Schema.optionalKey(Schema.Number) },
-  /** The board as every view of it draws it now: its last read with each pressed answer on top (`watched`). */
-  Watched: { board: QuestionBoardSchema },
+  /** A read's page. `filter` is the key of the tab, direction and search it was read for: another one is dropped. */
+  Loaded: {
+    key: Schema.String,
+    board: QuestionBoardSchema,
+    drawn: QuestionBoardSchema,
+    threads: Schema.optionalKey(Schema.Array(ThreadRef)),
+    now: Schema.optionalKey(Schema.Number),
+    filter: Schema.optionalKey(Schema.String),
+  },
+  /** The search the list reads, 200 ms after the last key (the URL's `q` changes at once). */
+  SearchSettled: { value: Schema.String },
+  /** The row a URL names, read on its own when no loaded page holds it (null when it is gone). `row` is the drawn copy. */
+  RowRead: { id: Schema.String, row: Schema.NullOr(QuestionRowSchema) },
+  /** The drawn board of the page (or of the opened row, `key` its input) as a watch gives it: a pressed answer on it settles here. */
+  Watched: { key: Schema.String, board: QuestionBoardSchema },
   /** The board could not be read: what the panel showed stays, and the next change reads again. */
   Failed: { message: Schema.String },
+  /** The page after the last row loaded (`ReadPage`): its rows join the loaded ones; a page for another filter or cursor is dropped. */
+  PageAdded: {
+    key: Schema.String,
+    board: QuestionBoardSchema,
+    drawn: QuestionBoardSchema,
+    after: Schema.String,
+    threads: Schema.optionalKey(Schema.Array(ThreadRef)),
+    filter: Schema.String,
+  },
+  /** The page after the last row could not be read: the end of the list says so and offers Try again. */
+  PageFailed: { message: Schema.String, after: Schema.String, filter: Schema.String },
+  /** The loaded rows read again from the start (`ReloadPages`): their pages replace the loaded ones at once. */
+  PagesReloaded: {
+    pages: Schema.Array(PageSchema),
+    threads: Schema.optionalKey(Schema.Array(ThreadRef)),
+    now: Schema.optionalKey(Schema.Number),
+    filter: Schema.String,
+  },
+  /** The end of the list came into view (`QuestionsReachEnd`), or Try again was pressed. */
+  ReachedEnd: {},
   Searched: { value: Schema.String },
   Filtered: { status: Group },
   Directed: { direction: DirectionSchema },
+  /** The project menu: one project's rows across threads, '' for every project. */
+  Projected: { project: Schema.String },
+  /** The projects the menu offers, by folder and name. */
+  ProjectsRead: { projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })) },
   Cleared: {},
   /** The scope chip's ×: the panel lists every thread again. */
   Unscoped: {},
@@ -121,26 +182,27 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   SawThreads: { seen: Schema.Array(Schema.Struct({ thread: Schema.String, at: Schema.NullOr(Schema.Number) })) },
 })
 
-const historyOf: ReadonlySet<string> = new Set(['skipped', 'withdrawn', 'expired', 'closed', 'declined'])
+/**
+ * The key of one read's filters: the thread, the tab, the direction and the settled search. A page is kept only for the
+ * key it was read for, so a late page of a tab the person left never lands on the tab they are on.
+ */
+const filterKeyOf = (filter: {
+  readonly thread: string
+  readonly status: string
+  readonly direction: string
+  readonly search: string
+  readonly project: string
+}): string => JSON.stringify([filter.thread, filter.status, filter.direction, filter.search, filter.thread === '' ? filter.project : ''])
 
-/** Which group a row reads in: what waits, what was answered, and everything settled (GitHub's unresolved first). */
-const groupOf = (row: QuestionRow): Exclude<Group, 'all'> =>
-  row.needsPerson || row.status === 'open' ? 'open' : historyOf.has(row.status) ? 'history' : 'answered'
-
-/** The rows a search and a direction leave: the same board filters every tab, so the tabs need no second read. */
-const matching = (rows: ReadonlyArray<QuestionRow>, url: QuestionsUrl): ReadonlyArray<QuestionRow> => {
-  const words = url.q
-    .toLowerCase()
-    .split(/\s+/u)
-    // `^ask00003` is how a plan line and an agent write an ask's id: the caret is the anchor, not part of the id.
-    .map(word => word.replace(/^\^/u, ''))
-    .filter(word => word !== '')
-  return rows.filter(row => {
-    if (url.direction === 'reviews' ? row.review === undefined : url.direction !== 'all' && row.direction !== url.direction) return false
-    const haystack =
-      `${row.id} ${row.text} ${row.about ?? ''} ${row.detail} ${row.directionText} ${row.links.map(link => `${link.kind} ${link.value} ${link.label ?? ''}`).join(' ')}`.toLowerCase()
-    return words.every(word => haystack.includes(word))
-  })
+/** The `questions.board` input of one page, on top of the panel's scope: the tab, the direction, the search, the cursor after and the size. */
+type PageInput = {
+  readonly group?: Group
+  readonly direction?: Direction
+  readonly search?: string
+  readonly project?: string
+  readonly after?: string
+  readonly limit?: number
+  readonly row?: string
 }
 
 /** The params the panel was opened with (`thread`, `item`): the row the thread's Questions card pressed. */
@@ -174,23 +236,60 @@ const titlesOf = (client: KernelClient['Service'], board: typeof QuestionBoardSc
 }
 
 /**
- * One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name.
- * Only the threads the board names are read, on every write to a question: the first 200 of the whole list were, and a
- * row asked in an older thread had no name.
+ * One page's `questions.board` read: the kernel's answer and its drawn copy, the titles the board's rows name, and the key
+ * the input is watched under. Only the threads the board names are read, on every write to a question: the first 200 of the
+ * whole list were, and a row asked in an older thread had no name.
  */
-export const readBoard = (client: KernelClient['Service'], thread: string) =>
-  AnswerOverlay.drawnRead(client, questionsBoard, boardInput(thread)).pipe(
-    Effect.flatMap(board => Effect.map(titlesOf(client, board, thread), threads => ({ board, threads }))),
-    Effect.map(read => QuestionsMessage.Loaded({ ...read, now: WallClock.currentTimeMillis() })),
+const pageRead = (client: KernelClient['Service'], thread: string, page: PageInput) => {
+  // A project narrows the list across threads only: a panel pinned to a thread reads that thread whole.
+  const { project, ...rest } = page
+  const input = { ...boardInput(thread), ...rest, ...(thread !== '' || project === undefined || project === '' ? {} : { project }) }
+  return AnswerOverlay.readPair(client, questionsBoard, input).pipe(
+    Effect.flatMap(({ board, drawn }) =>
+      Effect.map(titlesOf(client, board, thread), threads => ({ key: AnswerOverlay.keyOf(questionsBoard, input), board, drawn, threads })),
+    ),
+  )
+}
+
+/** `pageRead` as a `Loaded` message; `filter` is the key of the tab, direction and search the page was read for. */
+export const readBoard = (client: KernelClient['Service'], thread: string, page: PageInput = {}, filter?: string) =>
+  pageRead(client, thread, page).pipe(
+    Effect.map(read => QuestionsMessage.Loaded({ ...read, now: WallClock.currentTimeMillis(), ...(filter === undefined ? {} : { filter }) })),
   )
 
-/** The board of one scope (a thread, or the person's own list), read again as questions change (`readBoard`). */
-const followBoard = ([thread]: readonly [string, number]) =>
-  LiveRead.follow({
-    changes: questionChanges(thread),
-    read: KernelClient.use(client => readBoard(client, thread)),
+/** The first page of one tab, direction and search of a scope, read again as questions change (`readBoard`). */
+const followBoard = ([thread, , status, direction, search, project]: readonly [string, number, Group, Direction, string, string]) => {
+  const page = { group: status, direction, ...(search === '' ? {} : { search }), project }
+  const filter = filterKeyOf({ thread, status, direction, search, project })
+  return LiveRead.follow({
+    changes: questionChanges(thread, { asks: true }),
+    read: KernelClient.use(client => readBoard(client, thread, page, filter)),
     failed: error => QuestionsMessage.Failed({ message: describeError(error) }),
   })
+}
+
+/** The row a URL names (its review, else its open row), when no loaded page holds it: its drawn copy, null when it is gone. */
+const readRow = (client: KernelClient['Service'], thread: string, id: string) =>
+  AnswerOverlay.readPair(client, questionsBoard, { ...boardInput(thread), row: id }).pipe(
+    Effect.map(({ drawn }) => QuestionsMessage.RowRead({ id, row: drawn.opened })),
+    Effect.orElseSucceed(() => QuestionsMessage.RowRead({ id, row: null })),
+  )
+
+/** The row a URL names that no loaded page holds, read again as questions change and when an answer is pressed (`asked`). */
+const openedRead = ([thread, id]: readonly [string, string, number]) =>
+  id === ''
+    ? Stream.empty
+    : LiveRead.follow({
+        changes: questionChanges(thread),
+        read: KernelClient.use(client => readRow(client, thread, id)),
+        failed: () => QuestionsMessage.RowRead({ id, row: null }),
+      })
+
+/** The drawn board of one watched key (a page's, or the opened row's), as every view of it draws it now. */
+const watchPage = ([key]: readonly [string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(AnswerOverlay.watchedKey(client, questionsBoard, key)))).pipe(
+    Stream.map(board => QuestionsMessage.Watched({ key, board })),
+  )
 
 /** The groups this device folded ("needs", "answered-earlier"): presentation, kept like the thread list's folds, never the URL. */
 const foldsStore = deviceStore('notrecode.questions.folds', Schema.Array(Schema.String), [])
@@ -259,6 +358,101 @@ export class UseReplyCommand extends Command.Service<UseReplyCommand>()('questio
   )
 }
 
+/** The search settles 200 ms after its last key (thread-list's `WaitSlowMore` pattern): a settle for a text typed since is ignored. */
+export class SettleSearch extends Command.Service<SettleSearch>()('questions-island/SettleSearch', {
+  args: { value: Schema.String },
+  success: QuestionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ value }: { readonly value: string }) => Effect.sleep('200 millis').pipe(Effect.as(QuestionsMessage.SearchSettled({ value })))),
+  )
+}
+
+/** The page after the last row loaded: the tab's read from `after` (the `next` of the last loaded page). */
+export class ReadPage extends Command.Service<ReadPage>()('questions-island/ReadPage', {
+  args: {
+    threadId: Schema.String,
+    group: Group,
+    direction: DirectionSchema,
+    search: Schema.String,
+    project: Schema.String,
+    after: Schema.String,
+    filter: Schema.String,
+  },
+  success: QuestionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, group, direction, search, project, after, filter }) =>
+        pageRead(client, threadId, { group, direction, ...(search === '' ? {} : { search }), project, after }).pipe(
+          Effect.map(read => QuestionsMessage.PageAdded({ ...read, after, filter })),
+          Effect.orElseSucceed(() => QuestionsMessage.PageFailed({ message: 'The next questions could not be read.', after, filter })),
+        )
+    }),
+  )
+}
+
+/** The page size a re-read of the loaded rows takes: `questions.board`'s largest. */
+const reloadPageSize = 200
+
+/**
+ * The rows a live change finds loaded, read again from the start in pages of `reloadPageSize` until `count` distinct rows
+ * are read or the list has no next page; the loaded pages stay on screen until these land (`PagesReloaded`).
+ */
+export class ReloadPages extends Command.Service<ReloadPages>()('questions-island/ReloadPages', {
+  args: {
+    threadId: Schema.String,
+    group: Group,
+    direction: DirectionSchema,
+    search: Schema.String,
+    project: Schema.String,
+    count: Schema.Number,
+    filter: Schema.String,
+  },
+  success: QuestionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, group, direction, search, project, count, filter }) => {
+        const chain = (after: string | undefined, pages: ReadonlyArray<PageRead>): Effect.Effect<ReadonlyArray<PageRead>, unknown> =>
+          pageRead(client, threadId, {
+            group,
+            direction,
+            ...(search === '' ? {} : { search }),
+            project,
+            limit: reloadPageSize,
+            ...(after === undefined ? {} : { after }),
+          }).pipe(
+            Effect.flatMap(read => {
+              const next = [...pages, read]
+              const distinct = new Set(next.flatMap(page => page.board.rows.map(row => row.id))).size
+              return read.board.next === null || distinct >= count ? Effect.succeed(next) : chain(read.board.next, next)
+            }),
+          )
+
+        return chain(undefined, []).pipe(
+          Effect.map(reads =>
+            QuestionsMessage.PagesReloaded({
+              pages: reads.map(({ key, board, drawn }) => ({ key, board, drawn })),
+              threads: reads.flatMap(read => read.threads),
+              now: WallClock.currentTimeMillis(),
+              filter,
+            }),
+          ),
+          Effect.orElseSucceed(() => QuestionsMessage.Failed({ message: 'The questions could not be read again.' })),
+        )
+      }
+    }),
+  )
+}
+
+/** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) reads the page after the last `next`. */
+export const QuestionsReachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => QuestionsMessage.ReachedEnd()))
+
 /**
  * Where the viewer last read each thread the list names, in one read: every row is new against its own thread's last
  * read, the baseline that thread's card counts from, so the card and the panel dot the same rows.
@@ -279,6 +473,15 @@ export class ReadThreadsSeen extends Command.Service<ReadThreadsSeen>()('questio
     }),
   )
 }
+
+/** The projects the menu offers (`projects.list`, without pictures), read once: none when the threads plugin does not answer. */
+const readProjects = () =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invoke(projectsList, { images: false })).pipe(
+      Effect.map(listed => QuestionsMessage.ProjectsRead({ projects: listed.projects.map(project => ({ path: project.path, name: project.name })) })),
+      Effect.orElseSucceed(() => QuestionsMessage.ProjectsRead({ projects: [] })),
+    ),
+  )
 
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minHeight: 0, height: '100%', padding: 2 }),
@@ -637,7 +840,6 @@ const groupOfPick = (value: string): Group => (value === 'answered' || value ===
 
 const QuestionsModel = Schema.Struct({
   url: QuestionsUrlValues,
-  board: Schema.NullOr(QuestionBoardSchema),
   threads: Schema.Array(ThreadRef),
   drafts: Schema.Record(Schema.String, Draft),
   open: Schema.Array(Schema.String),
@@ -657,6 +859,21 @@ const QuestionsModel = Schema.Struct({
   seen: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   /** The tab title last handed to the page: a read that keeps it sends nothing. */
   tabTitle: Schema.String,
+  /** The pages read for the loaded filter, first page first: each is watched under its key, so a pressed answer settles here. */
+  pages: Schema.Array(PageSchema),
+  /** The `filterKeyOf` key the loaded pages were read for: the list is on that tab while the key is the shown one. */
+  loadedKey: Schema.String,
+  /** The tab the loaded pages are of: their rows keep their groups while a new tab's first page is on its way. */
+  loadedStatus: Group,
+  loadingPage: Schema.Boolean,
+  pageError: Schema.String,
+  /** A row a URL names that no loaded page holds, read on its own (`RowRead`), and the key it is watched under. */
+  opened: Schema.NullOr(QuestionRowSchema),
+  openedKey: Schema.String,
+  /** The search the list reads: the URL's `q` once it has been still for 200 ms. */
+  query: Schema.String,
+  /** The projects the project menu offers, read once. */
+  projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })),
 })
 type QuestionsModel = typeof QuestionsModel.Type
 
@@ -710,7 +927,7 @@ const tabTitleOf = (model: { readonly url: { readonly thread: string }; readonly
 
 /** Who settled an answered row, and when: "You answered", "12m" (a date past a day), joined by the line's one separator. */
 const answeredByOf = (model: QuestionsModel, answer: NonNullable<QuestionRow['answer']>): ReadonlyArray<string> => [
-  `${QuestionNames.of(answer.by, model.board?.viewer ?? '')} answered`,
+  `${QuestionNames.of(answer.by, viewerOf(model))} answered`,
   TextKit.recent({ now: model.now, at: answer.at }),
 ]
 
@@ -737,18 +954,30 @@ const answeredDaysOf = (rows: ReadonlyArray<QuestionRow>, now: number) => {
   return [...days].map(([title, members]) => ({ id: `answered:${title}`, title, rows: members }))
 }
 
+/**
+ * A tab's groups, each with its count: the server's count for a group the tab names whole ("Needs you", History), the rows
+ * held for the rest, and null for a day of the Answered log the loaded rows do not cover completely.
+ */
 const sectionsOf = (
   rows: ReadonlyArray<QuestionRow>,
   status: Group,
   now: number,
-): ReadonlyArray<{ readonly id: string; readonly title: string; readonly rows: ReadonlyArray<QuestionRow> }> => {
-  if (status === 'answered') return answeredDaysOf(rows, now)
-  if (status !== 'open') return [{ id: status, title: 'History', rows }]
+  counts: Counts,
+  complete: boolean,
+): ReadonlyArray<{ readonly id: string; readonly title: string; readonly rows: ReadonlyArray<QuestionRow>; readonly count: number | null }> => {
+  if (status === 'answered') {
+    // A day is whole once a later day follows it in the log (newest first), or once the last page has no next one.
+    const days = answeredDaysOf(rows, now)
+    return days.map((day, index) => ({ ...day, count: complete || index < days.length - 1 ? day.rows.length : null }))
+  }
+  if (status !== 'open') return [{ id: status, title: 'History', rows, count: counts.history }]
   const order = ['needs', 'asked', 'waiting']
   return order.flatMap(id => {
     const members = rows.filter(row => sectionOf(row).id === id)
     const first = members[0]
-    return first === undefined ? [] : [{ id, title: sectionOf(first).title, rows: members }]
+    return first === undefined
+      ? []
+      : [{ id, title: sectionOf(first).title, rows: members, count: id === 'needs' ? counts.needs : complete ? members.length : null }]
   })
 }
 
@@ -758,30 +987,120 @@ const statedBy = (section: string, text: string): boolean => (section === 'needs
 /** The link a row presses: a revision the graph opens on, never a plan or a change request. */
 const revisionLink = (row: QuestionRow): boolean => row.link !== null && ['change', 'commit', 'revset'].includes(row.link.kind)
 
+/** The threads a board names: its rows' and its answered-by-others rows'. */
+const threadIdsOf = (board: typeof QuestionBoardSchema.Type): ReadonlyArray<string | null> => [
+  ...board.rows.map(row => row.threadId),
+  ...board.othersAnswered.map(each => each.threadId),
+]
+
 /**
  * Read each thread's last read once: the threads the board names that were not read yet, so a later read never moves the
  * baseline under the person while the panel stays open.
  */
-const seenRead = (model: QuestionsModel, rows: ReadonlyArray<QuestionRow>) => {
-  const threads = [...new Set(rows.flatMap(row => (row.threadId === null || Object.hasOwn(model.seen, row.threadId) ? [] : [row.threadId])))].toSorted()
+const seenRead = (model: QuestionsModel, threadIds: ReadonlyArray<string | null>) => {
+  const threads = [...new Set(threadIds.flatMap(id => (id === null || Object.hasOwn(model.seen, id) ? [] : [id])))].toSorted()
   return threads.length === 0 ? [] : [ReadThreadsSeen.make({ threads: threads.slice(0, 200) })]
 }
 
-/** The board of the panel's scope as every view draws it: a pressed answer anywhere settles its row here at once. */
-const watchBoard = ([thread]: readonly [string]) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(AnswerOverlay.watched(client, questionsBoard, boardInput(thread))))).pipe(
-    Stream.map(board => QuestionsMessage.Watched({ board })),
+/** The filter key the list shows now: the thread, the tab, the direction and the settled search. */
+const keyOfModel = (model: QuestionsModel): string =>
+  filterKeyOf({ thread: model.url.thread, status: model.url.status, direction: model.url.direction, search: model.query, project: model.url.project })
+
+/** The project the list is narrowed to: none on a panel pinned to a thread. */
+const projectOf = (model: QuestionsModel): string => (model.url.thread === '' ? model.url.project : '')
+
+/** Who the viewer is, as the loaded board names them (the first page is read for the same person as the rest). */
+const viewerOf = (model: QuestionsModel): string => model.pages[0]?.board.viewer ?? ''
+
+/**
+ * Every loaded row once, as the pages draw it (`drawn`): `counted` is the copy the server counted (`board`), `row` the copy
+ * on screen with the pressed answers on top. The first occurrence wins.
+ */
+const loadedRowsOf = (model: QuestionsModel): ReadonlyArray<{ readonly counted: QuestionRow; readonly row: QuestionRow }> => {
+  const seen = new Set<string>()
+  return model.pages.flatMap(page =>
+    page.drawn.rows.flatMap(row => {
+      if (seen.has(row.id)) return []
+      seen.add(row.id)
+      return [{ counted: page.board.rows.find(each => each.id === row.id) ?? row, row }]
+    }),
   )
+}
+
+/** The rows the review window can name: every loaded row, and the row a URL named that no page holds. */
+/** The opened row while the URL still names it (`review`, else `item`): a closed row is neither counted nor listed any more. */
+const openedOf = (model: QuestionsModel): QuestionRow | null => {
+  const named = model.url.review === '' ? model.url.item : model.url.review
+  return model.opened !== null && model.opened.id === named ? model.opened : null
+}
+
+const rowsOf = (model: QuestionsModel): ReadonlyArray<QuestionRow> => {
+  const loaded = loadedRowsOf(model).map(each => each.row)
+  const opened = openedOf(model)
+  return opened !== null && !loaded.some(row => row.id === opened.id) ? [...loaded, opened] : loaded
+}
+
+/**
+ * The rows the list shows: the loaded ones, and the opened row in its place in the list's order when it is on this tab and
+ * no search or direction narrows the list (an opened row the filters do not match is only in the review window).
+ */
+const listRowsOf = (model: QuestionsModel): ReadonlyArray<QuestionRow> => {
+  const loaded = loadedRowsOf(model).map(each => each.row)
+  const opened = openedOf(model)
+  if (opened === null || loaded.some(row => row.id === opened.id)) return loaded
+  if (model.query !== '' || model.url.direction !== 'all' || projectOf(model) !== '' || QuestionBoardRows.groupOf(opened) !== model.loadedStatus) return loaded
+  const at = loaded.findIndex(row => QuestionBoardRows.compareKeys(QuestionBoardRows.keyOf(opened), QuestionBoardRows.keyOf(row)) < 0)
+  return at === -1 ? [...loaded, opened] : [...loaded.slice(0, at), opened, ...loaded.slice(at)]
+}
+
+const rowOf = (model: QuestionsModel, id: string): QuestionRow | undefined => rowsOf(model).find(row => row.id === id)
+
+/**
+ * The numbers the tabs and the groups show: the first page's counts over the whole filter, moved by each loaded row whose
+ * group changed since the server counted it (a pressed answer leaves Open for Answered and out of Needs you).
+ */
+type Counts = { readonly open: number; readonly answered: number; readonly history: number; readonly needs: number }
+const countsOf = (model: QuestionsModel): Counts => {
+  const first = model.pages[0]
+  if (first === undefined) return { open: 0, answered: 0, history: 0, needs: 0 }
+  return loadedRowsOf(model).reduce<Counts>((counts, { counted, row }) => {
+    const from = QuestionBoardRows.groupOf(counted)
+    const to = QuestionBoardRows.groupOf(row)
+    const moved = from === to ? counts : { ...counts, [from]: counts[from] - 1, [to]: counts[to] + 1 }
+    return counted.needsPerson === row.needsPerson ? moved : { ...moved, needs: moved.needs + (row.needsPerson ? 1 : 0) - (counted.needsPerson ? 1 : 0) }
+  }, first.board.groups)
+}
+
+/** The row a URL names and no loaded page holds: read on its own, '' when it reads nothing. */
+const wantedRowOf = (model: QuestionsModel): string => {
+  const id = model.url.review === '' ? model.url.item : model.url.review
+  return id === '' || loadedRowsOf(model).some(each => each.row.id === id) ? '' : id
+}
+
+/** The thread names a read brings, added to the ones the list holds: the incoming name of a thread wins. */
+const knownThreads = (existing: ReadonlyArray<ThreadRef>, incoming: ReadonlyArray<ThreadRef>): ReadonlyArray<ThreadRef> => {
+  const named = new Set(incoming.map(thread => thread.id))
+  return [...existing.filter(thread => !named.has(thread.id)), ...incoming]
+}
 
 /** The rows a panel pinned to a thread shows: that thread's own, whatever an older read still holds. */
 const scoped = (rows: ReadonlyArray<QuestionRow>, thread: string): ReadonlyArray<QuestionRow> =>
   thread === '' ? rows : rows.filter(row => row.threadId === null || row.threadId === thread)
 
+/**
+ * The project menu's rows: each project by its folder's name, with its folder where two share a name; a project the URL
+ * names that the list does not hold (a link from another machine) stays pickable under its folder.
+ */
+const projectOptions = (projects: ReadonlyArray<{ readonly path: string; readonly name: string }>, picked: string) => {
+  const shared = (name: string) => projects.filter(each => each.name === name).length > 1
+  const listed = projects.map(each => ({ value: each.path, label: shared(each.name) ? `${each.name} (${each.path})` : each.name, title: each.path }))
+  return picked === '' || projects.some(each => each.path === picked) ? listed : [...listed, { value: picked, label: picked }]
+}
+
 export const QuestionsNoDeps = QuestionsDef.make({
   init: $ =>
     $.set({
       url: { ...questionsUrl.defaults },
-      board: null,
       threads: [],
       drafts: {},
       open: [],
@@ -794,17 +1113,30 @@ export const QuestionsNoDeps = QuestionsDef.make({
       opening: '',
       seen: {},
       tabTitle: '',
+      pages: [],
+      loadedKey: '',
+      loadedStatus: 'open',
+      loadingPage: false,
+      pageError: '',
+      opened: null,
+      openedKey: '',
+      query: '',
+      projects: [],
     }).run(
       questionsUrl.load(values => QuestionsMessage.ReadUrl(values)),
       ReadOpening.make(),
     ),
   update: {
-    // A tab, a direction and a search all read the board that is already here: one read per thread, no refetch per filter.
+    // A tab, a direction or a search reads its own first page (a typed search once it settles); the rows loaded so far stay
+    // until that page arrives.
     ReadUrl: ($, values) => {
       // The thread the panel was opened on wins; else the URL's, and a read naming none never drops the one shown.
       const thread = $.model.opening !== '' ? $.model.opening : values.thread === '' ? $.model.url.thread : values.thread
       const url = { ...values, thread, item: values.item === '' ? $.model.url.item : values.item }
-      return $.evolve({ url })
+      // A search the URL changed (Back, Forward, a link) is the one read; the search a typist settles arrives as the same `q`
+      // and keeps the query it already holds. Typing settles 200 ms after the last key (`SearchSettled`).
+      const query = !$.model.loaded || values.q !== $.model.url.q ? values.q : $.model.query
+      return $.evolve({ url, query })
     },
     // "Open in Questions" on a thread's card re-scopes a panel already open across threads: its thread replaces the
     // panel's, so the rows, the dots and the baseline are that thread's and "where" goes.
@@ -818,28 +1150,131 @@ export const QuestionsNoDeps = QuestionsDef.make({
       }).run(questionsUrl.save(url))
     },
     // A panel scoped to one thread names it on its tab ("Release notes"), as the header chip does.
-    Loaded: ($, { board, threads, now }) => {
-      const tabTitle = tabTitleOf({ url: $.model.url, threads: threads ?? [] })
+    Loaded: ($, { key, board, drawn, threads, now, filter }) => {
+      const current = keyOfModel($.model)
+      // A page read for a tab, direction or search the person has left is dropped: the one they are on is still coming.
+      if (filter !== undefined && filter !== current) return $
+      // A live change to the loaded tab whose loaded rows reach past its first page is read again from the start, and they stay
+      // on screen until that read lands (`PagesReloaded`). A re-read may come back as one page of all the rows, so the test is
+      // the rows, not the pages. A first page with no next one is the whole list: it replaces the pages. A new tab's first page
+      // is never a re-read.
+      if (filter !== undefined && $.model.loadedKey === current && board.next !== null && loadedRowsOf($.model).length > board.rows.length) {
+        return $.evolve({ threads: knownThreads($.model.threads, threads ?? []) }).run(
+          ReloadPages.make({
+            threadId: $.model.url.thread,
+            group: $.model.url.status,
+            direction: $.model.url.direction,
+            search: $.model.query,
+            project: $.model.url.project,
+            count: loadedRowsOf($.model).length,
+            filter: current,
+          }),
+        )
+      }
+      // Thread titles are read per page and kept: a later page's titles add to the ones the list already names.
+      const known = knownThreads($.model.threads, threads ?? [])
+      const tabTitle = tabTitleOf({ url: $.model.url, threads: known })
       // Opened on a thread without a row (a waiting run's Answer): the question that waits on the person opens expanded.
-      const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : board.rows.find(row => row.needsPerson)
+      const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : drawn.rows.find(row => row.needsPerson)
       const open = first === undefined ? $.model.open : [first.id]
-      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, readError: '', tabTitle, open }
-      const next = $.evolve(read).run(...seenRead($.model, board.rows))
+      const read = {
+        pages: [{ key, board, drawn }],
+        loadedKey: current,
+        loadedStatus: $.model.url.status,
+        loadingPage: false,
+        pageError: '',
+        threads: known,
+        now: now ?? 0,
+        loaded: true,
+        readError: '',
+        tabTitle,
+        open,
+      }
+      const next = $.evolve(read).run(...seenRead($.model, threadIdsOf(board)))
       return tabTitle === $.model.tabTitle ? next : next.emit(IslandEvents.TitleChanged({ title: tabTitle }))
+    },
+    SearchSettled: ($, { value }) => (value === $.model.url.q ? $.evolve({ query: value }) : $.evolve({})),
+    // A row read for a URL that names another row (the person moved on while it was read) is dropped.
+    RowRead: ($, { id, row }) => {
+      const wanted = $.model.url.review === '' ? $.model.url.item : $.model.url.review
+      if (id !== wanted) return $
+      const openedKey = AnswerOverlay.keyOf(questionsBoard, { ...boardInput($.model.url.thread), row: id })
+      return $.evolve({ opened: row, openedKey }).run(...seenRead($.model, [row?.threadId ?? null]))
     },
     Unscoped: $ => {
       const url = { ...$.model.url, thread: '', item: '' }
       const next = $.evolve({ url, opening: '', tabTitle: '' }).run(questionsUrl.save(url))
       return $.model.tabTitle === '' ? next : next.emit(IslandEvents.TitleChanged({ title: '' }))
     },
-    Watched: ($, { board }) => $.evolve({ board }),
+    // A watch's drawn board replaces its page's (or the opened row's) at once; a key no loaded page or row holds is dropped.
+    Watched: ($, { key, board }) => {
+      if ($.model.pages.some(page => page.key === key)) {
+        return $.evolve({ pages: $.model.pages.map(page => (page.key === key ? { ...page, drawn: board } : page)) })
+      }
+      return key === $.model.openedKey ? $.evolve({ opened: board.opened }) : $
+    },
     Failed: ($, { message }) => $.evolve({ readError: message, loaded: true }),
-    Searched: ($, { value }) => $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value })),
+    // The end of the list reads the page after the last `next`, one read at a time; Try again is the same message. Nothing is
+    // read while a new tab's first page is on its way: its cursor is the old tab's.
+    ReachedEnd: $ => {
+      const next = $.model.pages.at(-1)?.board.next ?? null
+      if (next === null || $.model.loadingPage || $.model.loadedKey !== keyOfModel($.model)) return $.evolve({})
+      return $.evolve({ loadingPage: true, pageError: '' }).run(
+        ReadPage.make({
+          threadId: $.model.url.thread,
+          group: $.model.url.status,
+          direction: $.model.url.direction,
+          search: $.model.query,
+          project: $.model.url.project,
+          after: next,
+          filter: keyOfModel($.model),
+        }),
+      )
+    },
+    // A page whose cursor is no longer the last page's `next` (a re-read replaced the pages under it) is dropped: it would leave a gap.
+    PageAdded: ($, { key, board, drawn, threads, after, filter }) => {
+      if (filter !== keyOfModel($.model)) return $.evolve({})
+      if ($.model.pages.at(-1)?.board.next !== after) return $.evolve({ loadingPage: false })
+      return $.evolve({
+        pages: [...$.model.pages, { key, board, drawn }],
+        threads: knownThreads($.model.threads, threads ?? []),
+        loadingPage: false,
+        pageError: '',
+      }).run(...seenRead($.model, threadIdsOf(board)))
+    },
+    PageFailed: ($, { message, after, filter }) => {
+      if (filter !== keyOfModel($.model)) return $.evolve({})
+      if ($.model.pages.at(-1)?.board.next !== after) return $.evolve({ loadingPage: false })
+      return $.evolve({ loadingPage: false, pageError: message })
+    },
+    // The loaded rows read again from the start: their pages replace the loaded ones and this tab is the loaded one now.
+    PagesReloaded: ($, { pages, threads, now, filter }) => {
+      if (filter !== keyOfModel($.model)) return $.evolve({})
+      return $.evolve({
+        pages,
+        loadedKey: filter,
+        loadedStatus: $.model.url.status,
+        now: now ?? $.model.now,
+        threads: knownThreads($.model.threads, threads ?? []),
+        loadingPage: false,
+        pageError: '',
+        readError: '',
+      }).run(
+        ...seenRead(
+          $.model,
+          pages.flatMap(page => threadIdsOf(page.board)),
+        ),
+      )
+    },
+    Searched: ($, { value }) =>
+      $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value }), SettleSearch.make({ value })),
     Filtered: ($, { status }) => $.evolve({ url: { ...$.model.url, status } }).run(questionsUrl.save({ ...$.model.url, status })),
     Directed: ($, { direction }) => $.evolve({ url: { ...$.model.url, direction } }).run(questionsUrl.save({ ...$.model.url, direction })),
+    Projected: ($, { project }) => $.evolve({ url: { ...$.model.url, project } }).run(questionsUrl.save({ ...$.model.url, project })),
+    ProjectsRead: ($, { projects }) => $.evolve({ projects }),
     Cleared: ($, _) => {
-      const url = { ...$.model.url, q: '', direction: 'all' as const }
-      return $.evolve({ url }).run(questionsUrl.save(url))
+      const url = { ...$.model.url, q: '', direction: 'all' as const, project: '' }
+      return $.evolve({ url, query: '' }).run(questionsUrl.save(url))
     },
     ToggledRow: ($, { id }) => {
       const open = $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id]
@@ -854,7 +1289,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
     },
     ReviewChanged: $ => $.evolve({ asked: $.model.asked + 1 }),
     Choice: ($, { id, label }) => {
-      const row = $.model.board?.rows.find(each => each.id === id)
+      const row = rowOf($.model, id)
       if (row === undefined) return $
       return $.evolve({ drafts: { ...$.model.drafts, [id]: toggled(row, draftOf($.model, id), label) } })
     },
@@ -868,14 +1303,13 @@ export const QuestionsNoDeps = QuestionsDef.make({
     Answer: ($, { id }) => {
       const draft = draftOf($.model, id)
       // A disabled Answer says why and does nothing: nothing chosen, nothing typed.
-      if (!QuestionAnswer.ready(draft, $.model.board?.rows.find(each => each.id === id)?.allowCustom)) return $
-      const where = askedWhere($.model.board?.rows.find(each => each.id === id))
+      if (!QuestionAnswer.ready(draft, rowOf($.model, id)?.allowCustom)) return $
+      const where = askedWhere(rowOf($.model, id))
       return $.evolve({ error: '' }).run(AnswerQuestion.make({ ...QuestionAnswer.inputOf({ id, draft }), custom: draft.custom, ...where }))
     },
-    Skip: ($, { id }) =>
-      $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: [], custom: '', ...askedWhere($.model.board?.rows.find(each => each.id === id)) })),
+    Skip: ($, { id }) => $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: [], custom: '', ...askedWhere(rowOf($.model, id)) })),
     UseReply: ($, { id, messageId }) => {
-      const row = $.model.board?.rows.find(each => each.id === id)
+      const row = rowOf($.model, id)
       const pressed = { selected: row?.proposal?.selected ?? [], custom: row?.proposal?.custom ?? '' }
       return $.evolve({ error: '' }).run(UseReplyCommand.make({ id, messageId, ...pressed, ...askedWhere(row) }))
     },
@@ -891,32 +1325,48 @@ export const QuestionsNoDeps = QuestionsDef.make({
   },
   subscriptions: $ => [
     Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
-    Subscription.make('board', [$.model.url.thread] as const, watchBoard),
-    Subscription.make('boardRead', [$.model.url.thread, $.model.asked] as const, followBoard),
+    // A new tab, direction or search (settled 200 ms after the last key, `SettleSearch`) reads its first page; a change
+    // the person made reads it again (`asked`).
+    Subscription.make(
+      'boardRead',
+      [$.model.url.thread, $.model.asked, $.model.url.status, $.model.url.direction, $.model.query, projectOf($.model)] as const,
+      followBoard,
+    ),
+    // Every loaded page is watched under its own input, so a pressed answer settles its row on that page at once.
+    ...$.model.pages.map(page => Subscription.make('boardWatch', [page.key] as const, watchPage)),
+    ...($.model.openedKey === '' || wantedRowOf($.model) === '' ? [] : [Subscription.make('openedWatch', [$.model.openedKey] as const, watchPage)]),
+    Subscription.make('openedRead', [$.model.url.thread, wantedRowOf($.model), $.model.asked] as const, openedRead),
+    // Only a panel across threads offers the project menu.
+    ...($.model.url.thread === '' ? [Subscription.make('projectsRead', readProjects())] : []),
   ],
   view: (h, model) => {
     const error = model.error === '' ? model.readError : model.error
-    const rows = scoped(model.board?.rows ?? [], model.url.thread)
+    const rows = scoped(listRowsOf(model), model.url.thread)
     const scopeTitle = model.url.thread === '' ? '' : (model.threads.find(thread => thread.id === model.url.thread)?.title ?? 'This thread')
-    const matches = matching(rows, model.url)
-    const shown = matches.filter(row => groupOf(row) === model.url.status)
-    const countOf = (group: Group) => matches.filter(row => groupOf(row) === group).length
+    // The loaded rows keep the tab they were read for, under their own headers, until a new tab's first page arrives.
+    const onTab = model.loadedKey === keyOfModel(model)
+    const shown = rows.filter(row => QuestionBoardRows.groupOf(row) === model.loadedStatus)
+    const counts = countsOf(model)
+    const countOf = (group: Group) => counts[group]
+    // The loaded pages hold every row of the tab once the last page has no next one: only then a group's count is whole.
+    const complete = (model.pages.at(-1)?.board.next ?? null) === null
+    const sections = sectionsOf(shown, model.loadedStatus, model.now, counts, complete)
+    // The list end is read only while the loaded tab shows, nothing failed, and the last group is open: a folded group ends the list.
+    const lastFolded = sections.at(-1) !== undefined && model.folded.includes(sections.at(-1)?.id ?? '')
     const active = groups.find(group => group.id === model.url.status) ?? { id: 'open', title: 'Open', empty: 'No open questions.' }
     // New means unread in the row's own thread: each row against the viewer's last read of its thread, with the card's own
     // rule (ContextCards.isNew), so a thread's card and this list, pinned or across threads, dot the same rows.
     const baselineOf = (threadId: string | null): number | null => (threadId === null ? null : (model.seen[threadId] ?? null))
     // An answer the viewer gave is never new to them: they just read it, whatever their last read of its thread says.
-    const ownAnswer = (row: QuestionRow): boolean => row.answer !== null && row.answer.by === (model.board?.viewer ?? '')
+    const ownAnswer = (row: QuestionRow): boolean => row.answer !== null && row.answer.by === viewerOf(model)
     const isNew = (row: QuestionRow): boolean => !ownAnswer(row) && ContextCards.isNew({ at: row.updatedAt, since: baselineOf(row.threadId) })
     const sep = () => h.span.class(Meta.sep).attr('aria-hidden', 'true').children('·')
     // One baseline to name only when the list is one thread's: across threads each row has its own.
     // Across threads, the earliest last read among the new rows' threads: every row it counts is new since that moment.
     // Answers someone else gave since the viewer last read the row's thread: the "1 answered" a person coming back reads.
-    const answeredSince = matches.filter(
-      row => row.othersAnsweredAt !== null && ContextCards.isNew({ at: row.othersAnsweredAt, since: baselineOf(row.threadId) }),
-    )
-    const sinceOf = (fresh: ReadonlyArray<QuestionRow>): string => {
-      const reads = (model.url.thread === '' ? fresh.map(row => baselineOf(row.threadId)) : [baselineOf(model.url.thread)]).filter(at => at !== null)
+    const answeredSince = (model.pages[0]?.board.othersAnswered ?? []).filter(each => ContextCards.isNew({ at: each.at, since: baselineOf(each.threadId) }))
+    const sinceOf = (threadIds: ReadonlyArray<string | null>): string => {
+      const reads = (model.url.thread === '' ? threadIds.map(baselineOf) : [baselineOf(model.url.thread)]).filter(at => at !== null)
       return reads.length === 0 ? '' : ` since ${TextKit.moment({ at: Math.min(...reads), now: model.now })}`
     }
     // A group's glyph, in the rows' mark column, where a row's new dot sits.
@@ -945,7 +1395,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
           h.h4
             .class(styles.subgroup)
             .attr('data-questions-divider', key)
-            .children(foldButton(key, `Earlier · ${String(rows.length)}`, h.span.class(styles.subgroupRule).attr('aria-hidden', 'true'))),
+            .children(foldButton(key, `Earlier${complete ? ` · ${String(rows.length)}` : ''}`, h.span.class(styles.subgroupRule).attr('aria-hidden', 'true'))),
           ...(model.folded.includes(key)
             ? []
             : [
@@ -989,7 +1439,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
         )
     /** The open visual review over the window, and the next one waiting after it. */
     const overlayView = () => {
-      const row = (model.board?.rows ?? []).find(each => each.id === model.url.review)
+      const row = rowOf(model, model.url.review)
       if (row?.mockup !== undefined)
         return MockupWindow(h, {
           key: `mockup:${row.id}`,
@@ -1020,12 +1470,12 @@ export const QuestionsNoDeps = QuestionsDef.make({
     const rowView = (row: QuestionRow, section: string) => {
       const expanded = model.open.includes(row.id)
       const draft = draftOf(model, row.id)
-      const state = stateOf(row, model.board?.viewer ?? '')
+      const state = stateOf(row, viewerOf(model))
       const answerable = row.source === 'question' && row.status === 'open'
       const stated = statedBy(section, state.text)
       const fresh = isNew(row)
       const age = ageOf(row, expanded)
-      const asker = QuestionNames.asker(row, model.board?.viewer ?? '')
+      const asker = QuestionNames.asker(row, viewerOf(model))
       return h.li
         .key(row.id)
         .class(styles.row)
@@ -1035,7 +1485,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
           h.button
             .attr('type', 'button')
             .attr('data-question-row', row.id)
-            .attr('data-question-group', groupOf(row))
+            .attr('data-question-group', QuestionBoardRows.groupOf(row))
             .attr('data-question-source', row.source)
             .class(styles.rowHead)
             .attr('aria-expanded', expanded ? 'true' : 'false')
@@ -1148,33 +1598,46 @@ export const QuestionsNoDeps = QuestionsDef.make({
         )
     }
     const body = () => {
-      if (!model.loaded) return h.p.class(styles.notice).children('Reading the questions…')
-      if (rows.length === 0)
+      // The tally is the scrolling list's last line, under every body state: an empty or loading state scrolls too, so it
+      // is drawn in the frame after its notice.
+      if (!model.loaded) return h.div.class(styles.frame).children(h.p.class(styles.notice).children('Reading the questions…'), tally)
+      const filtered = model.url.q !== '' || model.url.direction !== 'all' || projectOf(model) !== ''
+      // "Nothing asked yet" only when the server counts nothing at all and no filter is set.
+      if (rows.length === 0 && !filtered && counts.open + counts.answered + counts.history === 0)
         return h.div
-          .class(styles.empty)
-          .attr('data-questions-empty', '')
-          .children('Nothing asked yet. An agent asks with `questions.ask`, and its question waits for your answer here.')
-      const filtered = model.url.q !== '' || model.url.direction !== 'all'
-      if (shown.length === 0)
-        return h.div
-          .class(styles.empty)
-          .attr('data-questions-empty', '')
+          .class(styles.frame)
           .children(
-            filtered ? 'No question matches these filters.' : active.empty,
-            filtered &&
-              h.button
-                .attr('type', 'button')
-                .class(QuestionAnswer.actionClass)
-                .attr('data-questions-clear', '')
-                .on('click', () => QuestionsMessage.Cleared())
-                .children('Clear filters'),
+            h.div
+              .class(styles.empty)
+              .attr('data-questions-empty', '')
+              .children('Nothing asked yet. An agent asks with `questions.ask`, and its question waits for your answer here.'),
+            tally,
           )
+      if (shown.length === 0)
+        return h.div.class(styles.frame).children(
+          h.div
+            .class(styles.empty)
+            .attr('data-questions-empty', '')
+            .children(
+              filtered ? 'No question matches these filters.' : active.empty,
+              filtered &&
+                h.button
+                  .attr('type', 'button')
+                  .class(QuestionAnswer.actionClass)
+                  .attr('data-questions-clear', '')
+                  .on('click', () => QuestionsMessage.Cleared())
+                  .children('Clear filters'),
+            ),
+          tally,
+        )
+      // Keyed by the tab's key: a new tab, direction or search starts at the top, a live change to the same tab keeps its place.
       return h.div
+        .key(model.loadedKey)
         .class(styles.frame)
         .attr('data-questions-list', '')
         .onMount(NavigateListRows({ row: '[data-question-row]' }))
         .children(
-          ...sectionsOf(shown, model.url.status, model.now).map((section, index) => {
+          ...sections.map((section, index) => {
             const fresh = section.rows.filter(isNew)
             const earlier = section.rows.filter(row => !isNew(row))
             // The Open tab's first header also says what others answered while the viewer was away ("1 new · 1 answered").
@@ -1200,14 +1663,14 @@ export const QuestionsNoDeps = QuestionsDef.make({
                         model.url.status === 'answered' ? `${styles.groupMarkDone} ${iconMasks.check}` : styles.groupMark,
                       ),
                       section.title,
-                      h.span.class(styles.groupCount).children(String(section.rows.length)),
+                      ...(section.count === null ? [] : [h.span.class(styles.groupCount).children(String(section.count))]),
                       ...(delta === ''
                         ? []
                         : [
                             h.span
                               .class(styles.groupNew)
                               .attr('data-questions-new', section.id)
-                              .children(sep(), `${delta}${sinceOf([...fresh, ...answered])}`),
+                              .children(sep(), `${delta}${sinceOf([...fresh.map(row => row.threadId), ...answered.map(each => each.threadId)])}`),
                           ]),
                     ),
                   ),
@@ -1224,26 +1687,50 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     ]),
               )
           }),
-          h.p
-            .class(styles.tally)
-            .attr('data-questions-tally', '')
-            .children(
-              ...Meta.join(
-                tallyOf(model.url.status, countOf).map(term =>
-                  term.group === model.url.status
-                    ? h.span.attr('data-questions-tally-term', term.group).children(term.text)
-                    : h.button
-                        .attr('type', 'button')
-                        .class(styles.tallyLink)
-                        .attr('data-questions-tally-term', term.group)
-                        .on('click', () => QuestionsMessage.Filtered({ status: term.group }))
-                        .children(term.text),
+          ...(complete || !onTab || model.pageError !== '' || lastFolded
+            ? []
+            : [
+                h.div
+                  // The key holds the cursor too: a re-read with the same row count but another next page still reads on.
+                  .key(`end:${String(loadedRowsOf(model).length)}:${model.pages.at(-1)?.board.next ?? ''}`)
+                  .attr('data-questions-end', '')
+                  .onMount(QuestionsReachEnd),
+              ]),
+          ...(model.pageError === ''
+            ? []
+            : [
+                h.div.class(styles.empty).children(
+                  h.p.attr('role', 'alert').attr('data-questions-page-error', '').class(`${styles.error} ${styles.errorArea}`).children(model.pageError),
+                  h.button
+                    .attr('type', 'button')
+                    .class(QuestionAnswer.actionClass)
+                    .attr('data-questions-retry', '')
+                    .on('click', () => QuestionsMessage.ReachedEnd())
+                    .children('Try again'),
                 ),
-                sep,
-              ),
-            ),
+              ]),
+          tally,
         )
     }
+    // The tally: its counts are the server's, not the rows on screen. It is drawn inside the scrolling list, last.
+    const tally = h.p
+      .class(styles.tally)
+      .attr('data-questions-tally', '')
+      .children(
+        ...Meta.join(
+          tallyOf(model.url.status, countOf).map(term =>
+            term.group === model.url.status
+              ? h.span.attr('data-questions-tally-term', term.group).children(term.text)
+              : h.button
+                  .attr('type', 'button')
+                  .class(styles.tallyLink)
+                  .attr('data-questions-tally-term', term.group)
+                  .on('click', () => QuestionsMessage.Filtered({ status: term.group }))
+                  .children(term.text),
+          ),
+          sep,
+        ),
+      )
     return h.section
       .attr('data-questions-panel', '')
       .attr('aria-label', 'Questions')
@@ -1309,6 +1796,26 @@ export const QuestionsNoDeps = QuestionsDef.make({
                   onEmit: ({ value }) => QuestionsMessage.Directed({ direction: directionOf(value) }),
                 }),
               ),
+            // Across threads, one project's rows (owner, 29 December: "there should be a way to only show a project question"),
+            // the thread list's project choice as the same small dropdown; a panel pinned to a thread has no use for it.
+            model.url.thread === '' &&
+              model.projects.length > 0 &&
+              h.span
+                .class(styles.direction)
+                .attr('data-questions-project', model.url.project)
+                .children(
+                  h.span.class(`${styles.directionIcon} ${iconMasks.folder}`).attr('aria-hidden', 'true'),
+                  SelectField(h, {
+                    key: 'project',
+                    props: {
+                      id: 'questions-project',
+                      label: 'Project',
+                      value: model.url.project,
+                      options: [{ value: '', label: 'Every project' }, ...projectOptions(model.projects, model.url.project)],
+                    },
+                    onEmit: ({ value }) => QuestionsMessage.Projected({ project: value }),
+                  }),
+                ),
           ),
           error === '' ? [] : h.p.attr('role', 'alert').attr('data-questions-error', '').class(`${styles.error} ${styles.errorArea}`).children(error),
           h.div.class(styles.bodyArea).children(body()),
@@ -1324,7 +1831,19 @@ export const QuestionsNoDeps = QuestionsDef.make({
  * unscoped panel would open unscoped too.
  */
 export const Questions = QuestionsNoDeps.pipe(
-  Component.provide([ReadOpening.layer, UploadAnswer.layer, AnswerQuestion.layer, UseReplyCommand.layer, ReadThreadsSeen.layer], { local: true }),
+  Component.provide(
+    [
+      ReadOpening.layer,
+      UploadAnswer.layer,
+      AnswerQuestion.layer,
+      UseReplyCommand.layer,
+      ReadThreadsSeen.layer,
+      SettleSearch.layer,
+      ReadPage.layer,
+      ReloadPages.layer,
+    ],
+    { local: true },
+  ),
 )
 
 export default { component: Questions, events: IslandEvents } satisfies IslandModule

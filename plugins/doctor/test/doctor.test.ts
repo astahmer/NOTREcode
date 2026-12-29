@@ -286,6 +286,11 @@ describe('installation.doctor', () => {
             // A fresh home has no last known good build: a warning, and ai-accounts is opt-in in this profile.
             assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
             assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'skipped')
+            // A fresh installation includes the REPL and its file and shell tools. Asking for the package name
+            // instead of the plugin id used to send people to install a plugin that does not exist.
+            const plugins = report.findings.find(finding => finding.check === 'plugins')
+            assert.notInclude(plugins?.summary ?? '', 'cli-repl')
+            assert.notInclude(plugins?.hint ?? '', 'tools-core')
             // `tools` reads this machine's own versions through the process service the runtime boots with, so it names a
             // tool and the version that tool printed here rather than skipping. Which tool stands for this machine is the
             // host's business: one below a floor is named with the floor it misses and the hint that raises it.
@@ -449,6 +454,40 @@ describe('installation.doctor', () => {
   )
 
   it.live(
+    'doctor respects a deliberate removal even when the active profile still declares the account',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'ai-accounts': { enabled: true } } } })
+        yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'mine.json'), {
+          format: 'notrecode.profile',
+          version: 1,
+          name: 'mine',
+          accounts: [{ provider: 'codex', name: 'codex-work' }],
+        })
+        yield* session({
+          home: dirs.home,
+          env: { HOME: dirs.home, NOTRECODE_PROFILE: 'mine' },
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // First use reconciles the profile. Removing its one account leaves the declaration in place.
+            yield* kernel.invokeEncoded('accounts.list', {})
+            yield* kernel.invokeEncoded('accounts.remove', { account: 'codex-work', confirm: true })
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const accounts = report.findings.find(finding => finding.check === 'accounts')
+            assert.strictEqual(accounts?.status, 'ok')
+            assert.isNull(accounts?.hint)
+            assert.deepStrictEqual(yield* kernel.invokeEncoded('accounts.list', {}), [])
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime and the real account store, as the adjacent doctor cases do.
+    15_000,
+  )
+
+  it.live(
     'an account the active profile declares but the store does not have is a warn with the command that creates it',
     () =>
       Effect.gen(function* () {
@@ -530,8 +569,15 @@ describe('installation.doctor', () => {
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
             const health = report.findings.find(finding => finding.check === 'health')
             assert.strictEqual(health?.status, 'warn')
+            assert.strictEqual(health?.summary, 'the fixture could not write (1 background failure)')
             assert.strictEqual(health?.hint, 'Run `notre health` and fix the fixture.')
             assert.strictEqual(report.worst, 'warn')
+            yield* kernel.invoke(healthReport, { source: 'fixture.read', problem: 'the fixture could not read', hint: 'Check the fixture.' })
+            const next = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            assert.match(
+              next.findings.find(finding => finding.check === 'health')?.summary ?? '',
+              /^the fixture could not (read|write) \(2 background failures\)$/,
+            )
           }),
         })
       }).pipe(Effect.provide(platform)),

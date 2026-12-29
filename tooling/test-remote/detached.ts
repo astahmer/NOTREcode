@@ -21,6 +21,15 @@ interface OlderPart {
   readonly whole: number
 }
 
+/**
+ * The recording switches of a run travel as one comma-joined list (`NAME=value,NAME=value`), so a value holding a comma would split
+ * into a bogus switch on the host. Such a value is refused here, with the sentence that says what to send instead; undefined when it travels whole.
+ */
+export const recordingSwitchRefusal = (name: string, value: string): string | undefined =>
+  value.includes(',')
+    ? `${name} holds a comma-separated list (${value}), and a recording run carries one value per switch, so the list cannot travel whole. Send one value, such as ${name}=1, or record the names one run at a time.`
+    : undefined
+
 /** What a submit says to someone about to check the whole tree before a handover, where the shorter check does. It refuses nothing. */
 export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined => {
   if (input.landing) return undefined

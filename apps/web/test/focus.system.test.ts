@@ -23,7 +23,7 @@ const runPaletteAction = (page: Page, label: string) =>
   Effect.promise(async () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     await page.fill('#palette-input', label)
-    await page.locator('#palette', { hasText: label }).waitFor()
+    await page.locator('#palette-list', { hasText: label }).waitFor()
     await page.press('#palette-input', 'Enter')
   })
 

@@ -27,7 +27,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
 })
 
 const loadedScene = Effect.gen(function* () {
-  const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+  const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).expectMount(RowPrefetch())
 
   s.resolve(
     LoadThreadsPage,

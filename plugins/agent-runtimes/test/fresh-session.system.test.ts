@@ -13,6 +13,8 @@ import { live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSessi
  * The fake CLI names the session it started `sess-1` whether it resumed one or not, so the argv it echoes
  * (`resume:` in its text) is what proves the turn did not pass `--resume`; the markers prove the thread keeps exactly one
  * session across the fresh turn.
+ *
+ * The landing gate runs this file for a change to 'plugins/agent-runtimes/src/turn.ts' or 'plugins/agent-runtimes/src/session-kept.ts'.
  */
 describe.concurrent('a fresh CLI session on demand', () => {
   live(

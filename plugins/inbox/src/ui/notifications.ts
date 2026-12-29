@@ -557,13 +557,21 @@ export const NotificationInboxNoDeps = Definition.make({
 
     /** The read still in flight: what the panel has to show is that it is waiting. */
     const waitingForRows = () =>
-      model.error !== '' || model.loaded ? undefined : h.div.attr('data-part', 'loading').children(PanelParts.loading(h, { label: 'Loading…', rows: 3 }))
+      model.error !== '' || model.loaded
+        ? undefined
+        : h.div
+            .key('loading')
+            .attr('data-part', 'loading')
+            .children(PanelParts.loading(h, { label: 'Loading…', rows: 3 }))
 
     /** Every row read, and nothing in it. Loading, a failed read and an empty inbox are exclusive. */
     const noRows = () =>
       model.error !== '' || !model.loaded || model.items.length > 0
         ? undefined
-        : h.div.attr('id', 'inbox-empty').children(PanelParts.empty(h, { icon: panelIcons.inbox, title: emptyNotes[model.view] }))
+        : h.div
+            .key('empty')
+            .attr('id', 'inbox-empty')
+            .children(PanelParts.empty(h, { icon: panelIcons.inbox, title: emptyNotes[model.view] }))
 
     /**
      * A declared answer (Open, Skip): the main one a bordered button, a quiet one (Skip) a ghost one right after the last

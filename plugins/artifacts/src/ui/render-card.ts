@@ -7,10 +7,13 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
 import { artifactsGet } from '../contracts.ts'
-import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { type PageStatePort, PageStatePortSchema, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { openPagePort } from './page-port.ts'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row (`timeline.card:artifacts.put`), reimplementing
@@ -22,6 +25,10 @@ import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
  * diagram draws through the `markdown.code:mermaid` slot, the diagrams plugin's local renderer, so the card fetches no
  * script from anywhere; with that plugin off the card shows the diagram's source.
  *
+ * A page with `<meta name="notre-page">` in its head keeps what people set on it: `notre.state` in its frame is connected
+ * to the values everybody in the thread shares (`page-port.ts`). When they are not saved, a line under the page says why,
+ * with the button for a step the line names.
+ *
  * The slot hands the tool call's result as `output` (`IslandParams`), so two cards read two calls.
  */
 
@@ -31,7 +38,13 @@ const maxChars = 200_000
 const CardKind = Schema.Literals(['html', 'mermaid'])
 type CardKind = typeof CardKind.Type
 
-const RenderCard = Schema.Struct({ kind: CardKind, title: Schema.String, source: Schema.String, truncated: Schema.Boolean })
+const RenderCard = Schema.Struct({
+  kind: CardKind,
+  title: Schema.String,
+  source: Schema.String,
+  truncated: Schema.Boolean,
+  state: Schema.optionalKey(PageStatePortSchema),
+})
 type RenderCard = typeof RenderCard.Type
 
 /** What `artifacts.put` answered in the tool result: the stored artifact's id, type and name. */
@@ -52,9 +65,60 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   Loaded: { card: Schema.NullOr(RenderCard) },
   Failed: { message: Schema.String },
   Fullscreen: { open: Schema.Boolean },
+  /** The line under a page that keeps what people set, or `null` for none. */
+  Noticed: { notice: Schema.NullOr(Schema.String) },
   /** Plugin UI registered after the first frame: the diagram's slot item may have arrived. */
   RegistryChanged: { version: Schema.Int },
 })
+
+/** What the finished call stored; none while it has no result, or failed. */
+const storedOf = (params: typeof IslandParams.Service) => {
+  const output = params['output'] ?? ''
+  return output === '' || params['isError'] === 'true' ? Option.none() : decodeStoredJson(output)
+}
+
+/**
+ * Whether a page asks to keep what people set on it, as the browser parses it: no script runs and nothing loads. The name
+ * is compared here, as the server does it, because not every DOM knows the `i` flag of an attribute selector.
+ */
+const keepsState = (html: string) =>
+  /notre-page/iu.test(html) &&
+  Array.from(new DOMParser().parseFromString(html, 'text/html').head.querySelectorAll('meta')).some(
+    meta => meta.getAttribute('name')?.toLowerCase() === 'notre-page',
+  )
+
+/** The port of this card's page. It lives as long as the card, so full screen, a notice and a second load find the same one. */
+class CardPage extends Context.Service<
+  CardPage,
+  {
+    /** Opens it the first time; undefined where there is no thread to keep anything in. */
+    readonly port: Effect.Effect<PageStatePort | undefined>
+    readonly notices: Stream.Stream<string | null>
+  }
+>()('artifacts/ui/CardPage') {
+  static readonly layer = Layer.effect(
+    CardPage,
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const scope = yield* Effect.scope
+
+      // The thread this card is drawn in, never one the stored page or the call names.
+      const thread = params['threadId'] ?? ''
+      const stored = storedOf(params)
+      if (thread === '' || Option.isNone(stored)) return { port: Effect.succeed(undefined), notices: Stream.empty }
+      // Not interruptible: a load that is replaced meanwhile would leave a half opened one in the card's scope.
+      const opened = yield* openPagePort({ thread, artifact: stored.value.id }).pipe(
+        Effect.provideService(KernelClient, client),
+        Scope.provide(scope),
+        Effect.uninterruptible,
+        Effect.cached,
+      )
+
+      return { port: Effect.map(opened, ({ port }) => port), notices: Stream.unwrap(Effect.map(opened, ({ notice }) => notice)) }
+    }),
+  )
+}
 
 /**
  * The artifact this card's tool call stored, from the result the slot hands it (`output`), then its text
@@ -65,10 +129,10 @@ export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+      const page = yield* CardPage
 
-      const output = params['output'] ?? ''
       // No thread read: a page holding a long thread mounts one card per stored page, and its tail was up to 4.5 MB each.
-      const stored = output === '' || params['isError'] === 'true' ? Option.none() : decodeStoredJson(output)
+      const stored = storedOf(params)
       return () =>
         Effect.gen(function* () {
           if (Option.isNone(stored)) return RenderCardMessage.Loaded({ card: null })
@@ -78,8 +142,16 @@ export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', 
 
           if (read.text === null) return RenderCardMessage.Loaded({ card: null })
 
+          const state = kind === 'html' && keepsState(read.text) ? yield* page.port : undefined
+
           return RenderCardMessage.Loaded({
-            card: { kind, title: stored.value.name ?? (kind === 'html' ? 'Page' : 'Diagram'), source: read.text, truncated: read.truncated },
+            card: {
+              kind,
+              title: stored.value.name ?? (kind === 'html' ? 'Page' : 'Diagram'),
+              source: read.text,
+              truncated: read.truncated,
+              ...(state === undefined ? {} : { state }),
+            },
           })
         }).pipe(
           Effect.match({
@@ -103,6 +175,8 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingBlock: 0.5, paddingInline: 1 }),
   caption: css.class({ minWidth: 0, fontSize: 'xs', color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   frame: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: 0, backgroundColor: 'bg' }),
+  notice: css.class({ display: 'grid', gap: 0.5, paddingBlock: 0.5, paddingInline: 1 }),
+  noticeText: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   diagram: css.class({ display: 'block', width: '100%' }),
   source: css.class({
     margin: 0,
@@ -148,6 +222,7 @@ const RenderCardModel = Schema.Struct({
   error: Schema.String,
   fullScreen: Schema.Boolean,
   registry: Schema.Int,
+  notice: Schema.NullOr(Schema.String),
 })
 type RenderCardModel = typeof RenderCardModel.Type
 
@@ -157,7 +232,7 @@ const caption = (card: RenderCard): string => `${card.title}${card.truncated ? `
 
 /** The stored page in its sandboxed frame: scripts run on an opaque origin, and its document allows no network. */
 const pageFrame = RenderCardDef.fragment((h, card: RenderCard, full: boolean) => {
-  const shown = { label: card.title, html: card.source }
+  const shown = { label: card.title, html: card.source, ...(card.state === undefined ? {} : { state: card.state }) }
   return full ? SandboxedPage.frame(h, shown).class(styles.fullFrame) : SandboxedPage.frame(h, { ...shown, fit: { min: 48, max: 360 } }).class(styles.frame)
 })
 
@@ -176,18 +251,42 @@ const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean) =>
   card.kind === 'html' ? pageFrame(h, card, full) : diagram(h, card, `artifact-card:${full ? 'full' : 'inline'}:${card.title}`),
 )
 
+/**
+ * Drawn after the frame, so the frame keeps its place and its page when the line comes or goes. Below the line is a button
+ * for each command it names, which the app runs.
+ */
+const noticeLine = RenderCardDef.fragment((h, notice: string | null) =>
+  notice === null
+    ? []
+    : h.div.class(styles.notice).children(
+        h.p
+          .attr('role', 'status')
+          .attr('data-artifact-notice', '')
+          .class(styles.noticeText)
+          .children(...PanelParts.inlineCode(h, notice)),
+        HintActions.buttons(h, notice),
+      ),
+)
+
 export const RenderCardNoDeps = RenderCardDef.make({
-  init: $ => $.set({ card: null, loading: true, error: '', fullScreen: false, registry: 0 }).run(LoadCard.make()),
+  init: $ => $.set({ card: null, loading: true, error: '', fullScreen: false, registry: 0, notice: null }).run(LoadCard.make()),
   update: {
     Loaded: ($, { card }) => $.evolve({ card, loading: false, error: '', fullScreen: false }),
     Failed: ($, { message }) => $.evolve({ loading: false, error: message }),
     Fullscreen: ($, { open }) => $.evolve({ fullScreen: open }),
+    Noticed: ($, { notice }) => $.evolve({ notice }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
   },
   subscriptions: ({ model }) => [
     model.card?.kind === 'mermaid'
       ? Subscription.make('registry', registryVersions.pipe(Stream.map(version => RenderCardMessage.RegistryChanged({ version }))))
       : false,
+    model.card?.state === undefined
+      ? false
+      : Subscription.make(
+          'notice',
+          Stream.unwrap(Effect.map(CardPage, page => page.notices)).pipe(Stream.map(notice => RenderCardMessage.Noticed({ notice }))),
+        ),
   ],
   view: (h, model: RenderCardModel) => {
     const card = model.card
@@ -208,6 +307,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
               .children('Open full screen'),
           ),
           model.fullScreen ? [] : body(h, card, false),
+          model.fullScreen ? [] : noticeLine(h, model.notice),
         ),
       model.fullScreen
         ? h.div
@@ -226,6 +326,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
                   .children('Close full screen'),
               ),
               body(h, card, true),
+              noticeLine(h, model.notice),
             )
         : [],
     )
@@ -236,6 +337,6 @@ export const RenderCardNoDeps = RenderCardDef.make({
 export const RenderCardEvents = IslandEvents
 
 /** Per instance: each card reads its own tool call's params (a shared layer would read the first card's for all). */
-export const ArtifactRenderCard = RenderCardNoDeps.pipe(Component.provide([LoadCard.layer], { local: true }))
+export const ArtifactRenderCard = RenderCardNoDeps.pipe(Component.provide([LoadCard.layer.pipe(Layer.provideMerge(CardPage.layer))], { local: true }))
 
 export default { component: ArtifactRenderCard, events: RenderCardEvents } satisfies IslandModule

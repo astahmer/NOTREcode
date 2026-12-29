@@ -148,9 +148,27 @@ describe('B8b prints the same text locally and over --remote-url', () => {
           expose: ['@default', '@admin', '@ui', 'config.export', 'capabilities.grant', 'capabilities.accept'],
         })
         const check = parity.check
+        // A write says what its process knew: a one-shot run names the watcher, the remote run says the server gave no live
+        // answer. Those two lines are the only difference allowed; everything else of the transcript must match.
+        const oneShot = 'Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.'
+        const unconfirmed = 'Saved on the server. It did not say whether the change is live yet.'
+        const configSet = (name: string, args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            // The token the parity server accepts, as `check` sends it to both sides.
+            const env = { NOTRECODE_SECRET_ME: 'me-token' }
+            const local = yield* notre(dirs, args, env)
+            const remote = yield* notre(dirs, [...args, '--remote-url', parity.url], env)
+            assert.include(local.output, oneShot, `${name}: a one-shot write names the watcher`)
+            assert.include(remote.output, unconfirmed, `${name}: a remote write with no live answer says it is saved, not live`)
+            const [here, there] = [
+              normalized(local.output.replace(oneShot, '<answer>'), dirs),
+              normalized(remote.output.replace(unconfirmed, '<answer>'), dirs),
+            ]
+            if (here !== there) parity.mismatches.push(`${name}\n--- local\n${here}\n--- remote\n${there}`)
+          })
 
-        yield* check('b8b-config-set', ['config', 'set', 'tui.mouse', 'false'])
-        yield* check('b8b-config-set-string', ['config', 'set', 'approvals.mode', 'auto-edit'])
+        yield* configSet('b8b-config-set', ['config', 'set', 'tui.mouse', 'false'])
+        yield* configSet('b8b-config-set-string', ['config', 'set', 'approvals.mode', 'auto-edit'])
         yield* check('b8b-config-export', ['config', 'export'])
         yield* check('b8b-config-export-out', ['config', 'export', '--out', `${dirs.root}/exported.json`])
         yield* check('b8b-config-import', ['config', 'import', seeded.document])

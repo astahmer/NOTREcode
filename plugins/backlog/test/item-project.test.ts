@@ -4,13 +4,16 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { projectsAdd, projectsList } from '@notrecode/threads/projects'
+import { projectsAdd, projectsList, projectsRemove } from '@notrecode/threads/projects'
 import { Effect, type Path, type Scope } from 'effect'
-import { backlogCapture, backlogCreate, backlogGet, backlogList, backlogStart, backlogUpdate } from '../src/contracts.ts'
+import { backlogCapture, backlogCreate, backlogGet, backlogList, backlogRestore, backlogStart, backlogUpdate, type ItemDetail } from '../src/contracts.ts'
 import { scratch, scriptedRoute, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices | Path.Path>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
+
+/** Every row of the item that carries a version, in the order the store answers them (oldest first). */
+const versions = (detail: ItemDetail) => detail.activity.filter(entry => entry.changes.length > 0)
 
 /**
  * `projects.list` loaded and failing, for the case that proves a read nobody could make is not an absent project: the
@@ -62,6 +65,37 @@ describe("a backlog item's project", () => {
           assert.isNull(cleared.project, 'an update clears the project')
           const reset = yield* kernel.invoke(backlogUpdate, { id: made.id, project: dirs.root })
           assert.strictEqual(reset.project, dirs.root, 'and sets it again')
+        }),
+      )
+    }),
+  )
+
+  live('an item moved to another project goes back to the one it was in, out of every project, and never to a removed one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(projectsAdd, { path: dirs.root })
+          yield* kernel.invoke(projectsAdd, { path: dirs.workspace })
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Pricing page' })
+          yield* kernel.invoke(backlogUpdate, { id: item.id, project: dirs.root })
+          yield* kernel.invoke(backlogUpdate, { id: item.id, project: dirs.workspace })
+          const [joined, moved] = versions(yield* kernel.invoke(backlogGet, { id: item.id }))
+          assert.deepStrictEqual(joined?.changes, [{ field: 'project', before: null, after: dirs.root }])
+          assert.deepStrictEqual(moved?.changes, [{ field: 'project', before: dirs.root, after: dirs.workspace }])
+
+          const back = yield* kernel.invoke(backlogRestore, { id: item.id, change: moved?.id ?? '', field: 'project', apply: true })
+          assert.strictEqual(back.item.project, dirs.root)
+          const out = yield* kernel.invoke(backlogRestore, { id: item.id, change: joined?.id ?? '', field: 'project', apply: true })
+          assert.isNull(out.item.project, 'the version before it joined one had no project')
+          assert.lengthOf(versions(yield* kernel.invoke(backlogGet, { id: item.id })), 4, 'each restore is a version of its own')
+
+          yield* kernel.invoke(projectsRemove, { path: dirs.root })
+          const refused = yield* Effect.flip(kernel.invoke(backlogRestore, { id: item.id, change: moved?.id ?? '', field: 'project', apply: true }))
+          assert.strictEqual(refused._tag, 'ItemInvalid')
+          assert.include(JSON.stringify(refused), 'notre projects add', 'a project removed since is refused with the command that adds it back')
         }),
       )
     }),

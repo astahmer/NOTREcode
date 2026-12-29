@@ -21,7 +21,7 @@ describe('the phone compositor’s quiet controls (Z20)', () => {
       const panel = yield* fs.readFileString(path.resolve(import.meta.dirname, '../src/ui/thread-panel-part.ts'))
       const heading = recipe(panel, 'newPageHeading')
       assert.match(heading, /gap: 2\.5,/u, 'the project picture and the headline are 20 px apart')
-      assert.match(panel, /startBarNewPage: css\.class\(startBarNewPageBase\)/u)
+      assert.match(panel, /startBarNewPage: css\.class\(startBarNewPageBase, /u)
       assert.match(panel, /const startBarNewPageBase = \{[^}]*paddingTop: 1\.75[^}]*\}/u, 'the two choosers sit 14 px under the composer card')
     }).pipe(Effect.provide(NodeServices.layer)),
   )

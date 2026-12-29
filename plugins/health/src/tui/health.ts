@@ -6,7 +6,7 @@ const HealthEntry = Schema.Struct({
   source: Schema.String,
   problem: Schema.String,
   hint: Schema.String,
-  state: Schema.Literals(['failing', 'recovered']),
+  state: Schema.Literals(['failing', 'unconfirmed', 'recovered']),
   count: Schema.Int,
 })
 
@@ -16,9 +16,9 @@ const RowKey = Schema.Struct({ key: Schema.String })
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(HealthOutput, output).entries.map(entry => ({
     key: entry.key,
-    label: `${entry.state === 'failing' ? '✗' : '✓'} ${entry.source}${entry.count > 1 ? ` · ${entry.count}×` : ''}`,
+    label: `${entry.state === 'failing' ? '✗' : entry.state === 'unconfirmed' ? '?' : '✓'} ${entry.source}${entry.count > 1 ? ` · ${entry.count}×` : ''}`,
     detail: entry.hint === '' ? entry.problem : `${entry.hint} — ${entry.problem}`,
-    section: entry.state,
+    section: entry.state === 'unconfirmed' ? 'Not seen since restart' : entry.state,
     data: { key: entry.key },
   }))
 

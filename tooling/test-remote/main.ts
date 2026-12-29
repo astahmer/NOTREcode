@@ -12,14 +12,17 @@ const program = Effect.gen(function* () {
   })
 })
 
-/** Windows has no `execve`: the wait goes on in this process there. */
-const inPlace = Layer.succeed(InPlace, {
-  command: [process.execPath, ...process.execArgv, `${import.meta.dirname}/again.ts`],
-  become: (program, args) =>
-    Effect.sync(() => {
-      process.execve?.(program, [program, ...args], process.env)
-    }),
-})
+/** Windows has no `execve`: there no wait hands its process over, and each keeps its Node process (detached-main.ts). */
+const inPlace =
+  process.execve === undefined
+    ? Layer.empty
+    : Layer.succeed(InPlace, {
+        command: [process.execPath, ...process.execArgv, `${import.meta.dirname}/again.ts`],
+        become: (program, args, environment) =>
+          Effect.sync(() => {
+            process.execve?.(program, [program, ...args], { ...process.env, ...environment })
+          }),
+      })
 
 NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(inPlace, NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom))), {
   disableErrorReporting: true,

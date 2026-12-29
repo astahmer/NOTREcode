@@ -2,12 +2,15 @@
  * The test files a landing gate left out (too slow, past its wall, or cut at its deadline), and their run on main after
  * the push. The gate writes a list per commit (`land-git.sh`, `system-deferred/<sha>` beside its known reds):
  * `branch<TAB><name>` lines, then `<kind><TAB><file><TAB><stops>` lines, and a `<day>` as a fourth cell for a file a
- * day's recorded limit left over, which goes first the next day. `main-check.ts --deferred-system` collects the lists,
- * runs the files on a lander with no gate (`deferred-system.sh`) and takes each off once it ran to its end.
+ * day's recorded limit left over, which goes first the next day. The gate keeps every left-out system file and at most the
+ * 300 closest left-out unit files (`deferred-choice.ts`); a unit file cut from that list is kept as `skipped<TAB><file>`,
+ * never run, so its name stays readable per landing. `main-check.ts --deferred-system` collects the lists, writes their
+ * skipped names to a file per sha, runs the files on a lander with no gate (`deferred-system.sh`) and takes each off once
+ * it ran to its end.
  */
 
 const kinds = ['own', 'cut', 'near', 'unit', 'reached'] as const
-type Kind = (typeof kinds)[number]
+export type DeferredKind = (typeof kinds)[number]
 
 /** The queue configuration lines that leave a host out of the after-push run, as the configuration writes them. */
 export type RestingSetting = 'never=' | 'main_check_deferred_never=' | 'spare='
@@ -21,7 +24,7 @@ const listsHost = (list: string, name: string) =>
 
 interface DeferredFile {
   /** `own`: the line changed it; `cut`: the gate's deadline stopped it; `near`: a near unit file (direct, linked or likely-red); `unit`: another unit omission; `reached`: only an import of it changed. */
-  readonly kind: Kind
+  readonly kind: DeferredKind
   readonly file: string
   /** Runs a landing gate interrupted: a file that never fits a gap must not hold the ones behind it. */
   readonly stops: number
@@ -33,6 +36,8 @@ export interface DeferredList {
   readonly sha: string
   readonly branches: ReadonlyArray<string>
   readonly files: ReadonlyArray<DeferredFile>
+  /** Unit files cut from the after-push list by its cap: named, never run, never green. */
+  readonly skipped: ReadonlyArray<string>
 }
 
 export interface DeferredReport {
@@ -67,14 +72,16 @@ export class SystemDeferred {
       const kind = kinds.find(each => each === word)
       return kind === undefined || file === '' ? [] : [{ kind, file, stops: Number(stops) || 0, leftOver }]
     })
+    const skipped = rows.flatMap(([word, file = '']) => (word === 'skipped' && file !== '' ? [file] : []))
 
-    return { sha, branches, files }
+    return { sha, branches, files, skipped }
   }
 
   static format(list: DeferredList) {
     return [
       ...list.branches.map(branch => `branch\t${branch}\n`),
       ...list.files.map(entry => `${entry.kind}\t${entry.file}\t${String(entry.stops)}${entry.leftOver === '' ? '' : `\t${entry.leftOver}`}\n`),
+      ...list.skipped.map(file => `skipped\t${file}\n`),
     ].join('')
   }
 

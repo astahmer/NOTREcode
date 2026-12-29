@@ -7,6 +7,14 @@ describe('mail text', () => {
     assert.deepStrictEqual(MailTexts.parse(text), { id: 'mail-1', from: 'agent:lead', replyTo: 'mail-0', body: 'Landed.' })
   })
 
+  it('reads both forms of the answer line: the one stored messages keep and the one the mail plugin posts now, which adds the wake false sentence', () => {
+    const stored = 'Message mail-1 from agent:lead (reply to mail-0):\n\nLanded.\n\nAnswer it with agents_send { "replyTo": "mail-1", "body": "…" }.'
+    const posted =
+      'Message mail-1 from agent:lead (reply to mail-0):\n\nThanks.\n\nAnswer it with agents_send { "replyTo": "mail-1", "body": "…" }. A thanks or a plain status goes with "wake": false.'
+    assert.deepStrictEqual(MailTexts.parse(stored), { id: 'mail-1', from: 'agent:lead', replyTo: 'mail-0', body: 'Landed.' })
+    assert.deepStrictEqual(MailTexts.parse(posted), { id: 'mail-1', from: 'agent:lead', replyTo: 'mail-0', body: 'Thanks.' })
+  })
+
   it('reads a reply an agent relayed by hand when agents.send was refused: the thread it came from, the mail it answers, the body', () => {
     const thread = '417b8111-0c2d-4f7e-9a51-3c1f0b6d2e90'
     const text = `[from thread ${thread}, re 9f2c11aa; agents.send rate-limited]\n\nLanded on main.`

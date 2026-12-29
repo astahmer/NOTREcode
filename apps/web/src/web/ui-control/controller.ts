@@ -1,3 +1,4 @@
+import { pageCommand } from '../page-recorder.ts'
 import {
   decodeUiInput,
   type UiCaller,
@@ -128,6 +129,7 @@ export const makeWebUiController = Effect.fn('web ui controller make')(function*
           `\`${id}\` has no action on this page: its chunk has not loaded, or the view left.`,
           'Reopen the palette to list the actions this page offers now.',
         )
+      pageCommand(action.name)
       const messages = action.run({
         m: options.messages,
         model: options.model(),

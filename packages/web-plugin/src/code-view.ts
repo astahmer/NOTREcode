@@ -116,7 +116,9 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
       let narrow = initial.narrow ?? isNarrow(host)
       let handle: CodeHandle | null = null
       const highlight = yield* FiberHandle.makeRuntime<never, never, void>()
-      const draw = () => {
+      // `keep`: a redraw of the same file puts the reader's place back; the first draw and a new file start at the top.
+      const draw = (keep: boolean) => {
+        const kept = keep ? (handle?.keep() ?? null) : null
         handle?.destroy()
         host.replaceChildren()
         handle = cm.mountCode(
@@ -139,10 +141,14 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
         )
         handle.mark(args.marks)
         if (args.spot !== undefined) handle.spot(args.spot)
-        if (args.line > 0) handle.revealLine(args.side, args.line)
+        if (kept !== null) handle.restore(kept)
+        else if (args.line > 0) handle.revealLine(args.side, args.line)
         highlight(handle.tone)
       }
-      yield* Effect.acquireRelease(Effect.sync(draw), () => Effect.sync(() => handle?.destroy()))
+      yield* Effect.acquireRelease(
+        Effect.sync(() => draw(false)),
+        () => Effect.sync(() => handle?.destroy()),
+      )
       if (initial.narrow === undefined) Queue.offerUnsafe(queue, { _tag: 'Narrow', narrow })
       if (typeof ResizeObserver !== 'undefined' && initial.narrow === undefined) {
         yield* Effect.acquireRelease(
@@ -153,7 +159,7 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
               const redraw = !sameDoc(args, args, narrow, next)
               narrow = next
               Queue.offerUnsafe(queue, { _tag: 'Narrow', narrow })
-              if (redraw) draw()
+              if (redraw) draw(true)
             })
             observer.observe(host)
             if (frameOf(host) !== host) observer.observe(frameOf(host))
@@ -168,12 +174,19 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
             // oxlint-disable-next-line antislop/no-passthrough-variable -- the previous args, kept before `args` moves to `next`
             const before = args
             args = next
-            if (!sameDoc(before, next, narrow, narrow)) return draw()
+            if (!sameDoc(before, next, narrow, narrow)) {
+              // The place is kept only when the same line of the same file and side is shown; another file starts at its top.
+              const samePlace = before.path === next.path && before.side === next.side && before.line === next.line
+              draw(samePlace)
+              if (before.path !== next.path) return
+            } else {
+              if (!sameMarks(before.marks, next.marks)) handle?.mark(next.marks)
+              if (!sameSpot(before.spot, next.spot) && next.spot !== undefined) handle?.spot(next.spot)
+            }
+            // A key that grew in the same change as new texts is applied once after the redraw, so it is not lost.
             if (next.reveal > before.reveal && next.line > 0) handle?.revealLine(next.side, next.line)
             if (next.chunk.count > before.chunk.count) handle?.moveChunk(next.chunk.delta)
             if (next.search > before.search) handle?.openSearch()
-            if (!sameMarks(before.marks, next.marks)) handle?.mark(next.marks)
-            if (!sameSpot(before.spot, next.spot) && next.spot !== undefined) handle?.spot(next.spot)
           }),
         ),
         Effect.forkScoped,

@@ -47,6 +47,14 @@ export const planningNote = [
   'Do not implement it. The user approves the plan to switch to build mode, and the plan becomes your instruction.',
 ].join(' ')
 
+/** The same note when the turn reaches NOTREcode through one code tool: the two calls are made inside a program. */
+export const planningNoteInProgram = [
+  'This turn is in plan mode: read-only. Any change you attempt (editing files, starting NOTREcode agents, changing settings) is refused, and commands cannot write.',
+  'Inside a program you can still ask the user with `tools.questions.ask({ ... })` and record the steps with `tools.todos.write({ ... })`.',
+  'Explore what you need, then answer with a plan: the goal, the changes file by file in order, how to verify them, and open questions.',
+  'Do not implement it. The user approves the plan to switch to build mode, and the plan becomes your instruction.',
+].join(' ')
+
 /**
  * Why a turn of a thread that only reads cannot start with this CLI, if it cannot. Asked before anything starts: a CLI
  * that runs a tool without NOTREcode being able to stop it never answers in such a thread.

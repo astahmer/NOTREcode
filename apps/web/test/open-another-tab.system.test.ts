@@ -74,7 +74,7 @@ describe('web: open another in a tab', () => {
               yield* Effect.promise(() => copyList.waitFor({ state: 'detached', timeout: 10_000 }))
               yield* shoot('copy-searched')
               // The first one, shown again from the More sheet's open pages (a phone has no tab strip), kept its own empty
-              // search and its full list. The bottom bar steps aside while the search has the caret.
+              // search and its full list. Put the caret down first, as a tap elsewhere does.
               yield* Effect.promise(async () => {
                 await page.locator(`[data-wb-body="${copy}"] ${search}`).blur()
                 await page.locator('#open-sidebar').click()

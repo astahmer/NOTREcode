@@ -34,7 +34,7 @@ describe('two Health sections', () => {
       first.click(Locator.attr('data-health-toggle', failing.key)).expect(row).toHaveAttribute('data-open', 'false')
       first
         .click(HtmlLocator.role('button', { name: 'Run doctor' }))
-        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: { worst: 'ok', findings: [] } }))
+        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: { worst: 'ok', findings: [] }, now: 0 }))
         .expect(Locator.attr('data-doctor'))
         .toExist()
       second.expect(row).toHaveAttribute('data-open', 'true').expect(Locator.attr('data-doctor')).toBeAbsent()

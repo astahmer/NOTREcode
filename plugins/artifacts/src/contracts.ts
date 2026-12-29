@@ -102,7 +102,10 @@ export const ArtifactPutInput = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyString),
   url: Schema.optionalKey(Schema.NonEmptyString),
   base64: Schema.optionalKey(Schema.NonEmptyString),
-  text: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'The file\'s text; HTML for a page the user sees as a card. A page can keep what people set in it: after a reload, on their other devices, and you can read it later. Give it a name in its head, `<meta name="notre-page" content="lisbon-may-packing">`: a short name that says what the page is about. Then call `notre.state.on(values => draw(values))` once. It is called with the saved values (an object, empty the first time) and again after every change, also one made on another device, so draw everything from it. Save with `notre.state.set(\'done/passport\', true)`; only after that first call. Save at every change, each typed letter too, straight from the event: only the newest value is sent, so the page needs no timer. Use one key per item, never one key for a list. A key says which item it is, not its position and not its wording. When you change a page later, send the whole page again with the same name and `data-continues` beside it, `<meta name="notre-page" content="lisbon-may-packing" data-continues>`: only then it goes on with the values saved so far. When they want another one besides and keep the first, make a second page with a name of its own, without that word, and leave the first as it is. Keep the key of every item that is still on a changed page, also when its text changes. A saved value keeps its meaning too: when what it stands for changes, its unit or its scale for example, give it a new key. To carry the old value over, read the old key and convert it while you draw, or save the result under the new key only: saved under the old key, it would be converted again at the next opening.',
+  }),
   upload: Schema.optionalKey(UploadId).annotate({ description: 'The id of a file the same caller just sent with `artifacts.putPart`; not for agents.' }),
   name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
   /** Used when the bytes carry no known signature. */
@@ -125,9 +128,14 @@ export const artifactsPut = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme, and a page can keep what people set in it: see `text`. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
-  output: Artifact,
+  output: Schema.Struct({
+    ...Artifact.fields,
+    notice: Schema.optionalKey(Schema.String).annotate({
+      description: 'What the caller should know about what was stored, for example the name a page got.',
+    }),
+  }),
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
 })
 

@@ -138,6 +138,14 @@ const styles = {
   spent: css.class({ margin: 0, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', fontSize: 'sm', color: 'fg-muted' }),
 }
 
+const quotaViewOptions = [
+  { value: 'accounts', label: 'Accounts' },
+  { value: 'forecast', label: 'Forecast' },
+] as const
+
+/** Quota's forecast looks ahead and shows every account: the filters on recorded calls do not touch it. */
+const forecasting = (model: UsageModel) => model.tab === 'quota' && model.filters.quotaView !== 'accounts'
+
 const rangeOptions = [
   { value: 'today', label: 'Today' },
   { value: '7d', label: '7 d' },
@@ -254,14 +262,23 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
     .attr('aria-label', 'Usage filters')
     .class(styles.bar)
     .children(
-      UsageParts.segmented(h, {
-        label: 'Time range',
-        value: model.filters.range,
-        options: rangeOptions,
-        marker: 'data-usage-range',
-        onPick: range => UsageMessage.ChoseRange({ range }),
-      }),
-      model.filters.range === 'custom' && customRange(h, model),
+      model.tab === 'quota' &&
+        UsageParts.segmented(h, {
+          label: 'Quota view',
+          value: model.filters.quotaView,
+          options: quotaViewOptions,
+          marker: 'data-usage-quota-view',
+          onPick: view => UsageMessage.ChoseQuotaView({ view }),
+        }),
+      !forecasting(model) &&
+        UsageParts.segmented(h, {
+          label: 'Time range',
+          value: model.filters.range,
+          options: rangeOptions,
+          marker: 'data-usage-range',
+          onPick: range => UsageMessage.ChoseRange({ range }),
+        }),
+      !forecasting(model) && model.filters.range === 'custom' && customRange(h, model),
       model.tab === 'overview' &&
         SelectField(h, {
           key: 'grain',
@@ -292,6 +309,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
             UsageMessage.ChoseGroup({ group: value === 'provider' || value === 'account' || value === 'project' || value === 'purpose' ? value : 'model' }),
         }),
       model.tab !== 'tools' &&
+        !forecasting(model) &&
         SelectField(h, {
           key: 'purpose',
           props: {
@@ -306,6 +324,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
           },
         }),
       (model.tab === 'overview' || model.tab === 'requests' || model.tab === 'quota') &&
+        !forecasting(model) &&
         SelectField(h, {
           key: 'account',
           props: {

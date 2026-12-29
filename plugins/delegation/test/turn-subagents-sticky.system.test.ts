@@ -57,17 +57,31 @@ const measure = (page: Page, list: string) =>
         const held = title.getBoundingClientRect()
         // The Status sheet of a phone keeps its own title over the list's.
         const over = box.querySelector(':scope > :has(> [aria-label="Close Status"])')?.getBoundingClientRect().height ?? 0
+        // Read together with the title, before the focus steps below, which may scroll the conversation too.
+        const gap = Math.round(held.top - box.getBoundingClientRect().top - over)
         const shown = document.elementFromPoint(held.left + 20, held.top + held.height / 2)
         const passed = rows.filter(row => top(row) < held.top).length
         const reached = rows[3]
         reached?.focus()
+        const focusedUnderTitle = reached !== undefined && document.activeElement === reached && top(reached) >= title.getBoundingClientRect().bottom - 1
+        // Shift+Tab from the group's last row back to its first: each focus scrolls only as far as the browser needs, so a
+        // row it leaves under the sticky title is one a keyboard reader cannot see.
+        rows.at(-1)?.scrollIntoView({ block: 'end' })
+        const covered: Array<string> = []
+        for (const row of [...rows].reverse()) {
+          row.focus()
+          const bottom = title.getBoundingClientRect().bottom
+          if (top(row) < bottom - 1)
+            covered.push(`"${(row.textContent ?? '').trim().slice(0, 40)}" top ${Math.round(top(row))} px, its title's bottom ${Math.round(bottom)} px`)
+        }
         return {
           boxes: inside.length,
-          gap: Math.round(held.top - box.getBoundingClientRect().top - over),
+          gap,
           onTop: shown !== null && title.contains(shown),
           passed,
           boxHeight: Math.round(box.getBoundingClientRect().height),
-          focusedUnderTitle: reached !== undefined && document.activeElement === reached && top(reached) >= title.getBoundingClientRect().bottom - 1,
+          focusedUnderTitle,
+          covered,
         }
       }),
   )
@@ -79,6 +93,8 @@ const sees = (at: string, found: Effect.Success<ReturnType<typeof measure>>, mos
   assert.isAbove(found.passed ?? 0, 0, `${at}: rows have scrolled past the title`)
   assert.isAtMost(found.boxHeight ?? 9_999, most, `${at}: the box leaves the thread in sight`)
   assert.isTrue(found.focusedUnderTitle, `${at}: a row reached from the keyboard stops under the title`)
+  const hidden = found.covered ?? []
+  assert.strictEqual(hidden.length, 0, `${at}: rows focused from the last back to the first stop under the group's title: ${hidden.join('; ')}`)
 }
 
 describe('web: a long list of subagents', () => {

@@ -55,6 +55,10 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
       // (`threadId` for a thread tab), so an agent knows which kinds show one thread.
       .map(kind => ({ id: kind.id, title: kind.title, multiple: kind.multiple ?? true, params: kind.params ?? [], instanceKey: kind.instanceKey ?? null })),
     plugins: model.enabledPlugins.slice(0, 128),
+    walkthrough:
+      model.walkthrough === null
+        ? null
+        : { id: model.walkthrough.id, panel: model.walkthrough.panel, step: model.walkthrough.step + 1, total: model.walkthrough.steps.length },
   }
 }
 

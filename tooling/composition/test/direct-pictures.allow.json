@@ -34,7 +34,6 @@
     "plugins/multiplayer/test/multiplayer.system.test.ts": 1,
     "plugins/secret-sharing/test/secret-share-picker.system.test.ts": 1,
     "plugins/server-clients/test/server-clients.system.test.ts": 1,
-    "plugins/threads/test/reading-kept.system.test.ts": 3,
     "plugins/threads/test/thread-header-row.system.test.ts": 1,
     "plugins/threads/test/thread-tree-levels.system.test.ts": 1,
     "plugins/tools-core/test/approval-mode-panel.system.test.ts": 1,

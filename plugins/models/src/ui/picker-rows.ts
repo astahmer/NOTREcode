@@ -25,7 +25,7 @@ export const PickerAgent = Schema.Struct({
       }),
     ),
   ),
-  modelCatalog: Schema.optionalKey(Schema.Struct({ state: Schema.String })),
+  modelCatalog: Schema.optionalKey(Schema.Struct({ state: Schema.String, detail: Schema.String })),
 })
 export type PickerAgent = typeof PickerAgent.Type
 
@@ -98,6 +98,8 @@ export interface PickerRow {
   /** Who can pay for it, in the order the accounts list gave; empty when it needs no account. */
   readonly accounts: ReadonlyArray<PickerAccount>
   readonly listModels: boolean
+  /** Why none of the CLI's models is offered and what to do about it: the row says it and nothing can be picked. */
+  readonly notice?: string
   /** The reasoning efforts the model takes, least first; empty when it takes none. */
   readonly efforts: ReadonlyArray<ReasoningEffort>
 }
@@ -182,6 +184,27 @@ export class Picker {
             },
           ],
     )
+    // An allow-list that names no model the CLI lists: the CLI keeps a row that says so instead of vanishing.
+    const excluded = external.flatMap((agent): ReadonlyArray<PickerRow> =>
+      agent.modelCatalog?.state !== 'excluded'
+        ? []
+        : [
+            {
+              key: `excluded:${agent.id}`,
+              label: 'No model is allowed',
+              model: '',
+              resolves: '',
+              agentId: agent.id,
+              provider: '',
+              group: agent.name ?? agent.id,
+              accounts: [],
+              available: false,
+              listModels: false,
+              notice: agent.modelCatalog.detail,
+              efforts: [],
+            },
+          ],
+    )
     const nativeRows = input.models.flatMap((model): ReadonlyArray<PickerRow> => {
       const payers = input.accounts.filter(account => account.kind === 'api' && account.provider === model.provider)
       if (payers.length === 0 && !model.available) return []
@@ -202,7 +225,7 @@ export class Picker {
         },
       ]
     })
-    return [...choiceRows, ...unread, ...nativeRows].filter(row => {
+    return [...choiceRows, ...unread, ...excluded, ...nativeRows].filter(row => {
       const names = row.accounts.map(account => `${account.name} ${account.id}`).join(' ')
       const searchable = `${row.model} ${row.resolves} ${row.provider} ${row.agentId} ${row.group} ${names}`.toLowerCase()
       return terms.every(term => searchable.includes(term))

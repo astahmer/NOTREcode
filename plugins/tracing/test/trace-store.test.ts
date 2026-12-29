@@ -312,7 +312,8 @@ describe('local trace store', () => {
       )
       yield* traced(store, kernel => Effect.asVoid(kernel.invoke(chatInvoke, { prompt: 'new', costMicros: 1 })))
       const kernel = yield* reader(store)
-      const { traces } = yield* kernel.invoke(tracesList, {})
+      // Only the calls of this test: the usage plugin's hourly look at the cache hit leaves traces of its own meanwhile.
+      const { traces } = yield* kernel.invoke(tracesList, { operation: 'chat.invoke' })
       assert.deepStrictEqual(
         traces.map(trace => trace.startedAt),
         [7_200_000],

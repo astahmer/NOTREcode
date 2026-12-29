@@ -9,7 +9,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Exit, Layer, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SecureRandom, Signature } from 'effect/crypto'
 import {
@@ -17,6 +17,7 @@ import {
   operations,
   ReceiptBody,
   type Task,
+  type TaskChange,
   TaskFailure,
   TaskNotFound,
   TaskRefused,
@@ -29,11 +30,13 @@ import {
   tasksPublish,
   tasksReceipts,
   tasksVerify,
+  tasksWatch,
   type Verification,
   type VerificationResult,
 } from './contracts.ts'
 import { makeStore, type ReceiptRow } from './store.ts'
 import { tasksPanel } from './ui-metadata.ts'
+import { tasksWorkSource } from './work-source.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { callerDecides } from '@notrecode/runtime-contracts/person-only'
 
@@ -82,7 +85,20 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
-      const store = yield* makeStore
+      const changes = yield* PubSub.sliding<TaskChange>(256)
+      const written = yield* makeStore
+      /** Every write that moves a task is told to `tasks.watch`, whoever makes it. */
+      const told =
+        <Input, A, E, R>(idOf: (input: Input) => string, write: (input: Input) => Effect.Effect<A, E, R>) =>
+        (input: Input) =>
+          Effect.tap(write(input), () => PubSub.publish(changes, { _tag: 'Changed', id: idOf(input) }))
+      const store = {
+        ...written,
+        saveTask: told(({ id }) => id, written.saveTask),
+        saveContributor: told(({ task }) => task, written.saveContributor),
+        saveContribution: told(({ task }) => task, written.saveContribution),
+        setState: told(({ id }) => id, written.setState),
+      }
       const sql = yield* SqlClient.SqlClient
       /**
        * The installation key and federation's tables exist once a receipt needs signing: loading them in setup ran the
@@ -519,6 +535,11 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             render: { _tag: 'Text', lines: [{ each: '', lines: [receiptLine], empty: 'no receipts.' }] },
           },
           { _tag: 'Tool', operation: tasksCancel.id, destructive: true, cli: { positional: ['task'] }, render: { _tag: 'Text', lines: [taskLine] } },
+          {
+            _tag: 'Internal',
+            operation: tasksWatch.id,
+            reason: 'subscription: the joined work list follows it; tasks.list is the exposed read',
+          },
         ],
       })
 
@@ -537,6 +558,16 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           run: input => Effect.flatMap(loadNow(input.task), task => Effect.flatMap(store.receipts(task.id), rows => Effect.forEach(rows, verify))),
         }),
         contribute(tasksCancel).impl({ name: 'task-collab', run: cancel }),
+        contribute(tasksWatch).impl({
+          name: 'task-collab',
+          run: () =>
+            Stream.unwrap(
+              Effect.map(PubSub.subscribe(changes), subscription =>
+                Stream.concat(Stream.succeed({ _tag: 'Subscribed' as const }), Stream.fromSubscription(subscription)),
+              ),
+            ),
+        }),
+        ...tasksWorkSource.map(whenLoaded),
         whenLoaded(exposures),
         contributeUi({ plugin: 'task-collab', entries: [tasksPanel] }),
       ]

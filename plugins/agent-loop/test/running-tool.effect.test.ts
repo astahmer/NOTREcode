@@ -71,3 +71,60 @@ describe('the running tool beside the model', () => {
     }),
   )
 })
+
+describe('a call the page finds stored after it started', () => {
+  const stored = { runId: 'run-1', callId: 'c1', label: 'sleep', detail: 'sleep 90', startedAt: 1_000 }
+
+  it.effect('is shown with its command when no live event came first', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(chip).toHaveAttribute('data-tip', 'sleep 90')
+    }),
+  )
+
+  it.effect('is not shown once its own end came first', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      s.subscription(calls, RunningToolMessage.Ended({ callId: 'c1' }))
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(chip).toBeAbsent()
+    }),
+  )
+
+  it.effect('is not shown once the turn ended first', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      s.subscription(calls, RunningToolMessage.Ended({ callId: '' }))
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(chip).toBeAbsent()
+    }),
+  )
+
+  it.effect('leaves a live call on the chip when a stored one of another id arrives', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      s.subscription(calls, RunningToolMessage.Called({ call: { ...stored, callId: 'c2', label: 'pnpm', detail: 'pnpm test', startedAt: 2_000 } }))
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(Locator.attr('data-running-tool', 'c2')).toHaveAttribute('data-tip', 'pnpm test')
+    }),
+  )
+
+  it.effect('a stored read that answers after the call ended stays off; the next stored call shows', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      const other = Locator.attr('data-running-tool', 'c2')
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(chip).toHaveAttribute('data-tip', 'sleep 90')
+      // The live end of c1 is lost in the gap; the next stored read ends it from the results the thread holds.
+      s.subscription(calls, RunningToolMessage.Ended({ callId: 'c1' }))
+      s.expect(chip).toBeAbsent()
+      s.subscription(calls, RunningToolMessage.Found({ call: { ...stored, callId: 'c2', label: 'pnpm', detail: 'pnpm test', startedAt: 2_000 } }))
+      s.expect(other).toHaveAttribute('data-tip', 'pnpm test')
+      // A read that still holds c1 as running, answered late, does not bring it back over c2.
+      s.subscription(calls, RunningToolMessage.Found({ call: stored }))
+      s.expect(other).toHaveAttribute('data-tip', 'pnpm test')
+      s.expect(chip).toBeAbsent()
+    }),
+  )
+})

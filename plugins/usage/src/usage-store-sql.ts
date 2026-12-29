@@ -1,10 +1,12 @@
 import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
+import type { Fragment } from 'effect/sql/Statement'
 import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
 import { CacheMisses, type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
 import { usageArchiveMigrations } from './usage-archive.ts'
+import { threadsShown } from './usage-cache-falls.ts'
 import { readDashboard } from './usage-dashboard-sql.ts'
 import { type SummedAs, UsageHours } from './usage-hours.ts'
 import { modelKeySql } from './usage-model-key.ts'
@@ -169,6 +171,35 @@ const timingSums = {
   outputMs: 'output_ms',
   outputTokens: 'timed_output_tokens',
 } as const satisfies SummedAs
+/** What `usage.cacheFalls` adds up per day, model and thread: the model calls, the input and cached tokens, and each cause. */
+const cacheSums = {
+  modelCalls: 'model_calls',
+  inputTokens: 'input_tokens',
+  cachedTokens: 'cached_tokens',
+  newText: 'missed_new_text',
+  compaction: 'missed_compaction',
+  expired: 'missed_expired',
+  rewritten: 'missed_rewritten',
+  firstCall: 'missed_first_call',
+  switched: 'missed_switched',
+  unclassified: 'missed_unclassified',
+} as const satisfies SummedAs
+interface CacheDayRow {
+  readonly day: number
+  readonly provider: string
+  readonly model: string
+  readonly thread: string | null
+  readonly modelCalls: number
+  readonly inputTokens: number
+  readonly cachedTokens: number
+  readonly newText: number
+  readonly compaction: number
+  readonly expired: number
+  readonly rewritten: number
+  readonly firstCall: number
+  readonly switched: number
+  readonly unclassified: number
+}
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
 const EntryRow = Schema.Struct({
@@ -436,6 +467,51 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
 
     return {
       dashboard: read => readDashboard(read).pipe(withSql, Effect.mapError(toStoreError)),
+      cacheDays: query =>
+        Effect.gen(function* () {
+          // Rank after combining the hours and raw calls. A thread can lead across both without leading either.
+          const sources: Array<Fragment> = []
+          const model = sql.literal(modelKeySql)
+          const today = Math.floor((query.to - 1) / 86_400_000) * 86_400_000
+          yield* UsageHours.eachCall({ ...query, archived: 'all', together: true }, calls =>
+            Effect.sync(() => {
+              sources.push(sql`SELECT at - at % 86400000 AS day, provider, ${model} AS model,
+                CASE WHEN at >= ${today} THEN thread END AS thread, ${calls.sums(cacheSums)}
+                FROM ${calls.from} WHERE ${calls.where} GROUP BY 1, 2, 3, 4`)
+            }),
+          )
+          // Keep the other threads' counts and causes in a single unnamed row per model and day.
+          const sums = sql.literal(
+            Object.keys(cacheSums)
+              .map(name => `SUM("${name}") AS "${name}"`)
+              .join(', '),
+          )
+          const rows = yield* sql<CacheDayRow>`WITH parts AS (${sql.join(' UNION ALL ', false)(sources)}),
+            totals AS (SELECT day, provider, model, thread, ${sums} FROM parts GROUP BY 1, 2, 3, 4),
+            ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY day, provider, model
+              ORDER BY thread IS NULL, inputTokens - cachedTokens DESC, thread) AS place FROM totals)
+            SELECT day, provider, model, CASE WHEN place <= ${threadsShown} THEN thread END AS thread, ${sums}
+            FROM ranked GROUP BY 1, 2, 3, 4`
+
+          return rows.map(row => ({
+            day: row.day,
+            provider: row.provider,
+            model: row.model,
+            thread: row.thread,
+            modelCalls: row.modelCalls,
+            inputTokens: row.inputTokens,
+            cachedTokens: row.cachedTokens,
+            misses: {
+              newText: row.newText,
+              compaction: row.compaction,
+              expired: row.expired,
+              rewritten: row.rewritten,
+              firstCall: row.firstCall,
+              switched: row.switched,
+              unclassified: row.unclassified,
+            },
+          }))
+        }).pipe(withSql, Effect.mapError(toStoreError)),
       requests: query =>
         Effect.gen(function* () {
           const { outcomes, hours } = yield* countRequests(query)

@@ -12,10 +12,10 @@ interface Entry {
 const properties = (Schema.toJsonSchemaDocument(webBuiltin.config).schema as { readonly properties: Readonly<Record<string, Entry>> }).properties
 
 describe('web.draftNames', () => {
-  it('is absent from an empty config, so a message box asks by itself', () => {
+  it('is absent from an empty config, so a message box asks nothing until a person turns it on', () => {
     const decoded = Option.getOrThrow(decode({}))
     assert.notProperty(decoded, 'draftNames')
-    assert.strictEqual(properties['draftNames']?.default, 'auto')
+    assert.strictEqual(properties['draftNames']?.default, 'off')
   })
 
   it('holds the three answers: by itself, only when I press, off', () => {

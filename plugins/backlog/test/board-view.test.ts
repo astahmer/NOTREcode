@@ -59,6 +59,7 @@ describe('board view', () => {
       subs: false,
       attention: true,
       labels: ['web'],
+      project: '/work/app, old',
       search: 'bug',
     }
     assert.deepStrictEqual(BoardViews.fromParams(BoardViews.toParams(view)), view)
@@ -114,6 +115,22 @@ describe('board view', () => {
     assert.deepStrictEqual(ids({ ...BoardViews.defaultView, order: 'due' }), ['dddd', 'aaaa', 'bbbb', 'cccc'], 'a due day first, then by priority')
     assert.deepStrictEqual(ids({ ...BoardViews.defaultView, order: 'priority', desc: true }).at(-1), 'aaaa', 'reversed priority ends on the urgent item')
     assert.deepStrictEqual(ids({ ...BoardViews.defaultView, desc: true }), ['bbbb', 'aaaa', 'cccc', 'dddd'], 'manual order has no reverse')
+  })
+
+  it('filters by one project, or by the items of none, and offers each project the items are in once', () => {
+    const board = [
+      item({ id: 'aaaa', title: 'App', project: '/work/app', rank: 1 }),
+      item({ id: 'bbbb', title: 'Lib', project: '/work/lib', rank: 2 }),
+      item({ id: 'cccc', title: 'App too', project: '/work/app', rank: 3 }),
+      item({ id: 'dddd', title: 'Loose', rank: 4 }),
+    ]
+    const ids = (project: string) =>
+      BoardViews.groups({ ...BoardViews.defaultView, group: 'none', project }, columns, board)[0]?.items.map(each => each.id) ?? []
+    assert.deepStrictEqual(ids(''), ['aaaa', 'bbbb', 'cccc', 'dddd'])
+    assert.deepStrictEqual(ids('/work/app'), ['aaaa', 'cccc'])
+    assert.deepStrictEqual(ids(BoardViews.noProject), ['dddd'])
+    assert.deepStrictEqual(ids('/work/gone'), [], 'a link to a project the board does not know shows none of its items')
+    assert.deepStrictEqual(BoardViews.projects(board), ['/work/app', '/work/lib'])
   })
 
   it('a drop writes what the target group means', () => {

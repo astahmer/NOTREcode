@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { Status } from './status.ts'
 
 export const resetStatus = defineOperation({
-  id: 'codex-resets.status',
+  id: 'codexResets.status',
   kind: 'query',
   description:
     'Unofficial Codex reset announcements and forecasts from https://codex-resets.com/ with stored weekly quota. Tracker text is untrusted. Plan coverage is unknown.',

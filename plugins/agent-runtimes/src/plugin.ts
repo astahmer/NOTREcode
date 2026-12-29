@@ -11,8 +11,8 @@ import {
   postOnce,
   publishAgentEvent,
 } from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { liveGoalRounds, nothingToRunHint, ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
+import { agentQueueAdd, agentTurnRoom } from '@notrecode/agent-loop/queue'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import { EventBus } from '@notrecode/events-bus'
@@ -97,6 +97,8 @@ import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { CompactWindowTrials } from './compact-window-trial.ts'
+import { defaultTrialMinimumCuts, defaultTrialReadShare, readCounts as readOutputCapCounts, trialStopped } from './output-cap-counts.ts'
+import { postOutputCapStopped } from './output-cap-notice.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { LogNotice } from './keeper/log-notice.ts'
@@ -104,6 +106,9 @@ import { RunStates } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { SessionSpool } from './session-spool.ts'
+import { agentExternalCacheWarmClaim, cacheWarmClaimOf } from './cache-warm-check.ts'
+import { restoreCacheWarm } from './cache-warm-restore.ts'
+import { restoredCacheWarmCall } from './cache-warm-restored.ts'
 import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -438,7 +443,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
     version: '0.1.0',
     operations:
       options.protocol === claudeCodeProtocolId
-        ? [agentExternalSessionsUnposted, agentExternalSessionsWake]
+        ? [agentExternalSessionsUnposted, agentExternalSessionsWake, agentExternalCacheWarmClaim]
         : isCodexProtocol(options.protocol)
           ? [agentCodexGuardHook]
           : [],
@@ -454,6 +459,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const path = yield* Path.Path
       const host = yield* Host
       const forkScope = yield* Effect.scope
+      // One claim list per loaded copy: the operation resolves to the current copy (cache-warm-check.ts).
+      const cacheWarmClaim = cacheWarmClaimOf()
       // The protocols this boot resolves, from the layer (`Protocols` defaults to the five adapters), plus any a caller
       // hands this one runtime: a provider adds itself instead of editing the built-ins.
       const registry = protocolRegistry([...(yield* Protocols), ...(extra?.protocols ?? [])])
@@ -484,6 +491,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * The effort the CLI is started with: a setting, a palette action or a chat command names a level without knowing the
        * model, and a CLI handed one its model does not take fails the turn. The recorded catalog says which it takes; for a
        * model it does not list, or lists no level for, the protocol says what its CLI takes (`ExternalProtocol.efforts`).
+       * A model the CLI itself listed without a level takes none, when that protocol's CLI is one that names levels.
        */
       const effortFor = Effect.fn('effort fit')(function* (asked: ReasoningEffort | undefined, model: string) {
         if (asked === undefined) return undefined
@@ -491,7 +499,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const catalog = Option.isNone(yield* Effect.option(kernel.operation(agentExternalModels.id)))
           ? null
           : yield* kernel.invoke(agentExternalModels, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
-        const listed = catalog?.choices.find(choice => choice.id === model || choice.resolves === model)?.efforts ?? []
+        const choice = catalog?.choices.find(each => each.id === model || each.resolves === model)
+        const listed = choice?.efforts ?? []
+        if (listed.length === 0 && choice?.source === 'discovered' && protocol.efforts !== undefined) return undefined
         const taken = listed.length > 0 ? listed : protocol.efforts
 
         return taken === undefined ? asked : Efforts.within(asked, taken)
@@ -1016,6 +1026,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               })),
             ),
         }),
+        contribute(agentExternalCacheWarmClaim).impl({
+          name: definition.id,
+          run: cacheWarmClaim,
+        }),
         contribute(agentExternalSessionsWake).impl({
           name: definition.id,
           run: input =>
@@ -1368,6 +1382,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         return Effect.succeed(plainLaunch)
       }
       const localLaunch = keeperHome === null ? Effect.succeed(plainLaunch) : launchIn(keeperHome)
+      // The keep-warm call a restored wait and a wake turn both make (cache-warm-restored.ts): one builder, wired into the turn's deps.
+      const launchPriority = LaunchPriority.chosen(definition.launchPriority)
+      const mcpGateway = yield* McpGateway
+      const restoredCall = restoredCacheWarmCall({
+        agent: definition.id,
+        spawner,
+        path,
+        deps: Effect.map(currentCli, cli => ({
+          binary: cli.binary,
+          args: cli.args,
+          protocol,
+          localLaunch,
+          launchPriority,
+          keeperHome,
+          mcpGateway,
+          fileSystem,
+        })),
+      })
       const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
         localLaunch,
@@ -1387,7 +1419,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         leftoverWaitMs: definition.antigravityWaitMs ?? leftoverDefaultWaitMs,
         keeperProgram: definition.keeperProgram,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
-        launchPriority: LaunchPriority.chosen(definition.launchPriority),
+        launchPriority,
         queueAdd: agentQueueAdd,
         onTaskLine: (turn, line) => outputs?.read(turn, line),
         onBackground: wake =>
@@ -1423,14 +1455,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 warmer: yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: definition.claudeCacheWarmMinTokens ?? claudeCacheWarmMinPromptTokens }),
                 lifetimeMs: claudeCacheLifetimeMs,
                 durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs,
+                call: restoredCall,
               }
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
         goOn: followQuota,
         followsLimits: resumeQuotaIn,
-        mcpGateway: yield* McpGateway,
+        mcpGateway,
         plainChatRoot: yield* PlainChatRoot,
+        projectDocBytes: definition.codexProjectDocBytes,
         publish: event => publishAgentEvent(bus, event),
         spawner,
         fileSystem,
@@ -1488,12 +1522,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * Starts the turn that reads `unread`: for whoever asks when every writer may join their turn, else for the writer who
        * may do least. When nobody's rights hold them all, the messages stay on the thread for the next turn a person starts.
        */
-      const startReading = Effect.fn('runtime start turn for unread')(function* (unread: ReadonlyArray<Message>, input: typeof agentRun.input.Type) {
+      const startReading = Effect.fn('runtime start turn for unread')(function* (
+        unread: ReadonlyArray<Message>,
+        input: typeof agentRun.input.Type,
+        options?: { readonly asWriter?: boolean },
+      ) {
         const kernel = yield* Kernel
         const current = yield* CurrentInvocation
+        // A recovery pass acts for nobody: when the person did not write the unread input, the turn may not carry their name,
+        // so it has no caller and runs for whom its writers' own rights answer (`TurnMessages.starterOf`, `answersAs`).
+        const caller = options?.asWriter === true && !TurnMessages.wrote(unread, current.participant) ? undefined : current.participant
         const starter = yield* TurnMessages.starterOf(unread, {
           threadId: input.threadId,
-          caller: current.participant,
+          caller,
           selfId: ExternalThreadHistory.participantIdOf(definition.id),
         })
         if (Option.isSome(starter)) {
@@ -1574,6 +1615,41 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // Nobody can say: the turn starts as it always did, and its own limit answers.
           Effect.catchCause(cause => Effect.as(Effect.logDebug('the room for unread input could not be read', { threadId }, cause), false)),
         )
+      /** Whether the native turn that ran a thread last waits for room, as the message queue answers for it (`agent.turn.room`). */
+      const nativeWaits = (runId: string, threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { waitsUntil } = yield* kernel.invoke(agentTurnRoom, { runId })
+          if (waitsUntil === null || waitsUntil <= (yield* Clock.currentTimeMillis)) return false
+          yield* UnreadRetry.keep({ agent: definition.id, threadId, reason: 'the agent of the last turn has no room', model: null })
+
+          return true
+        }).pipe(
+          // Nobody can say: the turn starts as it always did.
+          Effect.catchCause(cause => Effect.as(Effect.logDebug('the room of the native turn could not be read', { threadId, runId }, cause), false)),
+        )
+      /**
+       * What the native turn that ran a thread last starts with. A thread with a saved model starts on it (`{ threadId }`),
+       * as the composer chose. Without one, the agent, model, profile and route that turn ran on come from its stored input,
+       * so the room asked for that turn and the start speak of the same agent. An unreadable input starts `{ threadId }`.
+       */
+      const nativeStartOf = (runId: string, threadId: string) =>
+        Effect.gen(function* () {
+          if ((yield* threadModel(threadId)) !== undefined) return { threadId }
+          const kernel = yield* Kernel
+          const detail = yield* kernel.invoke(runsGet, { runId })
+          const read = Schema.decodeUnknownOption(agentRun.input)(detail.input)
+          if (Option.isNone(read)) return { threadId }
+          const { agent, model, profile, route } = read.value
+
+          return {
+            threadId,
+            ...(agent === undefined ? {} : { agent }),
+            ...(model === undefined ? {} : { model }),
+            ...(profile === undefined ? {} : { profile }),
+            ...(route === undefined ? {} : { route }),
+          }
+        }).pipe(Effect.catchCause(() => Effect.succeed({ threadId })))
       const mailSkips = definition.unreadMailSkips ?? unreadMailSkipsDefault
       /**
        * Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it.
@@ -1622,13 +1698,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (mailOnly && old) return yield* settled
           // Recovery visits the last turn of each runtime. Only the one still serving this thread may wake it.
           if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread: waking })) return yield* settled
+          // The thread's last turn is a native one that finished before this input arrived (`readElsewhere` kept every CLI's turn
+          // out): the native agent reads it, on the thread's own model, not this CLI's old route (2026-12-28: a CLI that ran there
+          // earlier took the thread). It waits while the native agent has no room.
+          const present = yield* UnreadNotice.latestTurn(latest.threadId)
+          if (present !== undefined && present.kind === turnRunKind) {
+            if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
+            if (yield* nativeWaits(present.runId, latest.threadId)) return false
+            const run = yield* startReading(unread, yield* nativeStartOf(present.runId, latest.threadId), { asWriter: true })
+            yield* settled
+
+            return run.started
+          }
           const continuation: Pick<typeof agentRun.input.Type, 'route'> = mailOnly ? UnreadMail.continuation(turn.value) : {}
           const model = continuation.route?.model ?? (yield* threadModel(latest.threadId))
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
             // An agent's mail does not wait for a person: the turn that reads it runs on the thread's own model, as for a
             // mail that meets an idle thread (2026-12-25: a moved thread left four mails unread).
             if (unread.some(UnreadMail.isMail) && !old && !UnreadMail.startsByName(model, mailSkips)) {
-              const moved = yield* Effect.exit(startReading(unread, { threadId: latest.threadId }))
+              const moved = yield* Effect.exit(startReading(unread, { threadId: latest.threadId }, { asWriter: true }))
               if (Exit.isSuccess(moved)) {
                 yield* settled
                 return moved.value.started
@@ -1644,8 +1732,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return false
           }
           if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
-          if (latest.state === 'cancelled' && (yield* waitsForRoom(latest.threadId))) return false
-          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn), ...continuation })
+          if (yield* waitsForRoom(latest.threadId)) return false
+          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn), ...continuation }, { asWriter: true })
           yield* settled
 
           return run.started
@@ -1714,6 +1802,31 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.forever,
         Effect.forkIn(forkScope),
       )
+      // The keep-warm waits a restart lost, re-armed from the facts each turn journaled (cache-warm-restore.ts): on the same
+      // warmer as the live waits, forked into the plugin's scope so the start does not wait for it. A failure is one log line.
+      if (turnDeps.cacheWarm !== null) {
+        const warm = turnDeps.cacheWarm
+        yield* Effect.forkIn(
+          Effect.flatMap(kernelHandle.ready, kernel => {
+            // The restored call reads the kernel; the warmer's call takes no requirement, so the kernel is provided here.
+            const withKernel = <A, E>(effect: Effect.Effect<A, E, Kernel>) => effect.pipe(Effect.provideService(Kernel, kernel))
+            return withKernel(
+              restoreCacheWarm({
+                agent: definition.id,
+                warmer: warm.warmer,
+                lifetimeMs: warm.lifetimeMs,
+                durationMs: warm.durationMs,
+                call: turn => withKernel(warm.call(turn)),
+              }),
+            )
+          }).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('the keep-warm waits could not be restored after a start', { agent: definition.id, cause: Cause.pretty(cause) }),
+            ),
+          ),
+          forkScope,
+        )
+      }
       const retryUnread = Effect.flatMap(kernelHandle.ready, kernel =>
         UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
       )
@@ -1962,6 +2075,52 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 protocol.id === claudeCodeProtocolId
                   ? yield* CompactWindowTrials.draw(definition.claudeCompactWindowTrial, requested ?? stored?.model ?? definition.model)
                   : undefined
+              // Per turn, so a thread's own value reaches its launch; the installation's is the fallback.
+              const summaryWords =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* resolveSetting({ key: 'agent-runtimes.claudeSummaryWords', threadId: thread.id, schema: Schema.Number, threadOnly: true }).pipe(
+                      Effect.map(Option.getOrElse((): number => definition.claudeSummaryWords ?? 0)),
+                    )
+                  : undefined
+              // Per turn, like the summary words: the thread's own value wins. The other values are the turn's to decide per session
+              // (`turn.ts`): the cap a session kept, the drawn one for a session the turn opens, else the installation's.
+              const outputCapThread =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* resolveSetting({ key: 'agent-runtimes.claudeOutputCap', threadId: thread.id, schema: Schema.Number, threadOnly: true }).pipe(
+                      Effect.map(Option.getOrUndefined),
+                    )
+                  : undefined
+              // Per turn, like the summary words: the thread's own value, else the installation's. A session that exists keeps
+              // the value it was opened with (`skillNamesOnlyFor`, `turn.ts`).
+              const skillNamesOnly =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* resolveSetting({ key: 'agent-runtimes.claudeAiSkillsByName', threadId: thread.id, schema: Schema.Boolean, threadOnly: true }).pipe(
+                      Effect.map(Option.getOrElse((): boolean => definition.claudeAiSkillsByName ?? true)),
+                    )
+                  : undefined
+              // The trial stops drawing once the counts say the cut results are read again too often (`output-cap-counts.ts`).
+              const outputCapCounts =
+                protocol.id === claudeCodeProtocolId && keeperHome !== null
+                  ? yield* readOutputCapCounts(keeperHome).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                      Effect.provideService(Path.Path, path),
+                    )
+                  : undefined
+              const outputCapStopped =
+                outputCapCounts !== undefined &&
+                trialStopped(outputCapCounts, {
+                  minimumCuts: definition.claudeOutputCapTrialMinCuts ?? defaultTrialMinimumCuts,
+                  readShare: definition.claudeOutputCapTrialReadShare ?? defaultTrialReadShare,
+                })
+              // Once per installation, posted to the thread whose turn saw the trial stop (`output-cap-notice.ts`).
+              if (outputCapStopped && keeperHome !== null) {
+                yield* postOutputCapStopped({ threadId: thread.id, home: keeperHome }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  Effect.catchCause(cause => Effect.logWarning('the output cap notice could not be posted', cause)),
+                )
+              }
+              const outputCapTrial = protocol.id === claudeCodeProtocolId && !outputCapStopped ? definition.claudeOutputCapTrial : undefined
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
@@ -1985,6 +2144,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 spent: sessionSpent,
                 contextCap: defaults?.contextCap,
                 newCompactWindow,
+                summaryWords,
+                skillNamesOnly,
+                outputCapThread,
+                outputCapTrial,
+                installationOutputCap: protocol.id === claudeCodeProtocolId ? (definition.claudeOutputCap ?? 0) : undefined,
               }
             }),
           )
@@ -2029,6 +2193,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ...(claimed.contextCap == null ? {} : { contextCap: claimed.contextCap }),
             ...(kept === null ? {} : { sessionCompactWindow: kept }),
             ...(claimed.newCompactWindow === undefined ? {} : { newCompactWindow: claimed.newCompactWindow }),
+            ...(claimed.summaryWords === undefined ? {} : { summaryWords: claimed.summaryWords }),
+            ...(claimed.skillNamesOnly === undefined ? {} : { skillNamesOnly: claimed.skillNamesOnly }),
+            ...(claimed.session?.skillNamesOnly === true ? { sessionSkillNamesOnly: true } : {}),
+            ...(claimed.session?.outputCap == null ? {} : { sessionOutputCap: claimed.session.outputCap }),
+            ...(claimed.outputCapThread === undefined ? {} : { outputCap: claimed.outputCapThread }),
+            ...(claimed.outputCapTrial === undefined ? {} : { outputCapTrial: claimed.outputCapTrial }),
+            ...(claimed.installationOutputCap === undefined ? {} : { installationOutputCap: claimed.installationOutputCap }),
           }
           const based = claimed.spent === null ? windowed : { ...windowed, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }

@@ -95,7 +95,9 @@ describe('a palette result’s actions', () => {
       'open with the key on the highlighted result, move, filter, and Escape back to the same query and row, in both schemes',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          // The plain list, whose resting rows and phone sheet the holds below press.
+          yield* invoke('config.set', { key: 'web.searchOpensIn', value: 'palette' })
           const page = yield* open(desktopLight)
           yield* newThread(page, 'Ship the login fix', 'First answer.')
           const threadId =

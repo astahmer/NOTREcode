@@ -57,6 +57,8 @@ interface Apart {
   readonly sandboxed: string
   /** Runs the operation its input names, so the rule is about that one. */
   readonly forwards: string
+  /** Runs a program whose every call passes this check again, so the program itself is not the change. */
+  readonly programs?: string
 }
 
 const TargetCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
@@ -188,7 +190,7 @@ const refusal = Effect.fn('only-reads check')(function* (call: {
   if (Option.isSome(operation) && operation.value.kind === 'query') return undefined
   if (call.threadId === undefined) return undefined
   const hold = yield* holdOf(call.threadId, call.threads)
-  if (hold.state === 'free' || (hold.state === 'held' && operationId === call.apart.sandboxed)) return undefined
+  if (hold.state === 'free' || (hold.state === 'held' && (operationId === call.apart.sandboxed || operationId === call.apart.programs))) return undefined
   if (hold.state === 'held' && hold.why === 'plan' && call.threads.planning.includes(operationId)) return undefined
 
   return reasonOf({ hold, threadId: call.threadId, operationId })

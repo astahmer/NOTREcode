@@ -1,0 +1,3 @@
+$ notre shared-work preview --ids ab12cd34
+error: This selection cannot be shared.
+hint: Pick unique open tasks with safe Public title and Public text lines.

@@ -13,6 +13,12 @@ import { Cause, Effect, Option, Schema } from 'effect'
 export const SessionInstructions = Schema.Struct({
   system: Schema.NullOr(Schema.String),
   told: Schema.Record(Schema.String, Schema.String),
+  /**
+   * The paths the session read in a message and not in `system`: new, changed and no longer applying documents. A turn
+   * adds its message's paths; a summary of the session empties them (`told` gets '' for each, see `SessionKept`). A record
+   * without it is an old one.
+   */
+  said: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type SessionInstructions = typeof SessionInstructions.Type
 
@@ -55,23 +61,29 @@ const plan = (input: {
   readonly resumed: boolean
   readonly appends: boolean
 }): InstructionPlan => {
-  const told = Object.fromEntries(input.documents.map(document => [document.path, document.hash]))
+  const current = Object.fromEntries(input.documents.map(document => [document.path, document.hash]))
   if (!input.resumed) {
     if (input.documents.length === 0) return { system: null, message: null, state: null, changed: false }
     const texts = input.documents.map(documentText)
     const joined = texts.join('\n\n---\n\n')
     const system = input.appends && bytesOf(joined) <= longestArgument ? joined : null
-    return { system, message: system === null ? reminderOf(texts) : null, state: { system, told }, changed: true }
+    const said = system === null ? input.documents.map(document => document.path) : []
+    return { system, message: system === null ? reminderOf(texts) : null, state: { system, told: current, said }, changed: true }
   }
-  const before = input.stored?.told ?? {}
+  // An old record without `said` whose documents came in a message (no system text) reads each path as unknown, once.
+  const before =
+    input.stored === null
+      ? {}
+      : input.stored.said === undefined && input.stored.system === null
+        ? Object.fromEntries(Object.keys(input.stored.told).map(path => [path, '']))
+        : input.stored.told
   const system = input.stored?.system ?? null
-  const message = reminderOf([
-    ...input.documents.filter(document => before[document.path] !== document.hash).map(documentText),
-    ...Object.keys(before)
-      .filter(path => told[path] === undefined)
-      .map(path => `The instructions from ${path} no longer apply. Disregard them.`),
-  ])
-  return message === null ? { system, message, state: input.stored, changed: false } : { system, message, state: { system, told }, changed: true }
+  const changed = input.documents.filter(document => before[document.path] !== document.hash)
+  const withdrawn = Object.keys(before).filter(path => current[path] === undefined)
+  const message = reminderOf([...changed.map(documentText), ...withdrawn.map(path => `The instructions from ${path} no longer apply. Disregard them.`)])
+  if (message === null) return { system, message, state: input.stored, changed: false }
+  const said = [...new Set([...(input.stored?.said ?? []), ...changed.map(document => document.path), ...withdrawn])]
+  return { system, message, state: { system, told: current, said }, changed: true }
 }
 
 /**

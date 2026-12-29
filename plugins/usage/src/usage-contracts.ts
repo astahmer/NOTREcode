@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { CacheMisses, UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import { usageQuotaForecast } from './usage-forecast-contracts.ts'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -240,6 +241,16 @@ export const UsageDashboard = Schema.Struct({
   series: Schema.Array(Schema.NullOr(Schema.String)),
   other: Schema.Boolean,
   buckets: Schema.Array(UsageBucket),
+  /**
+   * The cache hit of each of the costliest models, one point per bar of `buckets` (its input and cached tokens and its
+   * requests there). Empty unless `group` is model.
+   */
+  cacheByModel: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      points: Schema.Array(Schema.Struct({ start: Count, requests: Count, inputTokens: Count, cachedTokens: Count })),
+    }),
+  ),
   /** The distribution table: every key of `group`, costliest first. */
   rows: Schema.Array(Schema.Struct({ key: Schema.NullOr(Schema.String), ...UsageTotals.fields })),
   /** The "where it went" map, for each of the four ways it can split the window. */
@@ -268,6 +279,38 @@ export const usageDashboard = defineOperation({
     'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
   input: UsageDashboardQuery,
   output: UsageDashboard,
+  error: UsageStoreError,
+})
+
+/** One model's cache hit on one day, judged: the calls and tokens it read, and the state the alert reads from. */
+const UsageCacheFallModel = Schema.Struct({
+  provider: Schema.String,
+  model: Schema.String,
+  state: Schema.Literals(['fallen', 'steady', 'between', 'unknown']),
+  calls: Count,
+  hit: Schema.NullOr(Schema.Number),
+  usual: Schema.NullOr(Schema.Number),
+  comparedWith: Schema.NullOr(Schema.String),
+  cause: Schema.NullOr(Schema.Literals(['newText', 'compaction', 'expired', 'rewritten', 'firstCall', 'switched'])),
+  threads: Schema.Array(Schema.Struct({ thread: Schema.String, missedTokens: Count })),
+  countedDay: Schema.NullOr(Count),
+})
+export const UsageCacheFalls = Schema.Struct({
+  day: Count,
+  dropPoints: Schema.Number,
+  minCalls: Count,
+  models: Schema.Array(UsageCacheFallModel),
+})
+export type UsageCacheFalls = typeof UsageCacheFalls.Type
+
+export const usageCacheFalls = defineOperation({
+  id: 'usage.cacheFalls',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Judges the cache hit of each model for the UTC day `at` falls in (default: now): whether it fell against its usual hit, by how much, the cause that rose most, and the three threads that missed the most tokens. Read-only; the thresholds come from the usage.cacheAlert setting.',
+  input: Schema.Struct({ at: Schema.optionalKey(Count) }),
+  output: UsageCacheFalls,
   error: UsageStoreError,
 })
 
@@ -539,12 +582,14 @@ export const usageOperations = [
   usageRecord,
   usageReport,
   usageDashboard,
+  usageCacheFalls,
   usageRequests,
   usageThread,
   usageWatchThread,
   usageThreadTiming,
   usageThreadRoutes,
   usageQuotaRises,
+  usageQuotaForecast,
   usageImport,
   usageArchive,
   usageRestore,

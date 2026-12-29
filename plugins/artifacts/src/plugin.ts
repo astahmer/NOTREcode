@@ -66,12 +66,14 @@ import { makeMediaReads } from './media-reads.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
 import { maxResolvedBytes, modelsAttachments } from './model-attachments.ts'
+import { artifactPages } from './pages.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/host/reveal'
 import { FsFailure, fsGlob, fsList, fsReadImage } from '@notrecode/tools-core/contracts'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
-import { type Loaded, loadSource } from './sources.ts'
+import type { Loaded } from './download.ts'
+import { loadSource } from './sources.ts'
 import { makeUploadParts } from './upload-parts.ts'
 import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
@@ -215,7 +217,10 @@ const exposures = exposeTools({
       operation: artifactsPut.id,
       title: 'Store a file',
       cli: { capabilities: [] },
-      render: { _tag: 'Text', lines: ['{id}', { status: '{mediaType} · {size} bytes[[ · {name}]][[ · {pinned|yes:pinned}]][[ · expires {expiresAt|time}]]' }] },
+      render: {
+        _tag: 'Text',
+        lines: ['{id}', { status: '{mediaType} · {size} bytes[[ · {name}]][[ · {pinned|yes:pinned}]][[ · expires {expiresAt|time}]]' }, '[[{notice}]]'],
+      },
     },
     {
       _tag: 'Tool',
@@ -363,6 +368,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       yield* migrate({ plugin: 'artifacts', migrations: catalogMigrations })
       const entries = makeCatalog(sql)
       const mediaReads = yield* makeMediaReads(sql)
+      const pages = yield* artifactPages
       const root = options.root
       const kind = config.store ?? (root === undefined ? 'sqlite' : 'filesystem')
       if (kind === 'sqlite') yield* migrate({ plugin: 'artifacts-blobs', migrations: blobMigrations })
@@ -866,6 +872,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         ...cards,
         artifactsUi,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
+        ...pages,
         contribute(artifactsDeliver).impl({ name: 'store', strength: 'default', run: deliver }),
         contribute(artifactsPutPart).impl({
           name: 'store',

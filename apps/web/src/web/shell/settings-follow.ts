@@ -1,8 +1,10 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
-import { Effect, Option, Stream } from 'effect'
+import { Effect, Option, Schedule, Stream } from 'effect'
+import { recording } from '../page-recorder.ts'
 import { describeError } from '../errors.ts'
 import { configContracts, followWebSettings } from '../web-settings.ts'
 import { ShellMessage } from './shell-model.ts'
@@ -78,7 +80,22 @@ const webmcpAutoPairOff = Stream.fromEffect(
   ),
 )
 
-const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [settingsPlacement, reloadOnUpdate, phoneLook]
+const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
+  Stream.switchMap(([on]) =>
+    recording(on !== false).pipe(
+      Stream.mapEffect(input =>
+        loadChunk(() => import('@notrecode/runtime-contracts/health')).pipe(
+          Effect.flatMap(({ pageStall }) => KernelClient.use(client => client.invokeById(pageStall.id, input))),
+          Effect.retry({ times: 2, schedule: Schedule.spaced('1 second') }),
+          Effect.ignore,
+        ),
+      ),
+      Stream.drain,
+    ),
+  ),
+)
+
+const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [settingsPlacement, reloadOnUpdate, phoneLook, recorder]
 
 /** The shell loads these after the page (`shell-subscriptions.ts`). */
 export const settingsFollow = {

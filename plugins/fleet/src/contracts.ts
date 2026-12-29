@@ -683,7 +683,7 @@ export const fleetHostConnect = defineOperation({
   personOnly: 'choose that machine under “Runs on” in a new thread',
   exposure: ['admin'],
   description:
-    "Makes a connected host ready for threads, when a person chooses it under Runs on: starts NOTREcode there over the host's own fleet connection (or finds the one that runs), pairs it with a one-time code nobody sees, and answers the paired server's name. Ending the call before it answers stops what it started and leaves no pairing. A host marked not for threads or paused is refused. Allowed hours keep agents off a host, not the person who chooses it: started outside them, it runs until they end next.",
+    "Makes a connected host ready for threads, when a person chooses it under Runs on: starts NOTREcode there over the host's own fleet connection (or finds the one that runs), pairs it with a one-time code nobody sees, and answers the paired server's name. Ending the call before it answers stops what it started and leaves no pairing. A host marked not for threads or paused is refused. Allowed hours keep agents off a host, not the person who chooses it: started outside them, it runs until they end next. Runs only when the user asked.",
   input: Schema.Struct({ host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }) }),
   output: Schema.Struct({
     /** The paired server's name, as `web.servers` lists it. */

@@ -432,6 +432,36 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
 /**
+ * One step of a `Walkthrough`: the control it rings (`target`, a constrained selector: `#id`, `[data-name]` or
+ * `[data-name="value"]`; never a free selector), its short title and one sentence (under 90 characters). `phoneText`
+ * replaces that sentence on a phone, for the part a phone does not show (`C` on a board's New button).
+ */
+const WalkthroughStep = Schema.Struct({
+  target: Schema.String.check(Schema.isPattern(/^(?:#[A-Za-z][A-Za-z0-9_-]*|\[data-[a-z][a-z0-9-]*(?:="[A-Za-z0-9_.:-]+")?\])$/u)),
+  title: Schema.NonEmptyString,
+  text: Schema.String.check(Schema.isMaxLength(89)),
+  phoneText: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(89))),
+})
+
+/**
+ * A short step-by-step look at one view's controls, started on purpose (Nielsen Norman Group: help a person asks for
+ * works; help shown at launch interrupts and is forgotten). It points at the toolbar controls of its `panel` kind, one
+ * after the other, with a ring and a small card beside them, and opens nothing by itself (VS Code's walkthroughs keep
+ * to a few steps; driver.js skips a missing or hidden control in the direction the person moves). `steps` holds 1 to 4
+ * steps; the current step is page state only, never stored. The shell resolves each target inside the panel the person
+ * is looking at, so two panels of one kind keep their own controls.
+ */
+const Walkthrough = Schema.TaggedStruct('Walkthrough', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,63}$/u)),
+  title: Schema.NonEmptyString,
+  /** The panel kind the walkthrough belongs to (`backlog.board`). */
+  panel: Schema.NonEmptyString,
+  steps: Schema.NonEmptyArray(WalkthroughStep).check(Schema.isMaxLength(4)),
+})
+export type Walkthrough = typeof Walkthrough.Type
+
+/**
  * One action a panel's view offers as a whole (VS Code's view title actions, JetBrains' tool window toolbar): the page
  * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. Where the panel sits
  * picks the bar: the view's own title row in the main area and on a phone, the sidebar's title bar in a sidebar. The bar
@@ -664,6 +694,7 @@ export type ProjectScope = typeof ProjectScope.Type
 
 export const UiContribution = Schema.Union([
   ThemeEntry,
+  Walkthrough,
   MenuItem,
   PathOpener,
   CodeBlockAction,

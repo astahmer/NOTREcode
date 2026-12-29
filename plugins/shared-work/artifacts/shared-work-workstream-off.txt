@@ -1,0 +1,3 @@
+$ notre shared-work preview --ids ab12cd34
+error: Workstreams is off, so there are no tasks to review for sharing.
+hint: Turn on Workstreams with `notre plugins enable workstream`, then review the tasks again.

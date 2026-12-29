@@ -87,6 +87,7 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
   ...seed,
 })
 
@@ -802,6 +803,27 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
       s.click(HtmlLocator.role('button', { name: 'Try again' })).emitted(TimelineEvents.RetriedImage({ uri: '/etc/shot.png' }))
     }),
+  )
+
+  // Owner 2026-12-29: a link to an HTML page an agent stored said "The server did not send this picture".
+  it.effect('a stored file that is not a picture is a file to open: a press shows it in File preview, never as a picture', () =>
+    Effect.gen(function* () {
+      const page = 'artifact:sha256:0123456789abcdef'
+      const s = yield* opened('t-linked-page', {
+        items: [named(`Here is the comparison [as a page](${page}).`)],
+        thumbs: { [page]: '' },
+        files: { [page]: { id: 'sha256:0123456789abcdef', mediaType: 'text/html', name: 'compare.html' } },
+      })
+      const file = Locator.attr('data-file-ref', page)
+      s.expect(ref(page)).toBeAbsent()
+      s.expect(file).toHaveText('as a page')
+      s.expect(file).toHaveAttribute('aria-label', 'Open compare.html')
+      s.expect(Locator.inside(file, Locator.attr('data-part', 'image-ref-icon'))).toHaveAttribute('class', iconMasks.file)
+      s.click(file)
+      s.expectHas(
+        RunPageCommand.make({ command: 'artifacts.preview', input: { threadId: 't1', id: 'sha256:0123456789abcdef', name: 'compare.html' } }),
+      ).resolve(RunPageCommand, TimelineMessage.SentCommand())
+    }).pipe(Effect.scoped),
   )
 })
 

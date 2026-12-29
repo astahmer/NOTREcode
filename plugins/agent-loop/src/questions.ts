@@ -19,7 +19,6 @@ import { actingForTurn } from '@notrecode/runs/turn-user'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { type AnswerFile, maxAnswerFiles } from '@notrecode/threads/contracts/answer-files'
-import { threadsReadable } from '@notrecode/threads/facts'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
@@ -91,7 +90,8 @@ import { QuestionPictures } from './question-pictures.ts'
 import { partKinds } from './history.ts'
 import { QuestionAnswers } from './question-answers.ts'
 import { SubagentQuestions } from './subagent-question.ts'
-import { questionBoardOf, questionRowOf } from './question-board.ts'
+import { historyStatuses, QuestionBoardRows, questionBoardOf, questionRowOf } from './question-board.ts'
+import { threadsInProject, unreadableThreadsOf } from './question-readable.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -210,6 +210,21 @@ const migrations: ReadonlyArray<Migration> = [
     // migration-guard-allow: building it over the 79 questions of a busy installation takes 0.2 ms in memory (2026-12-25), once
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.asVoid(sql`CREATE INDEX inbox_questions_reviews ON inbox_questions (status) WHERE instr(question, '"review":') > 0`),
+    ),
+  },
+  {
+    // The questions board counts and pages one person's rows (`recipient`) or one thread's (`thread_id`, `relay_thread_id`)
+    // by status: these three let those reads answer from the index, without opening the stored questions.
+    // migration-guard-allow: building the three over 20,000 made-up questions takes 43 ms in memory (2026-12-28), once
+    id: '009-questions-board-scopes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE INDEX inbox_questions_recipient_status ON inbox_questions (recipient, status, thread_id)`,
+          sql`CREATE INDEX inbox_questions_thread_status ON inbox_questions (thread_id, status)`,
+          sql`CREATE INDEX inbox_questions_relay_status ON inbox_questions (relay_thread_id, status)`,
+        ]),
+      ),
     ),
   },
 ]
@@ -2922,6 +2937,32 @@ export const questionContributions = Effect.fn('question contributions')(functio
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
 
   /**
+   * The threads of the given rows the reader may not read, asked by `threads.readable` the way `readable-threads` asks it;
+   * none without the threads plugin. A decision that fails ends the read (`orDie`): it never shows the rows whole.
+   */
+  const unreadableThreads = (where: string, params: ReadonlyArray<string | number>) =>
+    Effect.gen(function* () {
+      const found = yield* sql
+        .unsafe<{ readonly threadId: string }>(`SELECT DISTINCT thread_id AS threadId FROM inbox_questions WHERE ${where} AND thread_id IS NOT NULL`, params)
+        .pipe(Effect.mapError(storageFailure))
+
+      return [...(yield* unreadableThreadsOf(found.map(row => row.threadId)))]
+    })
+
+  /** The threads of the given rows that belong to `project`; none without the threads plugin. */
+  const projectThreads = (where: string, params: ReadonlyArray<string | number>, project: string) =>
+    Effect.gen(function* () {
+      const found = yield* sql
+        .unsafe<{ readonly threadId: string }>(`SELECT DISTINCT thread_id AS threadId FROM inbox_questions WHERE ${where} AND thread_id IS NOT NULL`, params)
+        .pipe(Effect.mapError(storageFailure))
+
+      return yield* threadsInProject(
+        found.map(row => row.threadId),
+        project,
+      )
+    })
+
+  /**
    * The one list (`plugins/agent-loop/README.md` op 7): this plugin's questions only, because the
    * workstream plugin appends its ask rows through `contribute(questions.board)` — its own ledger, one place to read,
    * and the list is the questions alone when that plugin is off.
@@ -2930,21 +2971,138 @@ export const questionContributions = Effect.fn('question contributions')(functio
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const recipient = humanBehind(invocation.participant)
-      const status = input.status ?? 'all'
-      const limit = input.limit ?? 100
+      const now = yield* Clock.currentTimeMillis
       const threadId = input.threadId ?? null
-      const found = yield* rows(
-        sql<{ readonly question: string }>`SELECT question FROM inbox_questions
-            WHERE (${threadId} IS NULL OR thread_id = ${threadId} OR relay_thread_id = ${threadId})
-              AND (${status} = 'all' OR status = ${status})
-              AND (${threadId} IS NOT NULL OR recipient = ${recipient})
-            ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`,
-      )
+      const direction = input.direction ?? 'all'
+      const group = input.group ?? null
+      const limit = input.limit ?? QuestionBoardRows.boardLimit(group)
+      const cursor = input.after === undefined ? undefined : Option.getOrUndefined(QuestionBoardRows.readCursor(input.after))
+      if (input.after !== undefined && cursor === undefined)
+        return yield* new QuestionRefused({
+          message: 'the page cursor is not one this list gave',
+          hint: 'Read the list from its start: leave out `after`.',
+        })
       const places = threadId === null ? new Map<string, { readonly messageId: string; readonly callId: string }>() : yield* anchorsOfThread(threadId)
 
-      const direction = input.direction ?? 'all'
-      const asked = direction === 'me-asked' ? [] : found.map(question => ({ ...questionRowOf(question), anchor: places.get(question.id) ?? null }))
-      return questionBoardOf(asked, { now: yield* Clock.currentTimeMillis, viewer: recipient })
+      // The thread (or the recipient) the rows of this read belong to: `opened` honours it too, not only the tabs.
+      const threadScope: Array<string> = threadId === null ? ['recipient = ?'] : ['(thread_id = ? OR relay_thread_id = ?)']
+      const threadParams: Array<string | number> = threadId === null ? [recipient] : [threadId, threadId]
+      // A thread the reader may not read is left out of the counts, the pages and `opened`, before any of them is read:
+      // the `readable-threads` finalize keeps the same rule for the rows other plugins add.
+      const unreadable = yield* unreadableThreads(threadScope.join(' AND '), threadParams)
+      const hidden = unreadable.length === 0 ? [] : [`(thread_id IS NULL OR thread_id NOT IN (${unreadable.map(() => '?').join(', ')}))`]
+      // One project's rows, across threads: those asked in its threads (`threads.titles` says whose a thread is).
+      const project = threadId === null && input.project !== undefined && input.project !== '' ? input.project : null
+      const inProject = project === null ? [] : [...(yield* projectThreads(threadScope.join(' AND '), threadParams, project))]
+      const projectScope = project === null ? [] : [inProject.length === 0 ? '0' : `thread_id IN (${inProject.map(() => '?').join(', ')})`]
+
+      // The rows the thread, the recipient and the direction match: the pages, the tab counts and "answered since" share it.
+      const scope: Array<string> = [...threadScope, ...hidden, ...projectScope]
+      const params: Array<string | number> = [...threadParams, ...unreadable, ...inProject]
+      // Questions are all asked to the person: `me-asked` is the asks' side, so it matches none here.
+      if (direction === 'me-asked') scope.push('0')
+      if (direction === 'reviews') scope.push("json_type(question, '$.review') IS NOT NULL")
+      const scoped = scope.join(' AND ')
+      // The search words all have to be in the fields `rowHaystack` searches: id, question, answer picks and own words, links.
+      const words = QuestionBoardRows.searchWords(input.search ?? '')
+      const haystack = `lower(id || ' ' || coalesce(json_extract(question, '$.question'), '') || ' ' || coalesce((SELECT group_concat(value, ' ') FROM json_each(question, '$.answer.selected')), '') || ' ' || coalesce(json_extract(question, '$.answer.custom'), '') || ' ' || coalesce((SELECT group_concat(json_extract(value, '$.kind') || ' ' || json_extract(value, '$.value') || ' ' || coalesce(json_extract(value, '$.label'), ''), ' ') FROM json_each(question, '$.links')), ''))`
+      // Each word matches either spelling: SQLite's `lower()` leaves a non-ASCII letter's case as it was written.
+      const searchClauses = words.map(
+        word =>
+          `(${QuestionBoardRows.searchSpellings(word)
+            .map(() => `instr(${haystack}, ?) > 0`)
+            .join(' OR ')})`,
+      )
+      const where = [scoped, ...searchClauses].join(' AND ')
+      const whereParams = [...params, ...words.flatMap(word => QuestionBoardRows.searchSpellings(word))]
+      // The same values `questionRowOf` and `keyOf` compute, so the page, the groups and the cursor agree. `needsPerson`
+      // is `status = 'open'` there, the rank's own condition; the order's last key is the row id `q:<id>`, as `compareKeys` sorts it.
+      const historyList = historyStatuses.map(status => `'${status}'`).join(', ')
+      const groupSql = `CASE WHEN status = 'open' THEN 'open' WHEN status IN (${historyList}) THEN 'history' ELSE 'answered' END`
+      const groupWhere = {
+        open: "status = 'open'",
+        history: `status IN (${historyList})`,
+        answered: `status NOT IN ('open', ${historyList})`,
+      }
+      const rankSql = `CASE WHEN status = 'open' THEN 0 ELSE 1 END`
+      const updatedSql = `MAX(json_extract(question, '$.createdAt'), COALESCE(json_extract(question, '$.answer.at'), 0), COALESCE(json_extract(question, '$.proposal.at'), 0))`
+
+      const counted = yield* sql
+        .unsafe<{ readonly grp: string; readonly n: number }>(
+          `SELECT ${groupSql} AS grp, COUNT(*) AS n FROM inbox_questions WHERE ${where} GROUP BY grp`,
+          whereParams,
+        )
+        .pipe(Effect.mapError(storageFailure))
+      const countOf = (name: string) => counted.find(each => each.grp === name)?.n ?? 0
+      const groups = { open: countOf('open'), answered: countOf('answered'), history: countOf('history'), needs: countOf('open') }
+
+      const pageClauses = [where]
+      const pageParams: Array<string | number> = [...whereParams]
+      // The group as plain `status` conditions, the same rows `groupSql` names, so an index can serve the page.
+      if (group !== null) pageClauses.push(groupWhere[group])
+      if (cursor !== undefined) {
+        pageClauses.push(`(${rankSql} > ? OR (${rankSql} = ? AND (${updatedSql} < ? OR (${updatedSql} = ? AND ('q:' || id) < ?))))`)
+        pageParams.push(cursor.rank, cursor.rank, cursor.at, cursor.at, cursor.id)
+      }
+      pageParams.push(limit + 1)
+      const found = yield* rows(
+        sql.unsafe<{ readonly question: string }>(
+          `SELECT question FROM inbox_questions WHERE ${pageClauses.join(' AND ')} ORDER BY ${rankSql} ASC, ${updatedSql} DESC, 'q:' || id DESC LIMIT ?`,
+          pageParams,
+        ),
+      )
+      // One more row than the page holds says there is a next page; `pageOf` cuts it with the same order the workstream's asks merge in.
+      const page = QuestionBoardRows.pageOf(
+        found.map(question => ({ ...questionRowOf(question), anchor: places.get(question.id) ?? null })),
+        limit,
+        false,
+      )
+      const pageRows = page.rows
+      const next = page.next
+
+      const othersAnswered =
+        group === 'open' && cursor === undefined
+          ? yield* sql
+              .unsafe<{ readonly threadId: string | null; readonly at: number }>(
+                `SELECT thread_id AS threadId, json_extract(question, '$.answer.at') AS at FROM inbox_questions
+                  WHERE ${scoped} AND status = 'answered' AND COALESCE(json_extract(question, '$.answer.by'), '') <> ?
+                  ORDER BY at DESC LIMIT 100`,
+                [...params, recipient],
+              )
+              .pipe(Effect.mapError(storageFailure))
+          : []
+
+      // `opened` is the one row asked for, whatever its group or page, in the thread asked for and only where the reader may read it.
+      const opened =
+        input.row === undefined || !input.row.startsWith('q:')
+          ? null
+          : yield* rows(
+              sql.unsafe<{ readonly question: string }>(`SELECT question FROM inbox_questions WHERE id = ? AND ${[...threadScope, ...hidden].join(' AND ')}`, [
+                input.row.slice(2),
+                ...threadParams,
+                ...unreadable,
+              ]),
+            ).pipe(
+              Effect.map(found =>
+                found[0] === undefined
+                  ? null
+                  : QuestionBoardRows.boardRowOf({ ...questionRowOf(found[0]), anchor: places.get(found[0].id) ?? null }, { now, viewer: recipient }),
+              ),
+            )
+
+      const listed = questionBoardOf(pageRows, { now, viewer: recipient })
+
+      return {
+        ...listed,
+        card: group === null ? listed.card : [],
+        listed: group === null ? listed.listed : [],
+        unanswered: group === null ? listed.unanswered : [],
+        answered: group === null ? listed.answered : [],
+        groups,
+        next,
+        opened,
+        othersAnswered,
+      }
     })
 
   const get = (input: typeof questionsGet.input.Type) =>
@@ -3075,18 +3233,38 @@ export const questionContributions = Effect.fn('question contributions')(functio
         name: 'readable-threads',
         // After every plugin that adds rows of its own.
         band: 'policy',
-        map: output =>
+        map: (output, input) =>
           Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const threads = [...new Set(output.rows.flatMap(row => (row.threadId === null ? [] : [row.threadId])))]
-            if (threads.length === 0 || !(yield* isLoaded(kernel, threadsReadable.id))) return output
-            const read = new Set((yield* kernel.invoke(threadsReadable, { threads })).threads)
-            if (threads.every(thread => read.has(thread))) return output
+            const threads = [
+              ...new Set([
+                ...output.rows.flatMap(row => (row.threadId === null ? [] : [row.threadId])),
+                ...(output.opened === null || output.opened.threadId === null ? [] : [output.opened.threadId]),
+                ...output.othersAnswered.flatMap(row => (row.threadId === null ? [] : [row.threadId])),
+              ]),
+            ]
+            const unreadable = yield* unreadableThreadsOf(threads)
+            if (unreadable.size === 0) return output
 
-            return questionBoardOf(
-              output.rows.filter(row => row.threadId === null || read.has(row.threadId)),
-              { now: yield* Clock.currentTimeMillis, viewer: output.viewer },
+            const visible = (threadId: string | null) => threadId === null || !unreadable.has(threadId)
+            const opened = output.opened !== null && !visible(output.opened.threadId) ? null : output.opened
+            // A tab's read carries no lists: they stay empty, as `questions.board` answers them.
+            const now = yield* Clock.currentTimeMillis
+            const listed = questionBoardOf(
+              output.rows.filter(row => visible(row.threadId)),
+              { now, viewer: output.viewer },
             )
+
+            return {
+              ...listed,
+              card: input.group === undefined ? listed.card : [],
+              listed: input.group === undefined ? listed.listed : [],
+              unanswered: input.group === undefined ? listed.unanswered : [],
+              answered: input.group === undefined ? listed.answered : [],
+              groups: output.groups,
+              next: output.next,
+              opened,
+              othersAnswered: output.othersAnswered.filter(row => visible(row.threadId)),
+            }
             // Threads that cannot be decided end the call rather than leave the rows whole.
           }).pipe(Effect.orDie),
       }),

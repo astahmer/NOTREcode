@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { css } from '@notrecode/design/css'
 import type { Value } from '../src/lang/types.ts'
 import { csvOf } from '../src/ui/components/table.ts'
 import { previewOf } from '../src/ui/preview.ts'
@@ -300,6 +301,21 @@ describe('notreui data components', () => {
       s.expect(Locator.attr('role', 'region')).toHaveAttribute('tabindex', '0')
       const table = textOf(s, Locator.attr('data-notreui-table'))
       for (const cell of ['Region', 'North', 'South', '10', '20', '7', 'Total', '15', '27']) assert.include(table, cell)
+    }),
+  )
+
+  it.effect('Table and DataTable: a header takes the alignment of its column, and only that one', () =>
+    Effect.gen(function* () {
+      const start = css.class({ textAlign: 'start' })
+      const end = css.class({ textAlign: 'end' })
+      for (const name of ['Table', 'DataTable']) {
+        const s = yield* mount(C(name, ['Region', 'Q1'], [['North', 10]]))
+        const alignments = s.all(Locator.attr('scope', 'col')).map(node => {
+          const classes = (node.attrs?.['class'] ?? '').split(' ')
+          return [start, end].filter(alignment => classes.includes(alignment))
+        })
+        assert.deepStrictEqual(alignments, [[start], [end]], name)
+      }
     }),
   )
 

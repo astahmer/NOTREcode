@@ -1,16 +1,17 @@
 import { CodemodeSettings } from './contracts.ts'
 
 /**
- * The `codemode` built-in entry, as data: code mode (`codemode.run`, `codemode.api`) and its tool modes for the agent loop. Off by
- * default: the sandbox spawns a process. `toolMode` may be set per thread; the tool-mode decorator reads it on every
- * model call through `config.resolve`.
+ * The `codemode` built-in entry, as data: code mode (`codemode.run`, `codemode.api`) and its tool modes for the agent loop.
+ * On by default: Claude Code turns of Claude Opus 5.6 get one code tool unless `cliTurns` is `off`, which gives the list back; the own agent loop keeps
+ * `toolMode` `tools`, and the sandbox is loaded on the first program. `toolMode` and `cliTurns` may be set per thread; the
+ * decorators read them through `config.resolve`.
  */
 export const codemodeBuiltin = {
   id: 'codemode',
   description: 'Code mode: agents write one TypeScript program against the typed API of their tools (codemode.run, codemode.api).',
-  enabledByDefault: false,
+  enabledByDefault: true,
   config: CodemodeSettings,
-  threadSettings: ['toolMode'],
+  threadSettings: ['toolMode', 'cliTurns'],
   manifest: {
     area: 'advanced' as const,
     tags: ['agents', 'experimental'] as const,

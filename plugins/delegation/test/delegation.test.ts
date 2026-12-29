@@ -1564,8 +1564,9 @@ describe.concurrent('the Subagents card of a thread', () => {
             yield* Ref.set(runReads, [])
             const again = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
             assert.deepStrictEqual(again.rows, read.rows)
-            // The threads' current states are the facts' three bulk reads, however many children there are.
-            const oneRead = ['threads', 'threads', 'threads', `list ${held.runId}`]
+            // The threads' current states are the facts' three bulk reads, one for the live children, one for those that
+            // ended last, however many children there are; a finished child is not read again, only the running one, in one list.
+            const oneRead = ['threads', 'threads', 'threads', 'threads', 'threads', `list ${held.runId}`]
             assert.deepStrictEqual(yield* Ref.get(runReads), oneRead, 'a finished child is not read again: only the running one, in one list')
             yield* Ref.set(runReads, [])
             const entered = yield* Deferred.make<void>()

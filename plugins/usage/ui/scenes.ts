@@ -1,4 +1,6 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import { severalAccounts, singleAccounts } from './forecast-fixture.ts'
+import type { QuotaForecast } from '../src/usage-forecast-contracts.ts'
 import type { UsageBucket, UsageDashboard, UsageTotals } from '../src/usage-contracts.ts'
 
 /**
@@ -8,6 +10,9 @@ import type { UsageBucket, UsageDashboard, UsageTotals } from '../src/usage-cont
  *
  * The `usage-chart-*` scenes are the Usage page over 30 days and over a year, one bar a day: the two lengths whose bars
  * and dates `test/usage-charts.system.test.ts` measures in a real browser.
+ *
+ * The `usage-forecast*` scenes are Quota's Forecast view, over the accounts of
+ * `forecast-fixture.ts`.
  */
 
 const threadUsage = {
@@ -57,8 +62,28 @@ const bucketOf = (start: number): UsageBucket => {
   }
 }
 
+/**
+ * Three invented models for the cache hit card, costliest first: the first two stay steady and one of them has a day with
+ * too few calls to say (a gap in its line); the third was steady and falls over its last four days.
+ */
+const cacheModels = (buckets: ReadonlyArray<UsageBucket>) => {
+  const models = [
+    { key: 'example-lab/ember-large', requests: () => 60, hit: (index: number) => 95.5 - (index % 4) * 0.4 },
+    { key: 'example-lab/quill-small', requests: (index: number) => (index === 10 ? 5 : 45), hit: (index: number) => 97 - (index % 3) * 0.5 },
+    { key: 'example-ai/atlas-1', requests: () => 25, hit: (index: number) => (index < buckets.length - 4 ? 90 + (index % 2) : 76 + (index % 3)) },
+  ]
+  return models.map(model => ({
+    key: model.key,
+    points: buckets.map((bucket, index) => {
+      const requests = model.requests(index)
+      const inputTokens = requests * 10_000
+      return { start: bucket.start, requests, inputTokens, cachedTokens: Math.round((inputTokens * model.hit(index)) / 100) }
+    }),
+  }))
+}
+
 /** The page's answers for the last `days` days, every figure added up from the bars. */
-const chartFixtures = (days: number) => {
+const chartFixtures = (days: number, withCache = false) => {
   const from = lastDay - (days - 1) * day
   const buckets = Array.from({ length: days }, (_, index) => bucketOf(from + index * day))
   const sum = (of: (bucket: UsageBucket) => number) => buckets.reduce((total, bucket) => total + of(bucket), 0)
@@ -103,6 +128,7 @@ const chartFixtures = (days: number) => {
     cacheMisses: { current: { ...noMisses, newText: inputTokens - cachedTokens }, previous: noMisses },
     series: ['anthropic/claude-opus-4.5'],
     other: false,
+    cacheByModel: withCache ? cacheModels(buckets) : [],
     buckets,
     rows: [{ key: 'anthropic/claude-opus-4.5', ...totals }],
     shares: {
@@ -121,6 +147,11 @@ const chartFixtures = (days: number) => {
     { operation: 'accounts.list', reply: { ok: true as const, output: [] } },
   ]
 }
+
+const forecastFixtures = (forecast: QuotaForecast) => [
+  ...chartFixtures(7),
+  { operation: 'usage.quotaForecast', reply: { ok: true as const, output: forecast } },
+]
 
 export default defineScenes({
   plugin: 'usage',
@@ -211,11 +242,46 @@ export default defineScenes({
       fixtures: chartFixtures(30),
     },
     {
+      id: 'usage-cache-card',
+      label: 'The cache hit ratio over 30 days, one line per model, a gap where a model had too few calls',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: chartFixtures(30, true),
+    },
+    {
+      id: 'usage-cache-card-phone',
+      label: 'The cache hit ratio over 30 days on a phone, one line per model',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: chartFixtures(30, true),
+    },
+    {
       id: 'usage-chart-year',
       label: 'The Usage page over a year on a phone: 365 bars that touch, and whole dates under them',
       state: 'phone',
       viewport: 'phone',
       fixtures: chartFixtures(365),
+    },
+    {
+      id: 'usage-forecast',
+      label: 'Per service: until when it lasts, its accounts as one pool of 100% each, and which to use now and next',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: forecastFixtures(severalAccounts),
+    },
+    {
+      id: 'usage-forecast-single',
+      label: 'One account of each service: no other can stand in when it runs out',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: forecastFixtures(singleAccounts),
+    },
+    {
+      id: 'usage-forecast-phone',
+      label: 'The quota forecast on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: forecastFixtures(severalAccounts),
     },
   ],
 })

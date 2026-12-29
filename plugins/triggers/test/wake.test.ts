@@ -830,6 +830,250 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // A wake runs on the provider it names (2026-12-28): the route decides only when the named CLI is not the one the thread's turns ran on.
+  const routeOn = (model: string) => ({ model, account: null, effort: null })
+  const routeModelOf = Schema.decodeUnknownSync(Schema.Struct({ route: Schema.NullOr(Schema.Struct({ model: Schema.String })) }))
+  const providerLine = (named: string, runsOn: string) => `This wake named ${named}. It runs on ${runsOn}, the provider saved for this thread.`
+  /** The CLI agent of agent-runtimes, which the test does not load: its turns are runs of the runtime's kind, given the agent and model. */
+  const cliAgent = (runtime: string) =>
+    definePlugin({
+      id: `fixture-${runtime}-cli-agent`,
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(agentRun).around({
+          name: `${runtime}-cli-agent`,
+          band: 'policy',
+          wrap: next => input =>
+            input.agent === runtime
+              ? Effect.gen(function* () {
+                  const kernel = yield* Kernel
+                  const run = yield* kernel.invoke(runsStart, { kind: `agent.external.${runtime}`, input, threadId: input.threadId }).pipe(Effect.orDie)
+
+                  return { runId: run.runId, started: true, state: 'completed' as const }
+                })
+              : next(input),
+        }),
+      ]),
+    })
+  /** Refuses the named `beta` agent's turns as a spent account does, and runs every other turn. */
+  const betaSpent = definePlugin({
+    id: 'fixture-beta-account-spent',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentRun).around({
+        name: 'beta-account-spent',
+        band: 'policy',
+        wrap: next => input =>
+          input.agent === 'beta'
+            ? Effect.fail(new AgentLoopFailure({ message: 'the account of beta is spent', hint: 'Pick another account for beta.' }))
+            : next(input),
+      }),
+    ]),
+  })
+  /** The thread's settings history is not there to read: a route moved before the turn can then not be proven unmoved. */
+  const noHistory = definePlugin({
+    id: 'fixture-no-config-history',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contributeEach({
+        select: operation => operation.id === 'config.history',
+        build: () => ({ phase: 'around', name: 'no-history', wrap: () => () => Effect.succeed([]) }),
+      }),
+    ]),
+  })
+
+  it.effect('a wake naming the CLI its last turn ran on keeps that CLI and the turn’s model, though the route names another CLI', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'route on alpha, last turn on beta' })
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'beta' })
+          yield* TestClock.adjust('1 second')
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
+          assert.include(input, '"agent":"beta"')
+          assert.include(input, '"model":"beta/y"')
+          assert.notInclude(input, 'the provider saved for this thread')
+          assert.strictEqual(routeModelOf(yield* kernel.invokeEncoded('agent.threadRoute', { threadId: thread.id })).route?.model, 'alpha/x')
+        }),
+        [externalTurns('alpha'), externalTurns('beta'), cliAgent('beta')],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake naming a CLI the route moved away from after its last turn runs on the route’s CLI, and says so', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'turn on beta, route moved to alpha' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'beta' })
+          yield* TestClock.adjust('1 second')
+          // A person picked alpha in the composer after the beta turn: the change is written to the thread's route.
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
+          assert.include(input, '"model":"alpha/x"')
+          assert.notInclude(input, '"agent":"beta"')
+          assert.include((yield* kernel.invoke(messagesList, { thread: thread.id })).messages.map(textOf).join('\n'), providerLine('beta', 'alpha'))
+        }),
+        [externalTurns('alpha'), externalTurns('beta')],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake naming a CLI runs on the route’s CLI when the thread’s turns ran there since the route moved', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'beta armed, alpha has the turns' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.alpha', input: { agent: 'alpha', model: 'alpha/x' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
+          assert.include(input, '"model":"alpha/x"')
+          assert.include((yield* kernel.invoke(messagesList, { thread: thread.id })).messages.map(textOf).join('\n'), providerLine('beta', 'alpha'))
+        }),
+        [externalTurns('alpha'), externalTurns('beta')],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake naming the CLI its last turn ran on, with its account spent, is refused and never runs on the route’s CLI', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'beta spent' })
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          yield* TestClock.adjust('1 second')
+          // The account rules of agent.run decide, as they do for a person naming beta: the fire is refused, and no other CLI takes the turn.
+          const settled = yield* Effect.result(kernel.invoke(triggersFire, { id: woken.trigger.id }))
+          assert.notStrictEqual(settled._tag === 'Success' ? settled.success.outcome : 'refused', 'fired')
+          const runs = yield* kernel.invoke(runsList, { threadId: thread.id, limit: 20 })
+          assert.notInclude(
+            runs.map(run => run.agent?.model),
+            'alpha/x',
+          )
+        }),
+        [externalTurns('alpha'), externalTurns('beta'), betaSpent],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake naming the CLI its last turn ran on, with the history full and younger than that turn, runs on the route’s CLI', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'route on alpha, history full' })
+          const other = yield* kernel.invoke(threadsCreate, { title: 'fills the history' })
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          yield* TestClock.adjust('1 second')
+          // Five hundred later changes push the route's own change out of the newest 500 the history keeps. Each one changes the
+          // value: a set that leaves the value as it was records nothing.
+          yield* Effect.forEach(
+            Array.from({ length: 500 }, (_, index) => index),
+            index => kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn(`alpha/${index}`), scope: 'thread', thread: other.id }),
+            { discard: true },
+          )
+          yield* TestClock.adjust('1 second')
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
+          assert.include(input, '"model":"alpha/x"')
+          assert.include((yield* kernel.invoke(messagesList, { thread: thread.id })).messages.map(textOf).join('\n'), providerLine('beta', 'alpha'))
+        }),
+        [externalTurns('alpha'), externalTurns('beta')],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake naming the CLI its last turn ran on, with no settings history to read, runs on the route’s CLI', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'route on alpha, no history' })
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
+          yield* TestClock.adjust('1 second')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.beta', input: { agent: 'beta', model: 'beta/y' }, threadId: thread.id })
+          yield* TestClock.adjust('1 second')
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
+          yield* TestClock.adjust('1 second')
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
+          assert.include(input, '"model":"alpha/x"')
+          assert.include((yield* kernel.invoke(messagesList, { thread: thread.id })).messages.map(textOf).join('\n'), providerLine('beta', 'alpha'))
+        }),
+        [externalTurns('alpha'), externalTurns('beta'), noHistory],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a wake armed while one CLI served the thread runs on the other runtime a person moved the thread to since', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

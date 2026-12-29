@@ -5,6 +5,7 @@ import { IslandParams } from '@notrecode/web-plugin'
 import { Highlight } from '@notrecode/web-plugin/highlight'
 import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { LentModules } from '@notrecode/web-plugin/shared-modules'
+import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { buildIslands, IslandBuild } from '../src/island-build.ts'
 
@@ -34,12 +35,21 @@ import { Schema } from 'effect'
 export default { component: () => 'code', events: Schema.Struct({}), params: IslandParams, Highlight, keyword: toneClasses.keyword }
 `
 
+/** A view that shares its values with every device, as an external plugin's board does. */
+const sharedView = `import { IslandParams } from '@notrecode/web-plugin'
+import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { Schema } from 'effect'
+
+export default { component: () => 'shared', events: Schema.Struct({}), params: IslandParams, openSharedPanel }
+`
+
 /** What the page would lend these islands (`LentModules.lend` installs once, so every test hands it the same table). */
 const pageModules = {
   effect: () => import('effect'),
   '@notrecode/web-plugin': () => import('@notrecode/web-plugin'),
   '@notrecode/web-plugin/highlight': () => import('@notrecode/web-plugin/highlight'),
   '@notrecode/web-plugin/highlight-tones': () => import('@notrecode/web-plugin/highlight-tones'),
+  '@notrecode/web-plugin/shared-panel': () => import('@notrecode/web-plugin/shared-panel'),
 }
 
 describe('a prebuilt plugin island', () => {
@@ -121,6 +131,33 @@ describe('a prebuilt plugin island', () => {
         assert.isTrue(
           typeof island === 'object' && island !== null && 'keyword' in island && island.keyword === toneClasses.keyword,
           'the page’s tone class names, whose atoms are in the page’s stylesheet',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // One Vite build of a one-file island.
+    30_000,
+  )
+
+  it.effect(
+    'shares a panel through the page’s own connection, not through a second one of the plugin',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'island-build-' })
+        yield* fs.makeDirectory(path.join(root, 'src/ui'), { recursive: true })
+        yield* fs.writeFileString(path.join(root, 'src/ui/shared.ts'), sharedView)
+
+        yield* buildIslands({ root, islands: [{ entry: 'src/ui/shared.ts', name: 'shared' }] })
+        const code = yield* fs.readFileString(path.join(root, 'ui/shared.js'))
+        assert.notInclude(code, 'sharedPanels.', 'no operation of the shared panels is bundled, so no session of its own')
+
+        LentModules.lend(pageModules)
+        const island: unknown = yield* Effect.promise(() =>
+          PluginUi.importPrebuiltIsland({ plugin: 'demo', name: 'demo/ui/shared.js', source: code, style: undefined }),
+        )
+        assert.isTrue(
+          typeof island === 'object' && island !== null && 'openSharedPanel' in island && island.openSharedPanel === openSharedPanel,
+          'the page’s openSharedPanel',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One Vite build of a one-file island.

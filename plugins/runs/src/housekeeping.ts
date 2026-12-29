@@ -63,6 +63,7 @@ const reportHealth = (input: {
   readonly hint: string
   readonly status: 'failed' | 'recovered'
   readonly error?: string
+  readonly expectedEveryMillis?: number
   readonly notifyEveryMillis?: number
 }) =>
   Effect.gen(function* () {
@@ -96,7 +97,13 @@ const sweep = (retention: RunsRetention) =>
     )
     yield* Effect.annotateCurrentSpan({ pruned: pruned.pruned.length })
     yield* reclaim
-    yield* reportHealth({ source: healthSource.retention, problem: 'the daily run prune failed', hint: pruneHint(retention), status: 'recovered' })
+    yield* reportHealth({
+      source: healthSource.retention,
+      problem: 'the daily run prune failed',
+      hint: pruneHint(retention),
+      status: 'recovered',
+      expectedEveryMillis: Duration.toMillis(retentionEvery),
+    })
   }).pipe(
     Effect.tapCause(cause =>
       reportHealth({
@@ -104,6 +111,7 @@ const sweep = (retention: RunsRetention) =>
         problem: 'the daily run prune failed',
         hint: pruneHint(retention),
         status: 'failed',
+        expectedEveryMillis: Duration.toMillis(retentionEvery),
         error: Cause.pretty(cause),
       }),
     ),
@@ -141,19 +149,24 @@ const storageHint = (retention: RunsRetention | undefined) =>
     ? `Run \`${pruneCommand(retention)}\` to delete settled runs, or prune daily with \`notre config set runs.retention '{"olderThanDays":30,"keepLatest":100}'\`. Raise runs.storageWarning to silence this.`
     : `Run \`${pruneCommand(retention)}\` now, or lower runs.retention (it prunes daily). Raise runs.storageWarning to silence this.`
 
+const storageEvery = (warning: RunsStorageWarning) => warning.checkEvery ?? '1 day'
+
 const check = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const storage = yield* kernel.invoke(runsStorage, {})
     yield* Effect.annotateCurrentSpan({ runs: storage.runs, heldBytes: storage.heldBytes })
     const finding = storageFinding(storage, options.warning)
-    const hint = storageHint(options.retention)
+    const report = {
+      source: healthSource.storage,
+      problem: 'run storage is past its warning threshold',
+      hint: storageHint(options.retention),
+      expectedEveryMillis: Duration.toMillis(storageEvery(options.warning)),
+    }
     yield* finding === null
-      ? reportHealth({ source: healthSource.storage, problem: 'run storage is past its warning threshold', hint, status: 'recovered' })
+      ? reportHealth({ ...report, status: 'recovered' })
       : reportHealth({
-          source: healthSource.storage,
-          problem: 'run storage is past its warning threshold',
-          hint,
+          ...report,
           status: 'failed',
           error: finding,
           notifyEveryMillis: Duration.toMillis(options.warning.warnEvery ?? '7 days'),
@@ -172,10 +185,9 @@ const storageCheckLoop = ({
   readonly retention: RunsRetention | undefined
   readonly handle: Handle
 }) =>
-  repeatPass(
-    { name: 'runs:storage', handle, every: options.warning.checkEvery ?? '1 day', startAfter, settings: JSON.stringify(options) },
-    check(options),
-  ).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
+  repeatPass({ name: 'runs:storage', handle, every: storageEvery(options.warning), startAfter, settings: JSON.stringify(options) }, check(options)).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
+  )
 
 /**
  * Keeps the lists runs repeat as `runs.shareLists` says, once no earlier server is left. Every start and settings change

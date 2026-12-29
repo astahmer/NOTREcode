@@ -207,7 +207,7 @@ export const presenceWatch = defineOperation({
     presenting: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) for an agent, a service or a guest, while the caller hides where it is, and while someone else presents on the thread unless `takeOver`.',
+          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. False for an agent, a service, a guest or a hidden caller, and while someone else presents unless `takeOver`.',
       }),
     ),
     /** With `presenting: true`, ends anyone else's presentation on the thread (one presenter at a time, M12). */
@@ -236,7 +236,7 @@ export const presenceList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    "Who is watching a thread now, and whether it is attended (a person watches): leases of every process and peer, open views here (`messages.watch`) and active agent runs, each with how, since when, its last heartbeat's age and whether it is stale. Readers of the thread only.",
+    "Who is watching a thread now, on every process and peer, and whether it is attended (a person watches): each with how, since when, its last heartbeat's age and whether it is stale. Readers of the thread only.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef) }),
   output: PresenceView,
   error: PresenceError,

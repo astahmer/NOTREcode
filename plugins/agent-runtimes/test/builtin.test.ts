@@ -26,6 +26,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         claudePassUnmatchedGlobs: true,
+        claudeAiSkillsByName: true,
         waitForSignIn: false,
         quotaResume: true,
         handoverRetry: 'manual',
@@ -47,6 +48,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         claudePassUnmatchedGlobs: true,
+        claudeAiSkillsByName: true,
         waitForSignIn: false,
         quotaResume: true,
         handoverRetry: 'manual',
@@ -68,6 +70,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         claudePassUnmatchedGlobs: true,
+        claudeAiSkillsByName: true,
         waitForSignIn: false,
         quotaResume: true,
         handoverRetry: 'manual',
@@ -89,6 +92,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         claudePassUnmatchedGlobs: true,
+        claudeAiSkillsByName: true,
         waitForSignIn: false,
         quotaResume: true,
         handoverRetry: 'manual',
@@ -110,6 +114,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: false,
         claudeNonessentialTraffic: true,
         claudePassUnmatchedGlobs: true,
+        claudeAiSkillsByName: true,
         waitForSignIn: false,
         quotaResume: true,
         handoverRetry: 'manual',
@@ -118,6 +123,10 @@ describe('the agent-runtimes entry', () => {
     )
     assert.strictEqual(decode({ claudeDetachAfterMs: 0 }).claudeDetachAfterMs, 0, 'a long command can be left in the foreground')
     assert.throws(() => decode({ claudeDetachAfterMs: 500 }), undefined, undefined, 'the CLI takes no wait under 2 s')
+    assert.strictEqual(decode({ claudeSummaryWords: 0 }).claudeSummaryWords, 0, 'off: the compaction summary is left to Claude Code')
+    assert.strictEqual(decode({ claudeSummaryWords: 300 }).claudeSummaryWords, 300, 'the shortest summary the setting takes')
+    assert.throws(() => decode({ claudeSummaryWords: 299 }), undefined, undefined, 'under 300 words a summary drops rules')
+    assert.throws(() => decode({ claudeSummaryWords: 10_001 }), undefined, undefined, 'over 10000 words it is no short summary')
     assert.strictEqual(decode({ piCommandLimitMs: 0 }).piCommandLimitMs, 0, 'a Pi command can be left without an end')
     assert.throws(() => decode({ piCommandLimitMs: 500 }), undefined, undefined, 'Pi counts in seconds')
     assert.strictEqual(decode({ antigravityWaitMs: 0 }).antigravityWaitMs, 0, 'an Antigravity turn can wait without an end')
@@ -125,6 +134,17 @@ describe('the agent-runtimes entry', () => {
     assert.strictEqual(decode({ claudeCompactWindow: 300_000 }).claudeCompactWindow, 300_000)
     assert.strictEqual(decode({ claudeCompactWindow: 'auto' }).claudeCompactWindow, 'auto')
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')
+  })
+
+  it('lets a thread set its own summary words, output cap and claude.ai skills by name, as it sets quotaResume', () => {
+    assert.deepStrictEqual(agentRuntimesBuiltin.threadSettings, ['quotaResume', 'claudeSummaryWords', 'claudeOutputCap', 'claudeAiSkillsByName'])
+  })
+
+  it('lists the claude.ai skills by name on by default, and off when the setting says so', () => {
+    const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
+    assert.isTrue(decode({}).claudeAiSkillsByName, 'on by default')
+    assert.isFalse(decode({ claudeAiSkillsByName: false }).claudeAiSkillsByName, 'off: the skills are listed as before')
+    assert.throws(() => decode({ claudeAiSkillsByName: 'yes' }), undefined, undefined, 'a yes or no, not a text')
   })
 
   it('compares compaction windows only when a trial names a model and windows Claude Code accepts', () => {

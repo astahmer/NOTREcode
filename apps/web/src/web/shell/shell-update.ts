@@ -32,6 +32,7 @@ import { type OpenSideChat, RememberSideChatColumn, SideChatColumnStore, SideCha
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
+import { PhoneBarCache } from './phone-bar-cache.ts'
 import { DrawnLayout } from './drawn-layout.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import {
@@ -53,14 +54,15 @@ import { SaveQuickActions } from './quick-actions-store.ts'
 import { SaveSearchPins } from './search-pins-store.ts'
 import { SearchPins } from '../views/search-pins.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { askedOf, RunAsked, RunAskedEvent, ShellMessage, type ShellModel } from './shell-model.ts'
+import { askedOf, RunAsked, RunAskedEvent, ShellMessage, type PageRunPlace, type ShellModel } from './shell-model.ts'
 import { ShellToast } from './shell-toast.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
-import { Regions } from './regions.ts'
+import { Regions, ShellRegions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
 import { contextCardsRegion } from '../views/context-arrangement.ts'
 import { ClosedTabs } from './closed-tabs.ts'
@@ -256,6 +258,17 @@ const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number }
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
+
+/** Keeps a walkthrough on the panel it started on, and closes it once that panel is gone. */
+const withWalkthroughPanel = (model: ShellModel): ShellModel => {
+  const walkthrough = model.walkthrough
+  if (walkthrough === null) return model
+  if (walkthrough.panelId === '') {
+    const panelId = ShellRead.walkthroughPanelId(model, walkthrough.panel)
+    return panelId === '' ? model : { ...model, walkthrough: { ...walkthrough, panelId } }
+  }
+  return model.panels.layout.panels[walkthrough.panelId] === undefined ? { ...model, walkthrough: null } : model
+}
 /**
  * Whether a Settings row's message puts a panel in front of the person. One opened in the background, or kept in the
  * sidebar from the row's menu, leaves them in Settings.
@@ -881,6 +894,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return { model: { ...done.model, knownKinds: kinds }, commands: [...done.commands, KindCache.remember.make({ kinds })] }
   }
 
+  /** Keeps the phone bar's plugin places and arrangement, for the next reload's first paint (`phone-bar-cache.ts`). */
+  const rememberPhoneBar = (done: ShellStep): ShellStep => {
+    if (!done.model.pluginsLoaded) return done
+    const items = options.registry.slotItems(ShellRegions.phoneBar).filter(item => item.when === undefined && pageOperations.serves(item.requires))
+    const bar = PhoneBarCache.of(items, done.model.regionLayout[ShellRegions.phoneBar])
+    if (PhoneBarCache.same(bar, done.model.knownPhoneBar)) return done
+    return { model: { ...done.model, knownPhoneBar: bar }, commands: [...done.commands, PhoneBarCache.remember.make({ bar })] }
+  }
+
   /**
    * A plugin's panel kind that asked for a place in the left rail (`PanelKind.rail`) gets one tab per device: the offer
    * lands at the end of the rail's tabs, is written to storage and remembered in the Model, so the person closing it
@@ -972,6 +994,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep => {
     if (model.pageRun === null) return step(model)
+    // A view's draft is for the place it was sent in: a person who went elsewhere meanwhile gets none of it.
+    if (model.pageRunPlace !== null && personLeft(model, model.pageRunPlace)) return step({ ...model, pageRun: null, pageRunBehind: false, pageRunPlace: null })
     if (holdsForKind(model, model.pageRun)) return step(model)
     const asked = model.pageRun.id
     // A plugin's own command is known once the plugins' UI is here (`LoadedPluginUi` asks again): too early is not unknown.
@@ -1012,11 +1036,33 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it, or the plugins do). */
-  const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
+  const runCommand = (model: ShellModel, command: PaletteCommand, sender?: string): ShellStep => {
     const loaded = options.shellActions.loaded()
+    const waiting = sender !== undefined && hasDraft(command) ? waitingPlace(model, sender) : null
     return loaded === undefined || holdsForKind(model, command)
-      ? step({ ...model, pageRun: command, pageRunBehind: false })
+      ? step({ ...model, pageRun: command, pageRunBehind: false, pageRunPlace: waiting })
       : ranCommand(model, command, loaded)
+  }
+
+  /** Whether a command writes text into a message box (`thread.open` with `draft`, `WroteDraft`'s command). */
+  const hasDraft = (command: PaletteCommand): boolean => typeof command.input === 'object' && command.input !== null && 'draft' in command.input
+
+  /** The place a view's draft waits with: the panel it was sent from, and the focused tab, thread, palette and Settings now. */
+  const waitingPlace = (model: ShellModel, sender: string): PageRunPlace => {
+    const focused = ShellRead.focusedUrlState(model)
+    return { sender, panel: focused.panel, thread: focused.thread, palette: model.palette.open, settings: ShellRead.placeOf(model).settings !== '' }
+  }
+
+  /**
+   * Whether the person went elsewhere since the draft was sent. The page moves the focus to the panel the press came from
+   * and restores Settings by itself, so the sender's focus and a restored Settings are not counted; a palette or Settings
+   * that was not open at the press, the focus on another panel, or another thread in the same tab, are.
+   */
+  const personLeft = (model: ShellModel, at: PageRunPlace): boolean => {
+    const focused = ShellRead.focusedUrlState(model)
+    const stayed = focused.panel === at.sender || (focused.panel === at.panel && focused.thread === at.thread)
+    const settings = ShellRead.placeOf(model).settings !== ''
+    return !stayed || (model.palette.open && !at.palette) || (settings && !at.settings)
   }
 
   /**
@@ -1037,7 +1083,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * What a plugin's island asks of the page beyond the layout's own events: one of the page's commands (Settings, a
    * dialog, makes way for what it opens, as a palette row does), a read of what it wrote again, or a look to apply.
    */
-  const bodyAsked = (model: ShellModel, event: Schema.Json): ShellStep | undefined => {
+  const bodyAsked = (model: ShellModel, event: Schema.Json, sender: string): ShellStep | undefined => {
     const decoded = decodeIslandEvent(event)
     if (Option.isNone(decoded)) return undefined
     return Match.value(decoded.value).pipe(
@@ -1053,6 +1099,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             composerPopover: asked.command === 'composer.popover' ? model.composerPopover : '',
           },
           { id: pageCommandId(asked.command), input: asked.input },
+          sender,
         )
         return step(ran.model, [...shown.commands, ...ran.commands])
       }),
@@ -1128,7 +1175,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       const closed = layout.layoutUpdate(model.panels, message.message)
       return runCommand({ ...model, panels: closed.model, sidebarOpen: false }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
     }
-    const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
+    const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event, message.message.instance) : undefined
     if (asked !== undefined) return asked
     const edited = message.message
     const removed = edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden ? edited.edit.panel : undefined
@@ -1173,14 +1220,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     let pinnedPanels = next.model
     for (const [panel, pinned] of Object.entries(pinnedNew)) pinnedPanels = layout.layoutUpdate(pinnedPanels, LayoutMessage.PinnedTab({ panel, pinned })).model
     return step(
-      {
+      withWalkthroughPanel({
         ...base,
         panels: pinnedPanels,
         tabSubmenu: submenu,
         sidebarOpen: opened ? false : base.sidebarOpen,
         railUndo,
         railOfferSave: offerSaved ? null : model.railOfferSave,
-      },
+      }),
       [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
     )
   }
@@ -1417,7 +1464,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // The button's own command is still on its way (its code, or its plugin's UI): the press is kept and runs once it
         // is here (`pageRun`), as a key pressed that early does.
         if (action === undefined && message.action === last && isCommandQuickAction(last) && (commands === undefined || !model.pluginsLoaded))
-          return step({ ...close, pageRun: { id: last, input: {} }, pageRunBehind: false })
+          return step({ ...close, pageRun: { id: last, input: {} }, pageRunBehind: false, pageRunPlace: null })
         if (action === undefined) return step(close)
         const closed = { ...close, quickActions: { ...close.quickActions, last: action } }
         const next = update(closed, quickActionRan(action))
@@ -1432,7 +1479,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       LoadedPluginUi: (message): ShellStep => {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
-        const done = rememberKinds(pluginsLoaded(model, loaded))
+        const done = rememberPhoneBar(rememberKinds(pluginsLoaded(model, loaded)))
         const actions = options.shellActions.loaded()
         if (done.model.pageRun === null || actions === undefined) return done
         const ran = ranPage(done.model, actions)
@@ -1467,7 +1514,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return model.settingsRestoring ? openSettings(placed) : step(placed)
       },
       ReceivedSettingsIndex: (message): ShellStep => step({ ...model, settingsIndex: message.index }),
-      ReceivedRegionLayout: (message): ShellStep => step({ ...model, regionLayout: message.layout }),
+      ReceivedRegionLayout: (message): ShellStep => rememberPhoneBar(step({ ...model, regionLayout: message.layout })),
       MovedStatusItem: (message): ShellStep => {
         const slot = StatusItems.slot
         const prefs = model.regionLayout[slot]
@@ -1592,7 +1639,39 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (message.message !== '') toasts.show({ message: message.message })
         return step({ ...model, asked: null })
       },
+      FoundStall: ({ text }): ShellStep => step({ ...model, stallNotice: { text, expanded: false } }),
+      ToggledStall: (): ShellStep =>
+        step(model.stallNotice === null ? model : { ...model, stallNotice: { ...model.stallNotice, expanded: !model.stallNotice.expanded } }),
+      DismissedStall: (): ShellStep => step({ ...model, stallNotice: null }),
       Toasted: (message): ShellStep => step({ ...model, ...ShellToast.start(model, message) }),
+      WalkthroughStarted: (message): ShellStep =>
+        step({
+          ...model,
+          walkthrough: {
+            id: message.id,
+            title: message.title,
+            panel: message.panel,
+            panelId: message.panelId ?? ShellRead.walkthroughPanelId(model, message.panel),
+            steps: message.steps,
+            step: 0,
+            run: (model.walkthrough?.run ?? 0) + 1,
+          },
+        }),
+      WalkthroughStepped: (message): ShellStep => {
+        const current = model.walkthrough
+        if (current === null || current.steps.length === 0) return step(model)
+        const stepIndex = Math.max(0, Math.min(current.steps.length - 1, message.step))
+        return step(stepIndex === current.step ? model : { ...model, walkthrough: { ...current, step: stepIndex } })
+      },
+      WalkthroughClosed: (): ShellStep => step(model.walkthrough === null ? model : { ...model, walkthrough: null }),
+      WalkthroughEmpty: (): ShellStep => {
+        if (model.walkthrough === null) return step(model)
+        const cleared = { ...model, walkthrough: null }
+        return step({
+          ...cleared,
+          ...ShellToast.start(cleared, { message: 'Nothing to show here right now: those controls are not on screen.', action: null }),
+        })
+      },
       // Only the toast the timer was started for: a newer toast keeps its whole time.
       ToastExpired: (message): ShellStep =>
         step(model.toast !== null && model.toast.id === message.id && !model.toast.held ? { ...model, toast: null } : model),
@@ -1692,9 +1771,24 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           ...model,
           pageRun: null,
           pageRunBehind: false,
+          pageRunPlace: null,
           palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }),
         }),
       PaletteRan: (message): ShellStep => paletteRan(model, message.action),
+      // The thread's box takes the text only when it is empty: a draft a person typed, or a thread already open with text, is kept.
+      OpenedDraftedThread: (message): ShellStep => {
+        const shown = shownNow(step(model))
+        const synced = syncThreads(shown.model)
+        const key = Object.keys(synced.model.threads).find(panel => synced.model.threads[panel]?.threadView.threadId === message.threadId)
+        const current = key === undefined ? undefined : synced.model.threads[key]
+        if (key === undefined || current === undefined || current.threadView.draft.trim() !== '')
+          return step(synced.model, [...shown.commands, ...synced.commands])
+        const drafted = update(
+          synced.model,
+          ShellMessage.GotThreadsMessage({ key, message: { _tag: 'GotThreadViewMessage', message: { _tag: 'UpdatedDraft', value: message.text } } }),
+        )
+        return step(drafted.model, [...shown.commands, ...synced.commands, ...drafted.commands])
+      },
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
       // New thread may reuse a tab whose box already holds unsent text: that text stays, and the draft follows it.
       WroteDraft: (message): ShellStep => {
@@ -1980,7 +2074,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           }),
         }),
       Page: (action): ShellStep =>
-        step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
+        step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input }, pageRunPlace: null }, focusComposer(model)),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       OpenAnswered: ({ _tag, ...action }): ShellStep => step({ ...model, palette: paletteInitial }, [OpenAnswered.make(action)]),
       PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
@@ -2023,6 +2117,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const panels =
       drawn === null ? listed : { ...layout.layoutUpdate(listed.model, LayoutMessage.Restored({ document: drawn, notice: '' })), commands: listed.commands }
     const theme = ThemePart.init()
+    const knownPhoneBar = PhoneBarCache.read()
     const model: ShellModel = {
       status: 'connecting',
       nextAttempt: null,
@@ -2040,6 +2135,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       asked: null,
       askSeq: 0,
       toast: null,
+      stallNotice: null,
       toastSeq: 0,
       follow: null,
       webmcpRequested: false,
@@ -2053,7 +2149,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       searchPins: [],
       phoneBar: Option.none(),
       phoneLook: false,
-      search: 'palette',
+      search: 'screen',
       quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       palette: paletteInitial,
@@ -2062,6 +2158,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       palettePreview: '',
       pageRun: null,
       pageRunBehind: false,
+      pageRunPlace: null,
       installationRoute: null,
       composerPopover: '',
       seatPopover: '',
@@ -2083,9 +2180,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       railOfferSave: null,
       badges: readBadges(),
       knownKinds: KindCache.read(),
+      knownPhoneBar,
       pluginsLoaded: false,
       settingsExpanded: false,
-      regionLayout: {},
+      regionLayout: knownPhoneBar.prefs === undefined ? {} : { [ShellRegions.phoneBar]: knownPhoneBar.prefs },
       statusMenu: false,
       contextColumn: ContextColumnStore.read(),
       sideChats: SideChatColumnStore.read(),
@@ -2095,6 +2193,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,
       settingsOpening: false,
+      walkthrough: null,
       dialog: null,
       dialogDrawn: null,
       threadTitles: [],

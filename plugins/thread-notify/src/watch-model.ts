@@ -1,5 +1,4 @@
 import type { Message } from '@notrecode/threads/contracts'
-import { Schema } from 'effect'
 
 /** One recorded edge; the direction is "the subscriber hears the target thread's turn ends". */
 export interface WatchEdge {
@@ -12,24 +11,6 @@ export interface WatchRefusal {
   readonly message: string
   readonly hint: string
 }
-
-/** The typed payload of a notice message; the readable text is the message's `Text` part. */
-export const NotifyTurnData = Schema.Struct({
-  runId: Schema.String,
-  target: Schema.String,
-  subscriber: Schema.String,
-  status: Schema.String,
-})
-export type NotifyTurnData = typeof NotifyTurnData.Type
-
-/** The `Extension` kind a notice carries, so a UI or an agent reads the notice as data as well as text. */
-export const notifyTurnExtension = 'thread-notify.turn'
-
-/** A thread asked a question and its turn waits for the answer. */
-export const notifyQuestionExtension = 'thread-notify.question'
-
-/** A thread's goal reached `complete`, `blocked` or `paused`. */
-export const notifyGoalExtension = 'thread-notify.goal'
 
 /** The part of a turn's last answer one notice quotes. */
 export const defaultPreviewChars = 320
@@ -105,6 +86,35 @@ export class WatchModel {
     const collapsed = text.replaceAll(/\s+/gu, ' ').trim()
     const points = Array.from(collapsed)
     return points.length <= limit ? collapsed : `${points.slice(0, Math.max(0, limit - 1)).join('')}…`
+  }
+
+  /** Each asked question and its choices in order, within the shared limits the notice text uses, separators counted. */
+  static readonly questionsOf = (
+    asked: ReadonlyArray<{ readonly question: string; readonly options?: ReadonlyArray<{ readonly label: string }> }>,
+  ): ReadonlyArray<{ readonly question: string; readonly choices: ReadonlyArray<string> }> => {
+    let questionBudget = 400
+    let choiceBudget = 200
+    let choicesUsed = 0
+    const bounded: Array<{ readonly question: string; readonly choices: ReadonlyArray<string> }> = []
+    for (const each of asked) {
+      const questionSeparator = bounded.length === 0 ? 0 : 2
+      const questionRoom = questionBudget - questionSeparator
+      if (questionRoom <= 0) break
+      const question = WatchModel.clip(each.question, questionRoom)
+      questionBudget -= questionSeparator + Array.from(question).length
+      const choices: Array<string> = []
+      for (const option of each.options ?? []) {
+        const choiceSeparator = choicesUsed === 0 ? 0 : 2
+        const choiceRoom = choiceBudget - choiceSeparator
+        if (choiceRoom <= 0) break
+        const choice = WatchModel.clip(option.label, choiceRoom)
+        choiceBudget -= choiceSeparator + Array.from(choice).length
+        choicesUsed += 1
+        choices.push(choice)
+      }
+      bounded.push({ question, choices })
+    }
+    return bounded
   }
 
   /**

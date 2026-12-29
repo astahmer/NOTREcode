@@ -76,7 +76,7 @@ describe('Instructions on Effect UI', () => {
         .toExist()
         .expect(inRow(2, Locator.text('in the workspace at /work/notrecode')))
         .toExist()
-        .expect(Locator.text('2 file(s) apply here.'))
+        .expect(Locator.text('2 files apply here.'))
         .toExist()
     }),
   )

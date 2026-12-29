@@ -1,5 +1,6 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { OnlyReadsReport } from '../src/only-reads-contracts.ts'
+import { questionBoardOf, questionRowOf } from '../src/question-board.ts'
 import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
 import type { Question } from '../src/question-contracts.ts'
 import { SubagentQuestions } from '../src/subagent-question.ts'
@@ -185,6 +186,71 @@ const stillWriting: OnlyReadsReport = {
   writers: [{ runId: 'r-2', threadId: 't-2', agent: 'claude-code', kind: 'turn', startedAt: at - 240_000, label: null, title: 'Try the new form' }],
 }
 
+/**
+ * The Questions list (`src/ui/questions.ts`): four invented rows, Alice's and Bob's, and tab counts larger than the rows
+ * drawn, with a next page, so the tabs show more than the list holds. The panel's reads are the board, the thread titles
+ * the rows name, and the last read of each thread.
+ */
+const panelRows: ReadonlyArray<Question> = [
+  base,
+  { ...base, id: 'q-5', askedBy: 'agent:coder', recipient: 'person:bob', threadId: 't-2', question: 'Keep the CSV export for one more release?' },
+  answered,
+  {
+    ...answered,
+    id: 'q-6',
+    threadId: 't-2',
+    question: 'Use the new invoice template?',
+    options: [{ label: 'Yes' }, { label: 'No' }],
+    answer: { selected: ['Yes'], custom: null, by: 'person:bob', at: at + 90_000 },
+  },
+]
+const panelBoard = {
+  ...questionBoardOf(panelRows.map(questionRowOf), { viewer: 'person:alice', now: at + 120_000 }),
+  groups: { open: 14, answered: 9, history: 2, needs: 6 },
+  next: 'cursor-page-2',
+}
+const panelFixtures = [
+  { operation: 'questions.board', reply: { ok: true as const, output: panelBoard } },
+  {
+    operation: 'threads.titles',
+    reply: {
+      ok: true as const,
+      output: {
+        threads: [
+          {
+            ref: 't-1',
+            id: 't-1',
+            title: 'Ship the composer',
+            project: null,
+            createdBy: { id: 'person:alice', kind: 'human', installation: null },
+            updatedAt: at,
+          },
+          {
+            ref: 't-2',
+            id: 't-2',
+            title: 'Retire the CSV export',
+            project: null,
+            createdBy: { id: 'person:bob', kind: 'human', installation: null },
+            updatedAt: at + 90_000,
+          },
+        ],
+      },
+    },
+  },
+  {
+    operation: 'threads.seenMany',
+    reply: {
+      ok: true as const,
+      output: {
+        seen: [
+          { thread: 't-1', seq: 4, at },
+          { thread: 't-2', seq: 6, at: at + 90_000 },
+        ],
+      },
+    },
+  },
+]
+
 export default defineScenes({
   plugin: 'agent-loop',
   scenes: [
@@ -258,6 +324,20 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [{ operation: 'agent.onlyReads', reply: { ok: true, output: stillWriting } }],
+    },
+    {
+      id: 'agent-loop-questions-panel-populated',
+      label: 'The Questions list: its tabs count more rows than the list draws, and a next page',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: panelFixtures,
+    },
+    {
+      id: 'agent-loop-questions-panel-phone',
+      label: 'The Questions list on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: panelFixtures,
     },
   ],
 })

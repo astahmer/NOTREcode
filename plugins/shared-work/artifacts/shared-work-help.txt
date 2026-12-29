@@ -1,0 +1,24 @@
+$ notre shared-work --help
+DESCRIPTION
+  Exposed operations under shared-work.* (each one a command generated from its input schema).
+
+USAGE
+  notre shared-work <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h       Show help information
+  --version, -v    Show version information
+  --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
+  --quiet, -q      No human success output; JSON and errors unchanged.
+  --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as NOTRECODE_SAFE=1).
+  --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
+
+SUBCOMMANDS
+  connect, c       Verify and save a shared work connection only when the user asked
+  disconnect, d    Forget this connection only when the user asked
+  hand-in, h       Hand in a positive pull request number for your current claim only when the u…
+  list, l          List shared work and its holders
+  preview, p       Review exact public text for selected open work without publishing
+  share, s         Publish the reviewed tasks only when the user asked
+  take, t          Take one task only when the user asked

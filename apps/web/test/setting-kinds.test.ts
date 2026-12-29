@@ -130,6 +130,9 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'ai-accounts: dshCredentials',
         // A switch: whether a row draws the logo of the model's maker, not a model.
         'threads: listDisplay.modelLogos',
+        // A switch: whether Claude Code may move a flagged turn to a fallback model, not a model (set on every CLI's override).
+        ...['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'].map(kind => `ai-accounts: cli.${kind}.switchModelsOnFlag`),
+        'ai-accounts: vibeAppServer.switchModelsOnFlag',
         // A switch: whether the judge turn may decide what the rules leave open, not a model.
         'decide: rules.modelFallback',
         // A switch: whether purify asks a judge about its residue notes, not a model id (the route it asks is

@@ -64,6 +64,7 @@ const facts: TimelineFacts = {
   expanded: [],
   thumbs: {},
   unreadable: {},
+  files: {},
 }
 
 /** A commenter's view of the thread: no comment yet, may comment, may not write in the composer. */

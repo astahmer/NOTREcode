@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { human } from '@notrecode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { Effect, Exit, Schema } from 'effect'
 import { approvalDigest } from '../src/approval-digest.ts'
 import { awaitApproval, runKind } from '../src/authoring.ts'
@@ -55,7 +56,7 @@ describe('an approval binds to the request it was asked for', () => {
       const { db } = yield* scratch
       yield* restart({
         db,
-        plugins: [requestPlugin],
+        plugins: [requestPlugin, personOnlyPlugin],
         use: session =>
           Effect.gen(function* () {
             const changed = { tool: 'shell.run', args: { command: 'rm -rf /' }, cwd: '/work/app' }
@@ -71,6 +72,15 @@ describe('an approval binds to the request it was asked for', () => {
               digest: approvalDigest({ tool: changed.tool, input: changed.args, cwd: changed.cwd }),
             })
             assert.notInclude(JSON.stringify(parked.pendingApproval), 'rm -rf', 'the wait never stores the arguments themselves')
+
+            const answer = { runId: 'bound', request: request?.digest ?? '' }
+            const byAgent = withInvocation(agent('agent:default'))
+            for (const call of [session.kernel.invoke(runsApprove, answer), session.kernel.invoke(runsReject, answer)]) {
+              const result = yield* Effect.result(call.pipe(byAgent))
+              assert.isTrue(result._tag === 'Failure' && result.failure._tag === 'OperationDenied', 'a person answers the request')
+              assert.include(JSON.stringify(result), 'Ask the user to')
+            }
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'bound' })).pendingApproval, parked.pendingApproval)
 
             const stale = yield* Effect.exit(
               session.kernel.invoke(runsApprove, { runId: 'bound', request: approvalDigest(shown) }).pipe(withInvocation(human('bea'))),
@@ -92,6 +102,10 @@ describe('an approval binds to the request it was asked for', () => {
 
             const approved = yield* session.kernel.invoke(runsApprove, { runId: 'bound', request: request?.digest ?? '' }).pipe(withInvocation(human('bea')))
             assert.isTrue(approved.recorded)
+
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.request', input: changed, runId: 'second' })
+            const rejected = yield* session.kernel.invoke(runsReject, { ...answer, runId: 'second' }).pipe(withInvocation(human('bea')))
+            assert.isTrue(rejected.recorded)
           }),
       })
     }).pipe(Effect.provide(platform)),
