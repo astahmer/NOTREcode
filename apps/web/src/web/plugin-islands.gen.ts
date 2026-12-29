@@ -168,6 +168,7 @@ export const pluginIslands = {
   '@notrecode/project-scripts/ui/scripts-menu': () => import('@notrecode/project-scripts/ui/scripts-menu'),
   '@notrecode/projects/ui/overview': () => import('@notrecode/projects/ui/overview'),
   '@notrecode/projects/ui/projects': () => import('@notrecode/projects/ui/projects'),
+  '@notrecode/prompt-stash/ui/history': () => import('@notrecode/prompt-stash/ui/history'),
   '@notrecode/prompt-stash/ui/prompts': () => import('@notrecode/prompt-stash/ui/prompts'),
   '@notrecode/relay/ui/devices': () => import('@notrecode/relay/ui/devices'),
   '@notrecode/reviews/ui/diff-stat': () => import('@notrecode/reviews/ui/diff-stat'),

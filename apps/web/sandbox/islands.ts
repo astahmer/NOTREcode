@@ -133,6 +133,9 @@ const railColumn = css.class({
   borderColor: 'border',
 })
 
+/** The last line of a positioned box, for an island that opens above what it is anchored to. */
+const boxFoot = css.class({ position: 'absolute', insetInline: '8px', bottom: '4px', height: '1px' })
+
 const railBox = (element: Element): HTMLElement => {
   const box = document.createElement('div')
   box.className = railColumn
@@ -1094,6 +1097,27 @@ const drawn = {
           ),
           onEvent: () => {},
         })
+      }),
+  },
+  'prompt-stash': {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/prompt-stash/ui/history'))
+        const box = panelBox(element, state === 'phone' ? '100dvh' : '560px')
+        box.style.position = 'relative'
+        // The popover hangs above the composer card its slot names: here, an empty line at the foot of the box.
+        const card = document.createElement('div')
+        card.id = 'scene-composer-card'
+        card.className = boxFoot
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: box,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, popover: 'prompts.history', anchor: card.id })),
+          onEvent: () => {},
+        })
+        box.append(card)
       }),
   },
   relay: {

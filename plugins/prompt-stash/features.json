@@ -74,6 +74,93 @@
           "test": "offers every operation as a JSON-Schema tool input"
         }
       ]
+    },
+    {
+      "id": "prompt-history",
+      "title": "Reuse a prompt you wrote before, from any thread",
+      "summary": "Prompt history… in the composer's ⋯ menu lists the messages the person wrote across the threads they can read, archived ones included, newest first and each text once, with a search for every word. Choosing one puts it after the draft and sends nothing. prompts.history reads the message store as the caller, a bounded number of threads a call, and refuses an agent.",
+      "surfaces": ["web"],
+      "operations": ["prompts.history"],
+      "evidence": {
+        "web": {
+          "scenes": [
+            "prompt-stash-history-loading",
+            "prompt-stash-history-error",
+            "prompt-stash-history-empty",
+            "prompt-stash-history-populated",
+            "prompt-stash-history-phone"
+          ],
+          "screenshots": [
+            "plugins/prompt-stash/artifacts/prompt-history/list-desktop.webp",
+            "plugins/prompt-stash/artifacts/prompt-history/list-phone.webp",
+            "plugins/prompt-stash/artifacts/prompt-history/none-desktop.webp",
+            "plugins/prompt-stash/artifacts/prompt-history/none-phone.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "lists the caller’s messages across threads, newest first, each with its thread and time"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "lists only what the caller wrote: no answer, no agent’s message, no other person’s, no task report, no empty message"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "never lists a prompt from a thread the person can no longer read, even from a cursor given while they could"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "refuses an agent, even one that works for the person"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "names a prompt sent twice once, where it was sent last"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "searches for every word, in any order and case, and goes past the prompts that do not match"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "includes an archived thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history.test.ts",
+          "test": "reads a bounded number of threads a call, and still reaches the last one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history-ui.effect.test.ts",
+          "test": "puts the picked prompt after the draft, whole, and closes: nothing is sent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-history-ui.effect.test.ts",
+          "test": "says why a read failed, and tries again from the newest"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/prompt-stash/test/prompt-history.system.test.ts",
+          "test": "lists the person’s prompts of every thread, finds one, and puts it after the draft without sending"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/prompt-stash/artifacts/prompt-history/list-desktop.webp",
+          "phone": "plugins/prompt-stash/artifacts/prompt-history/list-phone.webp"
+        }
+      ]
     }
   ]
 }

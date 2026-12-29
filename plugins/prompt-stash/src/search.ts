@@ -25,3 +25,26 @@ export const matchesPromptSearch = (input: { readonly value: string; readonly se
 /** The value a saved prompt is searched as: id, title and body, as the DSH client built it. */
 export const searchablePromptValue = (prompt: { readonly id: string; readonly title: string; readonly text: string }): string =>
   `${prompt.id} ${prompt.title} ${prompt.text}`
+
+/** The words a history search asks for, lower case. */
+const historyWords = (search: string): ReadonlyArray<string> =>
+  search
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(word => word !== '')
+
+/**
+ * Whether a past prompt holds every word. Whole words' characters stay together here, unlike the library's matcher: a
+ * sent prompt runs to pages, and nearly every page holds the letters of `diff` in order somewhere.
+ */
+const matchesHistorySearch = (input: { readonly text: string; readonly words: ReadonlyArray<string> }): boolean => {
+  const text = input.text.toLowerCase()
+
+  return input.words.every(word => text.includes(word))
+}
+
+/** How the prompt history is searched: by whole words, any order. */
+export class HistorySearch {
+  static readonly words = historyWords
+  static readonly matches = matchesHistorySearch
+}

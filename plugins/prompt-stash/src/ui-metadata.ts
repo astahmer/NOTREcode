@@ -37,3 +37,28 @@ export const savedPromptsCommand = {
   run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'prompts' } },
   more: true,
 } satisfies UiContribution
+
+/** What the person wrote before, hung above the message box while `page.composer.popover` names it. */
+export const promptHistoryPopover = {
+  _tag: 'SlotItem',
+  plugin: 'prompt-stash',
+  slot: 'thread.composer.popover',
+  id: 'prompts.history',
+  title: 'Prompt history',
+  when: [{ param: 'popover', equals: 'prompts.history' }],
+  source: { _tag: 'Island', module: '@notrecode/prompt-stash/ui/history' },
+} satisfies UiContribution
+
+/** "Prompt history…" beside "Saved prompts…" in the composer's ⋯ menu: the popover above the draft, which stays as it was. */
+export const promptHistoryCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'prompt-stash',
+  id: 'prompts.history',
+  slash: 'prompt-history',
+  title: 'Prompt history…',
+  description: 'Reuse a prompt you sent before, from any thread',
+  icon: 'history',
+  section: 'commands',
+  run: { _tag: 'Page', command: 'page.composer.popover', input: { item: promptHistoryPopover.id } },
+  more: true,
+} satisfies UiContribution

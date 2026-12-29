@@ -35432,6 +35432,146 @@
     ]
   },
   {
+    "plugin": "prompt-stash",
+    "file": "plugins/prompt-stash/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "prompt-stash-history-loading",
+        "label": "The past prompts are still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "prompt-stash-history-error",
+        "label": "The past prompts could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prompts.history",
+            "reply": {
+              "ok": false,
+              "error": "PromptStorageFailure: your threads could not be read"
+            }
+          }
+        ]
+      },
+      {
+        "id": "prompt-stash-history-empty",
+        "label": "A person who sent nothing yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prompts.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "prompts": [],
+                "next": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "prompt-stash-history-populated",
+        "label": "Past prompts of three threads",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prompts.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "prompts": [
+                  {
+                    "id": "m-0",
+                    "thread": "t-0",
+                    "title": "Fix the login redirect",
+                    "text": "Continue",
+                    "at": 1796489760000
+                  },
+                  {
+                    "id": "m-1",
+                    "thread": "t-1",
+                    "title": "Release 2.4",
+                    "text": "Review the diff before merging.\n\nCheck the edge cases a test would catch.",
+                    "at": 1796484600000
+                  },
+                  {
+                    "id": "m-2",
+                    "thread": "t-2",
+                    "title": "Uploads that survive a dropped connection on a train, a lift and a bad hotel network",
+                    "text": "The upload loses the file when the connection drops half way. Retry it with a queue, keep the progress bar where it was, and say so when the third try fails instead of spinning for ever.",
+                    "at": 1796396400000
+                  },
+                  {
+                    "id": "m-3",
+                    "thread": "t-3",
+                    "title": "Release 2.4",
+                    "text": "Write the release notes from the last tag",
+                    "at": 1795712400000
+                  }
+                ],
+                "next": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "prompt-stash-history-phone",
+        "label": "The same prompts on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "prompts.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "prompts": [
+                  {
+                    "id": "m-0",
+                    "thread": "t-0",
+                    "title": "Fix the login redirect",
+                    "text": "Continue",
+                    "at": 1796489760000
+                  },
+                  {
+                    "id": "m-1",
+                    "thread": "t-1",
+                    "title": "Release 2.4",
+                    "text": "Review the diff before merging.\n\nCheck the edge cases a test would catch.",
+                    "at": 1796484600000
+                  },
+                  {
+                    "id": "m-2",
+                    "thread": "t-2",
+                    "title": "Uploads that survive a dropped connection on a train, a lift and a bad hotel network",
+                    "text": "The upload loses the file when the connection drops half way. Retry it with a queue, keep the progress bar where it was, and say so when the third try fails instead of spinning for ever.",
+                    "at": 1796396400000
+                  },
+                  {
+                    "id": "m-3",
+                    "thread": "t-3",
+                    "title": "Release 2.4",
+                    "text": "Write the release notes from the last tag",
+                    "at": 1795712400000
+                  }
+                ],
+                "next": null
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "relay",
     "file": "plugins/relay/ui/scenes.ts",
     "scenes": [
@@ -48994,6 +49134,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -52511,6 +52695,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -56000,6 +56228,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]
@@ -60758,6 +61030,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]

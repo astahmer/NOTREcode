@@ -635,6 +635,12 @@
       "verdict": "keep",
       "concerns": ["terminal sessions", "terminal panel and its emulator"],
       "reason": "One shell session per key, kept by processes: the operations that open, follow and type into it, and the panel whose emulator draws it. Past the line threshold by the panel and the emulator's own care for a page that stays usable, with one emulator and one session store."
+    },
+    {
+      "plugin": "plugins/prompt-stash",
+      "verdict": "keep",
+      "concerns": ["saved prompts and prompt history"],
+      "reason": "Both lists give the message box a text to use again and hand it over the same way. The history keeps nothing: it is one bounded read of the message store and the popover that draws it, so a package of its own would hold no state and no second implementation."
     }
   ]
 }

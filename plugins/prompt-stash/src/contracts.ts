@@ -73,7 +73,8 @@ export class PromptStorageFailure extends Schema.TaggedError<PromptStorageFailur
   hint: Schema.String,
 }) {}
 
-const WriteError = Schema.Union([PromptInputInvalid, PromptStorageFailure])
+/** What an input that does not fit, or a store that does not answer, fails with. */
+const InputOrStorageError = Schema.Union([PromptInputInvalid, PromptStorageFailure])
 
 export const promptsList = defineOperation({
   id: 'prompts.list',
@@ -105,7 +106,7 @@ export const promptsSave = defineOperation({
     'Save one reusable prompt snippet. Runs only when the user asked. Without `id` it creates a prompt, labelled from the first line of `text` unless `title` is given; with `id` it updates only when `expectedRevision` is the stored per-prompt revision, else nothing changes and the result is `conflict`. An update without `title` keeps the stored title. Past the prompt-count or total-character bound the result is `limit` and nothing changes. Returns the whole library so the caller does not need a second read.',
   input: SaveInput,
   output: PromptMutation,
-  error: WriteError,
+  error: InputOrStorageError,
 })
 
 export const promptsRemove = defineOperation({
@@ -118,8 +119,49 @@ export const promptsRemove = defineOperation({
   error: PromptStorageFailure,
 })
 
+/** Rows one page of the history holds at most, and by default. */
+const maxHistoryPage = 100
+export const historyPage = 30
+/** The longest prompt the history lists: what the message box takes back at once (`page.composer.type`). */
+export const maxHistoryPromptLength = 100_000
+
+/** One message the caller wrote, as the message box takes it back: its text alone, whole. */
+export const PastPrompt = Schema.Struct({
+  /** The message's id. */
+  id: Schema.String,
+  thread: Schema.String,
+  /** The thread's title now. */
+  title: Schema.String,
+  text: Schema.String,
+  /** When it was sent, epoch milliseconds. */
+  at: Schema.Int,
+})
+export type PastPrompt = typeof PastPrompt.Type
+
+const PromptHistoryPage = Schema.Struct({
+  prompts: Schema.Array(PastPrompt),
+  next: Schema.NullOr(Schema.String),
+})
+
+export const promptsHistory = defineOperation({
+  id: 'prompts.history',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The messages the caller wrote, across the threads of this installation `threads.list` names to them (archived ones included, side chats and temporary threads not), newest first and each text once per page. `search` keeps the prompts that hold every word of the query (case-insensitive). A page reads a bounded number of threads, so it can hold few prompts, or none, and still have a `next`: go on from there until it is null. Only for a person asking for themselves. Read-only.',
+  input: Schema.Struct({
+    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxHistoryPage }))),
+    cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500_000))).annotate({
+      description: 'The `next` of the previous page, with the same `search`; omit for the newest prompts.',
+    }),
+  }),
+  output: PromptHistoryPage,
+  error: InputOrStorageError,
+})
+
 /** The prompt operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
-export const operations = [promptsList, promptsSave, promptsRemove] as const
+export const operations = [promptsList, promptsSave, promptsRemove, promptsHistory] as const
 
 /**
  * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the

@@ -46,6 +46,7 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['apps/web/src/web/views/palette.ts', "the command palette's query is a popover: it is gone when it closes"],
   ['apps/web/src/web/views/palette-component.ts', 'the palette island draws that same popover query from `palette.ts`'],
   ['plugins/thread-titles/src/ui/title-model.ts', 'the fallback menu query filters a pending pick and clears when the selection is saved'],
+  ['plugins/prompt-stash/src/ui/history.ts', 'the search of the prompt history popover: it is gone when the popover closes'],
   ['plugins/models/src/ui/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   ['packages/web-plugin/src/thread-picker.ts', "the thread picker's query is a dialog over one pending choice; it is gone when the dialog closes"],
   [

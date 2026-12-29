@@ -547,6 +547,7 @@
     "profiles.list",
     "projects.detectedImage",
     "projects.setImage",
+    "prompts.history",
     "push.list",
     "push.publicKey",
     "push.subscribe",

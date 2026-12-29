@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./tui/prompts": "./src/tui/prompts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/history": "./src/ui/history.ts",
     "./ui/prompts": "./src/ui/prompts.ts"
   },
   "dependencies": {
@@ -20,11 +21,15 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/kernel-test": "workspace:*"
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "prompt-stash",

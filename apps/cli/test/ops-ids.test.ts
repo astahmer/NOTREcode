@@ -434,6 +434,7 @@ processes.stop
 processes.watch
 projects.clone
 projects.cloneProgress
+prompts.history
 prompts.list
 prompts.remove
 prompts.save
