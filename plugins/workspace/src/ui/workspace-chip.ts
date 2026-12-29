@@ -30,6 +30,8 @@ const Where = Schema.Struct({
   name: Schema.String,
   base: Schema.String,
   ahead: Schema.Number,
+  /** How many revisions the base gained since the workspace left it. */
+  behind: Schema.Number,
   vcs: Schema.String,
   /** The revisions above the base with changes, newest first: what the Land confirmation lists. */
   revisions: Schema.Array(Schema.Struct({ changeId: Schema.String, description: Schema.String, stats: Schema.optionalKey(RevisionStats) })),
@@ -45,6 +47,8 @@ export const Message = UiSchema.TaggedEnum({
   ToggledList: {},
   /** A revision's change id pressed: its diff opens in the Review panel. */
   OpenedRevision: { revision: Schema.String },
+  /** The header's "5 behind" pressed: the VCS graph shows what the base gained. */
+  OpenedGraph: {},
 })
 
 /** The thread's workspace, or `null` when it has none (`workspaces.status` refuses a thread without one). */
@@ -66,6 +70,7 @@ export class Load extends Command.Service<Load>()('workspace-chip/Load', { args:
                     name: status.workspace.name,
                     base: status.workspace.base,
                     ahead: ahead.length,
+                    behind: status.behind ?? 0,
                     vcs: status.workspace.vcs,
                     revisions: ahead.map(revision => ({
                       changeId: revision.changeId,
@@ -87,6 +92,8 @@ const landIcon = css.class({
 })
 
 const styles = {
+  /** What the base gained comes down: Land's arrow, turned over. */
+  behindIcon: css.class({ transform: 'rotate(180deg)' }),
   /** The chip and its Land button: one quiet pair at the bar's end. */
   group: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
   /** dshfiles' turn-end offer: a quiet bordered card after the answer, its summary line and the Land on one row. */
@@ -215,27 +222,52 @@ const behavior = {
       )
     },
     ToggledList: $ => $.evolve({ listed: !$.model.listed }),
+    OpenedGraph: $ => $.emit(IslandEvents.OpenPanel({ kind: 'vcs-history', params: { threadId: $.model.thread } })),
     OpenedRevision: ($, { revision }) => $.emit(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: $.model.thread, revision } })),
   },
 } satisfies Omit<Parameters<typeof Def.make>[0], 'view'>
 
-/** The header's Land: what landing would bring and the one verb that does it, behind its confirmation. Nothing at 0. */
+/**
+ * The header's Land: what landing would bring and the one verb that does it, behind its confirmation, with how far the
+ * workspace is behind its base. Behind with nothing to land, a chip that opens the VCS graph. Nothing at 0.
+ */
 export const WorkspaceChipNoDeps = Def.make({
   ...behavior,
   view: (h, model) => {
     const where = model.where
-    if (where === null || where.ahead === 0) return h.span.attr('data-workspace-chip', where === null ? (model.loaded ? 'none' : 'loading') : 'landed')
+    if (where === null) return h.span.attr('data-workspace-chip', model.loaded ? 'none' : 'loading')
+    const behindBase = `${plural(where.behind)} behind ${where.base}`
+    if (where.ahead === 0)
+      return where.behind === 0
+        ? h.span.attr('data-workspace-chip', 'landed')
+        : h.button
+            .attr('type', 'button')
+            .attr('id', 'workspace-behind')
+            .attr('data-behind', String(where.behind))
+            .attr('aria-label', `${behindBase}: open the VCS graph`)
+            .attr('data-tip', `This thread's own workspace is ${behindBase}, with nothing to land. Open the VCS graph`)
+            .attr('data-tip-side', 'bottom')
+            .class(headerChip.outlined)
+            .on('click', Message.OpenedGraph())
+            .children(h.span.class(classes(headerChip.icon, landIcon, styles.behindIcon)).attr('aria-hidden', 'true'), `${where.behind} behind`)
     return h.span.class(styles.group).children(
       h.button
         .attr('type', 'button')
         .attr('id', 'workspace-land')
         .attr('data-land', String(where.ahead))
-        .attr('aria-label', `Land ${where.ahead} revision${where.ahead === 1 ? '' : 's'} into ${where.base}`)
-        .attr('data-tip', `Land the ${where.ahead} revision${where.ahead === 1 ? '' : 's'} of this thread's own workspace into ${where.base}`)
+        .attr('aria-label', `Land ${plural(where.ahead)} into ${where.base}${where.behind === 0 ? '' : `, ${behindBase}`}`)
+        .attr(
+          'data-tip',
+          `Land the ${plural(where.ahead)} of this thread's own workspace into ${where.base}${where.behind === 0 ? '' : `. It is ${behindBase}: landing rebases it first.`}`,
+        )
         .attr('data-tip-side', 'bottom')
         .class(headerChip.outlined)
         .on('click', Message.ClickedLand())
-        .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.strong).children(`${where.ahead} to land`)),
+        .children(
+          h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'),
+          h.span.class(headerChip.strong).children(`${where.ahead} to land`),
+          where.behind === 0 ? [] : h.span.children(`· ${where.behind} behind`),
+        ),
     )
   },
 })

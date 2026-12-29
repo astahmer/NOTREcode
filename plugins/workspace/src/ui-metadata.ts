@@ -284,23 +284,31 @@ export const changesCard = {
   query: { operation: 'workspaces.changes', input: { thread: '{threadId}' } },
   has: { field: 'workspace' },
   needs: { field: 'conflicted', reason: ['A revision has conflicts: resolve them before landing'] },
-  // Folded, the card still says when its count is old: first, because a phone cuts the end of the line off.
-  summary: ['{late.age} · {ahead} to land', '{branch} · {ahead} to land', '{ahead} to land'],
+  // Folded, the card still says when its count is old: first, because a phone cuts the end of the line off. The branch comes
+  // last for the same reason: a git workspace's own is `thread-<uuid>`, as long as the phone's line.
+  summary: [
+    '{late.age} · {ahead} to land · {behind} behind',
+    '{late.age} · {ahead} to land',
+    '{ahead} to land · {behind} behind · {branch}',
+    '{ahead} to land · {branch}',
+    '{ahead} to land · {behind} behind',
+    '{ahead} to land',
+  ],
   // A narrow pane's header shows its own "↑ 2 to land" beside the strip; a phone folds that chip into its ⋯, so only a
   // phone's strip says it too (round 44 council: once per screen).
   strip: 'phone',
   // GitHub's merge box says what holds, never a bare count (owner 2026-12-17: "To land 0 into main", "Files 811"): what
-  // lands and where while there is some, "Up to date with main" once there is none, and the files only beside work to land.
+  // lands and where while there is some, how far behind it the workspace is, "Up to date with main" once there is neither, and the files only beside work to land.
   facts: [
     { label: 'Branch', value: ['{branch}'], icon: 'branch' },
     {
       label: 'To land',
-      value: ['{ahead|plural:revision|revisions} into {base}'],
+      value: ['{ahead} into {base} · {behind} behind', '{ahead|plural:revision|revisions} into {base}'],
       icon: 'commit',
       when: { field: 'ahead' },
       open: { command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
     },
-    { label: 'To land', value: ['Up to date with {base}'], icon: 'commit', when: { field: 'ahead', equals: 0 } },
+    { label: 'To land', value: ['Nothing · {behind} behind {base}', 'Up to date with {base}'], icon: 'commit', when: { field: 'ahead', equals: 0 } },
     {
       label: 'Files',
       value: ['{files|plural:file|files} changed'],

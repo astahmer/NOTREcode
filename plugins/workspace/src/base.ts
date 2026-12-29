@@ -264,6 +264,9 @@ const settleConflictedBookmark = Effect.fn('workspace base settle')(function* (j
  * read that cannot answer reads as clean so a notice never hides a working thread.
  */
 export class JjBase {
+  /** The revisions a workspace (`@`) is behind `base` by: those it does not hold, without the empty ones. */
+  static readonly behind = (base: string) => `(@..(${base})) ~ empty()`
+
   /**
    * Runs a read against a workspace's recorded base, and again on that base's one tracked remote bookmark when the local
    * bookmark is conflicted: `main` then reads through `main@origin`, which every reader of the base (status, diff, the

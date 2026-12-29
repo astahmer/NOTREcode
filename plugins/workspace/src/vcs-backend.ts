@@ -19,6 +19,12 @@ interface VcsSnapshot {
   readonly description: string
 }
 
+/** A working copy against its base: its own revisions above it (newest first), and how many `base` holds that it does not. */
+export interface RevisionsAgainstBase {
+  readonly revisions: ReadonlyArray<Revision>
+  readonly behind: number
+}
+
 /**
  * The VCS verbs a thread workspace runs over one repository, whichever VCS it is. `jj.ts` and `git.ts` each implement this
  * seam in their own file, so a caller reads a status, a patch, a log, a snapshot, the changed paths or the tracked paths
@@ -38,8 +44,8 @@ export interface VcsBackend {
   readonly revisionDiff: (repo: { readonly cwd: string }, revision: string) => Effect.Effect<string, VcsBackendError>
   /** Records the working copy as one revision; `null` when there was nothing to record. */
   readonly snapshot: (options: { readonly cwd: string; readonly message: string }) => Effect.Effect<VcsSnapshot, VcsBackendError | WorkspaceRevisionMissing>
-  /** The revisions above `base`, newest first. */
-  readonly log: (repo: VcsRepository, options?: { readonly ignoreWorkingCopy?: boolean }) => Effect.Effect<ReadonlyArray<Revision>, VcsBackendError>
+  /** The revisions above `base`, newest first, and how many `base` gained since: what the clone knows, never a fetch. */
+  readonly log: (repo: VcsRepository, options?: { readonly ignoreWorkingCopy?: boolean }) => Effect.Effect<RevisionsAgainstBase, VcsBackendError>
   /**
    * The change ids among `revisions` that `base` already holds under a new commit id with the same change (`log` still
    * lists them): `makeLandedCopies`' rule.

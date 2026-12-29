@@ -25,6 +25,7 @@ const where = (
     name: string
     base: string
     ahead: number
+    behind: number
     vcs: string
     revisions: ReadonlyArray<{ changeId: string; description: string; stats?: { files: number; additions: number; deletions: number } }>
   }> = {},
@@ -32,6 +33,7 @@ const where = (
   name: 'thread-t1',
   base: 'main',
   ahead: 2,
+  behind: 0,
   vcs: 'jj',
   revisions,
   ...over,
@@ -96,6 +98,32 @@ describe('the header Land', () => {
       s.resolve(Load, loaded({ ahead: 0, revisions: [] }))
       s.expect(Locator.attr('data-land')).toBeAbsent()
       s.expect(Locator.attr('data-workspace-chip', 'landed')).toExist()
+    }),
+  )
+
+  it.effect('says how far behind its base the workspace is beside what it has to land', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
+      s.resolve(Load, loaded({ behind: 5 }))
+      s.expect(land).toHaveText('2 to land· 5 behind')
+      s.expect(land).toHaveAttribute('aria-label', 'Land 2 revisions into main, 5 revisions behind main')
+      s.expect(land).toHaveAttribute(
+        'data-tip',
+        "Land the 2 revisions of this thread's own workspace into main. It is 5 revisions behind main: landing rebases it first.",
+      )
+      s.click(land).emitted(landAsk)
+    }),
+  )
+
+  it.effect('behind with nothing to land: a quiet chip that opens the VCS graph, and no Land', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
+      s.resolve(Load, loaded({ ahead: 0, behind: 1, revisions: [] }))
+      s.expect(Locator.attr('data-land')).toBeAbsent()
+      const behind = Locator.attr('data-behind', '1')
+      s.expect(behind).toHaveText('1 behind')
+      s.expect(behind).toHaveAttribute('aria-label', '1 revision behind main: open the VCS graph')
+      s.click(behind).emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: { threadId: 't1' } }))
     }),
   )
 

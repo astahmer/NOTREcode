@@ -66,6 +66,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         '{workspace.path} · base {workspace.base}',
         '{status|chomp}',
+        { when: '{behind}', lines: ['{behind} behind {workspace.base}'] },
         { when: '{revisions|count|unless:0}', lines: ['revisions above {workspace.base}:'] },
         { when: '{repos}', lines: [{ each: 'repos', lines: ['## {name}\t{vcs}\t{path}'] }] },
         {
@@ -434,7 +435,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '{workspace}\tbase {base}\t{ahead} ahead\t{conflicted} conflicted',
+        '{workspace}\tbase {base}\t{ahead} ahead[[\t{behind} behind]]\t{conflicted} conflicted',
         { when: '{late}', lines: [{ status: 'jj is busy: the counts may miss the latest edits[[ (up to {late.minutes} min old)]]' }] },
       ],
     },

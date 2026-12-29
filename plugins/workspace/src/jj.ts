@@ -2,10 +2,12 @@ import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { JjBase } from './base.ts'
 import { JjCommandFailed, type Revision } from './contracts.ts'
 import { makeJjSnapshots } from './jj-snapshots.ts'
 import { cutHint } from './cut-output.ts'
 import { explainJjStderr } from './jj-stderr.ts'
+import type { RevisionsAgainstBase } from './vcs-backend.ts'
 
 /** What a call may answer, unless it sets its own bound: a list of a large repository's revisions or bookmarks passes 64 KiB. */
 const maxOutputBytes = 4 * 1024 * 1024
@@ -66,6 +68,9 @@ export const commandText = (error: { readonly stderr: string; readonly hint: str
 // One line per revision, tab-separated; the description keeps its own tabs as the last field.
 const revisionTemplate = String.raw`change_id ++ "\t" ++ commit_id.short() ++ "\t" ++ if(conflict, "conflict", "clear") ++ "\t" ++ if(empty, "empty", "content") ++ "\t" ++ diff.stat().files().len() ++ "\t" ++ diff.stat().total_added() ++ "\t" ++ diff.stat().total_removed() ++ "\t" ++ description.first_line() ++ "\n"`
 
+/** The line `logAgainst` prints for each revision of `JjBase.behind`; no tab, so `parseRevision` never reads it as one. */
+const behindMark = 'behind'
+
 /** Full change id: unique, stable across rewrites, and accepted in revsets. */
 const changeIdTemplate = 'change_id'
 
@@ -90,6 +95,16 @@ const parseRevision = (line: string): Revision | undefined => {
     stats: { files: Number(files) || 0, additions: Number(additions) || 0, deletions: Number(deletions) || 0 },
   }
 }
+
+const parseRevisions = (output: string): ReadonlyArray<Revision> =>
+  output
+    .split('\n')
+    .map(line => line.trimEnd())
+    .filter(line => line.length > 0)
+    .flatMap(line => {
+      const revision = parseRevision(line)
+      return revision === undefined ? [] : [revision]
+    })
 
 interface JjResult {
   readonly stdout: string
@@ -144,6 +159,8 @@ export interface Jj {
   readonly report: (args: ReadonlyArray<string>, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
   /** `jj log` of a revset in JJ's order (newest first). */
   readonly log: (revset: string, options: JjRunOptions) => Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed>
+  /** A workspace against its base in one command: its revisions above `base` (newest first) and how far it is behind. */
+  readonly logAgainst: (base: string, options: JjRunOptions) => Effect.Effect<RevisionsAgainstBase, JjCommandFailed>
   /** The full change id of one revision. */
   readonly changeId: (revset: string, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
   /** Files tracked in a revision (`jj file list`), as repository-root-relative POSIX paths. */
@@ -270,16 +287,17 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
     )
 
   const log = (revset: string, runOptions: JjRunOptions) =>
-    Effect.map(text(['log', '--no-graph', '-r', revset, '-T', revisionTemplate], runOptions), output =>
-      output
-        .split('\n')
-        .map(line => line.trimEnd())
-        .filter(line => line.length > 0)
-        .flatMap(line => {
-          const revision = parseRevision(line)
-          return revision === undefined ? [] : [revision]
-        }),
-    )
+    Effect.map(text(['log', '--no-graph', '-r', revset, '-T', revisionTemplate], runOptions), parseRevisions)
+
+  const logAgainst = (base: string, runOptions: JjRunOptions) => {
+    const above = `(${base})..@`
+    const template = `if(self.contained_in(${JSON.stringify(above)}), ${revisionTemplate}, "${behindMark}\\n")`
+
+    return Effect.map(text(['log', '--no-graph', '-r', `(${above}) | (${JjBase.behind(base)})`, '-T', template], runOptions), output => ({
+      revisions: parseRevisions(output),
+      behind: output.split('\n').filter(line => line === behindMark).length,
+    }))
+  }
 
   const changeId = (revset: string, runOptions: JjRunOptions) => text(['log', '--no-graph', '-r', revset, '-T', changeIdTemplate], runOptions)
 
@@ -293,5 +311,5 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
 
   const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
 
-  return { text, raw, report, log, changeId, files, root } satisfies Jj
+  return { text, raw, report, log, logAgainst, changeId, files, root } satisfies Jj
 })

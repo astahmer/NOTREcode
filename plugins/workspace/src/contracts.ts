@@ -349,6 +349,12 @@ export const workspacesList = defineOperation({
   error: WorkspaceStorageFailure,
 })
 
+/**
+ * How many revisions the base gained since the workspace left it, as this clone knows them (a read never fetches). Left
+ * out at 0, so a line that says it is drawn only when there is something to say.
+ */
+const Behind = Schema.optionalKey(Schema.Int)
+
 /** One repository's status inside a workspace: a multi-repo project reports one of these per member. */
 export const WorkspaceRepoStatus = Schema.Struct({
   name: Schema.String,
@@ -357,6 +363,7 @@ export const WorkspaceRepoStatus = Schema.Struct({
   /** `jj status` or `git status` in that repository's worktree. */
   status: Schema.String,
   revisions: Schema.Array(Revision),
+  behind: Behind,
   /** Every file the workspace changed against its base, working copy included; lines are not counted here. */
   files: Schema.Array(VcsFileChange),
 })
@@ -368,6 +375,7 @@ const Status = Schema.Struct({
   status: Schema.String,
   /** Revisions above the workspace's base in log order (newest first); includes empty working-copy commits. */
   revisions: Schema.Array(Revision),
+  behind: Behind,
   /** Every file the workspace changed against its base, working copy included; a member repository's are under its name. */
   files: Schema.Array(VcsFileChange),
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
@@ -444,7 +452,7 @@ export const workspacesStatus = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository, leaving out those the base already holds under a new commit id (the same first description line, as the History view's Hide landed reads it). Read-only: it never changes the repository.",
+    "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository, leaving out those the base already holds under a new commit id (the same first description line, as the History view's Hide landed reads it), and `behind`, how many revisions the base gained since (left out at 0; nothing is fetched). Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Status,
   error: CommandError,
@@ -455,7 +463,7 @@ export const workspacesChanges = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. While another command holds jj for over a second, the figures come from the last recording and `late` says how old they can be. Read-only: it never changes the repository.",
+    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), how many the base gained since (`behind`, left out at 0; nothing is fetched), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. While another command holds jj for over a second, the figures come from the last recording and `late` says how old they can be. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Schema.Struct({
     workspace: Schema.String,
@@ -463,6 +471,7 @@ export const workspacesChanges = defineOperation({
     branch: Schema.NullOr(Schema.String),
     /** Revisions above the base with a content change: what Land integrates. */
     ahead: Schema.Int,
+    behind: Behind,
     /** Files changed against the base, working copy included. */
     files: Schema.Int,
     conflicted: Schema.Boolean,

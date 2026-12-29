@@ -35,6 +35,33 @@ describe('the Changes card while jj is busy', () => {
   })
 })
 
+describe('the Changes card of a workspace its base moved past', () => {
+  const view = (over: { readonly ahead: number; readonly behind?: number; readonly branch?: string }) =>
+    ContextCards.view({
+      now: 0,
+      card: changesCard,
+      answer: { workspace: 'w', base: 'main', branch: null, files: 0, conflicted: false, ...over },
+      threadId: 't',
+    })
+  const toLand = (over: Parameters<typeof view>[0]) => view(over)?.facts.find(fact => fact.label === 'To land')?.value
+
+  it('says how far behind it is, and never that it is up to date', () => {
+    assert.strictEqual(toLand({ ahead: 3, behind: 5 }), '3 into main · 5 behind')
+    assert.strictEqual(toLand({ ahead: 0, behind: 1 }), 'Nothing · 1 behind main')
+    assert.strictEqual(toLand({ ahead: 3 }), '3 revisions into main')
+    assert.strictEqual(toLand({ ahead: 0 }), 'Up to date with main')
+  })
+
+  it('says it on the folded card and the phone strip too', () => {
+    assert.strictEqual(view({ ahead: 3, behind: 5 })?.summary, '3 to land · 5 behind')
+    // A phone cuts the end off, and a git workspace's own branch is this long: the counts come before it.
+    const branch = 'thread-fe54e5be-bbf1-46be-ab58-53d966dca00b'
+    assert.strictEqual(view({ ahead: 3, behind: 5, branch })?.summary, `3 to land · 5 behind · ${branch}`)
+    assert.strictEqual(view({ ahead: 3, behind: 5, branch: 'fix' })?.summary, '3 to land · 5 behind · fix')
+    assert.strictEqual(view({ ahead: 3, branch: 'fix' })?.summary, '3 to land · fix')
+  })
+})
+
 describe('page.workspace.land', () => {
   it('queues the focused thread through landing.enqueue', () => {
     assert.deepStrictEqual(landCommand.run, { _tag: 'Operation', operation: 'landing.enqueue', input: { source: 'thread', thread: '{threadId}' } })

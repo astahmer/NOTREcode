@@ -21,6 +21,7 @@ import {
   workspacesRevision,
   type WorkspaceStorageFailure,
 } from './contracts.ts'
+import { JjBase } from './base.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { type LandingFacts, LandingModel, queueOff } from './landing-model.ts'
@@ -116,13 +117,13 @@ export const landingContributions = (deps: {
       if (isGit(repo)) {
         const revisions = yield* git.revisions({ cwd: repo.path, base: repo.base })
         const newest = yield* git.text(['log', '-1', '--format=%ct', `${repo.base}..HEAD`], { cwd: repo.path })
-        const behind = yield* git.text(['rev-list', '--count', `HEAD..${repo.base}`], { cwd: repo.path })
+        const behind = yield* git.behind({ cwd: repo.path, base: repo.base })
         const work = revisions.filter(revision => !revision.empty)
         return {
           pending: work.length,
           conflicted: work.filter(revision => revision.conflicted).length,
           undescribed: work.filter(revision => LandingModel.isPlaceholder(revision.description)).length,
-          behind: Number.isFinite(Number(behind)) ? Number(behind) : null,
+          behind,
           changedAt: newest === '' ? null : Number(newest) * 1000,
         }
       }
@@ -132,12 +133,10 @@ export const landingContributions = (deps: {
       const pending = parsePending(
         yield* jj.text(['log', '-r', `(${repo.base})..@`, '--no-graph', '-T', pendingTemplate], { cwd: repo.path, ignoreWorkingCopy: true }),
       )
-      const behind = yield* jj
-        .text(['log', '-r', `(@..(${repo.base})) ~ empty()`, '--no-graph', '-T', '"x"'], { cwd: repo.path, ignoreWorkingCopy: true })
-        .pipe(
-          Effect.map(marks => marks.length),
-          Effect.orElseSucceed(() => null),
-        )
+      const behind = yield* jj.text(['log', '-r', JjBase.behind(repo.base), '--no-graph', '-T', '"x"'], { cwd: repo.path, ignoreWorkingCopy: true }).pipe(
+        Effect.map(marks => marks.length),
+        Effect.orElseSucceed(() => null),
+      )
 
       return { ...pending, behind }
     }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: null, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))

@@ -79,8 +79,7 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
 
       return { changeId: current.changeId, description: message }
     }),
-  log: (repo, options) =>
-    JjBase.readThrough(jj, repo, base => jj.log(`(${base})..@`, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true })),
+  log: (repo, options) => JjBase.readThrough(jj, repo, base => jj.logAgainst(base, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true })),
   landedCopies: (repo, revisions) =>
     JjBase.readThrough(jj, repo, base =>
       Effect.map(

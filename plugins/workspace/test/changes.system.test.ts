@@ -3,7 +3,7 @@ import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
-import { workspacesChanges, workspacesCreate, workspacesSnapshot } from '../src/contracts.ts'
+import { workspacesChanges, workspacesCreate, workspacesSnapshot, workspacesStatus } from '../src/contracts.ts'
 import { changesCard } from '../src/ui-metadata.ts'
 import { initRepo, services, workspaceKernel } from './harness.ts'
 
@@ -96,6 +96,36 @@ describe('workspaces.changes', () => {
             ['Files', '2 files changed'],
           ],
         )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'counts the revisions the base gained since the workspace left it, and says nothing while there are none',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'b1', project: root })
+        assert.notProperty(yield* kernel.invoke(workspacesChanges, { thread: 'b1' }), 'behind')
+        assert.notProperty(yield* kernel.invoke(workspacesStatus, { thread: 'b1' }), 'behind')
+
+        for (const name of ['one', 'two']) {
+          yield* jj.text(['new', 'main', '-m', `feat: ${name}`], { cwd: root })
+          yield* fs.writeFileString(path.join(root, `${name}.txt`), `${name}\n`)
+          yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        }
+        const behind = yield* kernel.invoke(workspacesChanges, { thread: 'b1' })
+        assert.deepStrictEqual([behind.ahead, behind.behind, behind.files], [0, 2, 0])
+
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
+        const both = yield* kernel.invoke(workspacesChanges, { thread: 'b1' })
+        assert.deepStrictEqual([both.ahead, both.behind, both.files], [1, 2, 1])
+        const status = yield* kernel.invoke(workspacesStatus, { thread: 'b1' })
+        assert.strictEqual(status.behind, 2)
+        assert.lengthOf(status.revisions, 1, 'the base’s own revisions are not the workspace’s')
       }).pipe(Effect.provide(services)),
     30_000,
   )

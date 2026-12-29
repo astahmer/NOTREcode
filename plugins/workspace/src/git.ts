@@ -84,6 +84,8 @@ export interface Git {
   /** Commits every change under the worktree; `null` when there was nothing to commit. */
   readonly snapshot: (options: { readonly cwd: string; readonly message: string }) => Effect.Effect<{ readonly commitId: string } | null, GitCommandFailed>
   readonly revisions: (options: { readonly cwd: string; readonly base: string }) => Effect.Effect<ReadonlyArray<Revision>, GitCommandFailed>
+  /** How many commits `base` holds that the worktree does not, merge commits aside (jj's count leaves them out as empty): a local count, no fetch. */
+  readonly behind: (options: { readonly cwd: string; readonly base: string }) => Effect.Effect<number, GitCommandFailed>
   /** Whether the worktree holds edits no commit carries, untracked files included and ignored ones not. */
   readonly dirty: (cwd: string) => Effect.Effect<boolean, GitCommandFailed>
   readonly head: (cwd: string) => Effect.Effect<string, GitCommandFailed>
@@ -417,6 +419,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
         return { commitId: parseHead(yield* text(['rev-parse', 'HEAD'], { cwd })) }
       }),
     revisions: ({ cwd, base }) => Effect.map(text(['log', '--format=%H%x09%s', '--numstat', `${base}..HEAD`], { cwd }), output => parseGitLog(output, true)),
+    behind: ({ cwd, base }) => Effect.map(text(['rev-list', '--count', '--no-merges', `HEAD..${base}`], { cwd }), Number),
     dirty,
     head: (cwd: string) => Effect.map(text(['rev-parse', 'HEAD'], { cwd }), parseHead),
     integrate,

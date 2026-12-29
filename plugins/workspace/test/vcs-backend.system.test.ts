@@ -60,7 +60,7 @@ const contract = (
     assert.strictEqual(snapshot.description, message)
 
     // The callers count what is above the base, and a fresh jj working copy is an empty revision git does not have.
-    const above = (yield* backend.log({ cwd, base: repo.base })).filter(revision => !revision.empty)
+    const above = (yield* backend.log({ cwd, base: repo.base })).revisions.filter(revision => !revision.empty)
     assert.deepStrictEqual(
       above.map(revision => revision.description),
       [message],
@@ -97,6 +97,13 @@ describe('the VCS backend seam', () => {
         yield* fs.writeFileString(`${repo.root}/base-only.txt`, 'landed elsewhere\n')
         yield* repo.jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: repo.root })
         yield* repo.jj.text(['new', work.trim()], { cwd: repo.root })
+        const log = yield* backend.log({ cwd: repo.root, base: 'main' })
+        assert.strictEqual(log.behind, 1, 'the base moved one revision past the workspace')
+        assert.deepStrictEqual(
+          log.revisions.filter(revision => !revision.empty).map(revision => revision.description),
+          ['feat: the seam records this'],
+          'and that one is not listed as the workspace’s own',
+        )
         const changed = yield* backend.changedFiles({ cwd: repo.root, base: 'main' })
         assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
         // Nor are they deletions in its diff (the thread card read +8 −1166 against a base that moved on).
@@ -122,6 +129,9 @@ describe('the VCS backend seam', () => {
         yield* repo.git.text(['add', '-A'], { cwd: repo.root })
         yield* repo.git.text(['commit', '-m', 'feat: the base moves on'], { cwd: repo.root })
         yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
+        const log = yield* gitVcsBackend(repo.git).log({ cwd: repo.root, base: 'main' })
+        assert.strictEqual(log.behind, 1, 'the base moved one commit past the branch')
+        assert.lengthOf(log.revisions, 1)
         const changed = yield* gitVcsBackend(repo.git).changedFiles({ cwd: repo.root, base: 'main' })
         assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
         assert.notInclude(yield* gitVcsBackend(repo.git).diff({ cwd: repo.root, base: 'main' }), 'base-only.txt')
@@ -134,6 +144,16 @@ describe('the VCS backend seam', () => {
         yield* repo.git.text(['commit', '-m', 'feat: squashed (#1)'], { cwd: repo.root })
         yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
         assert.isTrue(yield* gitVcsBackend(repo.git).reachedBase({ cwd: repo.root, base: 'main' }))
+
+        // A pull request that landed through a merge commit counts once, for its own commit, as jj counts it.
+        yield* repo.git.text(['checkout', '-b', 'topic', 'main~1'], { cwd: repo.root })
+        yield* fs.writeFileString(`${repo.root}/topic.txt`, 'topic\n')
+        yield* repo.git.text(['add', '-A'], { cwd: repo.root })
+        yield* repo.git.text(['commit', '-m', 'feat: a topic'], { cwd: repo.root })
+        yield* repo.git.text(['checkout', 'main'], { cwd: repo.root })
+        yield* repo.git.text(['merge', '--no-ff', '-m', 'Merge pull request #2', 'topic'], { cwd: repo.root })
+        yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
+        assert.strictEqual((yield* gitVcsBackend(repo.git).log({ cwd: repo.root, base: 'main' })).behind, 3, 'three commits of work, not the merge')
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     60_000,
   )

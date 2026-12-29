@@ -31,7 +31,7 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
     })).pipe(
       Effect.flatMap(value => (value.changeId === '' ? Effect.map(git.head(cwd), head => ({ changeId: head, description: message })) : Effect.succeed(value))),
     ),
-  log: (repo, _options) => git.revisions({ cwd: repo.cwd, base: repo.base }),
+  log: (repo, _options) => Effect.all({ revisions: git.revisions(repo), behind: git.behind(repo) }, { concurrency: 2 }),
   // Git work that landed rewritten is read by `reachedBase`, over the whole range.
   landedCopies: () => Effect.succeed(new Set<string>()),
   reachedBase: repo =>

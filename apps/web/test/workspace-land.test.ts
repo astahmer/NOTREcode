@@ -17,6 +17,7 @@ const where = {
   name: 'thread-t1',
   base: 'main',
   ahead: 2,
+  behind: 0,
   vcs: 'jj',
   revisions: [
     { changeId: 'k1', description: 'feat: the app is ready' },

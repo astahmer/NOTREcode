@@ -358,7 +358,7 @@ export const workspaceContributions = ({
 
   /**
    * The workspace's own revisions above its base in log order (newest first), for one repository: `all` of them, and those
-   * left to land, without the ones the base already holds under a new commit id.
+   * left to land, without the ones the base already holds under a new commit id. `behind`: how many the base gained since.
    */
   const workOf = (
     repo: WorkspaceRepo,
@@ -368,23 +368,32 @@ export const workspaceContributions = ({
       readonly freshWithin?: Duration.Input
     } = {},
   ): Effect.Effect<
-    { readonly all: ReadonlyArray<Revision>; readonly toLand: ReadonlyArray<Revision>; readonly late: boolean },
+    { readonly all: ReadonlyArray<Revision>; readonly toLand: ReadonlyArray<Revision>; readonly behind: number; readonly late: boolean },
     JjCommandFailed | GitCommandFailed
   > =>
     Effect.gen(function* () {
       const backend = vcsOf(repo.vcs)
       const where = { cwd: repo.path, base: repo.base }
       const asked = backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
-      const { answer: revisions, late } =
+      const {
+        answer: { revisions, behind },
+        late,
+      } =
         options.freshWithin === undefined || isGit(repo)
           ? { answer: yield* asked, late: false }
           : yield* freshOrRecorded({ within: options.freshWithin, fresh: asked, recorded: backend.log(where, { ignoreWorkingCopy: true }) })
       const landed = yield* backend.landedCopies(where, revisions)
 
-      return { all: revisions, toLand: revisions.filter(revision => !landed.has(revision.changeId)), late }
+      return { all: revisions, toLand: revisions.filter(revision => !landed.has(revision.changeId)), behind, late }
     })
 
   const revisionsOf = (repo: WorkspaceRepo, options: { readonly ignoreWorkingCopy?: boolean } = {}) => Effect.map(workOf(repo, options), work => work.toLand)
+
+  /** The answer's `behind` over its repositories; left out while the base holds nothing new. */
+  const behindOf = (counts: ReadonlyArray<number>): { readonly behind?: number } => {
+    const behind = counts.reduce((sum, count) => sum + count, 0)
+    return behind === 0 ? {} : { behind }
+  }
 
   /** The operation heads of a jj repository; none for a git one, which is then always read in full. */
   const operationHead = (repo: WorkspaceRepo) =>
@@ -1347,15 +1356,10 @@ export const workspaceContributions = ({
             repo =>
               Effect.gen(function* () {
                 const status = yield* vcsOf(repo.vcs).status({ cwd: repo.path, base: repo.base })
+                const { toLand: revisions, behind } = yield* workOf(repo, { ignoreWorkingCopy: true })
+                const files = yield* changedFiles(repo, { ignoreWorkingCopy: true })
 
-                return {
-                  name: repo.name,
-                  vcs: repo.vcs,
-                  path: repo.path,
-                  status,
-                  revisions: yield* revisionsOf(repo, { ignoreWorkingCopy: true }),
-                  files: yield* changedFiles(repo, { ignoreWorkingCopy: true }),
-                } satisfies WorkspaceRepoStatus
+                return { name: repo.name, vcs: repo.vcs, path: repo.path, status, revisions, ...behindOf([behind]), files } satisfies WorkspaceRepoStatus
               }),
             { concurrency: 1 },
           )
@@ -1365,6 +1369,7 @@ export const workspaceContributions = ({
             workspace,
             status: multi ? perRepo.map(entry => `## ${entry.name}\n${entry.status}`).join('\n\n') : (perRepo[0]?.status ?? ''),
             revisions: perRepo.flatMap(entry => entry.revisions),
+            ...behindOf(perRepo.map(entry => entry.behind ?? 0)),
             files: multi ? perRepo.flatMap(entry => entry.files.map(file => ({ ...file, path: `${entry.name}/${file.path}` }))) : (perRepo[0]?.files ?? []),
             repos: multi ? perRepo : [],
           }
@@ -1452,6 +1457,7 @@ export const workspaceContributions = ({
             base: workspace.base,
             branch,
             ahead: revisions.filter(revision => !revision.empty).length,
+            ...behindOf(works.map(work => work.behind)),
             files,
             conflicted: revisions.some(revision => revision.conflicted),
             ...(late === undefined ? {} : { late }),

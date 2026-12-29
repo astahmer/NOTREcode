@@ -135,6 +135,48 @@
       ]
     },
     {
+      "id": "behind-base",
+      "title": "See how far a thread's workspace is behind its base",
+      "summary": "Once `main` gains revisions a thread's workspace does not hold, the Changes card and the header say it beside what there is to land (`3 to land · 5 behind`), for jj and git, from what the clone knows. Behind with nothing to land, the header's `5 behind` opens the VCS graph; at 0 nothing is said. On a phone it is in Status and in the thread's ⋯. From a terminal: `notre ops run workspaces.changes`.",
+      "surfaces": ["web", "agent"],
+      "operations": ["workspaces.changes"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/behind-base.system.test.ts",
+          "test": "is said in the Changes card, the header chip and the phone’s ⋯, and nowhere at 0"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/changes.system.test.ts",
+          "test": "counts the revisions the base gained since the workspace left it, and says nothing while there are none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-backend.system.test.ts",
+          "test": "git answers the same questions about the same change"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/workspace/artifacts/behind-base/both-desktop-chip.webp",
+          "phone": "plugins/workspace/artifacts/behind-base/both-phone-chip.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["workspace-populated", "workspace-phone"],
+          "screenshots": [
+            "plugins/workspace/artifacts/behind-base/both-desktop-card.webp",
+            "plugins/workspace/artifacts/behind-base/both-desktop-chip.webp",
+            "plugins/workspace/artifacts/behind-base/behind-desktop-chip.webp",
+            "plugins/workspace/artifacts/behind-base/both-phone-status.webp",
+            "plugins/workspace/artifacts/behind-base/both-phone-chip.webp"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "integrate",
       "title": "Land a thread's work on main, or see what conflicts",
       "summary": "Integrate is the primitive a landing runs: it rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. Nothing calls it from the CLI, a tool or a palette row any more — a person lands a thread through the landing queue: `notre landing enqueue --thread <id>`.",
