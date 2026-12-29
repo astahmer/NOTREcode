@@ -32,7 +32,7 @@ const Event = UiSchema.TaggedEnum({
 
 /**
  * The thread's Messages list: what the person wrote, newest first, over the whole thread (`threads.turns`), opened with
- * G then M, from the palette, the rail's filter or the Your messages button (`web.threadMarks`; `web.threadMarksPlace` is
+ * G then M, from the palette, the thread's ⋯, the rail's filter or the Your messages button (`web.threadMarks`; `web.threadMarksPlace` is
  * where that button stands). Typing narrows it. A press on a row moves the thread there; the panel keeps the way
  * back. The field holds the focus and names the list's active row (`aria-activedescendant`), as the model picker does; on
  * a touch screen the list holds it, so its keyboard does not cover the rows before the person asks for it.

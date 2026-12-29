@@ -6,7 +6,7 @@ import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { browserStore, LayoutStore } from '@notrecode/docklayout'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { Effect, Layer, Option, Stream } from 'effect'
+import { Effect, Layer, Option, Record, Stream } from 'effect'
 import type { SceneReply } from '@notrecode/web-testing/scenes/contracts'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -522,6 +522,55 @@ describe('a panel kind takes the name the person gives it (owner round 28 #4)', 
       assert.deepStrictEqual(ran.model.tabTitle, { panel: 'p5', value: 'Usage' })
       const moves = ran.commands.map(command => command.name).filter(name => name === 'MoveFocus' || name === 'FocusSelector')
       assert.deepStrictEqual(moves, [], 'the field’s own mount focuses it')
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe("a thread tab's menu acts on its own thread", () => {
+  const picks = [
+    { row: 'Find in thread', command: { id: 'page.thread.find', input: {} }, asked: 'FindOpened' },
+    { row: 'Jump to a turn', command: { id: 'page.thread.messages', input: { open: true } }, asked: 'messages' },
+  ] as const
+
+  for (const { row, command, asked } of picks)
+    it.effect(`${row} on a tab behind another shows that tab first and opens there`, () =>
+      Effect.gen(function* () {
+        fresh()
+        const page = yield* harness
+        yield* shellActions.load
+        const opened = yield* page.step(yield* page.openSecondThread(yield* page.withThreadA), ShellMessage.LoadedShellActions())
+        const behind = Object.keys(opened.threads).find(key => opened.threads[key]?.threadView.threadId === 'tA') ?? ''
+        assert.strictEqual(ShellRead.currentThreadId(opened), 'tB')
+        const turn = { id: 'm1', seq: 1, at: 0, label: 'Hello', preview: '', state: 'answered', failed: false, question: false } as const
+        const read: ShellModel = {
+          ...opened,
+          threads: Record.map(opened.threads, item => ({ ...item, threadView: { ...item.threadView, turns: [turn] } })),
+        }
+
+        const ran = shell.update(read, ShellMessage.RanTabMenu({ panel: behind, command }))
+        assert.strictEqual(ShellRead.focusedPanel(ran.model.panels.layout)?.id, behind, 'the tab comes to the front')
+        assert.strictEqual(ShellRead.currentThreadId(ran.model), 'tA')
+        const other = Object.keys(ran.model.threads).find(key => key !== behind) ?? ''
+        if (asked === 'messages') assert.deepStrictEqual([ran.model.threads[behind]?.messages.open, ran.model.threads[other]?.messages.open], [true, false])
+        // The find bar's code loads with its first use, so the ask is a command of the thread it opens in.
+        else assert.include(ran.commands.map(each => each.name).join(), 'LoadFind')
+        assert.notInclude(
+          ran.commands.map(each => each.name),
+          'MoveFocus',
+          'the field that opens takes the caret: nothing hands it back to the tab after',
+        )
+      }).pipe(Effect.scoped),
+    )
+
+  it.effect('any other entry leaves the tab in front where it was', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      yield* shellActions.load
+      const opened = yield* page.step(yield* page.openSecondThread(yield* page.withThreadA), ShellMessage.LoadedShellActions())
+      const behind = Object.keys(opened.threads).find(key => opened.threads[key]?.threadView.threadId === 'tA') ?? ''
+      const ran = shell.update(opened, ShellMessage.RanTabMenu({ panel: behind, command: { id: 'page.tab.pin', input: { panel: behind, pinned: true } } }))
+      assert.strictEqual(ShellRead.currentThreadId(ran.model), 'tB')
     }).pipe(Effect.scoped),
   )
 })

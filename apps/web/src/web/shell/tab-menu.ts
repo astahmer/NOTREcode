@@ -4,6 +4,7 @@ import { Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
 import { Bodies } from '@notrecode/docklayout/ui/body'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { Effect, Layer, Match, Schema } from 'effect'
 import { css } from '@notrecode/design/css'
@@ -12,6 +13,7 @@ import { ShellLayout, shellKinds } from './shell-layout.ts'
 import { pageRegistry } from './page-registry.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { TabFacts } from '@notrecode/web-plugin/tab-menu-view'
+import { WebKeys } from '../ui-control/key-bindings.ts'
 import { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -60,6 +62,9 @@ const bindingOf = (panel: Panel): TabFacts['binding'] => {
 const generateTitleOffered = (plugins: ReadonlyArray<string>, rights: ReadonlyArray<string> | null): boolean =>
   plugins.includes('thread-titles') && (rights === null || rights.includes('manage'))
 
+/** The keys a page command always answers to, as this keyboard prints them. */
+const keysFor = (name: string): string => WebKeys.bindingLabel(WebKeys.keysOf(pageCommandId(name))[0] ?? '', WebKeys.appleKeyboard())
+
 /** What the menu needs to know of a tab: its thread, its pin, where its group is and what Close… would close. */
 const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | null => {
   const layout = model.panels.layout
@@ -89,6 +94,8 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
       threadId === ''
         ? []
         : PanelOffers.ofThread(pageRegistry.kinds(), { threadKind: shellKinds.thread }).map(kind => ({ kind: kind.id, title: kind.title, icon: kind.icon })),
+    keys: { find: keysFor('thread.find'), turns: keysFor('thread.messages') },
+    noTurns: (model.threads[panel.id]?.threadView.turns.length ?? 0) === 0,
   }
 }
 

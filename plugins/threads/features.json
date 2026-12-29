@@ -777,7 +777,7 @@
     {
       "id": "message-list",
       "title": "A list of the person's messages beside the turn rail",
-      "summary": "G then M, the palette or the rail's filter opens what the person wrote over the whole thread, newest first and by day, with a line for work of half an hour or more, a search field and Back after a jump. web.threadMarks shows the rail, a Your messages button or both; left alone it is the rail, on a phone too; a mark's card says how long the agent worked and its last words.",
+      "summary": "G then M, the palette, the rail's filter or Jump to a turn in the thread's menu opens what the person wrote over the whole thread, newest first and by day, with a line for work of half an hour or more, a search field and Back after a jump. web.threadMarks shows the rail, a Your messages button or both; left alone it is the rail, on a phone too; a mark's card says how long the agent worked and its last words. Find in thread stands beside Jump to a turn in the ⋯ and the tab's right click, each with its keys and in that menu's own thread, whichever tab is in front.",
       "surfaces": ["web"],
       "operations": ["threads.turns"],
       "proof": [
@@ -795,6 +795,16 @@
           "kind": "screenshot",
           "desktop": "plugins/threads/artifacts/message-list/desktop-02-list.webp",
           "phone": "plugins/threads/artifacts/message-list/phone-02-list.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/thread-menu-find.system.test.ts",
+          "test": "both rows show their keys and open in their own thread, from ⋯ and from the menu of a tab behind another"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/thread-menu/desktop-01-menu.webp",
+          "phone": "plugins/threads/artifacts/thread-menu/phone-01-menu.webp"
         }
       ]
     },

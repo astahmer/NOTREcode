@@ -180,6 +180,9 @@ Threads are listed by how many of their messages match when the query is one wor
 3. **Measures** (`src/ui/header-measures.ts`): on a phone the header keeps the pinned chips that fit its one line and
    moves the rest into the `⋯` (GitHub's and Linear's priority+ bars); the context column's measured place feeds the
    `context` slot param.
+4. **Find and jump from the menu.** The `⋯` and the tab's right click offer Find in thread (`page.thread.find`) and Jump
+   to a turn (`page.thread.messages`), each with its keys. Both act on the thread in front, so the shell shows that tab
+   first (`RanTabMenu` in `apps/web/src/web/shell/shell-update.ts`). Jump to a turn is greyed while the thread has none.
 
 ## Tests
 

@@ -8,9 +8,10 @@ import { iconMasks, isMask } from './icons.ts'
 import { PaletteCommand, pageCommandId } from './palette-command.ts'
 
 /**
- * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's Mention thread, Change status › and
- * Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each with its icon. Every entry runs a
- * typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run the same ones without a mouse.
+ * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's Find in thread, Jump to a turn,
+ * Mention thread, Change status › and Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each
+ * with its icon. Every entry runs a typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run
+ * the same ones without a mouse.
  *
  * A main-area tab also offers Add to left sidebar and Add to right sidebar before Close: the same `page.tab.layout`
  * `toLeft` / `toRight` that Layout › and the panel's own Move to … menu run, so the panel lands in that rail's dock (as a
@@ -65,6 +66,10 @@ const TabFacts = Schema.Struct({
   ),
   /** The views of this thread (`PanelOffers.ofThread`), `icon` the mask class the registry resolved: the menus of views leave them to the thread's Views ›. */
   threadViews: Schema.Array(Schema.Struct({ kind: Schema.String, title: Schema.String, icon: Schema.UndefinedOr(Schema.String) })),
+  /** The keys of the entries that have some, as this keyboard prints them (`WebKeys.bindingLabel`). */
+  keys: Schema.optionalKey(Schema.Struct({ find: Schema.String, turns: Schema.String })),
+  /** The thread has no turn to jump to yet. */
+  noTurns: Schema.optionalKey(Schema.Boolean),
 })
 export type TabFacts = typeof TabFacts.Type
 
@@ -118,6 +123,8 @@ interface Entry {
   /** The mask class a registered view resolved its icon to, drawn instead of `icon`. */
   readonly mask?: string | undefined
   readonly disabled?: boolean
+  /** The keys that run the same command, drawn at the row's end. */
+  readonly keys?: string | undefined
   /** A submenu's own row has entries. */
   readonly entries?: ReadonlyArray<Entry>
 }
@@ -210,6 +217,8 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
     ? []
     : [
         [
+          { value: 'find', label: 'Find in thread', icon: 'search', keys: facts.keys?.find },
+          { value: 'turns', label: 'Jump to a turn…', icon: 'list', keys: facts.keys?.turns, disabled: facts.noTurns === true },
           { value: 'mention', label: 'Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
@@ -274,6 +283,11 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return run('thread.generatetitle', thread)
     case 'bind':
       return run('tab.bind', { ...tab, follow: option === 'follow' })
+    // Both act on the thread in front: the shell shows this tab first (`RanTabMenu`).
+    case 'find':
+      return run('thread.find', {})
+    case 'turns':
+      return run('thread.messages', { open: true })
     case 'mention':
       return run('thread.mention', thread)
     case 'replay':
@@ -327,7 +341,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: 'px',
-    minWidth: '220px',
+    // Room for `Jump to a turn…`, its keys and the scrollbar of a menu taller than the page.
+    minWidth: '240px',
     padding: 0.5,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -354,6 +369,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
+  keys: css.class({ flex: 'none', fontFamily: 'inherit', fontSize: 'xs', color: 'fg-muted' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   // The header's folded chips as they draw in the bar, wrapped, over a separator; none folded draws nothing.
   chips: css.class({
@@ -405,6 +421,7 @@ export const TabMenuView = TabMenuDef.make({
     const body = (entry: Entry) => [
       h.span.class(entry.mask ?? iconMasks[entry.icon]).attr('aria-hidden', 'true'),
       h.span.class(classes(styles.label, truncate)).children(entry.label),
+      entry.keys === undefined ? null : h.kbd.class(styles.keys).children(entry.keys),
     ]
     const item = (menu: MenuParts, entry: Entry) =>
       menu
