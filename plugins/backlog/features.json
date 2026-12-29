@@ -144,6 +144,53 @@
       ]
     },
     {
+      "id": "start-from-card",
+      "title": "Start a selection from a card, and open what it started",
+      "summary": "A right click on a picked card (the menu key, or a finger held on it) offers the bar's two starts for the whole selection with how many threads each makes, through the bar's own sheet. A right click on another card picks it alone; a held finger adds it. Every item shows the threads started on it, on the board, the list and the feed: one press opens the newest, +n lists them all, and a thread one start gave to several items says how many.",
+      "surfaces": ["web"],
+      "operations": ["backlog.startSelection", "backlog.list"],
+      "vision": ["8.27"],
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-populated", "backlog-feed", "backlog-phone"],
+          "screenshots": [
+            "plugins/backlog/artifacts/backlog-desktop-19-card-menu.webp",
+            "plugins/backlog/artifacts/backlog-desktop-20-started-threads.webp",
+            "plugins/backlog/artifacts/backlog-phone-19-card-menu.webp",
+            "plugins/backlog/artifacts/backlog-phone-20-started-threads.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "a right click on a picked card keeps the picks and offers both starts for all of them, through the sheet the bar opens"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "a right click on another card picks it alone, a held finger adds it, and the menu takes a card out of the pick"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "each item shows the threads started on it: one press opens the newest, +n lists them all, and one shared by a pick says so"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-19-card-menu.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-19-card-menu.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-20-started-threads.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-20-started-threads.webp"
+        }
+      ]
+    },
+    {
       "id": "review-gate",
       "title": "A review gate before done",
       "summary": "A finished run lands in review, not done: the board asks before a card can move to done, an agent cannot mark work done without an accepted review, and a rejected review puts the item back in todo, flagged and unclaimed.",

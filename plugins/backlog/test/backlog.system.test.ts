@@ -25,13 +25,19 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const phone = (viewport: Viewport) => viewport.width < 640
 
-/** Each pass starts an agent on its item: one scripted answer per pass, held in review by the backlog's gate. */
-const script = JSON.stringify([{ text: ['Fixed the login form.'] }, { text: ['Fixed the login form.'] }])
+/** Each pass starts an agent on its item, then one on a pick of two: a scripted answer for each, held in review by the backlog's gate. */
+const script = JSON.stringify(Array.from({ length: 4 }, () => ({ text: ['Fixed the login form.'] })))
 
 const cardIn = (column: string, title: string) => `#backlog-column-${column} button[id^="backlog-card-"]:has-text("${title}")`
 
 /** The cards of one column: its item buttons, not the header's chevron and + or a card's menu. */
 const cardsOf = (column: string) => `#backlog-column-${column} button[id^="backlog-card-"]`
+
+/** The button on a card that opens the thread started on it, whichever column the card has reached. */
+const threadOf = (title: string) => `#backlog li:has(button[id^="backlog-card-"]:has-text("${title}")) button[id^="backlog-thread-"]`
+
+/** The menu a card opens: a right click on a pointer, a held finger on a phone. */
+const cardMenu = '#backlog [role="menu"][aria-label$=" picked"]'
 
 /** New opens the composer over the board on Todo; the title typed there and Enter add the item. */
 const addItem = (page: Page, title: string) =>
@@ -416,6 +422,11 @@ describe('web: backlog board', () => {
             yield* pressKey(page, 'Shift+ArrowDown')
             yield* seeVisible(page, '#backlog-picks[aria-label="2 picked"]')
             yield* Effect.promise(() => todo.first().click({ button: 'right' }))
+            // The card's own menu is open on the whole pick; Escape closes it alone, and the bar still holds the two.
+            yield* seeText(page, cardMenu, '2 items picked')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator(cardMenu).waitFor({ state: 'hidden', timeout: 5_000 }))
+            yield* seeVisible(page, '#backlog-picks[aria-label="2 picked"]')
             yield* checkTarget('#backlog-delete')
             yield* Effect.promise(() => page.locator('#backlog-delete').click())
             yield* seeText(page, '#page-dialog', 'Delete 2 items permanently?')
@@ -469,6 +480,40 @@ describe('web: backlog board', () => {
             yield* shoot('09-start-sheet-one')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
+            // The same two starts from the card itself (VISION 8.27): the pick is cleared and made again the way this
+            // screen makes one, a finger held on each card on the phone, and the start leaves the bar's own sheet open.
+            yield* Effect.promise(() => page.locator('#backlog-picks-close').click())
+            const openCardMenu = (selector: string) =>
+              Effect.promise(async () => {
+                const target = page.locator(selector)
+                if (!phone(viewport)) return target.click({ button: 'right' })
+                const press = { pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true }
+                await target.dispatchEvent('pointerdown', press)
+                await page.locator(cardMenu).waitFor({ state: 'visible', timeout: 5_000 })
+                await target.dispatchEvent('pointerup', press)
+              })
+            if (phone(viewport)) {
+              yield* openCardMenu(cardIn('todo', mine))
+              yield* seeText(page, cardMenu, '1 item picked')
+              yield* pressKey(page, 'Escape')
+              yield* Effect.promise(() => page.locator(cardMenu).waitFor({ state: 'hidden', timeout: 5_000 }))
+            } else {
+              yield* pick(cardIn('todo', mine), false)
+              yield* pick(cardIn('todo', other), true)
+            }
+            yield* openCardMenu(cardIn('todo', other))
+            yield* seeText(page, cardMenu, '2 items picked')
+            yield* seeText(page, `${cardMenu} [data-menu-item="start-each"]`, '2 threads')
+            yield* checkTarget(`${cardMenu} [data-menu-item="start-each"]`)
+            yield* checkTarget(`${cardMenu} [data-menu-item="start-one"]`)
+            yield* shoot('19-card-menu')
+            yield* Effect.promise(() => page.locator(`${cardMenu} [data-menu-item="start-one"]`).click())
+            yield* seeAttached(page, '#backlog-start-route-picked')
+            yield* seeText(page, '[id^="backlog-start-runs-"]', 'Runs scripted/default')
+            yield* Effect.promise(() => page.locator('#backlog-start-confirm-picked').click())
+            // One thread, drawn on both items: each names it as shared, and one press opens it.
+            for (const name of [mine, other]) yield* seeText(page, threadOf(name), 'Thread · 2 items')
+            yield* shoot('20-started-threads')
             // The composer's project chip: the folder every item the draft captures belongs to. A fresh installation knows
             // no folder yet, so the chip shows its own empty state and its picker open on the picks a person can make.
             const chip = '#backlog-capture [data-project-chip]'
@@ -576,12 +621,17 @@ describe('web: backlog board', () => {
             yield* shoot('12-start-sheet-project-answered')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
+            // Last, since it leaves the board: one press on an item's thread shows the thread itself.
+            yield* checkTarget(threadOf(other))
+            yield* Effect.promise(() => page.locator(threadOf(other)).click())
+            yield* seeText(page, '#thread-view', 'Fixed the login form.')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports; the desktop pass runs one agent turn.
-      90_000,
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports, each with an agent turn on
+      // one item and another on a pick of two: 60 to 80 s on a busy two-core machine.
+      180_000,
     )
   })
 })

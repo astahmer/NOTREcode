@@ -1239,6 +1239,123 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     })
   })
 
+  // VISION 8.27: a right click on a selection starts it, through the bar's own sheet.
+  it.effect('a right click on a picked card keeps the picks and offers both starts for all of them, through the sheet the bar opens', () => {
+    const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+    const items = ['a1', 'b2', 'c3'].map(id => item({ id, title: `Item ${id}`, status: 'todo' }))
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('b2'), 'x')
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toBeAbsent()
+        .fire(cardAt('b2'), 'contextmenu', { x: 40, y: 60 })
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toHaveText(/Start each\s*2 threads/u)
+        .expect(Locator.attr('data-menu-item', 'start-one'))
+        .toHaveText(/Start as one\s*1 thread/u)
+        .expect(Locator.text('2 items picked'))
+        .toExist()
+        .childEmit(Menu, 'card-menu', MenuEvents.Picked({ value: 'start-one' }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toBeAbsent()
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
+        .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '', route }))
+        // While that start is on its way, the menu's starts are off as the bar's are.
+        .keepPending(StartPicked)
+        .fire(cardAt('a1'), 'contextmenu', { x: 40, y: 60 })
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toHaveAttribute('aria-disabled', 'true')
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: [], failed: ['a1', 'b2'], report: 'Started nothing.' }))
+    })
+  })
+
+  it.effect('a right click on another card picks it alone, a held finger adds it, and the menu takes a card out of the pick', () => {
+    const items = ['a1', 'b2'].map(id => item({ id, title: `Item ${id}`, status: 'todo' }))
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(cardAt('a1'), 'x')
+        .fire(cardAt('b2'), 'contextmenu', { x: 40, y: 60 })
+        .expect(cardAt('a1'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toHaveText(/^Start\s*1 thread$/u)
+        .expect(Locator.attr('data-menu-item', 'start-one'))
+        .toBeAbsent()
+        // Android's own long press names the finger instead, at its point; the next one is already picked.
+        .fire(cardAt('b2'), 'contextmenu', { x: 40, y: 60, pointerType: 'touch' })
+        // The page turns a held finger into a `contextmenu` with no point (`shell/row-press.ts`).
+        .fire(cardAt('a1'), 'contextmenu', { x: 0, y: 0 })
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        .childEmit(Menu, 'card-menu', MenuEvents.Picked({ value: 'unpick' }))
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '1 picked')
+        .expect(cardAt('b2'))
+        .toHaveAttribute('aria-pressed', 'true')
+        // Escape belongs to the open menu: the pick it was opened for stays.
+        .fire(cardAt('b2'), 'contextmenu', { x: 40, y: 60 })
+        .childEmit(Menu, 'card-menu', MenuEvents.RequestedClose({ reason: 'escape-key' }))
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '1 picked')
+    })
+  })
+
+  it.effect('each item shows the threads started on it: one press opens the newest, +n lists them all, and one shared by a pick says so', () => {
+    const attempt = (target: string, at: number) => ({ type: 'thread' as const, target, relation: 'attempt' as const, at })
+    const items = [
+      item({ id: 'a1', title: 'Started twice', status: 'doing', links: [attempt('t-old', 10), attempt('t-shared', 20)] }),
+      item({ id: 'b2', title: 'Started with it', status: 'doing', links: [attempt('t-shared', 20)] }),
+      item({ id: 'c3', title: 'Only mentioned', status: 'todo', links: [{ type: 'thread', target: 't-talk', relation: 'discussed-in', at: 5 }] }),
+    ]
+    const chip = (id: string) => Locator.attr('id', `backlog-thread-${id}`)
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo, doing], items }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .expect(chip('c3'))
+        .toBeAbsent()
+        .expect(chip('b2'))
+        .toHaveText('Thread · 2 items')
+        .expect(chip('b2'))
+        .toHaveAttribute('aria-label', 'Open the thread started on b:b2, shared by 2 items')
+        .expect(Locator.attr('id', 'backlog-threads-b2'))
+        .toBeAbsent()
+        .click(chip('a1'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't-shared' } }))
+        .expect(Locator.attr('id', 'backlog-threads-a1'))
+        .toHaveText('+1')
+        .click(Locator.attr('id', 'backlog-threads-a1'))
+        // The list is the threads alone: it opened from them, and picked nothing.
+        .expect(Locator.attr('data-menu-item', 'start-each'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-menu-item', 'thread:t-shared'))
+        .toHaveText(/^Open newest thread\s*2 items · /u)
+        .expect(Locator.attr('data-menu-item', 'thread:t-old'))
+        .toHaveText(/^Open earlier thread/u)
+        .childEmit(Menu, 'card-menu', MenuEvents.Picked({ value: 'thread:t-old' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't-old' } }))
+        .click(Locator.attr('data-backlog-layout', 'list'))
+        .resolve(boardUrl.writing, undefined)
+        .expect(chip('a1'))
+        .toExist()
+        .click(Locator.attr('data-backlog-layout', 'feed'))
+        .resolve(boardUrl.writing, undefined)
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
+        .expect(chip('a1'))
+        .toExist()
+    })
+  })
+
   // The reviewer's find: the sheet read the picks once when it opened, so a pick of another project joined a thread in
   // the first one's project, and an emptied pick fell back to the caret's item.
   it.effect('the sheet follows the picks: a second project makes it ask, and with the last pick gone Start starts nothing', () => {

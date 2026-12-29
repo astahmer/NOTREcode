@@ -226,6 +226,12 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   GroupToggled: { key: Schema.String },
   /** A card's `…`: the item is picked, so the floating bar offers its properties. */
   CardMenu: { id: Schema.String },
+  /** A card's own menu, asked for by a right click at `x`,`y`, by the keyboard's menu key, or by a finger `held` on it. */
+  CardMenuOpened: { id: Schema.String, x: Schema.Number, y: Schema.Number, held: Schema.Boolean },
+  /** An item with several threads lists them all, from the `+n` beside its newest. */
+  ThreadsMenuOpened: { id: Schema.String },
+  CardMenuPicked: { value: Schema.String },
+  CardMenuClosed: {},
   /** What triage would do with the inbox (`backlog.triage` preview): the feed draws each as a suggestion. */
   Suggested: { entries: Schema.Array(TriageEntry) },
   /** A suggestion answered: accept applies it, dismiss turns it down until the item changes. */
@@ -774,6 +780,9 @@ const iconButton = {
   phone: { width: '44px', height: '44px' },
 } as const
 
+/** The line an item's thread buttons share, wherever it stands. */
+const threadsPlace = { display: 'inline-flex', alignItems: 'center', gap: 0.5 } as const
+
 const styles = {
   /** The panel's whole body: the board fills its tab and scrolls its groups, never the page. */
   layer: css.class({
@@ -991,11 +1000,39 @@ const styles = {
     cursor: 'grab',
     _hover: { borderColor: 'border-strong' },
     _active: { cursor: 'grabbing' },
+    '&:not([data-threads="0"])': { paddingBottom: 5, phone: { paddingBottom: 6 }, touch: { paddingBottom: 6 } },
     '&[data-caret="true"]': { borderColor: 'border-strong' },
     '&[data-selected="true"]': { borderColor: 'accent' },
     '&[data-picked="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent' },
     '&[data-carried="true"]': { opacity: 0.5 },
   }),
+  /**
+   * Where an item's threads stand: over the foot a card keeps for them, over the end a row keeps for them, or in the
+   * feed's own line of chips. The button is the target (44 px under a finger); the chip inside it is what shows.
+   */
+  threads: {
+    card: css.class(threadsPlace, { position: 'absolute', left: '12px', bottom: '10px', phone: { bottom: '2px' }, touch: { bottom: '2px' } }),
+    row: css.class(threadsPlace, { position: 'absolute', right: '16px', top: 0, bottom: 0, phone: { right: '4px' } }),
+    feed: css.class(threadsPlace),
+  },
+  threadButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '24px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    touch: { minHeight: '44px', minWidth: '44px' },
+  }),
+  threadChip: css.class(chip, { color: 'inherit', backgroundColor: 'bg-raised' }),
+  menuHead: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  menuNote: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   cardTop: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: '18px', color: 'fg-subtle', fontSize: 'xs' }),
   cardId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-subtle', whiteSpace: 'nowrap' }),
   cardTitle: css.class(clampTwo, {
@@ -1087,6 +1124,17 @@ const styles = {
     '&[data-selected="true"]': { backgroundColor: 'bg-active', borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
     '&[data-picked="true"]': { backgroundColor: 'accent-subtle' },
     '&[data-carried="true"]': { opacity: 0.5 },
+    // A last empty column holds the place of the thread buttons laid over it.
+    '&[data-threads="1"]': {
+      gridTemplateColumns: '16px 64px 16px minmax(10rem, 1fr) minmax(0, max-content) 76px',
+      phone: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto 36px' },
+      paneCompact: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto 36px' },
+    },
+    '&[data-threads="2"]': {
+      gridTemplateColumns: '16px 64px 16px minmax(10rem, 1fr) minmax(0, max-content) 112px',
+      phone: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto 84px' },
+      paneCompact: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto 84px' },
+    },
     phone: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto', minHeight: '44px', paddingInline: 1, columnGap: 1 },
     paneCompact: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto', paddingInline: 1 },
   }),
@@ -1664,6 +1712,8 @@ const BacklogModel = Schema.Struct({
   overflow: Schema.Boolean,
   /** The open item's menu (Rename, Generate title) is open. */
   itemMenu: Schema.Boolean,
+  /** The card whose menu is open, and where: at the pointer, or on the card when `x` and `y` are 0. `threads` lists its threads alone. */
+  cardMenu: Schema.NullOr(Schema.Struct({ id: Schema.String, threads: Schema.Boolean, x: Schema.Number, y: Schema.Number })),
   /** `titleRoutes` names a model: Generate title can answer, else it says which setting to fill. */
   titling: Schema.Boolean,
   /** The `historyLayout` setting, and what this panel's person picked over it. */
@@ -1806,6 +1856,38 @@ export const pickedSheet = (model: PickedSheetInput) => {
  * through the refs of this board instance and never a document selector.
  */
 const cardRef = (id: string) => Html.ref(`BacklogCard-${id}`, 'button')
+
+/** The picks bar's two starts, which take the focus when the card's menu opens their sheet. */
+const startModes = ['each', 'one'] as const
+const startButtons = { each: Html.ref('BacklogStartEach', 'button'), one: Html.ref('BacklogStartOne', 'button') } as const
+
+/** The picks' Start sheet, opened on `mode` with no project named yet: what the bar and the card's menu both ask for. */
+const startAsked = (board: BacklogModel, mode: BacklogModel['startMode']): BacklogModel => ({
+  ...board,
+  startPicked: true,
+  startMode: mode,
+  startProject: '',
+  startProjectPicked: false,
+})
+
+/** The values of the card menu's rows; a thread's is `thread:` and its id. */
+const cardMenuValues = { each: 'start-each', one: 'start-one', unpick: 'unpick', thread: 'thread:' } as const
+
+/**
+ * What a card's menu acts on: the whole pick when the card is in it. Another card is picked alone, as a right click in a
+ * file list does; a held finger adds it instead, since a phone has no `x` or Shift to pick several with.
+ */
+const pickedFor = (picked: ReadonlyArray<string>, id: string, held: boolean) => (picked.includes(id) ? picked : held ? [...picked, id] : [id])
+
+/** The threads started on an item, newest first: its `attempt` links, whether it started alone or with others. */
+const threadsOf = (item: Item) => item.links.filter(link => link.type === 'thread' && link.relation === 'attempt').toSorted((left, right) => right.at - left.at)
+
+/** How many items each thread was started on: more than one when a pick started as one. */
+const threadSizes = (items: ReadonlyArray<Item>): ReadonlyMap<string, number> => {
+  const sizes = new Map<string, number>()
+  for (const item of items) for (const link of threadsOf(item)) sizes.set(link.target, (sizes.get(link.target) ?? 0) + 1)
+  return sizes
+}
 
 /** The composer's draft: `c`, New and a group's `+` put the caret there. */
 // The lent field is a custom element, a plain HTMLElement: `section` is a tag name whose element type is exactly that.
@@ -2054,6 +2136,8 @@ interface Board {
   readonly model: BacklogModel
   /** What each project the board knows is called, by its folder. */
   readonly projects: ReturnType<typeof projectNames>
+  /** How many items each started thread is for, by its id. */
+  readonly threadItems: ReadonlyMap<string, number>
 }
 
 const cost = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
@@ -2190,6 +2274,8 @@ const answered = new Set([
 const keyHandler =
   (model: BacklogModel, at: string) =>
   ({ key, shift, ctrl, meta, alt, editable }: Html.KeyPayload): BacklogMessage | undefined => {
+    // An open card menu owns the keys: Escape closes it and leaves the picks it was opened for.
+    if (model.cardMenu !== null) return undefined
     if (model.menu === null && !alt && !shift && meta !== ctrl) {
       const layout = BoardViews.layouts[Number(key) - 1]
       if (layout !== undefined) return BacklogMessage.Viewed({ view: { ...model.view, layout } })
@@ -2226,7 +2312,18 @@ const itemControl = ({ h, model }: Board, item: Item, group: Group, className: s
     .on('keydown', keyHandler(model, item.id), { preventDefault: true })
     .attr('data-selected', String(item.id === model.selected))
     .attr('data-caret', String(item.id === model.caret))
-    .on('contextmenu', () => BacklogMessage.CardMenu({ id: item.id }), { preventDefault: true })
+    // The page's long press sends a `contextmenu` with no point (`shell/row-press.ts`); Android may send its own first.
+    .on(
+      'contextmenu',
+      ({ x, y, pointerType }) => {
+        const held = pointerType === 'touch' || (x === 0 && y === 0)
+        return BacklogMessage.CardMenuOpened({ id: item.id, x: held ? 0 : x, y: held ? 0 : y, held })
+      },
+      { preventDefault: true },
+    )
+    // A finger held on the card asks for this menu too, not for the page's sheet of the item's operations.
+    .attr('data-press-menu', '')
+    .attr('data-threads', String(Math.min(threadsOf(item).length, 2)))
     .attr('data-picked', String(model.picked.includes(item.id)))
     .attr('data-carried', String(model.dragging.includes(item.id)))
     .attr('aria-pressed', String(model.picked.includes(item.id)))
@@ -2238,6 +2335,56 @@ const dropSlot = (h: Html.H<BacklogMessage>, item: Item, group: Group, after: st
     .class(classes(styles.relativeSlot, 'group'))
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
     .on('drop', ({ y, height }) => BacklogMessage.DroppedOn({ group: group.key, before: y < height / 2 ? item.id : after }))
+
+const countOf = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/**
+ * The threads started on an item, one press away: its newest, then `+n` for a list of the earlier ones. They sit beside
+ * the card's own button, never in it, so a press opens the thread and not the item.
+ */
+const threadChips = ({ h, model, threadItems }: Board, item: Item, place: 'card' | 'row' | 'feed') => {
+  const threads = threadsOf(item)
+  const newest = threads[0]
+  if (newest === undefined) return []
+  const shared = threadItems.get(newest.target) ?? 1
+  const label = `Open the thread started on b:${item.id}${shared > 1 ? `, shared by ${shared} items` : ''}`
+  const menuShown = model.cardMenu?.threads === true && model.cardMenu.id === item.id
+  return [
+    h.span
+      .key('threads')
+      .class(styles.threads[place])
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', `backlog-thread-${item.id}`)
+          .class(styles.threadButton)
+          .attr('aria-label', label)
+          .attr('data-tip', label)
+          .on('click', () => BacklogMessage.OpenThread({ threadId: newest.target }))
+          .children(
+            h.span
+              .class(styles.threadChip)
+              .children(
+                h.span.class(iconMasks.chat).attr('aria-hidden', 'true').children(),
+                h.span.class(place === 'row' ? styles.wideOnly : '').children(place === 'row' || shared === 1 ? 'Thread' : `Thread · ${shared} items`),
+              ),
+          ),
+        ...(threads.length === 1
+          ? []
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('id', `backlog-threads-${item.id}`)
+                .class(styles.threadButton)
+                .attr('aria-haspopup', 'menu')
+                .attr('aria-expanded', String(menuShown))
+                .attr('aria-label', `All ${threads.length} threads started on b:${item.id}`)
+                .on('click', () => BacklogMessage.ThreadsMenuOpened({ id: item.id }))
+                .children(h.span.class(styles.threadChip).children(`+${threads.length - 1}`)),
+            ]),
+      ),
+  ]
+}
 
 /** Linear's card: the id and the assignee, the title, then the property chips; `…` on hover opens its properties. */
 const card = (board: Board, item: Item, group: Group, after: string) => {
@@ -2276,6 +2423,7 @@ const card = (board: Board, item: Item, group: Group, after: string) => {
       .attr('aria-label', `Properties of b:${item.id}`)
       .on('click', () => BacklogMessage.CardMenu({ id: item.id }))
       .children(h.span.class(iconMasks.dots).children()),
+    ...threadChips(board, item, 'card'),
   )
 }
 
@@ -2304,6 +2452,7 @@ const row = (board: Board, item: Item, group: Group, after: string) => {
           h.span.class(styles.rowDate).children(BoardWords.date(item.createdAt)),
         ),
     ),
+    ...threadChips(board, item, 'row'),
   )
 }
 
@@ -2473,6 +2622,7 @@ const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
                     .children(h.span.class(iconMasks.link).children(), String(item.links.length)),
                 ]),
             ...(item.external === null ? [] : [h.span.class(styles.chip).children(item.external.key)]),
+            ...threadChips(board, item, 'feed'),
           ),
         ...(suggestion === undefined
           ? []
@@ -2931,6 +3081,7 @@ const pickBar = ({ h, model }: Board) => {
               onPress: BacklogMessage.StartPickedOpened({ mode: 'each' }),
             })
               .attr('id', 'backlog-start-picked')
+              .ref(startButtons.each)
               .class(buttonClasses.primarySm)
               .children('Start each'),
             Button(h, {
@@ -2938,6 +3089,7 @@ const pickBar = ({ h, model }: Board) => {
               onPress: BacklogMessage.StartPickedOpened({ mode: 'one' }),
             })
               .attr('id', 'backlog-start-picked-one')
+              .ref(startButtons.one)
               .class(buttonClasses.secondarySm)
               .children('Start as one'),
             h.button
@@ -2993,6 +3145,74 @@ const pickedStartSheet = ({ h, model }: Board) => {
         },
       }),
     )
+}
+
+/**
+ * A card's own menu (right click, the menu key or Shift+F10, a held finger): the two starts of the bar for the whole pick,
+ * each with what it makes, then the card's threads. `+n` opens it on the threads alone.
+ */
+const cardMenu = ({ h, model, threadItems }: Board) => {
+  const open = model.cardMenu
+  const item = open === null ? undefined : model.items.find(each => each.id === open.id)
+  const count = model.picked.length
+  const starts =
+    open === null || open.threads
+      ? []
+      : [
+          { value: cardMenuValues.each, label: count === 1 ? 'Start' : 'Start each', note: countOf(count, 'thread'), disabled: model.busy },
+          ...(count === 1 ? [] : [{ value: cardMenuValues.one, label: 'Start as one', note: '1 thread', disabled: model.busy }]),
+        ]
+  const threads = (item === undefined ? [] : threadsOf(item)).map((link, index, all) => {
+    const shared = threadItems.get(link.target) ?? 1
+    return {
+      value: `${cardMenuValues.thread}${link.target}`,
+      label: all.length === 1 ? 'Open thread' : index === 0 ? 'Open newest thread' : 'Open earlier thread',
+      note: [...(shared > 1 ? [`${shared} items`] : []), ago(link.at, model.readAt)].join(' · '),
+      disabled: false,
+    }
+  })
+  const picks = starts.length === 0 ? [] : [{ value: cardMenuValues.unpick, label: 'Remove from pick', note: '', disabled: false }]
+  const sections = [starts, threads, picks].filter(section => section.length > 0)
+  const items = sections.flat()
+  const anchor = open === null ? '' : open.threads ? `backlog-threads-${open.id}` : `backlog-card-${open.id}`
+  return Menu(h, {
+    key: 'card-menu',
+    props: {
+      open: open !== null && items.length > 0,
+      id: 'backlog-card-menu',
+      triggerId: anchor,
+      anchor: open === null || (open.x === 0 && open.y === 0) ? anchor : { x: open.x, y: open.y, width: 0, height: 0 },
+      items: items.map(({ value, label, disabled }) => ({ value, label, disabled })),
+      side: 'bottom',
+      align: 'start',
+    },
+    onEmit: {
+      Picked: ({ value }) => BacklogMessage.CardMenuPicked({ value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      RequestedClose: () => BacklogMessage.CardMenuClosed(),
+    },
+    view: (menu: MenuParts) =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(headerChip.popup))
+          .attr('aria-label', open?.threads === true ? `Threads started on b:${open.id}` : `${countOf(count, 'item')} picked`)
+          .children(
+            h.div.class(classes(headerChip.head, styles.menuHead)).children(open?.threads === true ? `b:${open.id}` : `${countOf(count, 'item')} picked`),
+            ...sections.flatMap((section, index) => [
+              ...(index === 0 ? [] : [h.div.class(headerChip.separator).attr('role', 'separator').children()]),
+              ...section.map(entry =>
+                menu
+                  .item({ element: h.div, value: entry.value })
+                  .class(headerChip.entry)
+                  .children(entry.label, h.span.class(styles.spacer).children(), h.span.class(styles.menuNote).children(entry.note)),
+              ),
+            ]),
+          ),
+      ),
+  })
 }
 
 /** One property row of the peek: its name, then its value as a control that opens the same menu its key does. */
@@ -3348,16 +3568,24 @@ const sheet = ({ h, model }: Board) => {
           ...(item.links.length === 0
             ? []
             : [
-                h.section
-                  .class(styles.sheetSection)
-                  .children(
-                    h.h4.class(styles.subhead).children('Links'),
-                    h.ul
-                      .class(styles.plain)
-                      .children(
-                        ...item.links.map(link => h.li.class(classes(truncate, styles.muted)).children(`${link.relation} · ${link.type} ${link.target}`)),
-                      ),
+                h.section.class(styles.sheetSection).children(
+                  h.h4.class(styles.subhead).children('Links'),
+                  h.ul.class(styles.plain).children(
+                    ...item.links.map(link => {
+                      const line = `${link.relation} · ${link.type} ${link.target}`
+                      return link.type === 'thread'
+                        ? h.li.children(
+                            h.button
+                              .attr('type', 'button')
+                              .attr('id', `backlog-link-${link.target}`)
+                              .class(styles.subRow)
+                              .on('click', () => BacklogMessage.OpenThread({ threadId: link.target }))
+                              .children(h.span.class(iconMasks.chat).attr('aria-hidden', 'true').children(), h.span.class(truncate).children(line)),
+                          )
+                        : h.li.class(classes(truncate, styles.muted)).children(line)
+                    }),
                   ),
+                ),
               ]),
           h.p
             .attr('id', 'backlog-spent')
@@ -3694,6 +3922,7 @@ const board = (context: Board) => {
             .class(styles.picksStack)
             .children(...(model.picked.length > 0 || model.menu !== null ? [pickBar(context)] : []), ...(model.startPicked ? [pickedStartSheet(context)] : [])),
         ),
+      h.div.key('card-menu-slot').children(cardMenu(context)),
       ...(model.available === 'on' ? [h.div.key('capture-slot').class(styles.composerDock).children(composer(context))] : []),
     )
 }
@@ -3745,6 +3974,7 @@ export const BacklogNoDeps = BacklogDef.make({
       display: false,
       overflow: false,
       itemMenu: false,
+      cardMenu: null,
       titling: false,
       dump: '',
       dumpProject: startingProject(),
@@ -3780,6 +4010,7 @@ export const BacklogNoDeps = BacklogDef.make({
         error: live === true ? $.model.error : '',
         readError: '',
         picked: $.model.picked.filter(id => ids.has(id)),
+        cardMenu: $.model.cardMenu !== null && ids.has($.model.cardMenu.id) ? $.model.cardMenu : null,
         selected: asked,
         // The panel opened on an item (a link, the palette's row) shows its page, as a link to a Linear issue does.
         open: asked === $.model.selected ? $.model.open : ('page' as const),
@@ -3818,6 +4049,30 @@ export const BacklogNoDeps = BacklogDef.make({
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
     CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($) : $).run(focusNew),
     CardMenu: ($, { id }) => $.evolve({ caret: id, picked: $.model.picked.includes(id) ? $.model.picked : [id], menu: null, menuText: '' }),
+    CardMenuOpened: ($, { id, x, y, held }) =>
+      $.evolve({
+        caret: id,
+        picked: pickedFor($.model.picked, id, held),
+        menu: null,
+        menuText: '',
+        display: false,
+        overflow: false,
+        cardMenu: { id, threads: false, x, y },
+      }),
+    ThreadsMenuOpened: ($, { id }) => $.evolve({ caret: id, display: false, overflow: false, cardMenu: { id, threads: true, x: 0, y: 0 } }),
+    CardMenuClosed: $ => $.evolve({ cardMenu: null }),
+    CardMenuPicked: ($, { value }) => {
+      const id = $.model.cardMenu?.id
+      const mode = startModes.find(each => cardMenuValues[each] === value)
+      const closed = $.evolve({ cardMenu: null })
+      // The sheet opens beside the bar, so the keyboard goes there too, on the button that opens the same sheet.
+      if (mode !== undefined)
+        return $.model.busy
+          ? closed
+          : $.set(startAsked({ ...$.model, cardMenu: null }, mode)).run(HtmlCommand.focus(startButtons[mode], () => BacklogMessage.Focused()))
+      if (value === cardMenuValues.unpick) return $.evolve({ cardMenu: null, picked: $.model.picked.filter(each => each !== id) })
+      return closed.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: value.slice(cardMenuValues.thread.length) } }))
+    },
     OverflowToggled: ($, { open }) => $.evolve({ overflow: open, display: false }),
     UrlViewOpened: ($, { view, history }) => {
       const picked = { ...$.model, historyPick: $.model.historyPick || history }
@@ -3876,7 +4131,7 @@ export const BacklogNoDeps = BacklogDef.make({
     StartPageAsked: ($, { event }) => $.emit(event),
     // The bar's two Start buttons open the picks' sheet on their mode; the one thread for all starts on the project the
     // picks share, and its sheet asks for one when they do not.
-    StartPickedOpened: ($, { mode }) => ($.model.busy ? $ : $.evolve({ startPicked: true, startMode: mode, startProject: '', startProjectPicked: false })),
+    StartPickedOpened: ($, { mode }) => ($.model.busy ? $ : $.set(startAsked($.model, mode))),
     StartPickedCancelled: $ => $.evolve({ startPicked: false }),
     StartPickedProject: ($, { project }) => $.evolve({ startProject: project, startProjectPicked: true }),
     // One press, one call: the buttons stay disabled while it runs, and the operation refuses a repeat of an item it
@@ -3963,7 +4218,7 @@ export const BacklogNoDeps = BacklogDef.make({
     // Nothing reads while a write runs: an answer from before it would undo what the person just did. One read follows it.
     !model.busy && Subscription.make('board', [model.reads] as const, boardRead),
   ],
-  view: (h, model) => board({ h, model, projects: knownProjects(model) }),
+  view: (h, model) => board({ h, model, projects: knownProjects(model), threadItems: threadSizes(model.items) }),
 })
 
 /** The board on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */

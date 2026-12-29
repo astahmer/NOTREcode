@@ -70,7 +70,12 @@ due date a calendar day, never a timestamp.
 7. **Writing**: the capture box, the feed's box and the comment box are the page's thread composer (lent through
    `@notrecode/web-plugin/composer`): `@` threads, files, skills, projects and items, `/` and `+` commands, references
    drawn as chips.
-8. **Show me around**: the board's ⋯ menu and the palette's Show me around the board start a four-step walkthrough of
+8. **Starting a pick, and finding its threads**: the bar's Start each and Start as one are also on a card's own menu
+   (right click, the menu key, `Shift+F10`, or a finger held on the card), for the whole pick and through the same sheet.
+   A right click on a card outside the pick picks it alone; a held finger adds it, so a phone picks several by holding each.
+   Every item shows the threads started on it (its `attempt` links): one press opens the newest, `+n` lists them all, and
+   `Thread · 2 items` is one thread shared by a pick.
+9. **Show me around**: the board's ⋯ menu and the palette's Show me around the board start a four-step walkthrough of
    the layout switch, search, Display and New, with one ringed control and one sentence at a time; it is never shown on
    its own and stores nothing.
 
@@ -322,6 +327,7 @@ opens a row into its reasons, the items it depends on and its children.
 | The Ready work panel is one panel kind drawn by the plugin's own Effect UI island: three rows with their reasons, every reason wording, a row that opens its item, the empty state, a failed read and its retry, and two panels that keep their own open row | [test/ready-ui.effect.test.ts](test/ready-ui.effect.test.ts)                                                                                                                                                                                                                                            |
 | The Ready work panel lists a ready item, a claimed one, an in-progress one and a blocked one with the reason it waits, and opens a row, at 1280 and 390 px, light and dark                                                                                   | captures [desktop light](../../apps/web/artifacts/backlog-ready/desktop-light.png), [phone light](../../apps/web/artifacts/backlog-ready/phone-light.png), [desktop dark](../../apps/web/artifacts/backlog-ready/desktop-dark.png), [phone dark](../../apps/web/artifacts/backlog-ready/phone-dark.png) |
 | Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                                                                    | [plugins/backlog/test/backlog.system.test.ts](../../plugins/backlog/test/backlog.system.test.ts), screenshots `artifacts/backlog-*.png`                                                                                                                                                                 |
+| A right click or a held finger on a card starts the whole pick through the bar's sheet, and each item opens the threads started on it (desktop + phone)                                                                                                      | `test/board-ui.effect.test.ts`, `test/backlog.system.test.ts`                                                                                                                                                                                                                                           |
 
 Breaking the review-mode finalize, the claim check or the "never mark done" rule fails 5 of these tests.
 
