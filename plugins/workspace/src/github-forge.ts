@@ -1,9 +1,11 @@
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { ForgeAnswers } from './forge-answers.ts'
 import type { AuthorizedAddress, RepositoryFile } from './pull-request-image.ts'
 import { forgeGitAccess, type ForgePullRequest } from './pull-request-fetch.ts'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
+import type { PullRequestMergeMethod } from './repository-pull-request-contracts.ts'
 
 const GitHubPullRequest = Schema.Struct({
   number: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -66,6 +68,8 @@ const GitHubPullRequestCommits = Schema.Struct({
 })
 const decodePullRequestCommits = Schema.decodeUnknownEffect(GitHubPullRequestCommits)
 
+const decodeMerged = Schema.decodeUnknownEffect(Schema.Struct({ sha: Schema.optionalKey(Schema.NullOr(Schema.String)) }))
+
 export interface GitHubForgeOptions {
   readonly owner: string
   readonly repo: string
@@ -111,11 +115,18 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
       )
   })
 
-  const request = (input: { readonly method: 'GET' | 'POST'; readonly query?: string; readonly body?: string; readonly url?: string }) =>
+  const request = (input: {
+    readonly method: 'GET' | 'POST' | 'PUT'
+    readonly query?: string
+    readonly body?: string
+    readonly url?: string
+    /** What a refused call means for this request; undefined leaves the status to the words below. */
+    readonly refusal?: (status: number, body: string) => PullRequestRefused | undefined
+  }) =>
     Effect.gen(function* () {
       const token = yield* tokenOf
       const url = input.url ?? `${apiBase}${repoPath}${input.query ?? ''}`
-      const call = (input.method === 'GET' ? HttpClientRequest.get(url) : HttpClientRequest.post(url)).pipe(
+      const call = HttpClientRequest.make(input.method)(url).pipe(
         HttpClientRequest.bearerToken(token),
         HttpClientRequest.setHeaders({ accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }),
       )
@@ -136,6 +147,8 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
       const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
       const limited = status === 429 || (status === 403 && response.headers['x-ratelimit-remaining'] === '0')
       if (limited) return yield* Effect.fail(refused('GitHub rate limit reached.', 'Wait for the rate limit to reset (at most an hour), then retry.'))
+      const known = input.refusal?.(status, body)
+      if (known !== undefined) return yield* Effect.fail(known)
       if (status === 422)
         return yield* Effect.fail(
           refused(
@@ -194,6 +207,31 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
         const { json } = yield* request({ method: 'POST', url: `${apiBase}/graphql`, body: JSON.stringify({ query, variables }) })
 
         return json
+      }),
+    /** Merges one pull request; `headCommit` makes GitHub refuse a branch that moved since it was looked at. */
+    mergePullRequest: (input: { readonly number: number; readonly method: PullRequestMergeMethod; readonly headCommit?: string | undefined }) =>
+      Effect.gen(function* () {
+        const { json } = yield* request({
+          method: 'PUT',
+          url: `${apiBase}${repoPath}/${input.number}/merge`,
+          body: JSON.stringify({ merge_method: input.method, ...(input.headCommit === undefined ? {} : { sha: input.headCommit }) }),
+          refusal: (status, body) => {
+            const why = ForgeAnswers.message(body)
+            if (status === 405 || status === 422)
+              return refused(`GitHub did not merge #${input.number}: ${why}`, 'Clear what GitHub names, or merge on its page, then refresh.')
+            if (status === 409)
+              return refused(`#${input.number} changed since you looked at it, so it was not merged.`, 'Refresh, look at the new commits, then merge again.')
+            if (status === 403)
+              return refused(
+                `The GitHub token may not merge here: ${why}`,
+                `Give the token write access to the repository's contents (the \`repo\` scope of a classic token), then \`notre secrets set ${alias} --replace\`.`,
+              )
+            return undefined
+          },
+        })
+        const merged = yield* decodeMerged(json).pipe(Effect.mapError(() => unreadable('a merge')))
+
+        return { mergeCommit: merged.sha ?? null }
       }),
     searchPullRequests: (input: { readonly query: string; readonly state: 'open' | 'closed' | 'all'; readonly limit: number }) =>
       Effect.gen(function* () {

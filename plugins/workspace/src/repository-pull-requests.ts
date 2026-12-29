@@ -19,11 +19,14 @@ import {
   type PullRequestCheckState,
   type PullRequestFile,
   type PullRequestFilter,
+  type PullRequestMerge,
+  type PullRequestMergeMethod,
   type PullRequestRow,
   type PullRequestSearchHit,
   vcsLastFetch,
   vcsPullRequestGet,
   vcsPullRequestImage,
+  vcsPullRequestMerge,
   vcsPullRequestOverview,
   vcsPullRequestSearch,
 } from './repository-pull-request-contracts.ts'
@@ -49,9 +52,15 @@ interface RepositoryForge {
       readonly files: ReadonlyArray<PullRequestFile>
       readonly filesCapped: boolean
       readonly checks: ReadonlyArray<PullRequestCheck>
+      readonly merge: PullRequestMerge | null
     },
     PullRequestRefused
   >
+  readonly merge: (input: {
+    readonly number: number
+    readonly method: PullRequestMergeMethod
+    readonly headCommit?: string | undefined
+  }) => Effect.Effect<{ readonly mergeCommit: string | null }, PullRequestRefused>
   /** One picture of a description, by the address the description writes. */
   readonly image: (address: string) => Effect.Effect<PullRequestImage, PullRequestRefused>
   readonly search: (input: {
@@ -134,14 +143,26 @@ type GitHubPullRequestNode = typeof GitHubPullRequestNode.Type
 const GitHubPullRequestDetail = Schema.Struct({
   ...GitHubPullRequestNode.fields,
   body: Schema.String,
+  mergeable: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  mergeStateStatus: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 type GitHubPullRequestDetail = typeof GitHubPullRequestDetail.Type
+
+/** What the repository lets this token's account do, and how it lets pull requests be merged. */
+const GitHubMergeRules = Schema.Struct({
+  viewerPermission: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  viewerDefaultMergeMethod: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  mergeCommitAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  squashMergeAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  rebaseMergeAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+})
+type GitHubMergeRules = typeof GitHubMergeRules.Type
 
 const GitHubListData = Schema.Struct({
   repository: Schema.NullOr(Schema.Struct({ pullRequests: Schema.Struct({ nodes: Schema.Array(GitHubPullRequestNode) }) })),
 })
 const GitHubGetData = Schema.Struct({
-  repository: Schema.NullOr(Schema.Struct({ pullRequest: Schema.NullOr(GitHubPullRequestDetail) })),
+  repository: Schema.NullOr(Schema.Struct({ ...GitHubMergeRules.fields, pullRequest: Schema.NullOr(GitHubPullRequestDetail) })),
 })
 const GraphQLEnvelope = Schema.Struct({
   data: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
@@ -189,8 +210,15 @@ const githubListQuery = `query PullRequestList($owner: String!, $repo: String!, 
 
 const githubGetQuery = `query PullRequestDetail($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
+    viewerPermission
+    viewerDefaultMergeMethod
+    mergeCommitAllowed
+    squashMergeAllowed
+    rebaseMergeAllowed
     pullRequest(number: $number) {${githubNodeFields}
       body
+      mergeable
+      mergeStateStatus
     }
   }
 }`
@@ -286,6 +314,51 @@ const checkOf = Effect.fn('github pull request check')(function* (context: GitHu
   } satisfies PullRequestCheck
 })
 
+/** What a base branch's rules still miss, as far as the pull request itself shows it. */
+const missingRule = (row: PullRequestRow): string => {
+  if (row.reviewDecision === 'REVIEW_REQUIRED') return `${row.base} needs an approving review first.`
+  if (row.reviewDecision === 'CHANGES_REQUESTED') return 'A reviewer asked for changes: answer them first.'
+  if (row.checks === 'failing') return `${row.base} needs its required checks to pass first.`
+  if (row.checks === 'pending') return `${row.base} waits for its required checks to finish.`
+  return `The rules of ${row.base} are not met yet: its GitHub page names what is missing.`
+}
+
+const githubMergeState = (node: GitHubPullRequestDetail, rules: GitHubMergeRules, row: PullRequestRow): Pick<PullRequestMerge, 'state' | 'reason'> => {
+  const blocked = (reason: string) => ({ state: 'blocked' as const, reason })
+  const permission = rules.viewerPermission ?? null
+  if (permission !== null && !['ADMIN', 'MAINTAIN', 'WRITE'].includes(permission))
+    return blocked('The account of this token may not merge here: ask someone with write access, or use their token.')
+  if (node.isDraft) return blocked('It is still a draft: mark it ready for review on GitHub first.')
+  if (node.mergeable === 'CONFLICTING' || node.mergeStateStatus === 'DIRTY')
+    return blocked(`It conflicts with ${row.base}: rebase or merge ${row.base} into ${row.head}, push, then come back.`)
+  switch (node.mergeStateStatus ?? null) {
+    case 'CLEAN':
+    case 'HAS_HOOKS':
+    case 'UNSTABLE':
+      return { state: 'ready', reason: null }
+    case 'BEHIND':
+      return blocked(`It is behind ${row.base}: update ${row.head} with it, push, then come back.`)
+    case 'BLOCKED':
+      return blocked(missingRule(row))
+    case 'UNKNOWN':
+      return { state: 'checking', reason: null }
+    default:
+      return { state: 'unknown', reason: null }
+  }
+}
+
+/** The methods the repository did not turn off, the one GitHub would offer this account first. */
+const githubMergeMethods = (rules: GitHubMergeRules): ReadonlyArray<PullRequestMergeMethod> => {
+  const allowed: ReadonlyArray<PullRequestMergeMethod> = [
+    ...(rules.mergeCommitAllowed === false ? [] : (['merge'] as const)),
+    ...(rules.squashMergeAllowed === false ? [] : (['squash'] as const)),
+    ...(rules.rebaseMergeAllowed === false ? [] : (['rebase'] as const)),
+  ]
+  const first = rules.viewerDefaultMergeMethod?.toLowerCase()
+
+  return allowed.toSorted((left, right) => Number(right === first) - Number(left === first))
+}
+
 const runGraphQL = Effect.fn('github pull request graphql')(function* (
   github: ReturnType<typeof makeGitHubForge>,
   query: string,
@@ -358,8 +431,16 @@ const githubAdapter = (input: {
       const changed = yield* input.github.pullRequestFiles({ number })
       const checks = yield* Effect.forEach(node.statusCheckRollup?.contexts?.nodes ?? [], checkOf)
 
-      return { row, body: node.body, files: changed.files, filesCapped: changed.capped, checks }
+      return {
+        row,
+        body: node.body,
+        files: changed.files,
+        filesCapped: changed.capped,
+        checks,
+        merge: row.state === 'open' ? { ...githubMergeState(node, data.repository, row), methods: githubMergeMethods(data.repository) } : null,
+      }
     }),
+  merge: input.github.mergePullRequest,
   search: ({ query, state, limit }) =>
     input.github.searchPullRequests({ query, state, limit }).pipe(
       Effect.map(hits =>
@@ -385,6 +466,7 @@ const gitlabAdapter = (input: {
     PullRequestImages.gitlab({ address, project: input.project, apiBase: input.apiBase, http: input.http, fileRequest: input.gitlab.fileRequest }),
   list: state => input.gitlab.pullRequestRows({ state }),
   get: number => input.gitlab.pullRequestDetail({ number }),
+  merge: input.gitlab.mergePullRequest,
   search: ({ query, state, limit }) => input.gitlab.searchPullRequests({ query, state, limit }),
 })
 
@@ -515,6 +597,28 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
           return yield* prepared.forge.get(input.number)
         }).pipe(Effect.withSpan('vcs pull request get', { attributes: { root: input.root, number: input.number } })),
     }),
+    contribute(vcsPullRequestMerge).impl({
+      name: 'repository-pull-requests',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const prepared = yield* prepare(input.root)
+          const merged = yield* (
+            prepared.forge
+              .merge({ number: input.number, method: input.method, headCommit: input.headCommit })
+              // Refused or not, the lists kept for this repository may no longer say what the forge does.
+              .pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    for (const [key, entry] of cache) if (entry.slug === prepared.slug) cache.delete(key)
+                  }),
+                ),
+              )
+          )
+
+          return { number: input.number, mergeCommit: merged.mergeCommit }
+        }).pipe(Effect.withSpan('vcs pull request merge', { attributes: { root: input.root, number: input.number, method: input.method } })),
+    }),
     contribute(vcsPullRequestImage).impl({
       name: 'repository-pull-requests',
       strength: 'default',
@@ -619,8 +723,15 @@ export const repositoryPullRequestExposures: ReadonlyArray<Exposure> = [
         { each: 'checks', lines: ['check\t{state}\t{name}'] },
         { each: 'files', lines: ['{status}\t+{additions|default:?} -{deletions|default:?}\t{path}'] },
         { when: '{filesCapped|yes:1}', lines: [{ status: 'more files changed; the pull request page lists them all.' }] },
+        { when: '{merge.state}', lines: ['merge\t{merge.state}\t{merge.reason|default:}'] },
       ],
     },
+  },
+  {
+    _tag: 'Tool',
+    operation: vcsPullRequestMerge.id,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: { _tag: 'Text', lines: ['merged #{number}\t{mergeCommit|default:commit not named}'] },
   },
   {
     _tag: 'Tool',

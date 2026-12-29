@@ -784,6 +784,7 @@ export const builtinContributors: Contributors = {
   "vcs.file": ["members"],
   "vcs.log": ["members"],
   "vcs.new": ["mcp","members","self-improve","tools"],
+  "vcs.pullRequest.merge": ["mcp","members","self-improve"],
   "vcs.pullRequest.refs": ["mcp","members","self-improve"],
   "vcs.push": ["mcp","members","self-improve","tools"],
   "vcs.rebase": ["mcp","members","self-improve","tools"],

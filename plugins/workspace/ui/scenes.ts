@@ -275,7 +275,7 @@ const pullRequestPictures = [
   },
 ]
 
-/** #42, the pull request of mockup 35: its description with two pictures, three checks with durations and three changed files. */
+/** #42, the pull request of mockup 35: its description with two pictures, its checks with durations, the merge its repository allows and its files by folder. */
 const pullRequestDetail = {
   row: openPullRequests[0]!,
   body: [
@@ -293,16 +293,32 @@ const pullRequestDetail = {
     '</details>',
   ].join('\n'),
   files: [
-    { path: 'src/cart/cart-total.ts', status: 'modified', additions: 3, deletions: 2 },
-    { path: 'src/cart/cart-summary.ts', status: 'modified', additions: 5, deletions: 2 },
+    { path: 'src/cart/cart-total.ts', status: 'modified', additions: 3, deletions: 1 },
+    { path: 'src/cart/cart-summary.ts', status: 'modified', additions: 4, deletions: 0 },
+    { path: 'src/cart/legacy-tax.ts', status: 'deleted', additions: 0, deletions: 2 },
     { path: 'test/cart-total.test.ts', status: 'added', additions: 14, deletions: 0 },
+    { path: 'README.md', status: 'modified', additions: 1, deletions: 1 },
   ],
   filesCapped: false,
+  merge: { state: 'ready', reason: null, methods: ['squash', 'merge', 'rebase'] },
   checks: [
     { name: 'Unit tests', state: 'passing', startedAt: scNow - 41_000, completedAt: scNow, url: null },
     { name: 'Type check', state: 'passing', startedAt: scNow - 18_000, completedAt: scNow, url: null },
     { name: 'Build', state: 'passing', startedAt: scNow - 52_000, completedAt: scNow, url: null },
   ],
+}
+
+/** The same pull request while one check fails, one runs and one waits, which its base branch does not let in. */
+const blockedPullRequest = {
+  ...pullRequestDetail,
+  row: { ...pullRequestDetail.row, checks: 'failing', failingChecks: ['Unit tests'] },
+  checks: [
+    { name: 'Type check', state: 'passing', startedAt: scNow - 48_000, completedAt: scNow - 30_000, url: null },
+    { name: 'Build', state: 'pending', startedAt: scNow - 72_000, completedAt: null, url: null },
+    { name: 'Unit tests', state: 'failing', startedAt: scNow - 71_000, completedAt: scNow - 30_000, url: null },
+    { name: 'Browser tests', state: 'pending', startedAt: null, completedAt: null, url: null },
+  ],
+  merge: { state: 'blocked', reason: 'main needs its required checks to pass first.', methods: ['squash'] },
 }
 
 interface HistorySeed {
@@ -485,6 +501,20 @@ const projectScenes: ReadonlyArray<Scene> = [
         operation: 'vcs.pullRequest.get',
         input: { root: scRoot, number: 42 },
         reply: { ok: true as const, output: pullRequestDetail },
+      },
+      ...pullRequestPictures,
+    ],
+  },
+  {
+    id: 'workspace-pull-request-blocked',
+    label: 'One pull request a failing check keeps from merging',
+    state: 'populated',
+    viewport: 'phone',
+    fixtures: [
+      {
+        operation: 'vcs.pullRequest.get',
+        input: { root: scRoot, number: 42 },
+        reply: { ok: true as const, output: blockedPullRequest },
       },
       ...pullRequestPictures,
     ],

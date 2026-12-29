@@ -878,6 +878,7 @@
     "vcs.new",
     "vcs.pullRequest.get",
     "vcs.pullRequest.image",
+    "vcs.pullRequest.merge",
     "vcs.pullRequest.overview",
     "vcs.pullRequest.search",
     "vcs.push",

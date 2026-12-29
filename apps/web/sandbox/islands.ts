@@ -262,7 +262,7 @@ const drawn = {
           return
         }
         if (scene.startsWith('workspace-pull-request-')) {
-          pageOperations.provide(new Set(['vcs.pullRequest.refs']))
+          pageOperations.provide(new Set(['vcs.pullRequest.refs', 'vcs.pullRequest.merge']))
           const module = yield* loading(() => import('@notrecode/workspace/ui/repository-pull-request'))
           yield* mountIsland({
             component: module.default.component,

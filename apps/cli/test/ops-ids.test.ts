@@ -633,6 +633,7 @@ vcs.paths
 vcs.pullRequest.get
 vcs.pullRequest.image
 vcs.pullRequest.list
+vcs.pullRequest.merge
 vcs.pullRequest.overview
 vcs.pullRequest.refs
 vcs.pullRequest.search

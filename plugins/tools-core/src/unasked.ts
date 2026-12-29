@@ -55,6 +55,7 @@ export const unasked = {
     'threads.approvals.set',
     'threads.keepPrivate',
     'toolchain.upgrade',
+    'vcs.pullRequest.merge',
     'vcs.source.trust',
     'web.denyAccess',
     'web.extend',

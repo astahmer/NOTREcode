@@ -198,6 +198,7 @@ const lookedUpWrites = [
   'vcs.revert',
   'vcs.tag.set',
   'vcs.undo',
+  'vcs.pullRequest.merge',
   'vcs.pullRequest.refs',
   'vcs.snapshot.release',
 ]

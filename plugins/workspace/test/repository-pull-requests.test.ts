@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { type SecretsShape, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Redacted, Result } from 'effect'
@@ -13,7 +16,14 @@ import { readLastFetch } from '../src/last-fetch.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
 import type { ForgeSetting } from '../src/pull-requests.ts'
-import { vcsLastFetch, vcsPullRequestGet, vcsPullRequestImage, vcsPullRequestOverview, vcsPullRequestSearch } from '../src/repository-pull-request-contracts.ts'
+import {
+  vcsLastFetch,
+  vcsPullRequestGet,
+  vcsPullRequestImage,
+  vcsPullRequestMerge,
+  vcsPullRequestOverview,
+  vcsPullRequestSearch,
+} from '../src/repository-pull-request-contracts.ts'
 import { type Answer, answering, type Asked, fakeHttp, type HttpAnswer } from './fake-forge.ts'
 import { executable, jjEnvironment } from './harness.ts'
 
@@ -42,6 +52,7 @@ const makeRepositoryKernel = (options: KernelOptions) =>
         pullRequests: options.pullRequests,
       }),
       toolsCorePlugin(),
+      personOnlyPlugin,
     ])
   }).pipe(
     Effect.provide(
@@ -656,9 +667,9 @@ describe('repository pull requests', () => {
 describe('repository pull request exposures', () => {
   const operations = workspacePlugin().operations ?? []
   const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
-  const family = ['vcs.pullRequest.overview', 'vcs.pullRequest.get', 'vcs.pullRequest.search'] as const
+  const family = ['vcs.pullRequest.overview', 'vcs.pullRequest.get', 'vcs.pullRequest.search', 'vcs.pullRequest.merge'] as const
 
-  it('serves the three pull request reads only to @admin, never to a @default token', () => {
+  it('serves the pull request reads and the merge only to @admin, never to a @default token', () => {
     for (const operation of family) {
       assert.notInclude(expand(['@default']), operation, `${operation} reveals forge data, so a @default token is refused`)
       assert.notInclude(expand(['@ui']), operation, `${operation} is not served to @ui alone`)
@@ -781,5 +792,203 @@ describe('vcs.pullRequest.image', () => {
       assert.isTrue(Result.isFailure(other.result))
       assert.deepStrictEqual(other.requests, [])
     }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+})
+
+/** What a read or a merge runs on: the services above, and a secret store that answers a fixture token. */
+const served = () => Layer.merge(services(), Layer.succeed(Secrets, token))
+
+/** A repository whose forge answers `reply`, and the calls it got. */
+const forgeOf = (remote: string, reply: Parameters<typeof fakeHttp>[0]) =>
+  Effect.gen(function* () {
+    const http = fakeHttp(reply)
+    const kernel = yield* makeRepositoryKernel({
+      spawner: answering(asked => jjRepo(asked, '/repos/project', remote)),
+      pullRequests: { github: { secret: 'secret:GITHUB' }, gitlab: { secret: 'secret:GITLAB' }, http: http.client },
+    })
+
+    return { kernel, requests: http.requests }
+  })
+
+const githubRemote = 'git@github.com:example/project.git'
+const gitlabRemote = 'https://gitlab.com/grp/proj.git'
+const openNode = { ...ghDraftNode, isDraft: false, body: '', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' }
+const squashFirst = {
+  viewerPermission: 'WRITE',
+  viewerDefaultMergeMethod: 'SQUASH',
+  mergeCommitAllowed: true,
+  squashMergeAllowed: true,
+  rebaseMergeAllowed: false,
+}
+
+/** What a case changes on the open pull request GitHub answers. */
+interface NodeChange {
+  readonly state?: string
+  readonly isDraft?: boolean
+  readonly mergeable?: string
+  readonly mergeStateStatus?: string | null
+  readonly reviewDecision?: string
+  readonly mergedAt?: string
+}
+
+/** What a GitHub pull request's page is told about merging it. */
+const githubMerge = (node: NodeChange, rules: Partial<typeof squashFirst> = {}) =>
+  Effect.gen(function* () {
+    const { kernel } = yield* forgeOf(githubRemote, request =>
+      request.url.endsWith('/graphql')
+        ? { status: 200, body: { data: { repository: { ...squashFirst, ...rules, pullRequest: { ...openNode, ...node } } } } }
+        : { status: 200, body: [] },
+    )
+    const { merge } = yield* kernel.invoke(vcsPullRequestGet, { root: '/repos/project', number: 8 })
+
+    return merge
+  })
+
+const mergeRequest = {
+  iid: 12,
+  title: 'Count tax once',
+  web_url: 'https://gitlab.com/grp/proj/-/merge_requests/12',
+  state: 'opened',
+  draft: false,
+  source_branch: 'topic',
+  target_branch: 'main',
+  sha: 'abc123',
+  updated_at: iso(1_700_000_100_000),
+  merged_at: null,
+  description: '',
+  detailed_merge_status: 'mergeable',
+  user: { can_merge: true },
+  head_pipeline: { id: 90, project_id: 5, status: 'running', web_url: 'https://gitlab.com/grp/proj/-/pipelines/90' },
+  changes: [
+    { old_path: 'src/a.ts', new_path: 'src/a.ts', new_file: false, deleted_file: false, renamed_file: false, diff: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n' },
+    { old_path: 'big.json', new_path: 'big.json', new_file: false, deleted_file: false, renamed_file: false, diff: '', too_large: true },
+  ],
+}
+const api = 'https://gitlab.com/api/v4/projects'
+
+describe('whether a pull request can be merged', () => {
+  it.effect('says ready with the methods GitHub allows, this account’s own first, and what is in the way otherwise', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* githubMerge({}), { state: 'ready', reason: null, methods: ['squash', 'merge'] })
+      assert.strictEqual((yield* githubMerge({ mergeStateStatus: 'UNSTABLE' }))?.state, 'ready')
+      assert.strictEqual((yield* githubMerge({ mergeStateStatus: 'UNKNOWN', mergeable: 'UNKNOWN' }))?.state, 'checking')
+      assert.strictEqual((yield* githubMerge({ mergeStateStatus: null }))?.state, 'unknown')
+      const blocked = [
+        [{ isDraft: true }, {}, 'still a draft'],
+        [{ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, {}, 'conflicts with main'],
+        [{ mergeStateStatus: 'BEHIND' }, {}, 'behind main'],
+        [{ mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' }, {}, 'needs an approving review'],
+        [{}, { viewerPermission: 'READ' }, 'may not merge here'],
+      ] as const
+      for (const [node, rules, reason] of blocked) {
+        const merge = yield* githubMerge(node, rules)
+        assert.strictEqual(merge?.state, 'blocked', reason)
+        assert.include(merge?.reason, reason)
+      }
+      assert.isNull(yield* githubMerge({ state: 'MERGED', mergedAt: iso(1_700_000_200_000) }))
+    }).pipe(Effect.provide(served())),
+  )
+
+  it.effect('reads a GitLab merge request’s jobs, line counts and squash setting, and a cut diff stays unknown', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* forgeOf(gitlabRemote, ({ url }) => {
+        if (url === `${api}/5/pipelines/90/jobs?per_page=100`)
+          return {
+            status: 200,
+            body: [
+              { name: 'unit', status: 'running', started_at: iso(1_700_000_000_000) },
+              { name: 'lint', status: 'failed', allow_failure: true },
+              { name: 'deploy', status: 'manual' },
+            ],
+          }
+        if (url === `${api}/grp%2Fproj`) return { status: 200, body: { squash_option: 'default_on' } }
+        return { status: 200, body: mergeRequest }
+      })
+      const detail = yield* kernel.invoke(vcsPullRequestGet, { root: '/repos/project', number: 12 })
+      assert.strictEqual(detail.row.checks, 'pending')
+      assert.deepStrictEqual(
+        detail.checks.map(({ name, state }) => [name, state]),
+        [
+          ['unit', 'pending'],
+          ['lint (allowed to fail)', 'failing'],
+        ],
+      )
+      assert.deepStrictEqual(detail.merge, { state: 'ready', reason: null, methods: ['squash', 'merge'] })
+      assert.deepStrictEqual(
+        detail.files.map(({ additions, deletions }) => [additions, deletions]),
+        [
+          [2, 1],
+          [null, null],
+        ],
+      )
+    }).pipe(Effect.provide(served())),
+  )
+
+  it.effect('keeps a GitLab merge request readable when its jobs and project are not', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* forgeOf(gitlabRemote, ({ url }) =>
+        url.includes('/merge_requests/') ? { status: 200, body: { ...mergeRequest, detailed_merge_status: 'ci_still_running' } } : notFound,
+      )
+      const detail = yield* kernel.invoke(vcsPullRequestGet, { root: '/repos/project', number: 12 })
+      assert.deepStrictEqual(
+        detail.checks.map(({ name, state }) => [name, state]),
+        [['Pipeline', 'pending']],
+      )
+      assert.deepStrictEqual(detail.merge, { state: 'blocked', reason: 'Its pipeline must finish first.', methods: ['merge'] })
+    }).pipe(Effect.provide(served())),
+  )
+})
+
+describe('vcs.pullRequest.merge', () => {
+  const input = { root: '/repos/project', number: 8, method: 'squash', headCommit: 'xyz789', confirm: true } as const
+
+  it.effect('merges on GitHub at the commit that was looked at, for a person', () =>
+    Effect.gen(function* () {
+      const { kernel, requests } = yield* forgeOf(githubRemote, () => ({ status: 200, body: { sha: 'merged1', merged: true } }))
+      const merged = yield* kernel.invoke(vcsPullRequestMerge, input).pipe(withInvocation(human('alice')))
+      assert.deepStrictEqual(merged, { number: 8, mergeCommit: 'merged1' })
+      assert.deepStrictEqual(
+        requests.map(({ method, url }) => `${method} ${url}`),
+        ['PUT https://api.github.com/repos/example/project/pulls/8/merge'],
+      )
+      assert.deepStrictEqual(JSON.parse(requests[0]?.body ?? '{}'), { merge_method: 'squash', sha: 'xyz789' })
+    }).pipe(Effect.provide(served())),
+  )
+
+  it.effect('asks the forge nothing when the caller is not a person', () =>
+    Effect.gen(function* () {
+      const { kernel, requests } = yield* forgeOf(githubRemote, () => ({ status: 200, body: {} }))
+      const refused = yield* Effect.result(kernel.invoke(vcsPullRequestMerge, input).pipe(withInvocation(agent('helper'))))
+      assert.isTrue(Result.isFailure(refused))
+      assert.lengthOf(requests, 0)
+    }).pipe(Effect.provide(served())),
+  )
+
+  it.effect('says a moved branch, a rule and a token without the right each in their own words', () =>
+    Effect.gen(function* () {
+      for (const [status, words] of [
+        [409, 'changed since you looked at it'],
+        [405, 'Required status check is expected'],
+        [403, 'token may not merge here'],
+      ] as const) {
+        const { kernel } = yield* forgeOf(githubRemote, () => ({ status, body: { message: 'Required status check is expected' } }))
+        const refused = yield* Effect.result(kernel.invoke(vcsPullRequestMerge, input).pipe(withInvocation(human('alice'))))
+        if (!Result.isFailure(refused)) assert.fail(`${status} must refuse`)
+        assert.include(refused.failure.message, words)
+      }
+    }).pipe(Effect.provide(served())),
+  )
+
+  it.effect('merges on GitLab with its squash flag, and refuses a rebase it cannot ask for', () =>
+    Effect.gen(function* () {
+      const { kernel, requests } = yield* forgeOf(gitlabRemote, () => ({ status: 200, body: { merge_commit_sha: null, squash_commit_sha: 'squashed' } }))
+      const merged = yield* kernel.invoke(vcsPullRequestMerge, input).pipe(withInvocation(human('alice')))
+      assert.strictEqual(merged.mergeCommit, 'squashed')
+      const rebase = yield* Effect.result(kernel.invoke(vcsPullRequestMerge, { ...input, method: 'rebase' }).pipe(withInvocation(human('alice'))))
+      assert.isTrue(Result.isFailure(rebase))
+      assert.lengthOf(requests, 1)
+      assert.strictEqual(requests[0]?.url, `${api}/grp%2Fproj/merge_requests/8/merge`)
+      assert.deepStrictEqual(JSON.parse(requests[0]?.body ?? '{}'), { squash: true, sha: 'xyz789' })
+    }).pipe(Effect.provide(served())),
   )
 })

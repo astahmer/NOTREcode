@@ -42,6 +42,17 @@ export class PullRequestUi {
     return `Checks unknown${note}`
   }
 
+  /** The forge in a sentence: its name when the host is one of the two public ones, else the host, else "The forge". */
+  static readonly forgeName = (url: string): string => {
+    try {
+      const host = new URL(url).hostname
+      if (host === 'github.com') return 'GitHub'
+      return host === 'gitlab.com' ? 'GitLab' : host || 'The forge'
+    } catch {
+      return 'The forge'
+    }
+  }
+
   /** The forge link's words, named by the pull request URL's own host, else its forge without a host to name. */
   static readonly forgeLinkLabel = (url: string): string => {
     try {

@@ -24,6 +24,7 @@ describe('the Workspaces board scenes', () => {
       'workspace-populated',
       'workspace-project-pull-requests-phone',
       'workspace-project-pull-requests-populated',
+      'workspace-pull-request-blocked',
       'workspace-pull-request-phone',
       'workspace-pull-request-populated',
       'workspace-pull-requests-empty',

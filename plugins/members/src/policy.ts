@@ -324,6 +324,7 @@ export const defaultOperationRights = {
   'envelopes.create': 'approve',
   'thread.pullRequest.open': 'approve',
   'prSteward.merge': 'approve',
+  'vcs.pullRequest.merge': 'approve',
   'swarm.land': 'approve',
   'landing.drop': 'approve',
   'landing.requeue': 'approve',

@@ -4,7 +4,15 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
 import type { AuthorizedAddress, ProjectUpload, RepositoryFile } from './pull-request-image.ts'
 import { forgeGitAccess, type ForgePullRequest } from './pull-request-fetch.ts'
-import type { PullRequestRow, PullRequestSearchHit } from './repository-pull-request-contracts.ts'
+import { ForgeAnswers } from './forge-answers.ts'
+import type {
+  PullRequestCheck,
+  PullRequestFile,
+  PullRequestMerge,
+  PullRequestMergeMethod,
+  PullRequestRow,
+  PullRequestSearchHit,
+} from './repository-pull-request-contracts.ts'
 
 /**
  * One merge request as GitLab REST v4 records it. `iid` is the per-project number a URL shows, and `opened` is v4's name
@@ -60,11 +68,40 @@ const GitLabChange = Schema.Struct({
   new_file: Schema.Boolean,
   deleted_file: Schema.Boolean,
   renamed_file: Schema.Boolean,
+  diff: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  too_large: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  collapsed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
+type GitLabChange = typeof GitLabChange.Type
+
+/** What a pipeline and one of its jobs share. */
+const GitLabRun = {
+  status: Schema.String,
+  web_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  started_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  finished_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+} as const
+/** `project_id` is the fork's for a pipeline that ran there. */
+const GitLabPipeline = Schema.Struct({ ...GitLabRun, id: Schema.Int, project_id: Schema.optionalKey(Schema.NullOr(Schema.Int)) })
+type GitLabPipeline = typeof GitLabPipeline.Type
+const GitLabJob = Schema.Struct({ ...GitLabRun, name: Schema.String, allow_failure: Schema.optionalKey(Schema.NullOr(Schema.Boolean)) })
+type GitLabJob = typeof GitLabJob.Type
+const decodeJobs = Schema.decodeUnknownEffect(Schema.Array(GitLabJob))
+const decodeProjectSquash = Schema.decodeUnknownEffect(Schema.Struct({ squash_option: Schema.optionalKey(Schema.NullOr(Schema.String)) }))
+const decodeMerged = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    merge_commit_sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    squash_commit_sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+)
+
 const GitLabMergeRequestChanges = Schema.Struct({
   ...GitLabMergeRequestRow.fields,
   description: Schema.optionalKey(Schema.NullOr(Schema.String)),
   changes: Schema.Array(GitLabChange),
+  head_pipeline: Schema.optionalKey(Schema.NullOr(GitLabPipeline)),
+  detailed_merge_status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  user: Schema.optionalKey(Schema.NullOr(Schema.Struct({ can_merge: Schema.optionalKey(Schema.NullOr(Schema.Boolean)) }))),
 })
 type GitLabMergeRequestChanges = typeof GitLabMergeRequestChanges.Type
 const decodeMergeRequestChanges = Schema.decodeUnknownEffect(GitLabMergeRequestChanges)
@@ -124,11 +161,82 @@ const hitOf = (row: PullRequestRow): PullRequestSearchHit => ({
 
 const stateQuery = (state: 'open' | 'closed' | 'all' | undefined) => (state === 'open' ? 'opened' : state === undefined || state === 'all' ? 'all' : 'closed')
 
-const changeStatus = (change: GitLabMergeRequestChanges['changes'][number]) => {
+const changeStatus = (change: GitLabChange) => {
   if (change.new_file) return 'added'
   if (change.deleted_file) return 'deleted'
   if (change.renamed_file) return 'renamed'
   return 'modified'
+}
+
+/** GitLab sends no counts, only the diff: its lines are counted, and a diff it left out or cut stays unknown. */
+const changeLines = (change: GitLabChange): Pick<PullRequestFile, 'additions' | 'deletions'> => {
+  const unknown = { additions: null, deletions: null }
+  if (change.diff === undefined || change.diff === null || change.too_large === true || change.collapsed === true) return unknown
+  const lines = change.diff.split('\n')
+  const first = lines.findIndex(line => line.startsWith('@@'))
+  if (first === -1) return change.renamed_file && change.diff.trim() === '' ? { additions: 0, deletions: 0 } : unknown
+  const hunks = lines.slice(first)
+
+  return { additions: hunks.filter(line => line.startsWith('+')).length, deletions: hunks.filter(line => line.startsWith('-')).length }
+}
+
+const runState = (status: string): PullRequestCheck['state'] => {
+  if (status === 'success' || status === 'skipped') return 'passing'
+  if (status === 'failed' || status === 'canceled' || status === 'canceling') return 'failing'
+  if (['created', 'waiting_for_resource', 'waiting_for_callback', 'preparing', 'pending', 'running', 'scheduled'].includes(status)) return 'pending'
+  return 'unknown'
+}
+
+/** The rollup of a merge request: null when its project ran no pipeline, absent when GitLab did not answer the field. */
+const pipelineChecks = (pipeline: GitLabPipeline | null | undefined): PullRequestRow['checks'] =>
+  pipeline === undefined ? 'unknown' : pipeline === null || pipeline.status === 'skipped' ? 'none' : runState(pipeline.status)
+
+const runTime = (value: string | null | undefined): number | null => {
+  const ms = value === undefined || value === null ? Number.NaN : Date.parse(value)
+  return Number.isNaN(ms) ? null : ms
+}
+
+const checkOf = (name: string, run: GitLabJob | GitLabPipeline): PullRequestCheck => ({
+  name,
+  state: runState(run.status),
+  startedAt: runTime(run.started_at),
+  completedAt: runTime(run.finished_at),
+  url: run.web_url ?? null,
+})
+
+/** What each `detailed_merge_status` GitLab documents asks of the person, in the order a page says it. */
+const mergeBlocks = new Map<string, (row: PullRequestRow) => string>([
+  ['draft_status', () => 'It is still a draft: mark it ready on GitLab first.'],
+  ['conflict', row => `It conflicts with ${row.base}: rebase or merge ${row.base} into ${row.head}, push, then come back.`],
+  ['need_rebase', row => `It is behind ${row.base}: rebase ${row.head}, push, then come back.`],
+  ['ci_must_pass', () => 'Its pipeline must pass first.'],
+  ['ci_still_running', () => 'Its pipeline must finish first.'],
+  ['discussions_not_resolved', () => 'Every discussion must be resolved first, on GitLab.'],
+  ['not_approved', () => 'It needs an approval first.'],
+  ['requested_changes', () => 'A reviewer asked for changes.'],
+  ['merge_request_blocked', () => 'Another merge request must be merged first.'],
+  ['external_status_checks', () => 'An external status check must pass first.'],
+])
+
+const mergeState = (detail: GitLabMergeRequestChanges, row: PullRequestRow): Pick<PullRequestMerge, 'state' | 'reason'> => {
+  if (detail.user?.can_merge === false)
+    return { state: 'blocked', reason: `The account of this token may not merge into ${row.base}: ask someone who can, or use their token.` }
+  const status = detail.detailed_merge_status ?? null
+  if (status === null) return { state: 'unknown', reason: null }
+  if (status === 'mergeable') return { state: 'ready', reason: null }
+  if (status === 'checking' || status === 'unchecked' || status === 'preparing' || status === 'approvals_syncing') return { state: 'checking', reason: null }
+
+  return {
+    state: 'blocked',
+    reason: mergeBlocks.get(status)?.(row) ?? `GitLab says it cannot merge yet (${status.replaceAll('_', ' ')}): its page names what is missing.`,
+  }
+}
+
+const squashMethods = (option: string | null): ReadonlyArray<PullRequestMergeMethod> => {
+  if (option === 'always') return ['squash']
+  if (option === 'default_on') return ['squash', 'merge']
+  if (option === 'default_off') return ['merge', 'squash']
+  return ['merge']
 }
 
 export interface GitLabForgeOptions {
@@ -178,11 +286,18 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
       )
   })
 
-  const request = (input: { readonly method: 'GET' | 'POST'; readonly query?: string; readonly body?: string; readonly path?: string }) =>
+  const request = (input: {
+    readonly method: 'GET' | 'POST' | 'PUT'
+    readonly query?: string
+    readonly body?: string
+    readonly path?: string
+    /** What a refused call means for this request; undefined leaves the status to the words below. */
+    readonly refusal?: (status: number, body: string) => PullRequestRefused | undefined
+  }) =>
     Effect.gen(function* () {
       const token = yield* tokenOf
       const url = `${apiBase}${input.path ?? projectPath}${input.query ?? ''}`
-      const call = (input.method === 'GET' ? HttpClientRequest.get(url) : HttpClientRequest.post(url)).pipe(
+      const call = HttpClientRequest.make(input.method)(url).pipe(
         HttpClientRequest.setHeader('private-token', Redacted.value(token)),
         HttpClientRequest.setHeader('accept', 'application/json'),
       )
@@ -202,6 +317,8 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
       const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
       const limited = status === 429 || (status === 403 && response.headers['ratelimit-remaining'] === '0')
       if (limited) return yield* Effect.fail(refused('GitLab rate limit reached.', 'Wait for the rate limit to reset (at most an hour), then retry.'))
+      const known = input.refusal?.(status, body)
+      if (known !== undefined) return yield* Effect.fail(known)
       if (status === 400 || status === 409 || status === 422)
         return yield* Effect.fail(
           refused(
@@ -225,6 +342,31 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
         )
       return yield* Effect.fail(refused(`GitLab request failed (${status}: ${detail(body)}).`, 'Retry once; if it persists, check the GitLab status page.'))
     }).pipe(Effect.withSpan('pull request request', { attributes: { project: options.project, method: input.method } }))
+
+  /**
+   * The jobs of a merge request's pipeline, a manual one left out until somebody starts it. When they cannot be read (a
+   * fork's pipeline, a token without the scope) the pipeline stands for them: its result is known either way.
+   */
+  const pipelineJobs = (pipeline: GitLabPipeline) =>
+    request({
+      method: 'GET',
+      path: `/projects/${pipeline.project_id ?? encodeURIComponent(options.project)}/pipelines/${pipeline.id}/jobs`,
+      query: '?per_page=100',
+    }).pipe(
+      Effect.flatMap(decodeJobs),
+      Effect.map(jobs => ({
+        checks: jobs.filter(job => job.status !== 'manual').map(job => checkOf(job.allow_failure === true ? `${job.name} (allowed to fail)` : job.name, job)),
+        failing: jobs.filter(job => job.allow_failure !== true && runState(job.status) === 'failing').map(job => job.name),
+      })),
+      Effect.orElseSucceed(() => ({ checks: [checkOf('Pipeline', pipeline)], failing: [] })),
+    )
+
+  /** How the project lets a merge request be squashed; a project that cannot be read offers the plain merge. */
+  const mergeMethods = request({ method: 'GET', path: `/projects/${encodeURIComponent(options.project)}` }).pipe(
+    Effect.flatMap(decodeProjectSquash),
+    Effect.map(project => squashMethods(project.squash_option ?? null)),
+    Effect.orElseSucceed(() => squashMethods(null)),
+  )
 
   return {
     /** Merge requests of the project, optionally only one branch ones. */
@@ -278,7 +420,16 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
             refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
           ),
         )
-        const row = yield* rowOf(detail)
+        const base = yield* rowOf(detail)
+        const pipeline = detail.head_pipeline
+        const [jobs, methods] = yield* Effect.all(
+          [
+            pipeline === undefined || pipeline === null ? Effect.succeed({ checks: [], failing: [] }) : pipelineJobs(pipeline),
+            base.state === 'open' ? mergeMethods : Effect.succeed(null),
+          ],
+          { concurrency: 2 },
+        )
+        const row = { ...base, checks: pipelineChecks(pipeline), failingChecks: jobs.failing }
 
         return {
           row,
@@ -286,12 +437,45 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
           files: detail.changes.slice(0, 100).map(change => ({
             path: change.new_path,
             status: changeStatus(change),
-            additions: null,
-            deletions: null,
+            ...changeLines(change),
           })),
           filesCapped: detail.changes.length > 100,
-          checks: [],
+          checks: jobs.checks,
+          merge: methods === null ? null : { ...mergeState(detail, row), methods },
         }
+      }),
+    /** Merges one merge request; `headCommit` makes GitLab refuse a branch that moved since it was looked at. */
+    mergePullRequest: (input: { readonly number: number; readonly method: PullRequestMergeMethod; readonly headCommit?: string | undefined }) =>
+      Effect.gen(function* () {
+        if (input.method === 'rebase')
+          return yield* Effect.fail(
+            refused('GitLab has no rebase merge to ask for: the project’s own setting decides it.', 'Choose `merge` or `squash`, then retry.'),
+          )
+        const json = yield* request({
+          method: 'PUT',
+          path: `${projectPath}/${input.number}/merge`,
+          body: JSON.stringify({ squash: input.method === 'squash', ...(input.headCommit === undefined ? {} : { sha: input.headCommit }) }),
+          refusal: (status, body) => {
+            const why = ForgeAnswers.message(body)
+            if (status === 409)
+              return refused(`!${input.number} changed since you looked at it, so it was not merged.`, 'Refresh, look at the new commits, then merge again.')
+            if (status === 400 || status === 405 || status === 406 || status === 422)
+              return refused(`GitLab did not merge !${input.number}: ${why}`, 'Clear what its GitLab page names, then refresh.')
+            if (status === 401 || status === 403)
+              return refused(
+                `The GitLab token may not merge here: ${why}`,
+                `Give the token the \`api\` scope, from an account that may merge, then \`notre secrets set ${alias} --replace\`.`,
+              )
+            return undefined
+          },
+        })
+        const merged = yield* decodeMerged(json).pipe(
+          Effect.mapError(() =>
+            refused('GitLab answered a merge this operation does not recognize.', 'Refresh: the merge request’s state says whether it merged.'),
+          ),
+        )
+
+        return { mergeCommit: merged.merge_commit_sha ?? merged.squash_commit_sha ?? null }
       }),
     /** Where a file attached to this project, or kept in its repository, is read with the token. */
     fileRequest: (file: RepositoryFile | ProjectUpload) =>
