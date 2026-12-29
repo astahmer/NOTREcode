@@ -13,12 +13,12 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
 import { filePreviewParams } from '../ui-metadata.ts'
-import { ArtifactPreview, FileFacts, previewChars, previewContent, readPreview, saveFile } from './file-preview-content.ts'
+import { ArtifactPreview, FileFacts, previewContent, previewLimit, readPreview, saveFile } from './file-preview-content.ts'
 
 /**
  * The File preview panel: one delivered file beside its thread. After Claude's artifact pane (the file at the side, a
  * rendered and a source view, Copy and Download at the top) and GitHub's file page (Preview · Code). Markdown is
- * rendered, a page runs in the sandboxed frame, a PDF opens in the browser's own viewer, text and code draw in the shared
+ * rendered, a page runs in the sandboxed frame, a CSV or TSV file is a table, a PDF opens in the browser's own viewer, text and code draw in the shared
  * code view; anything else says what it is and offers its download.
  */
 
@@ -145,7 +145,7 @@ const FilePreviewDef = Html.component({ name: 'FilePreview', model: FilePreviewM
 const isBare = (preview: ArtifactPreview): boolean => preview.kind === 'file' || (preview.kind === 'pdf' && preview.src === null)
 
 /** A file with two faces: the rendered one and the text it is written in. */
-const hasSource = (preview: ArtifactPreview): boolean => preview.kind === 'markdown' || preview.kind === 'html'
+const hasSource = (preview: ArtifactPreview): boolean => preview.kind === 'markdown' || preview.kind === 'html' || preview.kind === 'table'
 
 const downloadButton = FilePreviewDef.fragment((h, model: FilePreviewModel) =>
   Button(h, { props: { type: 'button', disabled: model.saving }, onPress: FilePreviewMessage.PressedDownload() })
@@ -272,7 +272,7 @@ export const FilePreviewNoDeps = FilePreviewDef.make({
                 label: 'How the file is shown',
                 value: model.view,
                 options: [
-                  { value: 'rendered', label: 'Rendered' },
+                  { value: 'rendered', label: preview.kind === 'table' ? 'Table' : 'Rendered' },
                   { value: 'source', label: 'Source' },
                 ],
                 marker: 'data-file-preview-view',
@@ -284,7 +284,7 @@ export const FilePreviewNoDeps = FilePreviewDef.make({
             h.p
               .attr('data-file-preview-truncated', '')
               .class(styles.note)
-              .children(`Showing the first ${previewChars.toLocaleString('en')} characters. Download for the whole file.`),
+              .children(`Showing the first ${previewLimit(preview.kind).toLocaleString('en')} characters. Download for the whole file.`),
           model.actionError !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.actionError),
           h.span.attr('role', 'status').class(srOnly).children(model.said),
         ),

@@ -1174,12 +1174,12 @@ const drawn = {
         }
         if (scene.startsWith('artifacts-preview-')) {
           const panel = yield* loading(() => import('@notrecode/artifacts/ui/file-preview'))
-          const name = scene === 'artifacts-preview-none' ? 'header-screens.zip' : 'README.md'
+          const name = scene === 'artifacts-preview-none' ? 'header-screens.zip' : scene.startsWith('artifacts-preview-table') ? 'tarifs-2026.csv' : 'README.md'
           return yield* mountIsland({
             component: panel.FilePreview,
             events: panel.default.events,
             props: {},
-            element: panelBox(element, scene === 'artifacts-preview-phone' ? '100dvh' : '640px'),
+            element: panelBox(element, scene.endsWith('-phone') ? '100dvh' : '640px'),
             layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, id: stored, name })),
             onEvent: () => {},
           })

@@ -6667,6 +6667,86 @@
         ]
       },
       {
+        "id": "artifacts-preview-table",
+        "label": "A CSV file as a table",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "uri": "artifact:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "mediaType": "text/csv",
+                  "size": 286,
+                  "name": "tarifs-2026.csv",
+                  "createdAt": 1796486400000,
+                  "createdBy": {
+                    "id": "claude",
+                    "kind": "agent"
+                  },
+                  "thread": "t1",
+                  "pinned": true,
+                  "expiresAt": null
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc?token=scene",
+                  "expiresAt": 1796493600000
+                },
+                "text": "Référence;Désignation;Prix HT;Quantité;Livraison\nA-1042;\"Câble USB-C, 2 m\";12,90 €;140;2026-01-12\nA-1043;\"Station d'accueil\n(écran, réseau, charge)\";1 249,00 €;8;2026-01-15\nB-0007;Clavier compact;89,50 €;32\nB-0011;Souris sans fil;39,00 €;210;2026-01-12",
+                "truncated": false,
+                "base64": null,
+                "thumbnail": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "artifacts-preview-table-phone",
+        "label": "The CSV table on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "uri": "artifact:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "mediaType": "text/csv",
+                  "size": 286,
+                  "name": "tarifs-2026.csv",
+                  "createdAt": 1796486400000,
+                  "createdBy": {
+                    "id": "claude",
+                    "kind": "agent"
+                  },
+                  "thread": "t1",
+                  "pinned": true,
+                  "expiresAt": null
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc?token=scene",
+                  "expiresAt": 1796493600000
+                },
+                "text": "Référence;Désignation;Prix HT;Quantité;Livraison\nA-1042;\"Câble USB-C, 2 m\";12,90 €;140;2026-01-12\nA-1043;\"Station d'accueil\n(écran, réseau, charge)\";1 249,00 €;8;2026-01-15\nB-0007;Clavier compact;89,50 €;32\nB-0011;Souris sans fil;39,00 €;210;2026-01-12",
+                "truncated": false,
+                "base64": null,
+                "thumbnail": null
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "artifacts-preview-error",
         "label": "The file was deleted",
         "state": "error",
@@ -48994,6 +49074,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -52511,6 +52635,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -56000,6 +56168,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]
@@ -60758,6 +60970,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]

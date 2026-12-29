@@ -33,6 +33,8 @@ describe('the Media panel scenes', () => {
       'artifacts-preview-none',
       'artifacts-preview-phone',
       'artifacts-preview-readme',
+      'artifacts-preview-table',
+      'artifacts-preview-table-phone',
     ])
   })
 

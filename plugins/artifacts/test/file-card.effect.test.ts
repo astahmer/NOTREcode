@@ -57,6 +57,11 @@ const preview = (name: string, over: Partial<ArtifactPreview> = {}): ArtifactPre
   ...over,
 })
 
+const csv = (name: string, text: string, over: Partial<ArtifactPreview> = {}): ArtifactPreview => {
+  const base = preview(name)
+  return { ...base, kind: 'table', text, artifact: { ...base.artifact, mediaType: 'text/csv' }, ...over }
+}
+
 const show = (one: ArtifactPreview) => FilePreviewMessage.Loaded({ preview: one })
 
 const codeOf = (one: ArtifactPreview) =>
@@ -196,6 +201,37 @@ describe('the File preview panel', () => {
         .expectMount(codeOf(readme))
         .expect(Locator.attr('data-file-preview-markdown'))
         .toBeAbsent()
+    }),
+  )
+
+  it('a CSV or TSV file is a table by its type or its name, unless its bytes are not text', () => {
+    assert.strictEqual(FileFacts.kindOf({ name: 'export', mediaType: 'text/csv; charset=utf-8' }), 'table')
+    assert.strictEqual(FileFacts.kindOf({ name: 'export', mediaType: 'text/tab-separated-values' }), 'table')
+    assert.strictEqual(FileFacts.kindOf({ name: 'Export.TSV', mediaType: 'text/plain' }), 'table')
+    assert.strictEqual(FileFacts.kindOf({ name: 'export.csv', mediaType: 'application/octet-stream' }), 'file')
+    assert.strictEqual(FileFacts.line({ name: 'timings.csv', mediaType: 'text/csv', size: 640 }), 'Table · CSV · 640 B')
+  })
+
+  it.effect('a CSV file opens as a table with a switch to its source, and one longer than the read says where it is cut', () =>
+    Effect.gen(function* () {
+      const file = csv('sales.csv', 'city,total\nParis,12\n')
+      const s = yield* HtmlScene.make(FilePreviewNoDeps, {})
+      s.resolve(LoadFile, show(file))
+        .emitted(IslandEvents.TitleChanged({ title: 'sales.csv' }))
+        .expect(Locator.attr('data-file-preview', 'table'))
+        .toExist()
+        .expect(Locator.attr('data-file-preview-none'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-file-preview-view', 'rendered'))
+        .toHaveText('Table')
+        .click(Locator.attr('data-file-preview-view', 'source'))
+        .expectMount(codeOf(file))
+      const long = yield* HtmlScene.make(FilePreviewNoDeps, {})
+      long
+        .resolve(LoadFile, show(csv('long.csv', 'a,b\n1,2\n', { truncated: true })))
+        .emitted(IslandEvents.TitleChanged({ title: 'long.csv' }))
+        .expect(Locator.attr('data-file-preview-truncated'))
+        .toHaveText(/first 2,000,000 characters/)
     }),
   )
 

@@ -588,6 +588,14 @@ describe('artifacts sources', () => {
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('%PDF-1.7\n') }), 'application/pdf')
   })
 
+  it('sniffs accented text longer than its 8 KiB head as text, wherever the head cuts a character', () => {
+    const sniffed = [0, 1, 2, 3].map(lead => sniffMediaType({ bytes: new TextEncoder().encode(`${'x'.repeat(lead)}${'€é'.repeat(4_000)}`), name: 'prix.csv' }))
+    assert.deepStrictEqual(sniffed, ['text/csv', 'text/csv', 'text/csv', 'text/csv'])
+    const invalid = new Uint8Array(9_000).fill(0x41)
+    invalid[100] = 0xff
+    assert.strictEqual(sniffMediaType({ bytes: invalid, name: 'prix.csv' }), 'application/octet-stream')
+  })
+
   it('sniffs video by its container: `ftyp` at byte 4, and EBML only when its DocType says webm', () => {
     assert.strictEqual(sniffMediaType({ bytes: mp4Header }), 'video/mp4')
     assert.strictEqual(sniffMediaType({ bytes: webmHeader }), 'video/webm')

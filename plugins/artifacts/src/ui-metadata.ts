@@ -155,7 +155,7 @@ export const filePreviewPanel = {
   needs: [filePreviewParams.id],
   instanceKey: filePreviewParams.thread,
   opensIn: 'beside',
-  keywords: 'download readme document markdown pdf',
+  keywords: 'download readme document markdown pdf csv table',
   source: { _tag: 'Island', module: '@notrecode/artifacts/ui/file-preview' },
 } satisfies UiContribution
 

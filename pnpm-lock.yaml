@@ -3468,6 +3468,12 @@ importers:
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../usage
+      '@notrecode/web-testing':
+        specifier: workspace:*
+        version: link:../../../packages/web-testing
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1

@@ -308,7 +308,7 @@
     {
       "id": "deliver",
       "title": "Files handed over in the thread, ready to download, with a preview at the side",
-      "summary": "An agent calls artifacts.deliver with one to ten files, each a workspace path or a text with a name. The thread shows a card with one row per file: its kind, size and note, and Download. Pressing the row opens the File preview panel beside the thread: Markdown and HTML rendered or as source, images, PDF, text and code. Every file is checked before any is stored, and one that looks like a credential refuses the call. Turn the card off with the artifacts `cards` setting.",
+      "summary": "An agent calls artifacts.deliver with one to ten files, each a workspace path or a text with a name. The thread shows a card with one row per file: its kind, size and note, and Download. Pressing the row opens the File preview panel beside the thread: Markdown and HTML rendered or as source, images, PDF, text and code. A CSV or TSV file opens as a table with its row and column counts, a page of rows at a time when it is long. Every file is checked before any is stored, and one that looks like a credential refuses the call. Turn the card off with the artifacts `cards` setting.",
       "surfaces": ["web", "agent", "mcp", "cli"],
       "operations": ["artifacts.deliver", "artifacts.get", "artifacts.open"],
       "settings": ["artifacts.cards", "artifacts.maxBytes"],
@@ -321,13 +321,17 @@
             "artifacts-preview-readme",
             "artifacts-preview-none",
             "artifacts-preview-error",
-            "artifacts-preview-phone"
+            "artifacts-preview-phone",
+            "artifacts-preview-table",
+            "artifacts-preview-table-phone"
           ],
           "screenshots": [
             "apps/web/artifacts/scene-artifacts-files-many-1280-dark.webp",
             "apps/web/artifacts/scene-artifacts-files-phone-390-dark.webp",
             "apps/web/artifacts/scene-artifacts-preview-readme-1280-dark.webp",
-            "apps/web/artifacts/scene-artifacts-preview-phone-390-dark.webp"
+            "apps/web/artifacts/scene-artifacts-preview-phone-390-dark.webp",
+            "apps/web/artifacts/scene-artifacts-preview-table-1280-dark.webp",
+            "apps/web/artifacts/scene-artifacts-preview-table-phone-390-dark.webp"
           ],
           "recordings": []
         },
@@ -367,6 +371,42 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/file-card.effect.test.ts",
           "test": "two panels keep their own view: one on Source leaves the other rendered"
+        },
+        { "kind": "unit", "file": "plugins/artifacts/test/delimited.test.ts", "test": "keeps separators, doubled quotes and line breaks of a quoted cell" },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/delimited.test.ts",
+          "test": "finds a semicolon or a tab separator, also with commas in the numbers and the names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/delimited-table.effect.test.ts",
+          "test": "names its columns, counts rows and columns, and draws every cell as text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/delimited-table.effect.test.ts",
+          "test": "draws 500 rows of a long file at a time, and its pages reach the last one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/delimited-table.effect.test.ts",
+          "test": "says what it cuts: the end of a file too long to read, columns past 100, very long cells"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "sniffs accented text longer than its 8 KiB head as text, wherever the head cuts a character"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/artifacts/test/csv-table.system.test.ts",
+          "test": "scrolls inside its own box under a header that stays, shows its source, and pages through 20,000 rows"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/desktop-csv-table-01-table.webp",
+          "phone": "plugins/artifacts/artifacts/phone-csv-table-01-table.webp"
         },
         {
           "kind": "screenshot",

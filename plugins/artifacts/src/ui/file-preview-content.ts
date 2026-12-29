@@ -10,16 +10,17 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, ArtifactRejected, artifactsGet } from '../contracts.ts'
 import { isTextual } from '../sniff.ts'
+import { DelimitedTable } from './delimited-table.ts'
 
 /**
  * How a stored file reads and draws, wherever it is previewed: the Deliverables lightbox, the File preview panel and the
  * delivered-file card take its kind, its bytes, its words and its download from here, so a file looks the same in each.
  */
 
-export const PreviewKind = Schema.Literals(['image', 'markdown', 'html', 'pdf', 'text', 'file'])
+export const PreviewKind = Schema.Literals(['image', 'markdown', 'html', 'table', 'pdf', 'text', 'file'])
 export type PreviewKind = typeof PreviewKind.Type
 
-/** What a preview draws: an image, rendered Markdown, a sandboxed page, a PDF, text, or no preview. */
+/** What a preview draws: an image, rendered Markdown, a sandboxed page, a CSV file's table, a PDF, text, or no preview. */
 export const ArtifactPreview = Schema.Struct({
   id: Schema.String,
   kind: PreviewKind,
@@ -39,7 +40,13 @@ export const ArtifactPreview = Schema.Struct({
 export type ArtifactPreview = typeof ArtifactPreview.Type
 
 /** How much text a preview reads: a page or a long note, not a download through the connection. */
-export const previewChars = 200_000
+const previewChars = 200_000
+
+/** A table holds far more text than a person reads: 20,000 rows are 1 to 2 MB, and only a page of them is drawn. */
+const tableChars = 2_000_000
+
+/** How many characters a preview of `kind` reads; a longer file is cut there, and its surface says so. */
+export const previewLimit = (kind: PreviewKind): number => (kind === 'table' ? tableChars : previewChars)
 
 /** The image types the artifacts route serves inline (`../http-mount.ts`): no other one is an image. */
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
@@ -50,6 +57,7 @@ const kindWords = {
   image: 'Image',
   markdown: 'Document',
   html: 'Page',
+  table: 'Table',
   pdf: 'Document',
   text: 'Text',
   file: 'File',
@@ -59,10 +67,14 @@ const kindIcons = {
   image: iconMasks.image,
   markdown: iconMasks.file,
   html: iconMasks.globe,
+  table: iconMasks.columns,
   pdf: iconMasks.file,
   text: iconMasks.terminal,
   file: iconMasks.package,
 } satisfies Record<PreviewKind, string>
+
+const tabType = 'text/tab-separated-values'
+const tableTypes: ReadonlySet<string> = new Set(['text/csv', tabType])
 
 /** What a person reads about a stored file before opening it: its kind, its size, its glyph. */
 export class FileFacts {
@@ -73,6 +85,7 @@ export class FileFacts {
     if (type === 'application/pdf') return 'pdf'
     if (type === 'text/markdown' || type === 'text/x-markdown' || name.endsWith('.md') || name.endsWith('.markdown')) return 'markdown'
     if (type === 'text/html' || name.endsWith('.html') || name.endsWith('.htm')) return 'html'
+    if (tableTypes.has(type) || (isTextual(file.mediaType) && (name.endsWith('.csv') || name.endsWith('.tsv')))) return 'table'
     return isTextual(file.mediaType) ? 'text' : 'file'
   }
 
@@ -120,8 +133,9 @@ export const readPreview = Effect.fn('artifact preview read')(function* (input: 
       return bare
     case 'markdown':
     case 'html':
+    case 'table':
     case 'text': {
-      const read = yield* client.invoke(artifactsGet, { id: input.id, include: 'text', maxChars: previewChars })
+      const read = yield* client.invoke(artifactsGet, { id: input.id, include: 'text', maxChars: previewLimit(kind) })
       return { ...bare, text: read.text ?? '', truncated: read.truncated }
     }
   }
@@ -151,8 +165,8 @@ interface PreviewClasses {
 }
 
 /**
- * An image, a rendered note, a sandboxed page or a PDF. `undefined` for what a surface draws itself: text, and a file
- * nothing previews. Each element is marked `<marker>-image`, `-markdown`, `-frame` or `-pdf`. Markdown gets no image
+ * An image, a rendered note, a sandboxed page, a table or a PDF. `undefined` for what a surface draws itself: text, and a file
+ * nothing previews. Each element is marked `<marker>-image`, `-markdown`, `-frame`, `-table` or `-pdf`. Markdown gets no image
  * reader, so a file that came from anywhere makes the page fetch nothing.
  */
 export const previewContent = <M>(h: Html.H<M>, preview: ArtifactPreview, options: { readonly marker: string; readonly classes: PreviewClasses }) => {
@@ -172,6 +186,17 @@ export const previewContent = <M>(h: Html.H<M>, preview: ArtifactPreview, option
     return SandboxedPage.frame(h, { label: `${preview.name}, a stored page`, html: preview.text ?? '' })
       .attr(`${marker}-frame`, '')
       .class(look.frame)
+  if (preview.kind === 'table')
+    return DelimitedTable(h, {
+      key: `table:${preview.id}`,
+      props: {
+        name: preview.name,
+        text: preview.text ?? '',
+        tabs: baseType(preview.artifact.mediaType) === tabType || preview.name.toLowerCase().endsWith('.tsv'),
+        truncated: preview.truncated,
+        marker: `${marker}-table`,
+      },
+    })
   if (preview.kind === 'pdf' && preview.src !== null)
     return h.iframe.attr(`${marker}-pdf`, '').attr('aria-label', preview.name).attr('src', preview.src).class(look.frame)
   return undefined

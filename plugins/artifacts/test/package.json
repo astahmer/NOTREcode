@@ -15,6 +15,8 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/usage": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

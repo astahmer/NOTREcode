@@ -16,7 +16,7 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList, artifactsMedia, type MediaItem } from '../contracts.ts'
 import { deliverablesThreadParam } from '../ui-metadata.ts'
-import { ArtifactPreview, FileFacts, previewChars, previewContent, type PreviewKind, readPreview } from './file-preview-content.ts'
+import { ArtifactPreview, FileFacts, previewContent, type PreviewKind, previewLimit, readPreview } from './file-preview-content.ts'
 import { threadChanges } from './thread-changes.ts'
 
 /**
@@ -636,6 +636,19 @@ const styles = {
     backgroundColor: 'bg',
     color: 'fg',
     phone: { width: '100%', maxHeight: 'calc(100dvh - 190px)', padding: 1.5 },
+  }),
+  // The table scrolls and pages itself inside the sheet, so its header and its counts stay.
+  tableSheet: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    width: 'min(1100px, 100%)',
+    maxHeight: 'calc(100dvh - 140px)',
+    overflow: 'hidden',
+    borderRadius: 'lg',
+    backgroundColor: 'bg',
+    color: 'fg',
+    phone: { width: '100%', maxHeight: 'calc(100dvh - 190px)' },
   }),
   previewError: css.class({
     boxSizing: 'border-box',
@@ -1259,6 +1272,7 @@ const previewBody = DeliverablesDef.fragment((h, model: Model, preview: Artifact
   })
   if (drawn === undefined)
     return h.div.attr('data-deliverables-no-preview', '').class(styles.fileCard).children(h.span.class(iconMasks.file).attr('aria-hidden', 'true'))
+  if (preview.kind === 'table') return h.div.class(styles.tableSheet).children(drawn)
   return preview.kind === 'markdown' ? h.div.class(styles.sheet).children(drawn) : drawn
 })
 
@@ -1338,7 +1352,7 @@ const lightboxView = DeliverablesDef.fragment((h, model: Model) => {
                   ),
                 opened && h.div.class(styles.stage).children(previewBody(h, model, preview)),
                 row !== undefined && preview !== null && preview.truncated
-                  ? h.p.class(styles.loading).children(`Shortened to the first ${previewChars.toLocaleString()} characters.`)
+                  ? h.p.class(styles.loading).children(`Shortened to the first ${previewLimit(preview.kind).toLocaleString('en')} characters.`)
                   : [],
                 h.div.class(styles.bottomSteps).children(
                   h.button

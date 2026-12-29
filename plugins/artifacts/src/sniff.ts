@@ -92,15 +92,13 @@ const isWebm = (bytes: Uint8Array) => {
   return false
 }
 
-const fatalUtf8 = new TextDecoder('utf-8', { fatal: true })
-
 /** Valid UTF-8 with no NUL in the first 8 KiB: treated as text. */
 const looksLikeText = (bytes: Uint8Array) => {
   const head = bytes.subarray(0, 8192)
   if (head.includes(0)) return false
   try {
-    // A multi-byte sequence cut at the 8 KiB boundary is not an error.
-    fatalUtf8.decode(head.length === bytes.length ? head : head.subarray(0, Math.max(0, head.length - 4)))
+    // A multi-byte sequence cut at the 8 KiB boundary is not an error: a stream waits for the rest of it.
+    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: head.length < bytes.length })
     return true
   } catch {
     return false

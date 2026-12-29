@@ -291,6 +291,20 @@ pnpm run dev
 > The flag is \`header.compact\`, on by default.
 `
 
+/** A price list as a French spreadsheet saves it: `;` between cells, commas in the numbers, one row short of a cell. */
+const pricesFile = storedFile({
+  mediaType: 'text/csv',
+  name: 'tarifs-2026.csv',
+  size: 286,
+  text: [
+    'Référence;Désignation;Prix HT;Quantité;Livraison',
+    'A-1042;"Câble USB-C, 2 m";12,90 €;140;2026-01-12',
+    'A-1043;"Station d\'accueil\n(écran, réseau, charge)";1 249,00 €;8;2026-01-15',
+    'B-0007;Clavier compact;89,50 €;32',
+    'B-0011;Souris sans fil;39,00 €;210;2026-01-12',
+  ].join('\n'),
+})
+
 const readmeFile = storedFile({ mediaType: 'text/markdown', name: 'README.md', size: 4_120, text: readme })
 
 export default defineScenes({
@@ -359,6 +373,8 @@ export default defineScenes({
       fixtures: [storedFile({ mediaType: 'application/zip', name: 'header-screens.zip', size: 2_840_000, text: null })],
     },
     { id: 'artifacts-preview-phone', label: 'The README on a phone', state: 'phone', viewport: 'phone', fixtures: [readmeFile] },
+    { id: 'artifacts-preview-table', label: 'A CSV file as a table', state: 'populated', viewport: 'desktop', fixtures: [pricesFile] },
+    { id: 'artifacts-preview-table-phone', label: 'The CSV table on a phone', state: 'phone', viewport: 'phone', fixtures: [pricesFile] },
     {
       id: 'artifacts-preview-error',
       label: 'The file was deleted',
