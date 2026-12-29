@@ -561,6 +561,7 @@
     "questions.pending",
     "questions.sendMockup",
     "questions.sendReview",
+    "questions.waiting",
     "questions.watch",
     "reviews.threadDiff",
     "shareLinks.create",

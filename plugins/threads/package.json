@@ -51,7 +51,6 @@
     "./web-client/messages-at-once": "./src/web-client/messages-at-once.ts",
     "./web/clone-draft": "./src/ui/clone-draft.ts",
     "./web/message-copy": "./src/ui/message-copy.ts",
-    "./web/draft-names": "./src/ui/draft-names.ts",
     "./web/menu-presses": "./src/ui/menu-presses.ts",
     "./web/recent-threads": "./src/ui/recent-threads.ts",
     "./web/resumed-events": "./src/ui/resumed-events.ts",

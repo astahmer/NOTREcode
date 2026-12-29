@@ -12,6 +12,7 @@ import { type Thread, threadsList } from '../../src/contracts.ts'
 import { ListUrl } from '../../src/ui/list-url.ts'
 import projectThreadsIsland, { ProjectThreads, ProjectThreadsNoDeps } from '../../src/ui/project-threads.ts'
 import { projectThreads } from '../../src/ui-metadata.ts'
+import { KeepListPlace } from '@notrecode/web-plugin/phone-list'
 import {
   LoadThreadsPage,
   ReadClock,
@@ -188,6 +189,8 @@ describe('the project page’s Threads tab', () => {
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       list.expectMount(RowPrefetch())
+      // A phone's Threads tab reads from the thumb up like the sidebar's list, and keeps the row being read.
+      list.expectMount(KeepListPlace({ attribute: 'data-thread', scope: `|${project}|` }))
       list.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { quietHead: true } }))
       list.expect(Locator.attr('id', 'project-thread-filters')).toHaveText('All threads')
       list.expect(Locator.attr('id', 'project-add-project-trigger')).toBeAbsent()

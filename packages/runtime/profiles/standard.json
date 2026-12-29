@@ -263,6 +263,10 @@
         "federation-discovery": {
           "source": "notrecode:standard"
         },
+        "draft-names": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "drafts": {
           "source": "notrecode:standard"
         },

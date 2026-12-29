@@ -18,6 +18,7 @@ it.layer(platform, { excludeTestServices: true })(it => {
           yield* fs.writeFileString(path.join(dir, name + '.ts'), 'private content')
           yield* session.invoke('projects.add', { path: dir })
         }
+        yield* session.invoke('config.set', { key: 'draft-names.enabled', value: true })
         const page = yield* session.open(desktop)
         const select = (name: string) =>
           Effect.gen(function* () {

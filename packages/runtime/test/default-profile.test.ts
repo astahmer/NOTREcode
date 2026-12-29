@@ -89,6 +89,8 @@ describe('the shipped default profile', () => {
     for (const id of ['members', 'invites']) assert.isTrue(on(id), `${id} backs sign-in and guest links, so the shipped default keeps it on`)
     // It lets an agent drive a person's page, so it waits for that person's switch.
     assert.isFalse(on('webmcp'), 'webmcp is off until a person turns it on')
+    // Names in drafts reads the page and the file list: off until a person turns it on (owner, 2026-12-28).
+    assert.isFalse(on('draft-names'), 'draft-names is off until a person turns it on')
     for (const id of [
       'swarm',
       'evals',

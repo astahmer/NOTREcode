@@ -2,17 +2,6 @@
 
 Threads, messages, search, fork and export/import as a plugin over SQLite. Replaces the retired `poc/multiplayer` (provenance, snapshot + delta watch, presence actor, agent redaction), `poc/deploy-cloudflare` (threads on `SqlClient`) and `poc/startup` (threads operations) spikes for its part; [`packages/transport`](../../packages/transport/README.md) carries the socket, [`deploy/`](../../deploy/README.md) the deployment profiles and [`apps/cli`](../../apps/cli/README.md) the CLI operations.
 
-## Names in drafts
-
-The web composer can ask which file or recent thread you mean. Yes turns the words into an editable
-`@file:` or `@thread:` reference. No shows the next match if there is one. Escape dismisses the suggestion.
-Enter sends immediately, leaving unconfirmed words alone.
-
-**Names in drafts** (`web.draftNames`) is off by default and indexes nothing. Choose **Ask by itself** to be
-asked as you type, or **Only when I press** to use **Check names**. On first use the composer reads up to 20,000 paths from
-`fs.mentions` once for that editor and uses the shell's recent titles. Typing searches those names locally.
-No draft goes to a model for matching.
-
 ## What it provides
 
 | Entry                          | Exports                                                                                                                                                            |

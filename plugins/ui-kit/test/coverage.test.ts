@@ -64,6 +64,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/composer': "the page's composer, lent to plugins",
     '@notrecode/web-plugin/page-bridge': 'the messages between a sandboxed page and the view that shows it',
     '@notrecode/web-plugin/page-sources': 'page services',
+    '@notrecode/web-plugin/phone-list': 'phone row order and the kept reading place',
     '@notrecode/web-plugin/reach-edge': 'scroll prefetch',
     '@notrecode/web-plugin/theme-decoration': 'theme pictures',
     '@notrecode/web-plugin/theme-scene': 'theme pictures',

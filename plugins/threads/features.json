@@ -139,7 +139,7 @@
     {
       "id": "messages",
       "title": "Post and read messages, live",
-      "summary": "messages.send stamps author, on-behalf-of, delegation chain and correlation from the invocation, and fields smuggled into the input are ignored. messages.list pages by seq oldest or newest; messages.find finds any part of a word in one slice of a thread's text and tool calls, counts occurrences, and gives the cursor to go on, never loading the whole thread; messages.watch sends a snapshot then one delta per message with a cursor, resumes after a reconnect without gaps or repeats, and a lagging watcher reads what it missed instead of losing it. A message sent from a composer others typed in names them after its author, \"Sam · with Lee\" (M41). The web composer can recognise a file or recent thread locally. Confirm to insert a mention, dismiss with Escape or send the words unchanged. Names in drafts is off by default; it can ask by itself or wait for a press.",
+      "summary": "messages.send stamps author, on-behalf-of, delegation chain and correlation from the invocation, and fields smuggled into the input are ignored. messages.list pages by seq oldest or newest; messages.find finds any part of a word in one slice of a thread's text and tool calls, counts occurrences, and gives the cursor to go on, never loading the whole thread; messages.watch sends a snapshot then one delta per message with a cursor, resumes after a reconnect without gaps or repeats, and a lagging watcher reads what it missed instead of losing it. A message sent from a composer others typed in names them after its author, \"Sam · with Lee\" (M41).",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["messages.send", "messages.list", "messages.find", "messages.watch", "presence.get"],
       "proof": [
@@ -221,29 +221,9 @@
           "kind": "screenshot",
           "desktop": "plugins/threads/artifacts/desktop-02-conversation.png",
           "phone": "plugins/threads/artifacts/phone-02-conversation.png"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/draft-name-index.test.ts",
-          "test": "makes no request and calls no model while letters arrive"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/threads/test/draft-names.system.test.ts",
-          "test": "the drawer asks which thread the words mean, Escape silences it, Enter sends"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "plugins/threads/artifacts/draft-names/desktop-01-asking.webp",
-          "phone": "plugins/threads/artifacts/draft-names/phone-01-asking.webp"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "plugins/threads/artifacts/draft-names/desktop-05-file.webp",
-          "phone": "plugins/threads/artifacts/draft-names/phone-05-file.webp"
         }
       ],
-      "settings": ["web.draftNames"]
+      "settings": []
     },
     {
       "id": "branches",

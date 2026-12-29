@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { type DraftMark, DraftNames } from '../src/ui/draft-names.ts'
+import { type DraftMark, DraftNames, type ThingMark } from '../src/ui/draft-names.ts'
+import { pickQuestion } from '../src/ui/draft-questions.ts'
 import catalogueJson from './fixtures/draft-names/catalogue.json' with { type: 'json' }
 import namingJson from './fixtures/draft-names/naming.json' with { type: 'json' }
 import ordinaryJson from './fixtures/draft-names/ordinary.json' with { type: 'json' }
@@ -240,5 +241,31 @@ describe('names in an unsent message', () => {
   it('asks at most two questions in one message', () => {
     const text = 'move the search box, the invoice table and the totals row into the side panel'
     assert.strictEqual(names.read(text).filter(mark => mark.kind !== 'value' && !mark.sure).length, 2)
+  })
+  it('a draft about the bottom bar and the thread list asks nothing when the plugin is on, in files and in all', () => {
+    // Invented: a thread titled like a ticket review, and a draft that names the bar and the list, not the thread.
+    const draft = 'parfois la barre en bas elle disparaît pour aller dans la liste des threads'
+    const titles = new DraftNames({
+      parts: [],
+      threads: [{ id: 'orbit', label: 'PR et re-review des tickets ORBIT' }],
+      files: [],
+    })
+    const isMark = (item: { readonly kind: string }): item is ThingMark => item.kind === 'thread' || item.kind === 'file'
+    const marks = titles.read(draft).filter(isMark)
+    assert.deepStrictEqual(marks, [])
+    for (const mode of ['files', 'all'] as const) {
+      const picked = pickQuestion({
+        mode,
+        marks,
+        asked: new Set(),
+        dismissed: new Set(),
+        answered: new Set(),
+        requested: false,
+        pending: false,
+        continuing: () => false,
+        keyOf: mark => mark.kind,
+      })
+      assert.strictEqual(picked.kind, 'nothing')
+    }
   })
 })

@@ -612,6 +612,7 @@ const slotWords = {
   'thread.row.badges': 'Thread list rows',
   'thread.row.children': 'Under thread list rows',
   'thread.composer.attachments': 'Composer attachments',
+  'thread.composer.lead': 'Above the message box',
   'settings.sections': 'Settings',
   'sidebar.sections': 'Sidebar',
   'palette.actions': 'Command palette',

@@ -328,7 +328,16 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
    * `page.route` needs it, because Playwright never routes a request the worker answers (playwright#1090).
    * `navigationTimeout` raises the `goto` budget for a test that navigates a cold dev server on a loaded host.
    */
-  const openAt = (viewport: Viewport, path: string, options: { readonly serviceWorkers?: 'allow' | 'block'; readonly navigationTimeout?: number } = {}) =>
+  const openAt = (
+    viewport: Viewport,
+    path: string,
+    options: {
+      readonly serviceWorkers?: 'allow' | 'block'
+      readonly navigationTimeout?: number
+      /** Listeners a test attaches before the first request of the page: a request made while it loads is seen too. */
+      readonly beforeLoad?: (page: Page) => void
+    } = {},
+  ) =>
     Effect.promise(async () => {
       const page = await newPage({
         viewport: { width: viewport.width, height: viewport.height },
@@ -340,6 +349,7 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
       })
       await remember(page)
       page.on('pageerror', error => pageErrors.push(error.message))
+      options.beforeLoad?.(page)
       await page.goto(`${ready.url}${path}`, { timeout: options.navigationTimeout ?? navigationTimeout })
 
       return page

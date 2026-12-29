@@ -1054,6 +1054,9 @@ importers:
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout
+      '@notrecode/draft-names':
+        specifier: workspace:*
+        version: link:../../plugins/draft-names
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
@@ -5903,6 +5906,52 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+
+  plugins/draft-names:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
+
+  plugins/draft-names/test:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/draft-names':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/drafts:
     dependencies:

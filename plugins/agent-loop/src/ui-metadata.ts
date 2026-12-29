@@ -202,6 +202,24 @@ export const questionStatusItem = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-status' },
 } satisfies UiContribution
 
+/**
+ * What waits for the person's answer, as one line among the rows Status opens (owner 2026-12-29: "shouldnt the stuff to
+ * answer be there too?"): the questions and visual reviews of this thread, and apart how many wait in other threads. A
+ * press opens the Questions or the Visual reviews panel on them. Nothing waiting draws nothing. Above the questions' form
+ * (450), which holds the ones answered here.
+ */
+export const questionWaitingItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.dock',
+  id: 'questions.waiting',
+  rank: 440,
+  folds: true,
+  when: [{ param: 'scope', not: 'draft' }],
+  title: 'To answer',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-waiting' },
+} satisfies UiContribution
+
 /** What that row says while it is folded: a question is a named action the person has not taken (RM-4). */
 export const questionBand = {
   _tag: 'ThreadBand',
@@ -224,6 +242,29 @@ export const reviewBand = {
   query: { operation: 'questions.pending', input: { threadId: '{threadId}' }, watch: 'questions.watch', watchSnapshot: false },
   foldedOnly: true,
   needs: [{ where: { field: 'review' }, text: ['{count|plural:visual review|visual reviews} to answer'] }],
+} satisfies UiContribution
+
+/**
+ * What the To answer row says while it is folded, for what waits in other threads only: this thread's own questions and
+ * reviews are said by the two bands above. Without it the one line would say nothing when only other threads wait.
+ */
+export const waitingBand = {
+  _tag: 'ThreadBand',
+  plugin: 'agent-loop',
+  id: 'waiting',
+  title: 'To answer',
+  rank: 52,
+  // Every question that waits on the person, not this thread's alone: the count is of the other threads.
+  query: { operation: 'questions.waiting', input: { threadId: '{threadId}' }, watch: 'questions.watch', watchInput: {}, watchSnapshot: false },
+  foldedOnly: true,
+  // The number a band counts is the first one a `|plural` writes: both forms are the same so the total is that number.
+  needs: [
+    {
+      when: { field: 'elsewhere.threads' },
+      text: ['{elsewhere.total|plural:to answer|to answer} in {elsewhere.threads|plural:other thread|other threads}'],
+    },
+    { when: { field: 'elsewhere.total' }, text: ['{elsewhere.total|plural:to answer|to answer} outside a thread'] },
+  ],
 } satisfies UiContribution
 
 /**

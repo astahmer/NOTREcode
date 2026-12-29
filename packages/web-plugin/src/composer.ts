@@ -22,6 +22,9 @@ export const composerEditorTag = 'notre-composer-editor'
 /** The event every edit of the field sends, its `detail` the draft: `{ value }`. */
 export const composerDrafted = 'draft-input'
 
+/** Sent drafts the field gave up (a send went through): the names a draft asked about are forgotten, as a new draft starts. */
+export const composerSent = 'draft-sent'
+
 /**
  * What a field binder (an item of the `thread.composer.binder` slot, such as the drafts plugin's shared draft) tells the
  * thread composer, each sent on the field: a remote edit's text is `composerDrafted`; the shared draft and the revision

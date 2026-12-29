@@ -4,7 +4,7 @@
 node verification/bench/draft-names/typing.ts
 ```
 
-Bundles the matcher (`plugins/threads/src/ui/draft-names.ts`) and runs it in Chromium at 390 × 844 with the processor
+Bundles the matcher (`plugins/draft-names/src/ui/draft-names.ts`) and runs it in Chromium at 390 × 844 with the processor
 slowed four times, on invented names. A sentence is typed letter by letter, in an empty message and after 3,000
 characters. One JSON line per case; no timing assertion.
 

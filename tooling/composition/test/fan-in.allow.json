@@ -43,13 +43,13 @@
     "plugins/runs/src/contracts.ts": 1032,
     "plugins/runs/src/follow-contracts.ts": 1113,
     "plugins/runs/src/run-schemas.ts": 1113,
-    "plugins/threads/src/contracts.ts": 1210,
+    "plugins/threads/src/contracts.ts": 1152,
     "plugins/threads/src/follow-contracts.ts": 1268,
     "plugins/threads/src/interrupts.ts": 1199,
     "plugins/threads/src/model-changes.ts": 1199,
     "plugins/threads/src/quotes.ts": 1199,
     "plugins/threads/src/remote-stalls.ts": 1199,
-    "plugins/threads/src/titles.ts": 1210,
-    "plugins/threads/src/tool-content-redaction.ts": 1210
+    "plugins/threads/src/titles.ts": 1152,
+    "plugins/threads/src/tool-content-redaction.ts": 1152
   }
 }

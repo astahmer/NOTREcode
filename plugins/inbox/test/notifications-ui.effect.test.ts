@@ -57,9 +57,9 @@ describe('the Notifications panel', () => {
       // Another tab and a panel put away are one panel's own too.
       first.click(Locator.attr('data-inbox-view', 'agents')).mounted(panelDrawn, false)
       assert.deepStrictEqual(first.subscriptions, [], 'a panel nobody sees reads nothing')
-      assert.deepStrictEqual(second.subscriptions, [readKey()])
+      assert.deepStrictEqual(second.subscriptions, ['phoneListOrder', readKey()])
       first.mounted(panelDrawn, true)
-      assert.deepStrictEqual(first.subscriptions, [readKey('agents')], 'shown again, it reads its own tab')
+      assert.deepStrictEqual(first.subscriptions, ['phoneListOrder', readKey('agents')], 'shown again, it reads its own tab')
     }),
   )
 
@@ -268,7 +268,7 @@ describe('the Notifications panel', () => {
         { id: 'lee', installation: null },
       ]
       const read = ProfilePictures.watch(people, pictures => InboxMessage.Faces({ pictures })).key
-      assert.deepStrictEqual(s.subscriptions, [readKey(), read], 'one read for the people the rows name, never an agent')
+      assert.deepStrictEqual(s.subscriptions, ['phoneListOrder', readKey(), read], 'one read for the people the rows name, never an agent')
       const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-item', id), locator)
       s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
       s.expect(inRow('mention-1', Locator.attr('data-part', 'kind'))).toExist()

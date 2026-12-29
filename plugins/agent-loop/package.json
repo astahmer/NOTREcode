@@ -40,6 +40,7 @@
     "./ui/question-card": "./src/ui/question-card.ts",
     "./ui/review-opener": "./src/ui/review-opener.ts",
     "./ui/question-status": "./src/ui/question-status.ts",
+    "./ui/question-waiting": "./src/ui/question-waiting.ts",
     "./ui/subagent-question": "./src/ui/subagent-question.ts",
     "./ui/tool-meta": "./src/ui/tool-meta.ts",
     "./ui/turn-footer": "./src/ui/turn-footer.ts",

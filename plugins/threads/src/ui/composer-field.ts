@@ -7,7 +7,7 @@ import type { ComposerEditor } from '@notrecode/threads/web/composer-editor'
 
 /** The editor's element name, and the event every edit sends after its `input` (its `detail` the draft): one pair the
  * page's composer and every plugin's lent one (`@notrecode/web-plugin/composer`) share. */
-export { composerDrafted, composerEditorTag } from '@notrecode/web-plugin/composer'
+export { composerDrafted, composerEditorTag, composerSent } from '@notrecode/web-plugin/composer'
 
 /** The event ↑, ↓ or Escape sends when it walks the recall (`composer-recall.ts`), its `detail` the step. */
 export const composerRecalled = 'draft-recall'

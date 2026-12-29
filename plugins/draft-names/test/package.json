@@ -1,0 +1,15 @@
+{
+  "name": "@notrecode/draft-names-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@notrecode/draft-names": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

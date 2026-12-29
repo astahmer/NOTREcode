@@ -146,18 +146,88 @@ describe('web: pull requests in one tap on a phone', () => {
           for (const box of targets) assert.isTrue(box.width >= 44 && box.height >= 44 && box.right <= 390, JSON.stringify(box))
           assert.strictEqual(yield* Effect.promise(() => first.locator(`${row(148)} a`).getAttribute('href')), 'https://github.com/acme/storefront/pull/148')
 
-          // A list longer than the screen ends clear of the round New button: its last Review can be pressed.
-          const [review, fab] = yield* Effect.promise(async () => {
-            await first.setViewportSize({ width: 390, height: 480 })
-            const last = first.locator(`${row(132)} [data-draft]`)
-            await last.evaluate(button => {
-              for (let at = button.parentElement; at !== null; at = at.parentElement) at.scrollTop = at.scrollHeight
+          // One hand: the newest row is the lowest, the lists sit under it, and New covers none of it, in the bar or afloat.
+          const reach = (height: number) =>
+            Effect.promise(async () => {
+              await first.setViewportSize({ width: 390, height })
+              // Let the list's resize observer follow the newest row before reading the layout.
+              await first.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+              return first.evaluate(() => {
+                const box = (selector: string) => {
+                  const { top, bottom, left, right } = document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
+                  return { top, bottom, left, right }
+                }
+                const lists = [...document.querySelectorAll('[data-pull-requests-list], [data-pull-requests] [aria-label="Refresh"]')]
+                return {
+                  newest: box('[data-pull-request="148"]'),
+                  next: box('[data-pull-request="146"]'),
+                  lists: lists.map(each => {
+                    const { top, bottom, right, height } = each.getBoundingClientRect()
+                    return { top, bottom, right, height }
+                  }),
+                  fab: box('#phone-nav-new'),
+                  nav: box('#phone-nav'),
+                }
+              })
             })
-            const boxes = [await last.boundingBox(), await first.locator('#phone-nav-new').boundingBox()] as const
-            await first.setViewportSize({ width: 390, height: 844 })
-            return boxes
+          const held = Effect.fnUntraced(function* (height: number, afloat: boolean) {
+            const at = yield* reach(height)
+            const seen = `${height}, afloat ${afloat}: ${JSON.stringify(at)}`
+            assert.lengthOf(at.lists, 4, seen)
+            assert.isTrue(at.next.bottom <= at.newest.top + 1, seen)
+            assert.isTrue(at.newest.bottom <= at.fab.top, seen)
+            assert.strictEqual(at.fab.bottom <= at.nav.top, afloat, seen)
+            for (const each of at.lists)
+              assert.isTrue(each.height >= 44 && each.top >= at.newest.bottom && each.bottom <= at.nav.top && (!afloat || each.right <= at.fab.left), seen)
           })
-          assert.isTrue(review !== null && fab !== null && review.y + review.height <= fab.y, JSON.stringify({ review, fab }))
+          yield* held(844, true)
+          yield* Effect.promise(() => first.locator('[data-pull-request="146"] button').press('Tab'))
+          assert.isTrue(yield* Effect.promise(() => first.locator('[data-pull-request="148"] a').evaluate(node => document.activeElement === node)))
+          yield* session.invoke('config.set', { key: 'web.newestAtBottom', value: false })
+          yield* seeVisible(first, '[data-pull-request="148"]:first-child')
+          const topFirst = yield* reach(844)
+          assert.isTrue(topFirst.newest.bottom <= topFirst.next.top + 1)
+          yield* shoot(first, 'phone-newest-top')
+          yield* session.invoke('config.unset', { key: 'web.newestAtBottom' })
+          yield* seeVisible(first, '[data-pull-request="148"]:last-child')
+          yield* held(480, true)
+          yield* session.invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'pull-requests', 'search'] } })
+          yield* seeVisible(first, '#phone-nav[data-phone-bar-set]')
+          yield* held(844, true)
+          yield* held(480, true)
+          yield* shoot(first, 'phone-light-new-afloat')
+          yield* session.invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'new', 'pull-requests', 'search'] } })
+          yield* seeVisible(first, '#phone-nav-new[data-phone-nav-item]')
+          yield* held(480, false)
+          // A refresh replaces the oldest result with a new one. Exercise the reader on engines
+          // without native scroll anchoring, then put the original results back for the next views.
+          const reading = first.locator(row(141))
+          const line = () => Effect.promise(() => reading.evaluate(node => node.getBoundingClientRect().top))
+          const refresh = (rows: typeof lists.open, added: number) =>
+            Effect.gen(function* () {
+              yield* fs.writeFileString(path.join(home, 'open.json'), JSON.stringify(rows))
+              yield* Effect.promise(() => first.locator('[data-pull-requests] [aria-label="Refresh"]').press('Enter'))
+              yield* seeVisible(first, row(added))
+            })
+          yield* Effect.promise(() =>
+            first.locator('[data-pull-requests] [data-rows]').evaluate(async box => {
+              box.style.overflowAnchor = 'none'
+              box.scrollTop -= 36
+              await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+            }),
+          )
+          const before = yield* line()
+          yield* refresh([pull(150, 'Check the delivery address', 'mona', 1), ...lists.open.slice(0, -1)], 150)
+          assert.closeTo(yield* line(), before, 1, 'an arrival keeps the row being read still')
+          yield* held(844, false)
+          // The forge keeps a list for 30 seconds. Restore the fixture before the setting change
+          // replaces this generation, so the next open reads the original list.
+          yield* fs.writeFileString(path.join(home, 'open.json'), JSON.stringify(lists.open))
+          yield* session.invoke('config.unset', { key: 'web.phoneBar' })
+          yield* Effect.promise(() => first.locator('#phone-nav[data-phone-bar-set]').waitFor({ state: 'detached' }))
+          yield* Effect.promise(() => first.locator('[data-pull-requests] [aria-label="Refresh"]').press('Enter'))
+          yield* seeVisible(first, row(132))
+          yield* Effect.promise(() => first.setViewportSize({ width: 390, height: 844 }))
 
           // What waits for a review, then the closed ones, one tap away each.
           yield* Effect.promise(() => first.locator('[data-pull-requests-list="review"]').tap())

@@ -58,7 +58,6 @@ describe('composer keystroke facts', () => {
         inLine: false,
         sendsQueued: 0,
         busyEnter: 'queue',
-        draftNames: 'auto',
       }
       const channel = composerChannels.of('p-echo')
       const drawn: Array<string> = []

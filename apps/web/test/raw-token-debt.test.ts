@@ -181,6 +181,7 @@ const sourceDirectories: ReadonlyArray<string> = [
   '../../plugins/activity/src/ui',
   '../../plugins/checkpoints/src/ui',
   '../../plugins/code-viewer/src/ui',
+  '../../plugins/draft-names/src/ui',
   '../../plugins/instructions/src/ui',
   '../../plugins/invites/src/ui',
   '../../plugins/mcp/src/ui',
@@ -379,7 +380,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
-  // The filter row runs to both edges of the phone and its thumb targets reach up to the search: negative margins.
+  // The filter row runs to both edges of the phone: a negative margin.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
     recipe: 'styles.filterRow.phone',
@@ -387,11 +388,42 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '-16px',
     count: 1,
   },
+  // The bar and the rows run to the phone's edges the same way and give the 16 px back as padding.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
-    recipe: 'styles.filterRow.phone',
-    property: 'marginTop',
-    value: '-6px',
+    recipe: 'styles.bar.phone',
+    property: 'marginInline',
+    value: '-16px',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.rows.phone',
+    property: 'marginInline',
+    value: '-16px',
+    count: 1,
+  },
+  // Newest at the bottom: each block takes its place from its index, so the newest stands lowest; `order` has no token.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.risen.phone.[data-bottom] &.& > li',
+    property: 'order',
+    value: 'calc(-1 * var(--at, 0))',
+    count: 1,
+  },
+  // A floating New (56 px and its 8 px gap) stands over the bar's end: the search and the chips end before it.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.searchBox.body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &.phone',
+    property: 'marginInlineEnd',
+    value: '64px',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.filterRow.body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &.phone',
+    property: 'marginInlineEnd',
+    value: '64px',
     count: 1,
   },
   {
@@ -614,8 +646,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.folding', property: 'WebkitBoxOrient', value: 'vertical', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.fate', property: 'lineHeight', value: '20px', count: 1 },
   // The draft names drawer: its question and its close mark share one fixed 20 px line box.
-  { file: '../../plugins/threads/src/ui/draft-drawer.ts', recipe: 'styles.top', property: 'lineHeight', value: '20px', count: 1 },
-  { file: '../../plugins/threads/src/ui/draft-drawer.ts', recipe: 'styles.button.&[data-draft-name="close"]', property: 'lineHeight', value: '20px', count: 1 },
+  { file: '../../plugins/draft-names/src/ui/draft-drawer.ts', recipe: 'styles.top', property: 'lineHeight', value: '20px', count: 1 },
+  {
+    file: '../../plugins/draft-names/src/ui/draft-drawer.ts',
+    recipe: 'styles.button.&[data-draft-name="close"]',
+    property: 'lineHeight',
+    value: '20px',
+    count: 1,
+  },
   {
     file: '../../plugins/memory/src/ui/memory.ts',
     recipe: 'styles.word.[data-line="removed"] &',

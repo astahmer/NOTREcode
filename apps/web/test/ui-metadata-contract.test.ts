@@ -145,17 +145,18 @@ describe('ui-metadata entries', () => {
       .filter(Schema.is(UiContribution))
     const folding = declared.flatMap(entry => (entry._tag === 'SlotItem' && entry.folds === true ? [entry] : []))
     const bands = declared.flatMap(entry => (entry._tag === 'ThreadBand' ? [entry.plugin] : []))
+    // agent-loop folds two rows: its questions (with the reviews) and To answer, which says what waits in other threads.
     assert.sameMembers(
       folding.map(entry => entry.plugin),
-      ['agent-loop', 'agent-plan', 'goals', 'processes', 'triggers', 'workstream'],
+      ['agent-loop', 'agent-loop', 'agent-plan', 'goals', 'processes', 'triggers', 'workstream'],
     )
     for (const entry of folding) {
       assert.strictEqual(entry.slot, 'thread.composer.dock', entry.id)
       assert.include(bands, entry.plugin, `${entry.id} folds and says nothing`)
     }
-    // The questions fold, and the visual reviews say their own number beside them; the queue's rows are the thread panel's
-    // own item (`core:queue`), so its band stands alone.
-    assert.strictEqual(bands.filter(plugin => plugin === 'agent-loop').length, 3)
+    // The questions fold, the visual reviews say their own number beside them, and To answer says the other threads'; the
+    // queue's rows are the thread panel's own item (`core:queue`), so its band stands alone.
+    assert.strictEqual(bands.filter(plugin => plugin === 'agent-loop').length, 4)
   })
 
   it('refuse a command on a panel kind and a command that is not a page command', () => {

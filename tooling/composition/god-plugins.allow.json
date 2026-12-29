@@ -635,6 +635,12 @@
       "verdict": "keep",
       "concerns": ["terminal sessions", "terminal panel and its emulator"],
       "reason": "One shell session per key, kept by processes: the operations that open, follow and type into it, and the panel whose emulator draws it. Past the line threshold by the panel and the emulator's own care for a page that stays usable, with one emulator and one session store."
+    },
+    {
+      "plugin": "plugins/draft-names",
+      "verdict": "keep",
+      "concerns": ["the question drawn over the composer", "the ask modes and their setting"],
+      "reason": "The drawer reads the same file list for every mode; the three modes only decide when that list is asked and which answers are shown. The setting and the scenes describe that one behaviour. A second composer adapter would swap the drawer alone, so no part needs its own package yet."
     }
   ]
 }

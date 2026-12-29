@@ -1,0 +1,29 @@
+{
+  "name": "@notrecode/draft-names",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./ui/files": "./src/ui/files.ts",
+    "./ui/all": "./src/ui/all.ts",
+    "./ui/press": "./src/ui/press.ts",
+    "./scene-draft": "./src/scene-draft.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
+  "notrecode": {
+    "id": "draft-names"
+  }
+}

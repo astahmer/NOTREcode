@@ -1,6 +1,8 @@
 import { css } from '@notrecode/design/css'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { composerEditorTag } from '@notrecode/web-plugin/composer'
+import { sceneDraft } from '@notrecode/draft-names/scene-draft'
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -1222,6 +1224,33 @@ const drawn = {
           ),
           onEvent: () => {},
         })
+      }),
+  },
+  'draft-names': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const [files, editor] = yield* Effect.all([
+          loading(() => import('@notrecode/draft-names/ui/files')),
+          loading(() => import('@notrecode/threads/web/composer-editor')),
+        ])
+        editor.defineComposerEditor()
+        // The composer's card: its one editor holds the draft, and the drawer's host sits beside it in the same card.
+        const card = document.createElement('div')
+        card.dataset.part = 'composer-card'
+        const field = Object.assign(document.createElement(composerEditorTag), { value: sceneDraft.text })
+        const host = document.createElement('div')
+        card.append(field, host)
+        element.append(card)
+        yield* mountIsland({
+          component: files.default.component,
+          events: files.default.events,
+          props: {},
+          element: host,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+        // The drawer binds the field once it is focused or typed in: focus is what the person does first.
+        field.focus()
       }),
   },
   notreui: {

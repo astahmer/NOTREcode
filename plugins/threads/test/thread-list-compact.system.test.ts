@@ -172,7 +172,13 @@ describe('web: compact rows with subagents at work', () => {
           yield* thread('Count the socks', running[0])
           yield* Effect.forEach(running, id => invoke('agent.run', { threadId: id, agent: 'default', wait: false }))
 
-          const measured: Array<{ readonly at: string; readonly opened: ReadonlyArray<number>; readonly alone: number; readonly finished: number }> = []
+          const measured: Array<{
+            readonly at: string
+            readonly opened: ReadonlyArray<number>
+            readonly alone: number
+            readonly finished: number
+            readonly under: boolean
+          }> = []
           const problems: Array<string> = []
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -256,6 +262,9 @@ describe('web: compact rows with subagents at work', () => {
               else yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
             }
             const opened = yield* Effect.forEach(running, id => Effect.promise(async () => (await row(id).boundingBox())?.height ?? Number.NaN))
+            // A phone's list grows up from its bar, and still a subagent stands under the thread that started it.
+            const leadTop = yield* Effect.promise(async () => (await row(lead).boundingBox())?.y ?? Number.NaN)
+            const tops = yield* Effect.forEach(running, id => Effect.promise(async () => (await row(id).boundingBox())?.y ?? Number.NaN))
             const finished = yield* Effect.promise(() => page.locator(`[data-row-children-finished="${running[0]}"]`).count())
             yield* Effect.promise(() => toggle.click())
             yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="false"]`)
@@ -264,7 +273,7 @@ describe('web: compact rows with subagents at work', () => {
             for (const id of running) yield* Effect.promise(() => row(id).waitFor({ state: 'detached' }))
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-folded.png`)
             const alone = yield* Effect.forEach(running, id => Effect.promise(() => row(id).count()))
-            measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
+            measured.push({ at: viewport.name, opened, under: tops.every(top => top > leadTop), finished, alone: alone.reduce((sum, count) => sum + count, 0) })
             // Display › Running shows: the list behind the menu changes at the pick, with no reload.
             const heading = page.locator('#section-running [data-part="section-count"]')
             // The number at Running is the status bar's with either choice, folded or opened; a phone has no status bar.
@@ -569,7 +578,8 @@ describe('web: compact rows with subagents at work', () => {
 
           yield* fs.writeFileString(gate, '')
 
-          for (const { at, opened, alone, finished } of measured) {
+          for (const { at, opened, alone, finished, under } of measured) {
+            assert.isTrue(under, `the running subagents stand under their parent (${at})`)
             const line = at === 'phone' ? 44 : 32
             assert.deepStrictEqual(
               opened.map(height => Math.round(height) <= line),

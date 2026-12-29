@@ -114,6 +114,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "Inside the composer's form, after its field: an item that binds the field (the draft kept for a person's devices, a shared draft) and reports through the field's events.",
   },
   {
+    name: 'thread.composer.lead',
+    params: ['threadId', 'project', 'host'],
+    what: 'The composer card, above its field: what an item asks or says about the words being typed. `project` and `host` are set on a new thread only: the folder picked for it and the paired server it will run on.',
+  },
+  {
     name: 'thread.composer.start',
     params: ['threadId', 'project'],
     what: "The composer card's control row, before the model chip; a new thread hands `project` too (the folder picked for it, empty for the server's own), so an item can name what the thread will run with.",

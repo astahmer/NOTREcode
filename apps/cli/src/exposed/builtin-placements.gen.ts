@@ -96,6 +96,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"pr-cockpit","enabled":false,"conditional":false,"people":false,"operations":["prCockpit.*"]},
   {"id":"pools","enabled":false,"conditional":false,"people":false,"operations":["pools.*"]},
   {"id":"federation-discovery","enabled":false,"conditional":false,"people":false,"operations":["discovery.*"]},
+  {"id":"draft-names","enabled":false,"conditional":false,"people":false,"operations":[]},
   {"id":"drafts","enabled":true,"conditional":false,"people":false,"operations":["drafts.*"]},
   {"id":"shared-panels","enabled":true,"conditional":false,"people":false,"operations":["sharedPanels.*"]},
   {"id":"presence","enabled":false,"conditional":false,"people":true,"operations":["presence.watch","presence.list","presence.leave","presence.changed","presence.visibility","presence.setVisibility","presence.setStatus","presence.whereabouts","presence.overview","presence.here"]},

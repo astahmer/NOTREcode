@@ -25,7 +25,8 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] Recognise files in the chosen project and machine before the first send (ask `p8ysdm5p`). Fleet browser `b807a880c9b9b525` and unit `4e72ec7fe4557e78` cover project switching, access refusal and machine routing. ^dnprj27q
 - [x] Ask only when the words single out one thread or file (ask `v0mw3cj0`). Fleet unit `26f8b439b6f6a95e` (4 files, 48 tests), system `767b674c65802f08`, handover `26b852baaa20c394` on line `0785f35e815f`. ^dnrw28ka
 - [ ] Its own plugin, out of threads, with its own switch and setting (ask `v0mw3cj0`); starts when the reliable matcher is handed over. The setting gets a new name, with no reading of the old one. ^dnpg28ka
-- [ ] Files are marked by themselves, threads are asked about only on a press; this is the plugin's default. Reason, measured 2026-12-28 on 156 real messages against 2,188 thread titles: the old rules asked 44 thread questions, and none of the about 25 that were read was right; the new rules ask none; in these messages threads are named by a link, a mention or "this thread", almost never by title. Built with `dnpg28ka`. ^dnfp28kt
+- [x] Files are marked by themselves, threads are asked about only on a press, the default once the plugin is turned on (off by default, owner, 2026-12-28, ask `k5axfb9w`). Proof: system `dba17a44f6bddc21`, 4 of 4, desktop and phone. ^dnfp28kt
+- [ ] Open, not in this change: a test that focuses the message box before the drawer starts and checks the drawer still gets the right thread, project and host (VISION, Names in drafts, "missing"). Starts after the fresh-install test is green on the line. ^dnff28kq
 
 The composer waits for preferences. A new draft reads file names from the selected project on its chosen machine. With no folder or an unavailable machine it can still name recent threads. The shared-word regression checks reuse of the ranked results across edits with 25 titles, without a timing claim.
 
@@ -43,6 +44,8 @@ The three asks stay open until parts and values work.
 5. The drawer and the matcher load only when the message box is used. Budgets are not raised.
 6. The time per letter is measured in a phone-sized browser on the fleet with 200 threads and 20,000 files.
 7. When a picture is missing because no dev page is open, the drawer says so in plain words.
+
+A saved `web.draftNames` stopped every command and nothing could remove it, so the start drops that one key (exception to "no compatibility code": other people already use notrecode). It goes away with the first public release.
 
 ## What the matcher does today
 

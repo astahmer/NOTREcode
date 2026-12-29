@@ -76,6 +76,14 @@ The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to
 | Z14 to Z22 | the visual council's remarks: list rhythm, the text box at rest, wrapped changed lines, one edge per screen; settings kept when a thread opens | built |
 | Z | the `zen` preset, end-to-end proof, screenshots, visual council | built; see below |
 
+## Phone list order · 29 December 2026
+
+| Part | State | Decision or proof |
+| --- | --- | --- |
+| Appearance | `DECIDED` (lead, PR 153 group 3) | Newest at the bottom (`web.newestAtBottom`) defaults to on for Threads, Inbox and Pull requests on phones. Off restores newest first. Desktop keeps its original order. |
+| Reading place | `DECIDED` | Draw rows in the order people see and navigate them. Share the timeline’s scroll writer. Remember visible rows across a refresh or a page of older results. The first probe measured a 20 px jump as 30 threads became 51. |
+| Verification | `DONE` except a real iPhone | Both orders at 390x844 and 1280x800 before and after, approved by the owner (review 8e5f82cd, 2026-12-29). The system tests for incoming rows, older rows and the chips beside a floating New pass. A real iPhone remains unchecked. |
+
 ## Visual council
 
 Three rounds on 2026-12-26, our screens beside the approved mockups without saying which was whose. Our medians: 6.5, then 7, then 8 (Threads, a project, New and Overview 8; Search 7.5; a change and a thread 7). The threshold is 8. One seat, one provider (Opus) answered, so `council:check` does not count it as a council: the score is a careful outside look, not the full jury.

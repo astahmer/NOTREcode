@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
-import { Composer, ComposerEvents, Names, Mentions } from '@notrecode/threads/web/composer-component'
+import { Composer, ComposerEvents, Mentions } from '@notrecode/threads/web/composer-component'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { type ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { ThreadViewMessage, ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
@@ -18,7 +18,6 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 
 const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
-  draftNames: 'auto',
   scope: '',
   threadId: 't1',
   opened: 0,
@@ -45,7 +44,6 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
   Effect.gen(function* () {
     composerChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Composer, { panel })
-    s.expectMount(Names({}))
     s.expectMount(Mentions({}))
     s.expectMount(ComposerScroll.keep({ threadId: seed.threadId ?? 't1' }))
 

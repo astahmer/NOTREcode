@@ -1,3 +1,4 @@
+import { KeepListPlace, phoneListOrder, phoneRows } from '@notrecode/web-plugin/phone-list'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -75,6 +76,7 @@ const problemOf = (error: unknown): Problem => {
 }
 
 export const PullRequestsMessage = UiSchema.TaggedEnum({
+  ListOrder: { bottom: Schema.Boolean },
   /** What the panel opened with; `scoped` is absent while the page's project scope is off. */
   Opened: {
     list: List,
@@ -166,6 +168,7 @@ export class CopyCommand extends Command.Service<CopyCommand>()('pull-requests/C
 }
 
 const Model = Schema.Struct({
+  bottom: Schema.Boolean,
   opened: Schema.Boolean,
   list: List,
   ownThread: Schema.String,
@@ -213,9 +216,29 @@ const moving = (step: Step, change: Partial<Model>): Step => {
 }
 
 const styles = {
-  /** Room for a phone's round New button (56 px and its margin, `phone-nav.ts`): the last row scrolls out from under it. */
-  page: css.class({ phone: { '&::after': { content: '""', flex: 'none', height: '56px' } } }),
-  row: css.class({ touchAction: 'manipulation' }),
+  /** A phone reads the page from the thumb up, as Search does: the lists' bar at the bottom, the newest row over it. */
+  page: css.class({ phone: { height: '100%', minHeight: 0, gap: 0, paddingBottom: 0 } }),
+  /** A wide page scrolls whole. A phone's rows scroll alone, from their end, so the page opens on the newest. */
+  content: css.class({
+    display: 'contents',
+    phone: {
+      display: 'flex',
+      flexDirection: 'column',
+      flex: '1 1 0',
+      minHeight: 0,
+      overflowY: 'auto',
+      overscrollBehaviorY: 'contain',
+      '&[data-bottom] > :first-child': { marginTop: 'auto' },
+      '& > *': { flex: 'none' },
+      '&:not([data-rows]) > *': { marginBlock: 'auto' },
+    },
+  }),
+  list: css.class({ phone: { display: 'flex', flexDirection: 'column', borderBlockWidth: 0 } }),
+  /** From the end up, each row's hairline is the one over it: the first row, the lowest, needs its own. */
+  row: css.class({
+    touchAction: 'manipulation',
+    phone: { flex: 'none', '&:first-child': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } },
+  }),
   /** The row's text is the link, so a thumb has the whole row to press. */
   link: css.class({
     display: 'flex',
@@ -258,7 +281,29 @@ const styles = {
   approved: css.class({ color: 'success-ink' }),
   changes: css.class({ color: 'warning-ink' }),
   steps: css.class({ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 1 }),
-  bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
+  /** Where a phone's New button floats (56 px, 16 from both edges, `phone-nav.ts`), the bar shares its line and ends before it. */
+  bar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minWidth: 0,
+    phone: {
+      order: 1,
+      flex: 'none',
+      boxSizing: 'border-box',
+      height: '60px',
+      marginInline: -1.5,
+      paddingInline: 1.5,
+      borderTopWidth: '1px',
+      borderTopStyle: 'solid',
+      borderTopColor: 'border',
+      'body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) &': {
+        height: '88px',
+        $raw: { paddingInlineEnd: '80px' },
+      },
+    },
+  }),
 }
 
 interface Standing {
@@ -375,6 +420,10 @@ const setupView = (h: Html.H<typeof PullRequestsMessage.Type>, problem: Problem,
 const countOf = ({ list, answer }: Model, value: List): { readonly count?: number } =>
   answer === null || answer.truncated || askedFor(value) !== askedFor(list) ? {} : { count: shownIn(value, answer.pullRequests).length }
 
+/** Rows, or their placeholders while the first read runs: anything else is one message, in the middle of a phone's page. */
+const hasRows = (model: Model) =>
+  model.answer === null ? model.problem === null && !(model.opened && targetOf(model) === null) : shownIn(model.list, model.answer.pullRequests).length > 0
+
 const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) => {
   const { answer, problem } = model
   if (model.opened && targetOf(model) === null)
@@ -408,9 +457,9 @@ const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) =
           text: answer.repository,
         })
       : h.ul
-          .class(panelClasses.list)
+          .class(panelClasses.list, styles.list)
           .attr('aria-label', 'Pull requests')
-          .children(...shown.map(item => rowView(h, item, model.now))),
+          .children(...phoneRows(shown, model.bottom).map(item => rowView(h, item, model.now))),
     model.list === 'review' && shown.length > 0 && h.p.class(panelClasses.note).children('Pull requests nobody has reviewed yet are here too.'),
     answer.truncated &&
       h.p.class(panelClasses.note).children(`${model.list === 'review' ? 'Out of the' : 'The'} ${answer.pullRequests.length} newest. The rest are on GitHub.`),
@@ -420,6 +469,7 @@ const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) =
 export const PullRequestsNoDeps = Def.make({
   init: $ =>
     $.set({
+      bottom: false,
       opened: false,
       list: 'open',
       ownThread: '',
@@ -433,6 +483,7 @@ export const PullRequestsNoDeps = Def.make({
       now: 0,
     }).run(pullRequestsUrl.load(values => PullRequestsMessage.PickedByUrl(values))),
   update: {
+    ListOrder: ($, { bottom }) => $.evolve({ bottom }),
     // The address bar answers first: what else the panel opens on is read with it.
     PickedByUrl: ($, { list }) => ($.model.opened ? moving($, { list }) : $.evolve({ list }).run(ReadOpening.make({ list }))),
     Opened: ($, opened) =>
@@ -462,8 +513,10 @@ export const PullRequestsNoDeps = Def.make({
       return item === undefined ? $ : $.emit(IslandEvents.RunCommand({ command: 'thread.new', input: { draft: draftFor(item) } }))
     },
   },
-  view: (h, model) =>
-    h.div
+  view: (h, model) => {
+    // Rows with their newest at the bottom keep the row being read in place; rows in reading order need no help.
+    const content = h.div.class(styles.content).attr('data-bottom', model.bottom ? '' : undefined)
+    return h.div
       .class(panelClasses.pageLane, styles.page)
       .attr('data-pull-requests', model.answer?.repository ?? '')
       .attr('aria-busy', String(model.loading))
@@ -493,9 +546,13 @@ export const PullRequestsNoDeps = Def.make({
               .on('click', PullRequestsMessage.ClickedRefresh())
               .children(h.span.class(iconMasks.refresh).attr('aria-hidden', 'true')),
           ),
-        contentView(h, model),
-      ),
+        (model.bottom ? content.onMount(KeepListPlace({ attribute: 'data-pull-request', scope: model.list })) : content)
+          .attr('data-rows', hasRows(model) ? '' : undefined)
+          .children(contentView(h, model)),
+      )
+  },
   subscriptions: () => [
+    Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => PullRequestsMessage.ListOrder({ bottom })))),
     Subscription.make(
       'pullRequestsFocusedThread',
       Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes))).pipe(

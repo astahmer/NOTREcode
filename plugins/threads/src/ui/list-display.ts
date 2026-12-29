@@ -79,7 +79,8 @@ export type InstallationDisplay = typeof InstallationDisplay.Type
 /** One switch: what this device chose, else the installation's default (`phone`: this screen is one), else today's list. */
 export const resolveListDisplay = (installation: InstallationDisplay, chosen: DisplayChoice, phone: boolean): ListDisplay => ({
   dense: chosen.dense ?? installation.dense ?? displayDefaults.dense,
-  modelLogos: chosen.modelLogos ?? installation.modelLogos ?? displayDefaults.modelLogos,
+  // A phone's row keeps one badge, its state: the maker's logo waits for whoever asks for it.
+  modelLogos: chosen.modelLogos ?? installation.modelLogos ?? (!phone && displayDefaults.modelLogos),
   modelNames: chosen.modelNames ?? installation.modelNames ?? displayDefaults.modelNames,
   expandSubagents: chosen.expandSubagents ?? installation.expandSubagents ?? displayDefaults.expandSubagents,
   runningSubagentsOnly: chosen.runningSubagentsOnly ?? installation.runningSubagentsOnly ?? displayDefaults.runningSubagentsOnly,

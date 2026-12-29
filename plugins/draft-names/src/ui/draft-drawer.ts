@@ -1,5 +1,3 @@
-import { DraftQuestions } from './draft-questions.ts'
-/** The composer's other mention picker. Like the @ list it owns only its empty host and edits through the editor. */
 import { Clock, Deferred, Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -7,9 +5,22 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
-import type { ComposerEditor } from './composer-editor.ts'
-import { DraftNameIndex } from './draft-name-index.ts'
+import { composerSent } from '@notrecode/web-plugin/composer'
+import { DraftNameIndex, type DraftNameMode } from './draft-name-index.ts'
+import { DraftQuestions, pickQuestion } from './draft-questions.ts'
 import type { ThingMark } from './draft-names.ts'
+
+/** The composer's editor as the drawer uses it. Structural, so this plugin does not import the threads editor. */
+export interface DraftField extends HTMLElement {
+  readonly value: string
+  readonly composing: boolean
+  draftEdits: ReadonlyArray<{
+    readonly from: string
+    readonly value: string
+    readonly at: { readonly start: number; readonly end: number; readonly caret: number }
+  }> | null
+  draftRange(start: number, end: number): Range
+}
 
 const styles = {
   drawer: css.class({
@@ -75,12 +86,19 @@ const button = (action: Action, label: string, press: (action: Action) => void, 
   return node
 }
 
-export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
+const isMark = (item: { readonly kind: string }): item is ThingMark => item.kind === 'thread' || item.kind === 'file'
+
+/**
+ * The drawer above the message box. What it shows is `pickQuestion`'s choice for the mode: `all` asks by itself about
+ * files and threads, `files` asks about files by itself and offers a thread on a press, `press` only answers a press.
+ */
+export const bindDrawer = (host: HTMLElement, field: DraftField, mode: DraftNameMode) =>
   Stream.callback<never, never, KernelClient>(() =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const thread = host.dataset.thread ?? ''
-      const manual = host.dataset.mode === 'press'
+      /** Whether a press (Check names) can end a question: every mode but `all`. */
+      const requests = mode !== 'all'
       const controller = new AbortController()
       const { signal } = controller
       let range: Range | undefined
@@ -128,6 +146,19 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         dismissed.clear()
         answered.clear()
       }
+      const start = () => {
+        if (index) return
+        index = new DraftNameIndex({
+          mode,
+          threads: recent,
+          files: async function* () {
+            yield* await paths.promise
+          },
+        })
+        if (mode === 'press') index.press()
+        else index.use()
+        Deferred.doneUnsafe(used, Effect.void)
+      }
       const render = () => {
         if (signal.aborted || field.composing) return
         const from = field.value
@@ -135,7 +166,21 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           reset()
           return
         }
-        if (manual && !requested) {
+        const key = (mark: ThingMark) => DraftQuestions.key(mark, from)
+        const continuing = (item: ThingMark) => active !== '' && item.start === activeStart && (key(item).startsWith(active) || active.startsWith(key(item)))
+        const marks = (index?.read(from) ?? []).filter(isMark)
+        const pick = pickQuestion({
+          mode,
+          marks,
+          asked,
+          dismissed,
+          answered,
+          requested,
+          pending: index?.pending ?? false,
+          continuing,
+          keyOf: key,
+        })
+        if (pick.kind === 'button') {
           if (drawn !== 'ask') {
             clear()
             host.append(
@@ -151,20 +196,10 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           }
           return
         }
-        const key = (mark: ThingMark) => DraftQuestions.key(mark, from)
-        const continuing = (item: ThingMark) => active !== '' && item.start === activeStart && (key(item).startsWith(active) || active.startsWith(key(item)))
-        const marks = (index?.read(from) ?? []).filter((item): item is ThingMark => item.kind === 'thread' || item.kind === 'file')
-        let mark: ThingMark | undefined
-        if (manual) {
-          mark = marks.find(item => !answered.has(key(item)))
-          if (!mark && !index?.pending) {
-            answered.clear()
-            mark = marks[0]
-          }
-        } else mark = marks.find(item => !dismissed.has(key(item)) && (asked.size < 2 || asked.has(key(item)) || continuing(item)))
-        if (!mark) {
+        if (pick.restart) answered.clear()
+        if (pick.kind === 'nothing') {
           clear()
-          if (manual && requested) {
+          if (pick.status) {
             const status = document.createElement('span')
             status.className = styles.item
             status.setAttribute('role', 'status')
@@ -173,14 +208,15 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           }
           return
         }
+        const mark = pick.mark
         const id = key(mark)
-        if (!manual && continuing(mark)) asked.delete(active)
+        if (mode !== 'press' && continuing(mark)) asked.delete(active)
         activeStart = mark.start
         if (active !== id) {
           choice = 0
           active = id
         }
-        if (!manual) asked.add(id)
+        if (mode === 'all' || (mode === 'files' && mark.kind === 'file')) asked.add(id)
         paint(mark)
         const thing = mark.options[choice] ?? mark.options[0]
         if (!thing) return
@@ -198,7 +234,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           if (action === 'back' || action === 'next' || (action === 'no' && choice + 1 < count)) {
             choice = (choice + (action === 'back' ? -1 : 1) + count) % count
           } else {
-            if (manual) requested = false
+            if (requests) requested = false
             answer(id)
             clear()
             if (action === 'yes') {
@@ -244,19 +280,6 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
       }
       const used = yield* Deferred.make<void>()
       const paths = Promise.withResolvers<ReadonlyArray<string>>()
-      const start = () => {
-        if (index) return
-        index = new DraftNameIndex({
-          mode: manual ? 'press' : 'auto',
-          threads: recent,
-          files: async function* () {
-            yield* await paths.promise
-          },
-        })
-        if (manual) index.press()
-        else index.use()
-        Deferred.doneUnsafe(used, Effect.void)
-      }
       // Bind the checkout read to the mount. Thread matches work even while the file list is in flight.
       yield* Effect.gen(function* () {
         yield* Deferred.await(used)
@@ -271,7 +294,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         Effect.sync(() => {
           controller.abort()
           paths.resolve([])
-          index?.setMode('off')
+          index?.forget()
           clear()
         }),
       )
@@ -284,12 +307,25 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           answer(active)
           clear()
           // Pressed for, then refused: the button comes back, and only the next press asks.
-          if (manual) {
+          if (requests) {
             requested = false
             render()
           }
         },
         { capture: true, signal },
+      )
+      // A send gives up the draft: what was asked and dismissed is forgotten, as the old reset did. The host and its
+      // binding stay, and words typed after the send are judged again from the field as it is now.
+      field.addEventListener(
+        composerSent,
+        () => {
+          asked.clear()
+          dismissed.clear()
+          answered.clear()
+          requested = false
+          render()
+        },
+        { signal },
       )
       yield* ThreadGuesses.recent.changes.pipe(
         Stream.runForEach(() =>
@@ -303,7 +339,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
       field.addEventListener(
         'input',
         () => {
-          if (manual) requested = false
+          if (requests) requested = false
           render()
         },
         { signal },
@@ -312,7 +348,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
       const changes = new MutationObserver(render)
       changes.observe(field, { childList: true, subtree: true, characterData: true })
       yield* Effect.addFinalizer(() => Effect.sync(() => changes.disconnect()))
-      if (!manual) start()
+      if (mode !== 'press') start()
       render()
     }),
   )

@@ -11,6 +11,7 @@ import { Component, Subscription } from '@effect/ui'
 import { Effect, Option, Stream } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
+import { KeepListPlace } from '@notrecode/web-plugin/phone-list'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
@@ -174,6 +175,8 @@ const loadedScene = (
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    // A phone draws its newest rows at the bottom, and that list keeps the row being read in place.
+    if (globalThis.matchMedia?.('(max-width: 767px)').matches) s.expectMount(KeepListPlace({ attribute: 'data-thread', scope: '||' }))
     if ((options.display ?? 'answer') === 'answer' && s.subscriptions.includes('list-display'))
       s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: {} }))
     if (options.facts === 'read')
@@ -2003,6 +2006,7 @@ describe('the quiet thread list on a phone', () => {
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('draft', 2)], next: null, append: false, empty: ['draft'] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expectMount(KeepListPlace({ attribute: 'data-thread', scope: '||' }))
       s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { dense: false, largeIcon: true, quietHead: true } }))
       const drafts = Locator.attr('data-extra-group', 'drafts')
       s.expect(drafts).toExist()

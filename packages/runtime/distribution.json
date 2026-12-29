@@ -58,6 +58,7 @@
     "@notrecode/disk",
     "@notrecode/docklayout",
     "@notrecode/doctor",
+    "@notrecode/draft-names",
     "@notrecode/drafts",
     "@notrecode/drop",
     "@notrecode/dsh-compat",

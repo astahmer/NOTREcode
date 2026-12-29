@@ -33,6 +33,7 @@ const regions = {
   'thread.composer.working': [],
   'thread.composer.meter': [],
   'thread.composer.binder': [],
+  'thread.composer.lead': [],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
   'thread.replay': ['core:scrubber'],
@@ -56,10 +57,12 @@ const names = Object.keys(regions) as ReadonlyArray<Region>
 
 /**
  * Replay mode's dock is drawn only while the thread replays, in the composer's place (`thread-view-replay.test.ts`); the
- * Working line's items only while a turn runs, on its line. The composer binder is no region of the panel: the composer
- * island draws its plugin items itself, once it knows the thread (`plugins/drafts/test/composer-binder.effect.test.ts`).
+ * Working line's items only while a turn runs, on its line. The composer binder and lead are no region of the panel: the
+ * composer draws their plugin items itself (`plugins/drafts/test/composer-binder.effect.test.ts`, `composer.effect.test.ts`).
  */
-const drawnAlways = names.filter(name => name !== 'thread.replay' && name !== 'thread.composer.working' && name !== 'thread.composer.binder')
+const drawnAlways = names.filter(
+  name => name !== 'thread.replay' && name !== 'thread.composer.working' && name !== 'thread.composer.binder' && name !== 'thread.composer.lead',
+)
 
 /** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
 const untouched: ReadonlyArray<Region> = drawnAlways.filter(name => name !== 'thread.header')

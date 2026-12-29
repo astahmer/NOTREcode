@@ -1,8 +1,9 @@
+import { KeepListPlace, phoneListOrder, phoneRows } from '@notrecode/web-plugin/phone-list'
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -30,6 +31,7 @@ const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, b
 const answeredShown = 20
 
 export const InboxMessage = UiSchema.TaggedEnum({
+  ListOrder: { bottom: Schema.Boolean },
   /** Retry pressed after a failed read. */
   Retried: {},
   /** Whether the panel is on screen: behind another tab or folded away it reads nothing. */
@@ -294,7 +296,48 @@ const styles = {
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginTop: 0.5 }),
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
-  days: css.class({ display: 'grid', gap: 0.25 }),
+  days: css.class({ display: 'grid', gap: 0.25, phoneLayout: { display: 'flex', flexDirection: 'column' } }),
+  /** A day's heading and its rows: one block on a phone, so the heading stays over its rows while the days run upward. */
+  day: css.class({ display: 'contents', phoneLayout: { display: 'block', flex: 'none' } }),
+  list: css.class({ phoneLayout: { display: 'flex', flexDirection: 'column', borderBottomWidth: 0, '& > li': { flex: 'none' } } }),
+  page: css.class({ phoneLayout: { height: '100%', minHeight: 0, gap: 0, paddingBottom: 0 } }),
+  /** On a phone the rows grow up from the tabs, the newest nearest the thumb; a state with no rows sits in the middle. */
+  content: css.class({
+    display: 'contents',
+    phoneLayout: {
+      display: 'flex',
+      flexDirection: 'column',
+      flex: '1 1 0',
+      minHeight: 0,
+      overflowY: 'auto',
+      overscrollBehaviorY: 'contain',
+      '&[data-bottom] > :first-child': { marginTop: 'auto' },
+      '& > *': { flex: 'none' },
+      '&:not([data-rows]) > *': { marginBlock: 'auto' },
+    },
+  }),
+  /** The tabs: under the title, or on a phone right over the app bar, clear of New where it floats. */
+  bar: css.class({
+    display: 'contents',
+    phoneLayout: {
+      order: 1,
+      display: 'flex',
+      alignItems: 'center',
+      flex: 'none',
+      boxSizing: 'border-box',
+      height: '60px',
+      marginInline: -1.5,
+      paddingInline: 1.5,
+      borderTopWidth: '1px',
+      borderTopStyle: 'solid',
+      borderTopColor: 'border',
+      '& > [role="tablist"]': { flex: '1 1 0', minWidth: 0, borderBottomWidth: 0 },
+      'body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) &': {
+        height: '88px',
+        $raw: { paddingInlineEnd: '80px' },
+      },
+    },
+  }),
 }
 
 /**
@@ -402,6 +445,7 @@ const Definition = Html.component({
    * in place.
    */
   model: Schema.Struct({
+    bottom: Schema.Boolean,
     items: Schema.Array(InboxItem),
     titles: Schema.Record(Schema.String, Schema.String),
     counts: TabCounts,
@@ -445,6 +489,7 @@ const readAgain = (model: { readonly asked: number }) => ({ asked: model.asked +
 export const NotificationInboxNoDeps = Definition.make({
   init: $ =>
     $.set({
+      bottom: false,
       items: [],
       titles: {},
       counts: noCounts,
@@ -463,6 +508,7 @@ export const NotificationInboxNoDeps = Definition.make({
       answered: [],
     }),
   update: {
+    ListOrder: ($, { bottom }) => $.evolve({ bottom }),
     Retried: $ => $.evolve(readAgain($.model)),
     Drawn: ($, { drawn }) => $.evolve({ drawn }),
     Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], answered: [], loaded: false, error: '' })),
@@ -541,6 +587,7 @@ export const NotificationInboxNoDeps = Definition.make({
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => [
+    model.drawn && Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => InboxMessage.ListOrder({ bottom })))),
     model.drawn && Subscription.make('notification-inbox', [model.view, model.asked], ([view]) => rowsRead(view)),
     // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
     InboxRows.writersOf(model.items).length !== 0 && ProfilePictures.watch(InboxRows.writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
@@ -843,12 +890,15 @@ export const NotificationInboxNoDeps = Definition.make({
         .class(styles.days)
         .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .children(
-          InboxRows.byDay(drawn, { at: each => each.item.updatedAt, now }).flatMap(([label, group]) => {
+          phoneRows(InboxRows.byDay(drawn, { at: each => each.item.updatedAt, now }), model.bottom).map(([label, group]) => {
             const unread = group.flatMap(each => (statusOf(each.item) === undefined ? unreadOf(each.members) : []))
-            return [
-              InboxRows.dayHeading(h, { label, unread: unread.length > 0, read: InboxMessage.PressedRead({ ids: unread }) }),
-              h.ul.key(`rows:${label}`).class(panelClasses.list).children(group.map(row)),
-            ]
+            return h.div
+              .key(`group:${label}`)
+              .class(styles.day)
+              .children(
+                InboxRows.dayHeading(h, { label, unread: unread.length > 0, read: InboxMessage.PressedRead({ ids: unread }) }),
+                h.ul.key(`rows:${label}`).class(panelClasses.list, styles.list).children(phoneRows(group, model.bottom).map(row)),
+              )
           }),
         )
     /** Needs action's answered requests, under their own heading below what still waits: read, never decided again. */
@@ -861,18 +911,22 @@ export const NotificationInboxNoDeps = Definition.make({
             .class(styles.days)
             .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
             .children(
-              InboxRows.dayHeading(h, { label: 'Answered', unread: false, read: InboxMessage.PressedRead({ ids: [] }) }),
-              h.ul
-                .key('rows:answered')
-                .class(panelClasses.list)
-                .children(model.answered.map(item => row({ item, members: [item], firstAt: item.createdAt }))),
+              h.div.class(styles.day).children(
+                InboxRows.dayHeading(h, { label: 'Answered', unread: false, read: InboxMessage.PressedRead({ ids: [] }) }),
+                h.ul
+                  .key('rows:answered')
+                  .class(panelClasses.list, styles.list)
+                  .children(phoneRows(model.answered, model.bottom).map(item => row({ item, members: [item], firstAt: item.createdAt }))),
+              ),
             )
     const anyUnread = countOf(model.counts, model.view) > 0 || model.items.some(item => item.status === 'unread')
+    // Rows with their newest at the bottom keep the row being read in place; rows in reading order need no help.
+    const content = h.div.class(styles.content).attr('data-bottom', model.bottom ? '' : undefined)
     return h.section
       .attr('id', 'notification-inbox')
       .attr('data-panel-page', '')
       .onMount(panelDrawn)
-      .class(panelClasses.pageLane)
+      .class(panelClasses.pageLane, styles.page)
       .children(
         PanelParts.header(h, {
           title: 'Notifications',
@@ -890,13 +944,21 @@ export const NotificationInboxNoDeps = Definition.make({
               ]
             : [],
         }),
-        InboxRows.tabList(h, { active: model.view, counts: model.counts, marker: 'data-inbox-view', onPick: view => InboxMessage.Viewed({ view }) }),
-        model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        // A decision the kernel refused leaves the rows in place: it is not a read that failed.
-        model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
-        failedRead() ?? [],
-        waitingForRows() ?? noRows() ?? (model.items.length === 0 ? [] : rows()),
-        answered(),
+        h.div
+          .class(styles.bar)
+          .children(
+            InboxRows.tabList(h, { active: model.view, counts: model.counts, marker: 'data-inbox-view', onPick: view => InboxMessage.Viewed({ view }) }),
+          ),
+        (model.bottom ? content.onMount(KeepListPlace({ attribute: 'data-inbox-item', scope: model.view })) : content)
+          .attr('data-rows', waitingForRows() !== undefined || model.items.length > 0 || model.answered.length > 0 ? '' : undefined)
+          .children(
+            model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
+            // A decision the kernel refused leaves the rows in place: it is not a read that failed.
+            model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
+            failedRead() ?? [],
+            waitingForRows() ?? noRows() ?? (model.items.length === 0 ? [] : rows()),
+            answered(),
+          ),
       )
   },
 })

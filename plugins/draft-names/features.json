@@ -1,0 +1,46 @@
+{
+  "plugin": "draft-names",
+  "features": [
+    {
+      "id": "ask-by-mode",
+      "title": "Ask which file or thread a draft means",
+      "summary": "While you write, a drawer above the message box asks which file or recent thread the words mean; Yes turns them into an editable @file or @thread reference. `draft-names.ask` picks when it asks: `files` (default) asks about files by itself and shows a quiet Check names button for threads, `all` asks about files and threads by itself, `press` asks only after Check names. Matching runs on the page without a model, and Enter sends the message as written. The plugin is off by default: turn it on in Plugins or with `notre plugins enable draft-names`. The composer draws only its thread.composer.lead slot: with this plugin off the composer has no drawer.",
+      "surfaces": ["web"],
+      "evidenceVersion": 1,
+      "evidence": {
+        "web": {
+          "scenes": ["draft-names-populated", "draft-names-phone"],
+          "screenshots": [
+            "plugins/draft-names/artifacts/own-plugin/desktop-before-question-showing.webp",
+            "plugins/draft-names/artifacts/own-plugin/phone-before-question-showing.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": [],
+      "settings": ["draft-names.ask"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/draft-names/test/draft-name-index.test.ts",
+          "test": "makes no request and calls no model while letters arrive"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/draft-names/test/draft-questions.test.ts",
+          "test": "all: asks about the first file or thread by itself, one at a time, at most two a draft"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/draft-names/test/draft-names.system.test.ts",
+          "test": "$name: files ask by themselves, threads wait for Check names, a draft survives the plugin switch and the ask change"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/draft-names/artifacts/own-plugin/desktop-after-files-thread-button.webp",
+          "phone": "plugins/draft-names/artifacts/own-plugin/phone-after-files-thread-button.webp"
+        }
+      ]
+    }
+  ]
+}

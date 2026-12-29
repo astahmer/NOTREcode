@@ -51,6 +51,7 @@
     "@notrecode/diagrams": "workspace:*",
     "@notrecode/disk": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
+    "@notrecode/draft-names": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/evals": "workspace:*",

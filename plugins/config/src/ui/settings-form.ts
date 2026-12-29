@@ -823,7 +823,6 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
       { key: 'web.tintOwnMessages', label: 'Tint your messages' },
       { key: 'web.afterSend', label: 'After you send a message' },
-      { key: 'web.draftNames', label: 'Names in drafts' },
       { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },
       { key: 'web.pageFreezeRecorder', label: 'Record page freezes' },
       { key: 'web.reloadOnUpdate', label: 'Reload onto a new build by itself' },
@@ -834,6 +833,7 @@ const generalTopics: ReadonlyArray<{
     keys: [
       { key: 'web.theme', label: 'Appearance' },
       { key: 'web.fontSize', label: 'Font size', unit: 'px', preview: 'font-size' },
+      { key: 'web.newestAtBottom', label: 'Newest at the bottom' },
       { key: 'web.floatingPhoneLook', label: 'Floating phone look' },
     ],
   },

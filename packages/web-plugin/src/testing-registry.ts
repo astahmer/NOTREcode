@@ -49,7 +49,12 @@ interface WebSession {
   readonly openAt: (
     viewport: Viewport,
     path: string,
-    options?: { readonly serviceWorkers?: 'allow' | 'block'; readonly navigationTimeout?: number },
+    options?: {
+      readonly serviceWorkers?: 'allow' | 'block'
+      readonly navigationTimeout?: number
+      /** Listeners a test attaches before the first request of the page: a request made while it loads is seen too. */
+      readonly beforeLoad?: (page: Page) => void
+    },
   ) => WebEffect<Page>
   readonly pageErrors: ReadonlyArray<string>
   readonly home: string

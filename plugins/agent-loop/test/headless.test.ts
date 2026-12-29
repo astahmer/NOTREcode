@@ -161,9 +161,12 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'questions.dock',
         // The questions of finished runs, in Status, and what they say while folded into the thread's one line.
         'questions.status',
+        // What waits for an answer, here and in other threads, and what it says folded: the other threads' count.
+        'questions.waiting',
         'questions',
         // The waiting visual reviews, counted on their own.
         'reviews',
+        'waiting',
         // The answers a person gave, drawn as one record.
         'questions.answers',
         'questions.subagent',

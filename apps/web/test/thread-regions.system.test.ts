@@ -84,7 +84,8 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
         (start || name !== ThreadRegions.start) &&
         name !== ThreadRegions.composerWorking &&
         name !== ThreadRegions.replay &&
-        name !== ThreadRegions.composerBinder,
+        name !== ThreadRegions.composerBinder &&
+        name !== ThreadRegions.composerLead,
     )
     assert.deepStrictEqual(
       // A phone's new-thread page also holds the shell's landing region (the threads plugin's list): not a thread region.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { type DraftNameMode, DraftNameIndex } from '../src/ui/draft-name-index.ts'
+import { DraftNameIndex } from '../src/ui/draft-name-index.ts'
 
 /**
  * The names of one project, fed to `DraftNames` without ever holding the page up: nothing at open, one short step at a
@@ -140,16 +140,9 @@ describe('the names of a project, loaded when the message box is used', () => {
     expect(index.indexed).toBe(1)
   })
 
-  it('reads nothing and loads nothing while the setting is off', async () => {
+  it('reads nothing before its first use on a press-only mode', async () => {
     const fed = feed(billing, totals)
-    const index = new DraftNameIndex({ ...fed.source, mode: 'off' })
-
-    index.use()
-    index.press()
-    await index.filled
-
-    expect(index.mode).toBe('off')
-    expect(index.pending).toBe(false)
+    const index = new DraftNameIndex({ ...fed.source, mode: 'press' })
     expect(index.read('look at totals.ts')).toEqual([])
     expect(fed.counts()).toEqual({ files: 0, pulled: 0, threads: 0 })
   })
@@ -169,20 +162,19 @@ describe('the names of a project, loaded when the message box is used', () => {
     expect(index.read('look at totals.ts')).toHaveLength(1)
   })
 
-  it('throws away what it indexed when the setting turns off, and loads it again when it comes back', async () => {
+  it('throws away what it indexed on forget, and loads it again on the next use', async () => {
     const fed = feed(paths(4), totals)
     const index = new DraftNameIndex({ ...fed.source, batch: 2 })
     index.use()
     await index.filled
     const offered = fed.counts()
 
-    index.setMode('off')
+    index.forget()
     expect(index.read('look at totals.ts')).toEqual([])
     expect(index.indexed).toBe(0)
     expect(index.pending).toBe(false)
     expect(fed.counts()).toEqual(offered)
 
-    index.setMode('auto')
     index.use()
     await index.filled
     expect(fed.counts()).toEqual({ files: 2, pulled: 8, threads: 2 })
@@ -214,23 +206,13 @@ describe('the names of a project, loaded when the message box is used', () => {
     expect(fed.counts().files).toBe(1)
   })
 
-  it('ignores a file list that finishes after Off', async () => {
+  it('ignores a file list that finishes after forget', async () => {
     const index = new DraftNameIndex(feed(billing).source)
     index.use()
     const pending = index.filled
-    index.setMode('off')
+    index.forget()
     await pending
     expect(index.indexed).toBe(0)
     expect(index.read('look at totals.ts')).toEqual([])
-  })
-
-  it('keeps the setting it was given', () => {
-    const index = new DraftNameIndex(feed(billing).source)
-    expect(index.mode).toBe('auto')
-    const modes: ReadonlyArray<DraftNameMode> = ['press', 'off', 'auto']
-    for (const mode of modes) {
-      index.setMode(mode)
-      expect(index.mode).toBe(mode)
-    }
   })
 })

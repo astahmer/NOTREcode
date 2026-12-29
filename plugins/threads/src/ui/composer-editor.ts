@@ -1,4 +1,3 @@
-import { DraftQuestions } from './draft-questions.ts'
 /**
  * The thread composer's field: a plain-text editor whose picked references are atomic inline nodes, as DSH's composer
  * draws them (`@dshfiles/rich-composer`'s Lexical editor and its `ReferenceChipNode`, MIT): accent text with an icon, the
@@ -30,7 +29,7 @@ import { DraftQuestions } from './draft-questions.ts'
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Attachments } from '@notrecode/threads/web/attachments'
-import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
+import { composerDrafted, composerEditorTag, composerRecalled, composerSent, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
 import { type DraftCaret, type DraftEdit, ImageDraft } from '@notrecode/threads/web/image-draft'
 import { type ListEdit, MarkdownLists } from './markdown-lists.ts'
 
@@ -285,8 +284,9 @@ export class ComposerEditor extends HTMLElement {
    */
   set sentDrafts(sent: SentDrafts) {
     const front = inFront(sent, this.#gone).join('')
-    if (sent.count !== this.#gone) DraftQuestions.reset(this)
+    const gone = sent.count !== this.#gone
     this.#gone = sent.count
+    if (gone) this.dispatchEvent(new CustomEvent(composerSent))
     const value = this.value
     if (front !== '' && value !== front && value.startsWith(front)) this.#dropSent(front, value.slice(front.length))
   }
@@ -456,9 +456,7 @@ export class ComposerEditor extends HTMLElement {
   }
 
   #markEmpty() {
-    const empty = this.value === ''
-    if (empty) DraftQuestions.reset(this)
-    this.dataset.empty = empty ? 'true' : 'false'
+    this.dataset.empty = this.value === '' ? 'true' : 'false'
   }
 
   #faces(value: string, kept: ReadonlySet<string>, typingAt: number): ReadonlyArray<ReferenceFace> {

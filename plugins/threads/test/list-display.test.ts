@@ -43,6 +43,13 @@ const fields: ReadonlyArray<Exclude<keyof typeof defaults, 'runningShows'>> = [
 ]
 
 describe('the thread list Display resolution', () => {
+  it('hides model logos on phones unless the installation or device asks for them', () => {
+    assert.isFalse(resolveListDisplay({}, {}, true).modelLogos)
+    assert.isTrue(resolveListDisplay({ modelLogos: true }, {}, true).modelLogos)
+    assert.isTrue(resolveListDisplay({ modelLogos: false }, { modelLogos: true }, true).modelLogos)
+    assert.isFalse(resolveListDisplay({ modelLogos: true }, { modelLogos: false }, true).modelLogos)
+  })
+
   it('resolves every field: device choice, then the installation’s listDisplay, then today’s default', () => {
     for (const field of fields) {
       const fallback = defaults[field]

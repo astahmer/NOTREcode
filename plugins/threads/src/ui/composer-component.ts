@@ -1,6 +1,6 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Schema, Stream } from 'effect'
+import { Schema, Stream } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@notrecode/web-plugin/composer'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -15,8 +15,6 @@ import { RecallStep } from '@notrecode/threads/web/composer-recall'
 import { RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { adoptDrawn } from '@notrecode/threads/web/echoes'
 import { DraftCaret, DraftEdit } from '@notrecode/threads/web/image-draft'
-import { pageCode } from '@notrecode/web-plugin/page-part'
-import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { mentionsWhenAsked } from '@notrecode/threads/web/mention-asked'
 
 /**
@@ -89,22 +87,6 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   EditedByOther: { participant: Schema.String, at: Schema.Number },
 })
 
-/** One lazy binder per editor, absent altogether when draft names are off. */
-export const Names = Mount.makeStream('ComposerDraftNames', { args: {} }, (element: Element) =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const field = element.parentElement && composerFieldIn(element.parentElement)
-      if (!field || !(element instanceof HTMLElement)) return Stream.empty
-      if (document.activeElement !== field) {
-        yield* Stream.runHead(Stream.merge(Stream.fromEventListener(field, 'focus'), Stream.fromEventListener(field, 'input')))
-      }
-      const widget = yield* pageCode(() => import('./draft-drawer.ts'))
-
-      return widget.bindDrawer(element, field)
-    }),
-  ),
-)
-
 /**
  * The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded once a draft first asks for it:
  * `mention-asked.ts`). It reports no message: a pick reaches this composer as an `input` event on the field, the same one
@@ -112,8 +94,9 @@ export const Names = Mount.makeStream('ComposerDraftNames', { args: {} }, (eleme
  */
 export const Mentions = Mount.makeStream('ComposerMentions', { args: {} }, (element: Element) => mentionsWhenAsked({ element }))
 
-/** `ThreadRegions.composerBinder`, spelled here so the field never imports the shell's region table. */
+/** `ThreadRegions.composerBinder` and `ThreadRegions.composerLead`, spelled here so the field never imports the shell's region table. */
 const composerBinderSlot = 'thread.composer.binder'
+const composerLeadSlot = 'thread.composer.lead'
 
 defineComposerEditor()
 
@@ -555,17 +538,12 @@ export const Composer = ComposerDef.make({
               .children(typedNote),
           ]
         : []),
-      ...(facts.draftNames === 'off'
-        ? []
-        : [
-            h.div
-              .key(JSON.stringify(['names', facts.threadId, facts.draftNames, facts.draftProject, facts.draftHost]))
-              .attr('data-project', facts.draftProject)
-              .attr('data-host', facts.draftHost)
-              .attr('data-mode', facts.draftNames)
-              .attr('data-thread', facts.threadId)
-              .onMount(Names({}).pipe(Mount.map(() => Component.noop))),
-          ]),
+      // A card above the field (the thread.composer.lead slot): drawn on a new thread too, with the folder and host it runs on.
+      ...slotItems(h, {
+        slot: composerLeadSlot,
+        params: { threadId: facts.threadId, project: facts.draftProject ?? '', host: facts.draftHost ?? '' },
+        key: JSON.stringify(['lead', facts.threadId, facts.draftProject ?? '', facts.draftHost ?? '']),
+      }),
       h.div
         .key('mentions')
         .attr('data-part', 'mentions')

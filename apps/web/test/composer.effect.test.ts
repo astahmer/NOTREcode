@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, Editor, ComposerMessage, Names, Mentions, receive, reported } from '@notrecode/threads/web/composer-component'
+import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive, reported } from '@notrecode/threads/web/composer-component'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { AnswerTray, ComposerTray, ComposerTrayEvents, ComposerTrayMessage, DrawFile } from '@notrecode/threads/web/composer-tray-component'
 import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -20,7 +20,6 @@ import { textShimmerInk } from '@notrecode/web-plugin/text-shimmer'
 
 const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
-  draftNames: 'auto',
   scope: '',
   threadId: 't1',
   opened: 0,
@@ -48,10 +47,9 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
   Effect.gen(function* () {
     composerChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Composer, { panel })
-
-    s.expectMount(Names({}))
     s.expectMount(Mentions({}))
     s.expectMount(ComposerScroll.keep({ threadId: seed.threadId ?? 't1' }))
+
     return s
   })
 
@@ -409,7 +407,6 @@ describe('the composer reports what the person does', () => {
     Effect.gen(function* () {
       composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '' }))
       const s = yield* HtmlScene.make(Composer, { panel: 'p-other' })
-      s.expectMount(Names({}))
       s.expectMount(Mentions({}))
       s.expectMount(ComposerScroll.keep({ threadId: '' }))
       s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything   @ mention · / commands')
@@ -507,7 +504,6 @@ describe('the draft the thread view draws back', () => {
       const next = facts({ threadId: 't2', opened: 1 })
       drawComposerFacts({ panel, facts: next, typed: false })
       s.fireElement(Editor, field, 'draft-input', { value: 'early' }).emitted(ComposerEvents.Typed({ value: 'early' }))
-      s.expectMount(Names({}))
       s.subscription('facts', ComposerMessage.Received({ facts: next }))
       s.expect(field).toHaveValue('early')
     }),
@@ -520,7 +516,6 @@ describe('the draft the thread view draws back', () => {
       const next = facts({ threadId: 't2', opened: 1, draft: 'kept ' })
       drawComposerFacts({ panel, facts: next, typed: false })
       s.fireElement(Editor, field, 'draft-input', { value: 'sentx' }).emitted(ComposerEvents.Typed({ value: 'kept x' }))
-      s.expectMount(Names({}))
       s.subscription('facts', ComposerMessage.Received({ facts: next }))
       s.expect(field).toHaveValue('kept x')
     }),
@@ -604,7 +599,6 @@ describe('a composer drawn again after its keystrokes', () => {
       drawComposerFacts({ panel, facts: drawn, typed: false })
       drawComposerFacts({ panel, facts: { ...drawn, draft: 'the first line and the last words' }, typed: true })
       const s = yield* HtmlScene.make(Composer, { panel })
-      s.expectMount(Names({}))
       s.expectMount(Mentions({}))
       s.expectMount(ComposerScroll.keep({ threadId: 't1' }))
       s.expect(field).toHaveValue('the first line and the last words')

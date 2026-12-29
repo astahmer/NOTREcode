@@ -86,6 +86,7 @@
     "./quote-marks": "./src/quote-marks.ts",
     "./find-marks": "./src/find-marks.ts",
     "./icons": "./src/icons.ts",
+    "./phone-list": "./src/phone-list.ts",
     "./scroll-place": "./src/scroll-place.ts",
     "./in-view": "./src/in-view.ts",
     "./shell-channel": "./src/shell-channel.ts",

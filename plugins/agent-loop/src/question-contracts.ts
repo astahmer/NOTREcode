@@ -974,6 +974,33 @@ export const questionsReviewed = defineOperation({
   error: QuestionStorageFailure,
 })
 
+/**
+ * How much waits for the person's answer, as one count (owner 2026-12-29: "shouldnt the stuff to answer be there too?"):
+ * the open questions and visual reviews this thread shows, its own and those its subagents passed up to it, and, apart,
+ * how many wait in other threads and in how many of them. Counted in SQL, never cut to a page: the owner had nine
+ * elsewhere and could not find them. The Status row of `ui/question-waiting.ts` reads it;
+ * `question-waiting.ts` counts it.
+ */
+
+const WaitingCount = Schema.Struct({
+  questions: Schema.Int,
+  reviews: Schema.Int,
+})
+
+export const questionsWaiting = defineOperation({
+  id: 'questions.waiting',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'How many questions and visual reviews wait for your answer: in this thread (its own and those its subagents passed up to it), and apart in every other thread you may read, with their sum (`total`) and how many threads that is. Counts only, never cut to a page. Read-only.',
+  input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose own count is `here`.' }) }),
+  output: Schema.Struct({
+    here: WaitingCount,
+    elsewhere: Schema.Struct({ ...WaitingCount.fields, total: Schema.Int, threads: Schema.Int }),
+  }),
+  error: Schema.Union([QuestionRefused, QuestionStorageFailure]),
+})
+
 export const questionOperations = [
   questionsAsk,
   questionsAnswer,
@@ -996,6 +1023,7 @@ export const questionOperations = [
   questionsReplacePicture,
   questionsMarkMockup,
   questionsSendMockup,
+  questionsWaiting,
 ] as const
 
 /** `plugins.builtin.agent-loop.config.questions`. */

@@ -67,7 +67,7 @@ import type { FindSteps } from './find-steps.ts'
 import { addedFilesNotice, Arriving, Attachments, earlyDrops, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
-import { DraftNames, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
+import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { DraftCaret, DraftEdit, DraftSelection, DraftStep, ImageDraft, RemovedImage } from '@notrecode/threads/web/image-draft'
@@ -591,8 +591,6 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
-  /** Whether the message box offers what a draft names, and whether it asks by itself (`web.draftNames`). */
-  draftNames: DraftNames,
   tintOwnMessages: Schema.Boolean,
   /** Where a send leaves a reader who is further up (`web.afterSend`). */
   afterSend: AfterSend,
@@ -1139,7 +1137,6 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
     busyEnter: Schema.Literals(['queue', 'steer']),
-    draftNames: DraftNames,
     tintOwnMessages: Schema.Boolean,
     afterSend: AfterSend,
     fontSize: Schema.Number,
@@ -5072,7 +5069,6 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         foldsOpen: message.foldsOpen,
         busyEnter: message.busyEnter,
-        draftNames: message.draftNames,
         tintOwnMessages: message.tintOwnMessages,
         afterSend: message.afterSend,
         fontSize: message.fontSize,
@@ -6117,7 +6113,6 @@ type SettingValue = Schema.Json | undefined
 const preferencesOf = (values: {
   readonly toolCalls: SettingValue
   readonly busyEnter: SettingValue
-  readonly draftNames?: SettingValue
   readonly tintOwnMessages?: SettingValue
   readonly afterSend?: SettingValue
   readonly fontSize: SettingValue
@@ -6129,7 +6124,6 @@ const preferencesOf = (values: {
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
-    draftNames: values.draftNames === 'auto' ? 'auto' : values.draftNames === 'press' ? 'press' : 'off',
     tintOwnMessages: values.tintOwnMessages !== false,
     afterSend: values.afterSend === 'stay' ? 'stay' : 'go',
     fontSize:
@@ -6150,8 +6144,7 @@ const preferencesOf = (values: {
 
 /**
  * The web settings the view follows, now and after each change: `web.toolCalls` (folded or open), `web.busyEnter` (what
- * Enter does while a turn runs), `web.draftNames` (whether the message box offers what the draft names, and whether it
- * asks by itself), `web.afterSend` (stay, or go to the message sent), `web.fontSize` (the conversation's text size), `web.forceStopAfter` (when Stop becomes
+ * Enter does while a turn runs), `web.afterSend` (stay, or go to the message sent), `web.fontSize` (the conversation's text size), `web.forceStopAfter` (when Stop becomes
  * Force stop) and `web.threadMarks` (the marks beside the thread, the Your messages button, or both). A page without the config
  * plugin keeps the defaults.
  */
@@ -6163,7 +6156,6 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Strea
     .follow([
       'web.toolCalls',
       'web.busyEnter',
-      'web.draftNames',
       'web.afterSend',
       'web.tintOwnMessages',
       'web.fontSize',
@@ -6173,8 +6165,8 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Strea
       'web.threadMarksPlace',
     ])
     .pipe(
-      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace]) =>
-        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace }),
+      Stream.map(([toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace]) =>
+        preferencesOf({ toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace }),
       ),
     ),
 )
@@ -6443,7 +6435,6 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
-  draftNames: 'off',
   tintOwnMessages: true,
   afterSend: 'go',
   threadMarks: null,
@@ -6681,7 +6672,6 @@ export const openThread = (
     // The settings are the page's: their stream says them once and stays quiet when only the thread changes.
     foldsOpen: current.foldsOpen,
     busyEnter: current.busyEnter,
-    draftNames: current.draftNames,
     fontSize: current.fontSize,
     forceStopAfterMillis: current.forceStopAfterMillis,
     threadMarks: current.threadMarks,
@@ -7343,7 +7333,6 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     preparing: model.preparing,
     arriving: model.arriving,
     busyEnter: model.busyEnter,
-    draftNames: model.draftNames,
     ...(model.threadId === '' ? { draftProject: model.project, draftHost: model.start.host } : {}),
     sendsQueued: emptyOverTurn(model) && model.sendingAll === null && model.queueSendable > 1 ? model.queueSendable : 0,
   }

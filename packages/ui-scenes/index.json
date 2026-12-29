@@ -16480,6 +16480,91 @@
     ]
   },
   {
+    "plugin": "draft-names",
+    "file": "plugins/draft-names/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "draft-names-empty",
+        "label": "A draft that names no file asks nothing",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": [],
+                "total": 0,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "draft-names-loading",
+        "label": "The file list is still being read: the drawer waits for it",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "draft-names-error",
+        "label": "A file list that cannot be read asks nothing",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": false,
+              "error": "the file list could not be read"
+            }
+          }
+        ]
+      },
+      {
+        "id": "draft-names-populated",
+        "label": "A named file asks which one is meant",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["billing/totals.ts", "billing/invoices.ts", "billing/tax.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "draft-names-phone",
+        "label": "A named file asks which one is meant",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["billing/totals.ts", "billing/invoices.ts", "billing/tax.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "drafts",
     "file": "plugins/drafts/ui/scenes.ts",
     "scenes": [

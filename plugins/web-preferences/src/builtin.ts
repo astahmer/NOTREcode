@@ -114,17 +114,6 @@ const WebConfig = Schema.Struct({
       default: 'go',
     }),
   ),
-  draftNames: Schema.optionalKey(
-    Schema.Union([
-      Schema.Literal('auto').annotate({ title: 'Ask by itself' }),
-      Schema.Literal('press').annotate({ title: 'Only when I press' }),
-      Schema.Literal('off').annotate({ title: 'Off' }),
-    ]).annotate({
-      description:
-        'Ask which file or recent thread you mean as you type, or only when you press Check names. Matching runs on this page without a model. Off, the default, loads no names. Enter sends your words as written unless you confirm a reference.',
-      default: 'off',
-    }),
-  ),
   forceStopAfter: Schema.optionalKey(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
       description:
@@ -176,6 +165,12 @@ const WebConfig = Schema.Struct({
     PhoneBar.annotate({
       description:
         "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or folds to a handle on scrolling a thread too. Every open page follows a change.",
+    }),
+  ),
+  newestAtBottom: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: 'On phones, show the newest rows at the bottom of Threads, Inbox and Pull requests. Turn off to show them at the top.',
+      default: true,
     }),
   ),
   floatingPhoneLook: Schema.optionalKey(

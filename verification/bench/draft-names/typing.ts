@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test'
 import { rolldown } from 'rolldown'
 
 /**
- * What one typed letter costs the names in an unsent message (`plugins/threads/src/ui/draft-names.ts`), in a phone-sized
+ * What one typed letter costs the names in an unsent message (`plugins/draft-names/src/ui/draft-names.ts`), in a phone-sized
  * Chromium with its processor slowed four times. The matcher alone, on invented names: no server and no composer. One
  * JSON line per case; no timing assertion.
  */
@@ -91,7 +91,7 @@ const measure = async (script: string) => {
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
-  const input = path.resolve('plugins/threads/src/ui/draft-names.ts')
+  const input = path.resolve('plugins/draft-names/src/ui/draft-names.ts')
   const script = yield* Effect.tryPromise(() => bundle(input))
   yield* Effect.sync(() => console.log(JSON.stringify({ matcherCharacters: script.length })))
   for (const line of yield* Effect.tryPromise(() => measure(script))) yield* Effect.sync(() => console.log(line))

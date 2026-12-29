@@ -19,6 +19,7 @@ const threadSlots: ReadonlyArray<string> = [
   'thread.composer',
   'thread.composer.attachments',
   'thread.composer.binder',
+  'thread.composer.lead',
   'thread.composer.start',
   'thread.composer.end',
   'thread.composer.dock',

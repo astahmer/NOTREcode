@@ -144,6 +144,28 @@ const bootConfigured = (phoneBar: PhoneBar, participant = 'local') =>
     return page
   })
 
+/** happy-dom's window is desktop-wide: the layout's own breakpoint query must keep the shell on its phone. */
+const onPhone = Effect.gen(function* () {
+  const original = globalThis.matchMedia
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }),
+  })
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: original })
+    }),
+  )
+})
+
 const itemIds = (element: Element) => [...element.querySelectorAll('#phone-nav [data-phone-nav-item]')].map(node => node.getAttribute('data-phone-nav-item'))
 
 describe('the phone bar drawn from web.phoneBar', () => {
@@ -207,6 +229,7 @@ describe('the phone bar drawn from web.phoneBar', () => {
 
   it.effect('folds after a real scroll up, and comes back on a scroll down, by its handle, a swipe to the right, the end and another view', () =>
     Effect.gen(function* () {
+      yield* onPhone
       const page = yield* bootConfigured({ places: ['threads', 'new', 'projects', 'search'], hides: 'scroll' })
       const nav = yield* appeared(page.element, '#phone-nav')
       const thread = yield* appeared(page.element, '#thread-view')
@@ -285,35 +308,13 @@ describe('the phone bar drawn from web.phoneBar', () => {
 
       drag(-200)
       assert.isTrue(folded())
-      page.element.querySelector<HTMLElement>('#phone-nav-projects')?.click()
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'projects', params: {} }) }))
       yield* untilDrawn(page.element, () => !folded())
     }).pipe(Effect.scoped),
   )
 })
 
 describe('the phone bar on an open thread', () => {
-  /** happy-dom's window is desktop-wide: the layout's own breakpoint query must keep the shell on its phone. */
-  const onPhone = Effect.gen(function* () {
-    const original = globalThis.matchMedia
-    Object.defineProperty(globalThis, 'matchMedia', {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: query === '(max-width: 767px)',
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-      }),
-    })
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: original })
-      }),
-    )
-  })
-
   const openThread = (page: { readonly element: Element; readonly root: { send: (message: ShellMessage) => void } }, threadId: string) =>
     Effect.gen(function* () {
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId } }) }))

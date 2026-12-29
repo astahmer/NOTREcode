@@ -593,7 +593,10 @@ const readDocument = Effect.fn('document read')(function* <S extends Schema.Code
       ),
     )
   if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
-  const raw = read.value
+  // The retired key is dropped in memory even when the file could not be rewritten (a project file never is).
+  const stripped = dropRetired(read.value)
+  yield* Effect.forEach(stripped.removed, line => Effect.logInfo(line), { discard: true })
+  const raw = stripped.document
   const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
 
   return Option.some({ raw, value: decoded })
@@ -743,17 +746,54 @@ const migrateLoopConfig = (raw: JsonObject) => {
   return { document, notes: folded.notes }
 }
 
+/**
+ * Settings a start drops from a saved document because the setting was retired (exception to "no compatibility code" until
+ * the first public release: a saved value stopped every command and nothing could remove it). One entry per setting; `line`
+ * is what the start logs when it drops it.
+ */
+const retiredSettings: ReadonlyArray<{ readonly plugin: string; readonly field: string; readonly line: string }> = [
+  {
+    plugin: 'web',
+    field: 'draftNames',
+    line: 'web.draftNames removed: names in drafts is now a plugin, off by default; turn it on with `notre plugins enable draft-names`',
+  },
+]
+
+/**
+ * Takes every retired setting out of a document whose settings sit under `container` (`config.json`, a profile's `config`).
+ * Every other key stays. `removed` lists the log line of each dropped setting, in the order of `retiredSettings`.
+ */
+const dropRetired = (container: JsonObject): { readonly document: JsonObject; readonly removed: ReadonlyArray<string> } => {
+  return retiredSettings.reduce<{ readonly document: JsonObject; readonly removed: ReadonlyArray<string> }>(
+    (acc, setting) => {
+      const plugins = recordAt(acc.document['plugins'])
+      const builtin = recordAt(plugins?.['builtin'])
+      const plugin = recordAt(builtin?.[setting.plugin])
+      const config = recordAt(plugin?.['config'])
+      if (plugins === undefined || builtin === undefined || plugin === undefined || config === undefined || !(setting.field in config)) return acc
+      const kept = Record.remove(config, setting.field)
+      const next = { ...acc.document, plugins: { ...plugins, builtin: { ...builtin, [setting.plugin]: { ...plugin, config: kept } } } }
+      return { document: next, removed: [...acc.removed, setting.line] }
+    },
+    { document: container, removed: [] },
+  )
+}
+
 /** Rewrites a stored installation document that still carries a retired or incomplete setting, once, before it is decoded. */
 const migrateRetiredSettings = Effect.fn('runtime config retired settings')(
   function* (options: { readonly store: ConfigStoreShape; readonly target: ConfigTarget }) {
     const raw = yield* options.store.read(options.target)
     if (Option.isNone(raw)) return
-    const migrated = migrateLoopConfig(raw.value)
-    if (migrated === undefined) return
-    yield* options.store.write(options.target, migrated.document)
-    yield* Effect.forEach(migrated.notes, note => Effect.logInfo(note), { discard: true })
+    const dropped = dropRetired(raw.value)
+    const loop = migrateLoopConfig(dropped.document)
+    if (dropped.removed.length === 0 && loop === undefined) return
+    const document = loop?.document ?? dropped.document
+    yield* options.store.write(options.target, document)
+    // The file is rewritten, so the line is said once, at WARN: a command shows WARN and above, INFO never reaches a person.
+    yield* Effect.forEach(dropped.removed, line => Effect.logWarning(line), { discard: true })
+    yield* Effect.forEach(loop?.notes ?? [], note => Effect.logInfo(note), { discard: true })
   },
-  Effect.catchCause(cause => Effect.logWarning('the stored agent-loop settings could not be migrated', cause)),
+  Effect.catchCause(cause => Effect.logWarning('the stored settings could not be rewritten; this start uses them in memory', cause)),
 )
 
 /**
@@ -843,7 +883,22 @@ const readProfile = Effect.fn('profile read')(function* (options: {
       message: `${file} is not a notrecode.profile document`,
       hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
     })
-  const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
+  // A home profile is rewritten without the retired key; a project's profile is cleaned in memory only (it may be committed).
+  const config = recordAt(raw.value['config'])
+  const stripped = config === undefined ? undefined : dropRetired(config)
+  const removed = stripped?.removed ?? []
+  const document: JsonObject = stripped !== undefined && removed.length > 0 ? { ...raw.value, config: stripped.document } : raw.value
+  if (removed.length > 0) {
+    // A home profile is rewritten, so its line is WARN (what a command shows). A project's profile is cleaned in memory only and
+    // says so at INFO: a WARN there would repeat on every command in that project.
+    const say = options.where === 'home' ? Effect.logWarning : Effect.logInfo
+    yield* Effect.forEach(removed, line => say(line), { discard: true })
+    if (options.where === 'home')
+      yield* options.store
+        .write({ scope: 'profile', name: options.name, project: null }, document)
+        .pipe(Effect.catchCause(cause => Effect.logWarning('a stored profile could not be rewritten; this start uses it in memory', cause)))
+  }
+  const decoded = yield* decodeDocument({ file, raw: document, schema: UserProfileFile, forbidden: [], hint: '' })
   if (decoded.name !== options.name)
     return yield* invalidConfig({
       file,
