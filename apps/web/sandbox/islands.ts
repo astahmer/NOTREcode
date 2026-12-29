@@ -964,6 +964,14 @@ const drawn = {
         })
       }),
   },
+  // Settings › Backup, for its database sizes (`plugins/backup/ui/scenes.ts`).
+  backup: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/backup/ui/backup'))
+        yield* mountIsland({ component: module.Backup, events: module.BackupEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
   disk: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

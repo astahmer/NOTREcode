@@ -3683,6 +3683,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/backup/test:
     devDependencies:
@@ -3713,6 +3717,12 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.2.1

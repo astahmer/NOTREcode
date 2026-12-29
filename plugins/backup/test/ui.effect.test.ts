@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { BackupResult, RestorePlan } from '../src/backup-contracts.ts'
-import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/ui/backup.ts'
+import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, ReadSizes, Restore } from '../src/ui/backup.ts'
 
 /**
  * The Backup section (`plans/work/ui-parity.md` §4.12): back up the installation now (`installation.backup`), and restore an
@@ -45,12 +45,16 @@ const plan = (over: Partial<RestorePlan> = {}): RestorePlan => ({
   ...over,
 })
 
+/** What the page reads as it opens: no backup measured the database yet. */
+const unmeasured = BackupMessage.ReadDatabaseSizes({ sizes: { measuredAt: null, since: null, fileBytes: null, freeBytes: null, tables: [] }, now: 0 })
+
 const button = (name: string) => HtmlLocator.role('button', { name })
 
 describe('Backup on Effect UI', () => {
   it.effect('scene: before any backup it says where an archive goes', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.expect(Locator.text('No backup written from here yet')).toExist()
     }),
   )
@@ -58,6 +62,7 @@ describe('Backup on Effect UI', () => {
   it.effect('scene: a failed backup shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.click(button('Back up now'))
         .expectExact(BackUp.make({}))
         .resolve(BackUp, BackupMessage.Failed({ message: 'BackupFailed: could not write the archive — check the free space of the target directory' }))
@@ -71,12 +76,13 @@ describe('Backup on Effect UI', () => {
   it.effect('scene: Back up now writes an archive and hands it to the restore field', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.click(button('Back up now'))
         .expectExact(BackUp.make({}))
         .resolve(BackUp, BackupMessage.BackedUp({ result: backedUp() }))
         .expect(Locator.attr('data-backup-result', ''))
         .toExist()
-        .expect(Locator.text('12 file(s) · 47.1 kB'))
+        .expect(Locator.text('12 file(s) · 47.1 KiB'))
         .toExist()
         .expect(Locator.text('/p/home/backups/notrecode-20261126T201500Z.tar.gz'))
         .toExist()
@@ -88,6 +94,7 @@ describe('Backup on Effect UI', () => {
   it.effect('scene: Preview restore shows what it would change, and Restore asks first', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.type(HtmlLocator.label('Archive'), '/p/home/backups/notrecode-20261126T201500Z.tar.gz')
         .click(button('Preview restore'))
         .expectExact(PreviewRestore.make({ archive: '/p/home/backups/notrecode-20261126T201500Z.tar.gz' }))
@@ -121,6 +128,7 @@ describe('Backup on Effect UI', () => {
   it.effect('scene: Cancel runs nothing, and a later archive starts from no plan', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.type(HtmlLocator.label('Archive'), '/p/home/backups/a.tar.gz')
         .click(button('Preview restore'))
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan({ archive: '/p/home/backups/a.tar.gz' }) }))
@@ -137,6 +145,7 @@ describe('Backup on Effect UI', () => {
   it.effect('scene: Preview stays disabled until an archive is named', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.expect(button('Preview restore'))
         .toBeDisabled()
         .type(HtmlLocator.label('Archive'), '/p/home/backups/a.tar.gz')
@@ -148,6 +157,7 @@ describe('Backup on Effect UI', () => {
   it.effect('story: a refused restore keeps the plan it showed and says why', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.send(BackupMessage.Previewed({ plan: plan() }))
       s.send(BackupMessage.ClickedRestore({ archive: plan().archive }))
       s.resolve(AskConfirm, BackupMessage.Confirmed())

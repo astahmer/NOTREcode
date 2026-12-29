@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { RestorePlan } from '../src/backup-contracts.ts'
-import { AskConfirm, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/ui/backup.ts'
+import { AskConfirm, BackupMessage, BackupNoDeps, PreviewRestore, ReadSizes, Restore } from '../src/ui/backup.ts'
 
 /**
  * A restore preview belongs to the exact archive the reader asked for
@@ -31,6 +31,9 @@ const plan = (over: Partial<RestorePlan> = {}): RestorePlan => ({
   ...over,
 })
 
+/** What the page reads as it opens: no backup measured the database yet. */
+const unmeasured = BackupMessage.ReadDatabaseSizes({ sizes: { measuredAt: null, since: null, fileBytes: null, freeBytes: null, tables: [] }, now: 0 })
+
 const button = (name: string) => HtmlLocator.role('button', { name })
 const field = HtmlLocator.label('Archive')
 
@@ -38,6 +41,7 @@ describe('Backup restore preview targets one archive', () => {
   it.effect('scene: a late plan for the replaced archive never offers Restore', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.type(field, '/scratch/A')
         .click(button('Preview restore'))
         .expectExact(PreviewRestore.make({ archive: '/scratch/A' }))
@@ -53,6 +57,7 @@ describe('Backup restore preview targets one archive', () => {
   it.effect('story: a confirmation armed for the replaced archive emits no Restore', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.send(BackupMessage.TypedArchive({ value: '/scratch/A' }))
         .send(BackupMessage.ClickedPreview())
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan() }))
@@ -69,6 +74,7 @@ describe('Backup restore preview targets one archive', () => {
   it.effect('scene: the plan and confirmation name the approved archive, and Restore sends it once', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       // The server may answer with a canonical path: the plan still belongs to the input it was asked for.
       s.type(field, '/scratch/A')
         .click(button('Preview restore'))
@@ -93,6 +99,7 @@ describe('Backup restore preview targets one archive', () => {
   it.effect('scene: after the replaced plan is dropped, a preview of the new archive restores it once', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.type(field, '/scratch/A')
         .click(button('Preview restore'))
         .type(field, '/scratch/B')
@@ -114,6 +121,7 @@ describe('Backup restore preview targets one archive', () => {
   it.effect('story: typing another archive keeps the requested input comparable to the canonical one', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BackupNoDeps, {})
+      s.resolve(ReadSizes, unmeasured)
       s.send(BackupMessage.TypedArchive({ value: '/scratch/A' }))
         .send(BackupMessage.ClickedPreview())
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan({ archive: '/scratch/A/' }) }))

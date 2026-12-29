@@ -11234,6 +11234,244 @@
     ]
   },
   {
+    "plugin": "backup",
+    "file": "plugins/backup/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "backup-empty",
+        "label": "No backup measured the database yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "installation.databaseSizes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "measuredAt": null,
+                "since": null,
+                "fileBytes": null,
+                "freeBytes": null,
+                "tables": [],
+                "next": "Not measured yet: the next automatic backup does it. `notre backup recent --max-age-hours 1` takes one now, unless the newest is under an hour old."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backup-loading",
+        "label": "Reading the last measurement",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "backup-error",
+        "label": "The last measurement could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "installation.databaseSizes",
+            "reply": {
+              "ok": false,
+              "error": "BackupFailed: the measurements could not be read"
+            }
+          }
+        ]
+      },
+      {
+        "id": "backup-populated",
+        "label": "Which table takes the space, largest first",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "installation.databaseSizes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "measuredAt": 1796472000000,
+                "since": 1793984400000,
+                "fileBytes": 1981808640,
+                "freeBytes": 325058560,
+                "tables": [
+                  {
+                    "name": "run_events",
+                    "rows": 2418332,
+                    "bytes": 671088640,
+                    "indexBytes": 201326592,
+                    "bytesPerDay": 14889779,
+                    "indexes": [
+                      {
+                        "name": "run_events_by_run_and_sequence",
+                        "bytes": 123731968
+                      },
+                      {
+                        "name": "run_events_by_kind",
+                        "bytes": 77594624
+                      }
+                    ]
+                  },
+                  {
+                    "name": "messages",
+                    "rows": 188204,
+                    "bytes": 327155712,
+                    "indexBytes": 22020096,
+                    "bytesPerDay": 5347738,
+                    "indexes": [
+                      {
+                        "name": "messages_by_thread",
+                        "bytes": 22020096
+                      }
+                    ]
+                  },
+                  {
+                    "name": "thread_search_index_segments",
+                    "rows": 94118,
+                    "bytes": 179306496,
+                    "indexBytes": 0,
+                    "bytesPerDay": -3565158,
+                    "indexes": []
+                  },
+                  {
+                    "name": "tool_call_payloads_archived_by_housekeeping",
+                    "rows": 41027,
+                    "bytes": 96468992,
+                    "indexBytes": 6815744,
+                    "bytesPerDay": 838861,
+                    "indexes": [
+                      {
+                        "name": "tool_call_payloads_archived_by_housekeeping_by_run",
+                        "bytes": 6815744
+                      }
+                    ]
+                  },
+                  {
+                    "name": "usage_turns",
+                    "rows": 60412,
+                    "bytes": 18874368,
+                    "indexBytes": 4194304,
+                    "bytesPerDay": 314573,
+                    "indexes": [
+                      {
+                        "name": "usage_turns_by_day",
+                        "bytes": 4194304
+                      }
+                    ]
+                  },
+                  {
+                    "name": "drafts",
+                    "rows": 1,
+                    "bytes": 4194,
+                    "indexBytes": 0,
+                    "bytesPerDay": 0,
+                    "indexes": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backup-phone",
+        "label": "The same tables on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "installation.databaseSizes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "measuredAt": 1796472000000,
+                "since": 1793984400000,
+                "fileBytes": 1981808640,
+                "freeBytes": 325058560,
+                "tables": [
+                  {
+                    "name": "run_events",
+                    "rows": 2418332,
+                    "bytes": 671088640,
+                    "indexBytes": 201326592,
+                    "bytesPerDay": 14889779,
+                    "indexes": [
+                      {
+                        "name": "run_events_by_run_and_sequence",
+                        "bytes": 123731968
+                      },
+                      {
+                        "name": "run_events_by_kind",
+                        "bytes": 77594624
+                      }
+                    ]
+                  },
+                  {
+                    "name": "messages",
+                    "rows": 188204,
+                    "bytes": 327155712,
+                    "indexBytes": 22020096,
+                    "bytesPerDay": 5347738,
+                    "indexes": [
+                      {
+                        "name": "messages_by_thread",
+                        "bytes": 22020096
+                      }
+                    ]
+                  },
+                  {
+                    "name": "thread_search_index_segments",
+                    "rows": 94118,
+                    "bytes": 179306496,
+                    "indexBytes": 0,
+                    "bytesPerDay": -3565158,
+                    "indexes": []
+                  },
+                  {
+                    "name": "tool_call_payloads_archived_by_housekeeping",
+                    "rows": 41027,
+                    "bytes": 96468992,
+                    "indexBytes": 6815744,
+                    "bytesPerDay": 838861,
+                    "indexes": [
+                      {
+                        "name": "tool_call_payloads_archived_by_housekeeping_by_run",
+                        "bytes": 6815744
+                      }
+                    ]
+                  },
+                  {
+                    "name": "usage_turns",
+                    "rows": 60412,
+                    "bytes": 18874368,
+                    "indexBytes": 4194304,
+                    "bytesPerDay": 314573,
+                    "indexes": [
+                      {
+                        "name": "usage_turns_by_day",
+                        "bytes": 4194304
+                      }
+                    ]
+                  },
+                  {
+                    "name": "drafts",
+                    "rows": 1,
+                    "bytes": 4194,
+                    "indexBytes": 0,
+                    "bytesPerDay": 0,
+                    "indexes": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "branch-map",
     "file": "plugins/branch-map/ui/scenes.ts",
     "scenes": [
@@ -48994,6 +49232,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -52511,6 +52793,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -56000,6 +56326,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]
@@ -60758,6 +61128,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]

@@ -18,6 +18,8 @@ per day and how much of the live file is free. The gate backup's child measures 
 `dbstat` reads the whole file and would hold the server; a backup taken with `notre backup create` runs in the server and
 measures nothing. The last 400 measurements stay in `<home>/backups/database-sizes.jsonl`: names, counts and sizes, no content.
 Growth is counted from the oldest measurement of the last 30 days, at least half a day before the newest.
+Settings › Backup draws that answer under the backups (`src/ui/database-sizes-view.ts`): the file and its free part, the tables
+largest first with their indexes, and what measures next when nothing is measured. The page only reads: it never measures.
 
 ## What one archive holds
 

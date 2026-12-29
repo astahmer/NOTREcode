@@ -1,0 +1,62 @@
+{
+  "plugin": "backup",
+  "features": [
+    {
+      "id": "database-sizes-view",
+      "title": "Which table takes the space",
+      "summary": "Settings › Backup shows the last measurement of the database: the file and its free part, when it was measured, and the tables largest first with their indexes, rows and growth per day. With no measurement yet it says what takes one and gives the command to copy. The page only reads the last measurement; it never starts one.",
+      "surfaces": ["web"],
+      "operations": ["installation.databaseSizes"],
+      "vision": ["7.31"],
+      "evidence": {
+        "web": {
+          "scenes": ["backup-populated", "backup-phone", "backup-empty", "backup-loading", "backup-error"],
+          "screenshots": [
+            "plugins/backup/artifacts/database-sizes-desktop.webp",
+            "plugins/backup/artifacts/database-sizes-phone.webp",
+            "plugins/backup/artifacts/database-sizes-empty-desktop.webp",
+            "plugins/backup/artifacts/database-sizes-empty-phone.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backup/test/database-sizes-ui.effect.test.ts",
+          "test": "scene: shows the total and free size, when it was measured, and every table with its indexes, rows and growth"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backup/test/database-sizes-ui.effect.test.ts",
+          "test": "scene: nothing measured yet says what measures it, with the command to copy and no button that measures"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backup/test/database-sizes-ui.effect.test.ts",
+          "test": "scene: a long list shows the ten largest until asked for all"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backup/test/database-sizes-ui.effect.test.ts",
+          "test": "scene: a failed read says why and reads again on Retry, and leaves the backup form alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backup/test/scenes.test.ts",
+          "test": "the populated scene decodes as an installation.databaseSizes answer, its tables largest first"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/backup/test/database-sizes-ui.system.test.ts",
+          "test": "says what measures the database, then shows its tables largest first with their indexes, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backup/artifacts/database-sizes-desktop.webp",
+          "phone": "plugins/backup/artifacts/database-sizes-phone.webp"
+        }
+      ]
+    }
+  ]
+}

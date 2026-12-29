@@ -13,7 +13,7 @@ export const backupSection = {
   group: 'harness',
   category: 'data',
   icon: 'install',
-  keywords: 'backup restore archive installation database export import snapshot download',
-  description: 'Back up and restore this installation.',
+  keywords: 'backup restore archive installation database export import snapshot download size table index rows growth disk space',
+  description: 'Back up and restore this installation, and see which table takes the space.',
   source: { _tag: 'Island', module: '@notrecode/backup/ui/backup' },
 } satisfies UiContribution
