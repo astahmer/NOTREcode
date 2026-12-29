@@ -85,6 +85,11 @@ hunks.
 Viewed folds a file; `reviews.markViewedOnScroll` (off by default, GitHub marks only by the checkbox) marks a file
 viewed once its end scrolls above the lane and keeps it open, so the lines being read never jump.
 
+A changed PNG, JPEG, WebP or GIF is drawn before and after with the size of each, side by side from a 480 px pane and
+stacked below it; an added one has only after, a deleted one only before. Both sides are `fs.readImage`: the workspace's
+file, and with `revision` the file at the change set's base commit (at its old path for a rename). A workspace of several
+repositories names no single base, so its before side says so instead.
+
 ## Tests
 
 `pnpm exec vitest run plugins/reviews` (in-process, scripted provider, the local runtime profile):

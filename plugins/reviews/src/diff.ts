@@ -54,6 +54,19 @@ const markerPath = (rest: string): string | null => {
   return raw === '/dev/null' ? null : stripPrefix(raw)
 }
 
+/** A path as git prints it alone: C-quoted, or bare. */
+const plainPath = (raw: string): string => (raw.startsWith('"') ? unquote(raw) : raw)
+
+/**
+ * The two paths of a `diff --git` line, all a binary change says of its name. A name with spaces is found by its length:
+ * the two are the same but for their one-letter prefix (a rename, where they differ, names both again on its own lines).
+ */
+const headerPaths = (rest: string) => {
+  const middle = Math.floor(rest.length / 2)
+  const [, a = '', b = ''] = /^(\S+) (\S+)$/.exec(rest) ?? ['', rest.slice(0, middle), rest.slice(middle + 1)]
+  return { a: stripPrefix(plainPath(a)), b: stripPrefix(plainPath(b)) }
+}
+
 interface Draft {
   path: string
   oldPath: string | null
@@ -92,8 +105,8 @@ export const parseGitPatch = (patch: string): ReadonlyArray<DiffFile> => {
   for (const line of patch.split('\n')) {
     if (line.startsWith('diff --git ')) {
       closeFile()
-      const [, a = '', b = ''] = /^diff --git (\S+) (\S+)$/.exec(line) ?? []
-      current = { path: stripPrefix(b), oldPath: stripPrefix(a), status: 'modified', binary: false, hunks: [] }
+      const { a, b } = headerPaths(line.slice('diff --git '.length))
+      current = { path: b, oldPath: a, status: 'modified', binary: false, hunks: [] }
       continue
     }
     if (current === undefined) continue
@@ -140,8 +153,8 @@ export const parseGitPatch = (patch: string): ReadonlyArray<DiffFile> => {
     else if (line.startsWith('deleted file mode')) current.status = 'deleted'
     else if (line.startsWith('rename from ')) {
       current.status = 'renamed'
-      current.oldPath = line.slice('rename from '.length)
-    } else if (line.startsWith('rename to ')) current.path = line.slice('rename to '.length)
+      current.oldPath = plainPath(line.slice('rename from '.length))
+    } else if (line.startsWith('rename to ')) current.path = plainPath(line.slice('rename to '.length))
     else if (line.startsWith('Binary files ')) current.binary = true
   }
   closeFile()

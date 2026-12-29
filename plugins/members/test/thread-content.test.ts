@@ -100,6 +100,7 @@ const reading = ({ id, goal, plan, run }: On): ReadonlyArray<Call> => [
   ['fs.list', { thread: id }],
   ['fs.mentions', { thread: id }],
   ['fs.readImage', { thread: id, path: 'a.png' }],
+  ['fs.readImage', { thread: id, path: 'a.png', revision: commit }],
   ['fs.readText', { thread: id, path: 'a.txt' }],
   ['vcs.log', { thread: id }],
   ['vcs.show', { thread: id, revision: '@' }],

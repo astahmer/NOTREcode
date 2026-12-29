@@ -668,6 +668,7 @@ whiteboard.read
 whiteboard.remove
 whiteboard.restore
 whiteboard.update
+workspace.fileAt
 workspace.readRoots
 workspace.root
 workspaces.autoLand

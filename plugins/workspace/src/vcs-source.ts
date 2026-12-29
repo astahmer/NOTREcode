@@ -1,10 +1,12 @@
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { leftoversDisown, leftoversOwn, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Clock, Effect, Exit, type FileSystem, Match, Option, type Path, Schema, Semaphore } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import { workspaceRepos, workspacesGet } from './contracts.ts'
+import { fileAtContribution } from './file-at.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -573,6 +575,8 @@ export const vcsSourceContributions = ({
   const snapshotFailed = (commitId: string, message: string, hint: string) => new VcsSnapshotFailed({ commitId, message, hint })
 
   return [
+    // The graph also loads without the file tools, which declare this operation.
+    whenLoaded(fileAtContribution({ git, fs, path, locate, gitTarget })),
     contribute(vcsResolveSource).impl({
       name: 'vcs-resolve-source',
       run: input =>

@@ -41,6 +41,7 @@ import {
   type PatchChange,
   PatchFailed,
   PathOutsideWorkspace,
+  workspaceFileAt,
   workspaceRoot,
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
@@ -145,8 +146,8 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
    * whose folder was deleted since: the first is refused in words (`workspace.root` has no error of its own and dies), and
    * in the second the picture is gone with its folder.
    */
-  const resolvePicture = (input: string, thread: string | undefined, locate = false) =>
-    resolveIn(input, thread, 'read', locate).pipe(
+  const resolvePicture = (input: string, thread: string | undefined, locate = false, access: 'read' | 'write' = 'read') =>
+    resolveIn(input, thread, access, locate).pipe(
       Effect.catchDefect(defect =>
         Predicate.isTagged(defect, 'WorkspaceRootMissing')
           ? Effect.fail(
@@ -840,15 +841,34 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const target = yield* resolvePicture(input.path, input.thread, true)
+        // The past is read in the workspace alone, as a write is: a read root's history is another repository's.
+        const target = yield* resolvePicture(input.path, input.thread, true, input.revision === undefined ? 'read' : 'write')
         const mediaType = imageTypes.get(path.extname(target.relative).toLowerCase())
         if (mediaType === undefined)
           return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
+        if (input.revision !== undefined) {
+          const held = yield* invoke(workspaceFileAt, { root: target.root, path: target.relative, revision: input.revision, maxBytes: limits.fileBytes })
+          return { path: target.relative, mediaType, bytes: held.bytes, base64: held.base64 }
+        }
         const info = yield* existingFile(target, 'and read it')
         const bytes = yield* fs.readFile(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
 
         return { path: target.relative, mediaType, bytes: Number(info.size), base64: Base64.encode(bytes) }
       }),
+  })
+
+  /** Nothing here keeps a history: a plugin that does (the workspace's git and jj) answers instead. */
+  const fileAt = contribute(workspaceFileAt).impl({
+    name: 'no-history',
+    strength: 'default',
+    run: ({ path: file }) =>
+      Effect.fail(
+        new FsFailure({
+          path: file,
+          message: 'no version history is available here',
+          hint: 'Turn on the workspace plugin, which reads git and jj repositories.',
+        }),
+      ),
   })
 
   /** Many images at once, for a page marking its broken links: `readImage`'s checks, its refusal per path, no bytes read. */
@@ -964,6 +984,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     read,
     readImage,
     checkImages,
+    fileAt,
     readWhole,
     write,
     edit,

@@ -14,6 +14,7 @@ import {
   fsReadText,
   fsWatch,
   fsWrite,
+  workspaceFileAt,
   workspaceRoot,
 } from './contracts.ts'
 import { fsContributions } from './fs-tools.ts'
@@ -38,7 +39,22 @@ export const toolsCoreFsPlugin = (options: ToolsCoreFsOptions) =>
   definePlugin({
     id: 'tools-core-fs',
     version: '1.0.0',
-    operations: [workspaceRoot, fsRead, fsReadImage, fsCheckImages, fsReadText, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, fsMentions, fsList, fsWatch],
+    operations: [
+      workspaceRoot,
+      workspaceFileAt,
+      fsRead,
+      fsReadImage,
+      fsCheckImages,
+      fsReadText,
+      fsWrite,
+      fsEdit,
+      fsApplyPatch,
+      fsGlob,
+      fsGrep,
+      fsMentions,
+      fsList,
+      fsWatch,
+    ],
     setup: Effect.gen(function* () {
       const limits = { ...defaultLimits, ...options.limits }
       const resolve = yield* makeResolver

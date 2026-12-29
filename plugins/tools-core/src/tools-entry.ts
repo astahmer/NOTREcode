@@ -16,6 +16,7 @@ import {
   ApprovalModeNotSaved,
   downloadOperations,
   approvalOperations,
+  historyOperations,
   shellGuardOperations,
   shellThreadOperations,
   toolOperations,
@@ -82,7 +83,7 @@ export const toolsPlugins = (config: ToolsConfig) => {
   const tools = definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations, ...shellThreadOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations, ...shellThreadOperations, ...historyOperations],
     setup: Effect.gen(function* () {
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
       const participant = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.participant

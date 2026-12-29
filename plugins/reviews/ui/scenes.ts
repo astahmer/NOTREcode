@@ -265,6 +265,49 @@ const logo = {
     'iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC',
 }
 
+const revision = (letter: string, author: string) => ({ changeId: letter.repeat(32), commitId: letter.repeat(40), label: '', author })
+/** The commits the change set stands between: the picture before is read at the base, the one after in the workspace. */
+const pinnedSource = {
+  root: '/work/notrecode',
+  vcs: 'jj' as const,
+  source: { _tag: 'ChangeSet' as const, thread: 'thread-review-scene' },
+  base: revision('b', 'Ada'),
+  head: revision('c', 'Ada'),
+  files: [],
+  truncated: false,
+  origin: 'local' as const,
+  trusted: true,
+  pullRequest: null,
+}
+
+/** A picture redrawn, one deleted and one renamed: before and after, each side as its own read answers it. */
+const picturesChanged = {
+  ...changeSet,
+  files: [
+    { path: 'assets/logo.png', oldPath: null, status: 'modified' as const, hunkHash: 'p1' },
+    { path: 'assets/banner.png', oldPath: null, status: 'deleted' as const, hunkHash: 'p2' },
+    { path: 'assets/mark.png', oldPath: 'assets/emblem.png', status: 'renamed' as const, hunkHash: 'p3' },
+  ].map(file => ({ ...file, additions: 0, deletions: 0, binary: file.status !== 'renamed', viewed: false, hunks: [] })),
+  stats: { files: 3, additions: 0, deletions: 0, binary: 2 },
+}
+/** The 40 × 24 PNG every base picture of that change set reads as. */
+const logoBefore = {
+  path: 'assets/logo.png',
+  mediaType: 'image/png' as const,
+  bytes: 104,
+  base64: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII=',
+}
+const picturesBeforeAndAfter = [
+  { operation: 'reviews.threadDiff', reply: { ok: true as const, output: picturesChanged } },
+  { operation: 'vcs.resolveSource', reply: { ok: true as const, output: pinnedSource } },
+  ...['assets/logo.png', 'assets/banner.png', 'assets/emblem.png'].map(path => ({
+    operation: 'fs.readImage',
+    input: { path, thread: picturesChanged.threadId, revision: pinnedSource.base.commitId },
+    reply: { ok: true as const, output: { ...logoBefore, path } },
+  })),
+  { operation: 'fs.readImage', reply: { ok: true as const, output: logo } },
+]
+
 /** A thread with no workspace yet: the panel says what to run instead of drawing an empty diff. */
 const empty = {
   threadId: 'thread-review-scene',
@@ -420,6 +463,20 @@ export default defineScenes({
         { operation: 'reviews.threadDiff', reply: { ok: true, output: imageFirst } },
         { operation: 'fs.readImage', reply: { ok: true, output: logo } },
       ],
+    },
+    {
+      id: 'reviews-image-before-after',
+      label: 'A modified image before and after side by side, a deleted one as it was, a renamed one from its old name',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: picturesBeforeAndAfter,
+    },
+    {
+      id: 'reviews-image-before-after-phone',
+      label: 'The same pictures at 390 px, before over after',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: picturesBeforeAndAfter,
     },
     {
       id: 'reviews-card',

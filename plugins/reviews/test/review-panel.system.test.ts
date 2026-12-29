@@ -50,6 +50,17 @@ const longToken = 'x'.repeat(198)
 const chunkBase = 'export const chunk = 1\n'
 const chunkLong = `export const chunk = "${longToken}"\n`
 
+/** Pictures the base holds (a PNG named by its colour): one the workspace redraws larger, one it deletes, one it renames. */
+const pngOf = {
+  /** 40 × 24, blue. */
+  before: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII=',
+  /** 80 × 48, green. */
+  after:
+    'iVBORw0KGgoAAAANSUhEUgAAAFAAAAAwCAIAAAAJh2qgAAAAVElEQVR42u3ZQQ0AMAwDsaIoqNEc0BXGKsXREfA71fdEVcDAwMDAwMDAwMALwO/TgIGBgYGBgYGBgYGBgYGBgYGBgYGBM8GeB2BgYGBgYGBg4GDwACj8l8s+Ok27AAAAAElFTkSuQmCC',
+} as const
+const bytesOf = (base64: string) => Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+const basePictures = { 'art/changed.png': pngOf.before, 'art/gone.png': pngOf.before, 'art/was.png': pngOf.after } satisfies Record<string, string>
+
 /** The base files: what the workspace starts from, so the diff has a modification, a rename and a deletion to show. */
 const baseFiles = {
   'app.ts': appBase,
@@ -61,23 +72,29 @@ const baseFiles = {
 } satisfies Record<string, string>
 
 /** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top. */
-const makeProject = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-' })
-  const project = path.join(root, 'project')
-  yield* fs.makeDirectory(project, { recursive: true })
-  yield* jj({ args: ['git', 'init'], cwd: project })
-  for (const [file, text] of Object.entries(baseFiles)) {
-    yield* fs.makeDirectory(path.dirname(path.join(project, file)), { recursive: true })
-    yield* fs.writeFileString(path.join(project, file), text)
-  }
-  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
-  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
-  yield* jj({ args: ['new'], cwd: project })
+const projectWith = (pictures: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-' })
+    const project = path.join(root, 'project')
+    yield* fs.makeDirectory(project, { recursive: true })
+    yield* jj({ args: ['git', 'init'], cwd: project })
+    for (const [file, text] of Object.entries(baseFiles)) {
+      yield* fs.makeDirectory(path.dirname(path.join(project, file)), { recursive: true })
+      yield* fs.writeFileString(path.join(project, file), text)
+    }
+    for (const [file, base64] of Object.entries(pictures)) {
+      yield* fs.makeDirectory(path.dirname(path.join(project, file)), { recursive: true })
+      yield* fs.writeFile(path.join(project, file), bytesOf(base64))
+    }
+    yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+    yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+    yield* jj({ args: ['new'], cwd: project })
 
-  return project
-})
+    return project
+  })
+const makeProject = projectWith({})
 
 const Created = Schema.Struct({ id: Schema.String })
 const CreatedWorkspace = Schema.Struct({ path: Schema.String })
@@ -662,10 +679,7 @@ describe('web: review island', () => {
             const title = `Review image (${viewport.name})`
             const { workspace } = yield* fixture({ page, project, title })
             yield* fs.makeDirectory(path.join(workspace, 'artifacts'), { recursive: true })
-            yield* fs.writeFile(
-              path.join(workspace, 'artifacts', 'shot.png'),
-              Uint8Array.from(atob(shotPng), char => char.charCodeAt(0)),
-            )
+            yield* fs.writeFile(path.join(workspace, 'artifacts', 'shot.png'), bytesOf(shotPng))
             yield* openThread(page, viewport, title)
             yield* openFromPalette(page, 'Open Changes')
             yield* seeAttached(page, '[data-file="artifacts/shot.png"][data-binary="true"]')
@@ -689,6 +703,72 @@ describe('web: review island', () => {
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: the panel reads and draws the image')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then drives both viewports.
+      180_000,
+    )
+
+    // GitHub's 2-up image diff: what a picture was, beside what it is now (VISION 5.17).
+    it.effect(
+      'draws a modified image before and after, side by side or stacked on a phone; a deleted one as it was; a renamed one from its old name',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* projectWith(basePictures)
+          const { paths, open, pageErrors } = yield* openProjectSession(project)
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const title = `Review pictures (${viewport.name})`
+            const { workspace } = yield* fixture({ page, project, title })
+            const art = path.join(workspace, 'art')
+            yield* fs.writeFile(path.join(art, 'changed.png'), bytesOf(pngOf.after))
+            yield* fs.remove(path.join(art, 'gone.png'))
+            yield* fs.rename(path.join(art, 'was.png'), path.join(art, 'renamed.png'))
+            yield* openThread(page, viewport, title)
+            yield* openFromPalette(page, 'Open Changes')
+
+            const widthOf = (selector: string) =>
+              Effect.gen(function* () {
+                yield* seeAttached(page, selector)
+                return yield* Effect.promise(() =>
+                  page.locator(selector).evaluate(async element => {
+                    if (!(element instanceof HTMLImageElement)) return 0
+                    await element.decode()
+                    return element.naturalWidth
+                  }),
+                )
+              })
+            yield* seeAttached(page, '[data-file="art/changed.png"]')
+            yield* chooseFile(page, 'art/changed.png')
+            assert.strictEqual(yield* widthOf('[data-review-image-before="art/changed.png"]'), 40, 'the base’s picture is the one before')
+            assert.strictEqual(yield* widthOf('[data-review-image="art/changed.png"]'), 80, 'the workspace’s picture is the one after')
+            const pair = '[data-review-file="art/changed.png"] '
+            yield* seeText(page, `${pair}[data-review-image-size="old"]`, `Before · ${bytesOf(pngOf.before).length} B`)
+            yield* seeText(page, `${pair}[data-review-image-size="new"]`, `After · ${bytesOf(pngOf.after).length} B`)
+            const old = yield* boxOf(page, `${pair}[data-review-image-side="old"]`)
+            const next = yield* boxOf(page, `${pair}[data-review-image-side="new"]`)
+            if (phone(viewport)) assert.isAtLeast(next.y, old.y + old.height, 'a phone stacks before over after')
+            else {
+              assert.strictEqual(next.y, old.y, 'a wide pane sets both on one row')
+              assert.isAtLeast(next.x, old.x + old.width, 'before stands left of after')
+            }
+            const pane = yield* boxOf(page, '[data-review-panel]')
+            assert.isAtMost(next.x + next.width, pane.x + pane.width + 1, 'both stay inside the pane')
+            const head = yield* boxOf(page, '[data-review-file-head="art/changed.png"]')
+            assert.isAtLeast(old.y, head.y + head.height, 'the file picked in the tree opens with its first size line in sight, not under its stuck head')
+            yield* paths.shoot(page, `${viewport.name}-review-panel-05-image-before-after.png`)
+
+            yield* chooseFile(page, 'art/gone.png')
+            assert.strictEqual(yield* widthOf('[data-review-image-before="art/gone.png"]'), 40, 'a deleted picture is drawn as it was')
+            yield* chooseFile(page, 'art/renamed.png')
+            assert.strictEqual(yield* widthOf('[data-review-image-before="art/renamed.png"]'), 80, 'a renamed picture is read under its old name')
+            assert.strictEqual(yield* widthOf('[data-review-image="art/renamed.png"]'), 80, 'and under its new one')
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: the panel reads and draws both sides')
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then drives both viewports.
       180_000,

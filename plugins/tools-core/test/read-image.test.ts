@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect } from 'effect'
-import { fsCheckImages, fsReadImage, workspaceRoot } from '../src/contracts.ts'
+import { Effect, Schema } from 'effect'
+import { fsCheckImages, fsReadImage, workspaceFileAt, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /** The first bytes of a PNG: `iVBORw==` in base64. */
@@ -89,6 +89,69 @@ describe('fs.checkImages', () => {
           ['notes.txt', 'NotAnImage'],
         ],
       )
+    }),
+  )
+})
+
+/** `revision`: the picture a commit held, asked of whoever keeps the history (`workspace.fileAt`) after the same checks. */
+describe('fs.readImage at a revision', () => {
+  const commit = 'a'.repeat(40)
+  /** A history that answers every path and keeps what it was asked. */
+  const history = (asked: Array<typeof workspaceFileAt.input.Type>) =>
+    definePlugin({
+      id: 'history',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(workspaceFileAt).impl({
+          name: 'history',
+          strength: 'normal',
+          run: input =>
+            Effect.sync(() => {
+              asked.push(input)
+              return { bytes: 4, base64: 'iVBORw==' }
+            }),
+        }),
+      ]),
+    })
+
+  it.live('answers a picture the folder no longer holds, inside the workspace and under the same size limit', () =>
+    Effect.gen(function* () {
+      const asked: Array<typeof workspaceFileAt.input.Type> = []
+      const { kernel, root } = yield* workspace({ tools: { limits: { fileBytes: 1000 } }, plugins: [history(asked)] })
+      const image = yield* kernel.invoke(fsReadImage, { path: 'shots/../old/gone.png', revision: commit })
+      assert.deepStrictEqual(image, { path: 'old/gone.png', mediaType: 'image/png', bytes: 4, base64: 'iVBORw==' })
+      assert.deepStrictEqual(asked, [{ root, path: 'old/gone.png', revision: commit, maxBytes: 1000 }])
+    }),
+  )
+
+  it.live('refuses before the history is asked: another type, a path outside, a link leading out, a folder only reads reach', () =>
+    Effect.gen(function* () {
+      const asked: Array<typeof workspaceFileAt.input.Type> = []
+      const shared = yield* workspace({})
+      yield* shared.fs.writeFile(shared.path.join(shared.root, 'b.png'), png)
+      const { kernel, fs, path, root } = yield* workspace({ tools: { readRoots: [shared.root] }, plugins: [history(asked)] })
+      yield* fs.symlink(shared.root, path.join(root, 'out'))
+      const tagOf = (file: string) => Effect.map(Effect.flip(kernel.invoke(fsReadImage, { path: file, revision: commit })), error => error._tag)
+      assert.strictEqual(yield* tagOf('drawing.svg'), 'NotAnImage')
+      assert.strictEqual(yield* tagOf('../elsewhere.png'), 'PathOutsideWorkspace')
+      assert.strictEqual(yield* tagOf('out/b.png'), 'PathOutsideWorkspace')
+      assert.strictEqual(yield* tagOf(path.join(shared.root, 'b.png')), 'PathOutsideWorkspace')
+      assert.deepStrictEqual(asked, [])
+      // The same file as it is now stays readable through its read root.
+      assert.strictEqual((yield* kernel.invoke(fsReadImage, { path: path.join(shared.root, 'b.png') })).bytes, 4)
+    }),
+  )
+
+  it.live('takes a whole commit id only, and says so where nothing keeps a history', () =>
+    Effect.gen(function* () {
+      const takes = Schema.is(fsReadImage.input)
+      assert.deepStrictEqual(
+        [commit, '@', 'main', '--all', 'abc123', `${commit}:x`].map(revision => takes({ path: 'a.png', revision })),
+        [true, false, false, false, false, false],
+      )
+      const { kernel } = yield* workspace({})
+      const none = yield* Effect.flip(kernel.invoke(fsReadImage, { path: 'a.png', revision: commit }))
+      assert.isTrue(none._tag === 'FsFailure' && none.message.includes('no version history'))
     }),
   )
 })

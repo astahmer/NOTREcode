@@ -28,6 +28,34 @@ const patch = [
 ].join('\n')
 
 describe('parseGitPatch', () => {
+  // Screenshots are named like this, and a binary change names its file nowhere but in the header.
+  it('names a binary file whose path holds spaces, accents or quotes, changed or renamed', () => {
+    const files = parseGitPatch(
+      [
+        'diff --git a/art/Screenshot 12 at 9.41.png b/art/Screenshot 12 at 9.41.png',
+        'index 1111111..2222222 100644',
+        'Binary files a/art/Screenshot 12 at 9.41.png and b/art/Screenshot 12 at 9.41.png differ',
+        String.raw`diff --git "a/\303\251t\303\251 1.png" "b/\303\251t\303\251 1.png"`,
+        String.raw`Binary files "a/\303\251t\303\251 1.png" and "b/\303\251t\303\251 1.png" differ`,
+        String.raw`diff --git "a/\303\251t\303\251.png" "b/\303\251t\303\251.png"`,
+        String.raw`Binary files "a/\303\251t\303\251.png" and "b/\303\251t\303\251.png" differ`,
+        String.raw`diff --git "a/caf\303\251.png" b/plain name.png`,
+        'similarity index 100%',
+        String.raw`rename from "caf\303\251.png"`,
+        'rename to plain name.png',
+      ].join('\n'),
+    )
+    assert.deepStrictEqual(
+      files.map(file => [file.path, file.oldPath, file.status, file.binary]),
+      [
+        ['art/Screenshot 12 at 9.41.png', null, 'modified', true],
+        ['été 1.png', null, 'modified', true],
+        ['été.png', null, 'modified', true],
+        ['plain name.png', 'café.png', 'renamed', false],
+      ],
+    )
+  })
+
   it('reads modified, deleted, renamed and binary files with numbered lines', () => {
     const files = parseGitPatch(patch)
     assert.deepStrictEqual(

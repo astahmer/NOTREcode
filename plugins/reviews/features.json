@@ -222,13 +222,18 @@
     },
     {
       "id": "changed-images",
-      "title": "See a changed image in the review instead of a binary placeholder",
-      "summary": "The Review panel draws an added, modified or renamed PNG, JPEG, WebP or GIF as the thread workspace holds it, on a checkerboard with its size, through fs.readImage in that thread's workspace; a deleted image and any other binary keep the binary note, and an image too large to read says why.",
+      "title": "See a changed image before and after in the review instead of a binary placeholder",
+      "summary": "The Review panel draws a modified or renamed PNG, JPEG, WebP or GIF before and after with the size of each, side by side or stacked in a narrow pane, an added one as the thread workspace holds it and a deleted one as it was. The version before is read at the change set's base commit through fs.readImage, with that read's access rule, types and size limit; a side that cannot be read says why in its place, and any other binary keeps the binary note.",
       "surfaces": ["web"],
       "evidence": {
         "web": {
-          "scenes": ["reviews-changed-image"],
-          "screenshots": ["plugins/reviews/artifacts/desktop-review-panel-04-image.png", "plugins/reviews/artifacts/phone-review-panel-04-image.png"],
+          "scenes": ["reviews-changed-image", "reviews-image-before-after", "reviews-image-before-after-phone"],
+          "screenshots": [
+            "plugins/reviews/artifacts/desktop-review-panel-04-image.png",
+            "plugins/reviews/artifacts/phone-review-panel-04-image.png",
+            "plugins/reviews/artifacts/desktop-review-panel-05-image-before-after.webp",
+            "plugins/reviews/artifacts/phone-review-panel-05-image-before-after.webp"
+          ],
           "recordings": []
         }
       },
@@ -246,9 +251,34 @@
           "test": "draws an added image from the thread workspace instead of a binary note, inside the pane"
         },
         {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a modified image shows the version before beside the one after, each with its size"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a deleted image shows what it was, and a renamed one its old name’s picture before the new one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a side that cannot be read says why in its place, without an alert, and leaves the other drawn"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/review-panel.system.test.ts",
+          "test": "draws a modified image before and after, side by side or stacked on a phone; a deleted one as it was; a renamed one from its old name"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/reviews/artifacts/desktop-review-panel-04-image.png",
           "phone": "plugins/reviews/artifacts/phone-review-panel-04-image.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/reviews/artifacts/desktop-review-panel-05-image-before-after.webp",
+          "phone": "plugins/reviews/artifacts/phone-review-panel-05-image-before-after.webp"
         }
       ]
     },

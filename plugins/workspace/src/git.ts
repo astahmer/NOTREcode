@@ -1,6 +1,6 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
-import { Duration, Effect, Option, type PlatformError } from 'effect'
+import { Duration, Effect, Option, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'
 import { cutHint } from './cut-output.ts'
@@ -67,6 +67,8 @@ export interface Git {
    * remote refuses); only a git that cannot start or does not finish is a `GitCommandFailed`.
    */
   readonly answer: (args: ReadonlyArray<string>, options: GitRunOptions) => Effect.Effect<GitResult, GitCommandFailed>
+  /** Runs a git read and returns its stdout as raw bytes (`cat-file blob` of a picture); the caller bounds it by asking the size first. */
+  readonly bytes: (args: ReadonlyArray<string>, options: GitRunOptions) => Effect.Effect<Uint8Array, GitCommandFailed>
   /** The command line a failure names, as `GitCommandFailed.command` prints it. */
   readonly commandLine: (args: ReadonlyArray<string>) => string
   readonly worktreeAdd: (options: {
@@ -136,7 +138,12 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
     new GitCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-  const spawned = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult & { readonly cut: boolean }, GitCommandFailed> =>
+  /** One git process: its exit code, its stdout as `capture` keeps it, and the end of its stderr. */
+  const captured = <A>(
+    args: ReadonlyArray<string>,
+    runOptions: GitRunOptions,
+    capture: (stdout: Stream.Stream<Uint8Array, PlatformError.PlatformError>) => Effect.Effect<A, PlatformError.PlatformError>,
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -148,10 +155,9 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
             forceKillAfter: '1 second',
           }),
         )
-        return yield* Effect.all(
-          [handle.exitCode, boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes }).captureTail(handle.stdout), report.capture(handle.stderr)],
-          { concurrency: 'unbounded' },
-        ).pipe(Effect.map(([exitCode, stdout, stderr]) => ({ stdout: stdout.text, cut: stdout.truncated, stderr, exitCode: Number(exitCode) })))
+        return yield* Effect.all([handle.exitCode, capture(handle.stdout), report.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([exitCode, stdout, stderr]) => ({ stdout, stderr, exitCode: Number(exitCode) })),
+        )
       }),
     ).pipe(
       Effect.mapError((error: PlatformError.PlatformError) =>
@@ -159,6 +165,25 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
       ),
       Effect.withSpan(`git ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
     )
+
+  const spawned = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult & { readonly cut: boolean }, GitCommandFailed> =>
+    captured(args, runOptions, boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes }).captureTail).pipe(
+      Effect.map(({ stdout, ...result }) => ({ ...result, stdout: stdout.text, cut: stdout.truncated })),
+    )
+
+  const bytes = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<Uint8Array, GitCommandFailed> => {
+    const timeoutMs = runOptions.timeoutMs ?? defaultTimeoutMs
+
+    return captured(args, runOptions, stdout => Stream.mkUint8Array(stdout)).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(timeoutMs),
+        orElse: () => Effect.fail(failure(args, -1, '', `Git did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\`.`)),
+      }),
+      Effect.flatMap(({ exitCode, stderr, stdout }) =>
+        exitCode === 0 ? Effect.succeed(stdout) : Effect.fail(failure(args, exitCode, stderr, 'Read the stderr message; the object may need a fetch first.')),
+      ),
+    )
+  }
 
   /** A read is killed at its deadline or when its caller leaves; a write is left to finish past both (`ToCompletion`). */
   const raw = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult, GitCommandFailed> => {
@@ -401,6 +426,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
     text,
     raw: tolerant,
     answer,
+    bytes,
     commandLine,
     worktreeAdd: ({ project, path, branch, base }) => Effect.asVoid(text(['worktree', 'add', '-b', branch, path, base], { cwd: project })),
     worktreeRemove: ({ project, path }) => Effect.asVoid(text(['worktree', 'remove', '--force', path], { cwd: project })),

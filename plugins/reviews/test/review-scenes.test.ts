@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { reviewsGet, reviewsList } from '@notrecode/reviews/contracts'
 import { ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
 import { fsReadImage } from '@notrecode/tools-core/contracts'
+import { vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
@@ -45,6 +46,8 @@ describe('Review scenes', () => {
         'reviews-thread-diff populated desktop',
         'reviews-thread-diff-phone phone phone',
         'reviews-changed-image populated desktop',
+        'reviews-image-before-after populated desktop',
+        'reviews-image-before-after-phone phone phone',
         'reviews-card populated desktop',
         'reviews-card-phone phone phone',
         'reviews-card-decided populated desktop',
@@ -55,6 +58,8 @@ describe('Review scenes', () => {
       'reviews-card-decided',
       'reviews-card-phone',
       'reviews-changed-image',
+      'reviews-image-before-after',
+      'reviews-image-before-after-phone',
       'reviews-thread-diff',
       'reviews-thread-diff-empty',
       'reviews-thread-diff-error',
@@ -90,6 +95,17 @@ describe('Review scenes', () => {
     const image = answerOf(kernel.client.invoke(fsReadImage, { path: 'assets/logo.png', thread: 'thread-review-scene' }))
     assert.strictEqual(image.mediaType, 'image/png')
     assert.strictEqual(atob(image.base64).slice(1, 4), 'PNG')
+  })
+
+  it('the before and after scene answers each side its own picture: the base by its commit, the workspace without one', () => {
+    const { client } = kernelFor('reviews-image-before-after')
+    const { base } = answerOf(client.invoke(vcsResolveSource, { source: { _tag: 'ChangeSet', thread: 'thread-review-scene' } }))
+    assert.isNotNull(base)
+    const read = { path: 'assets/logo.png', thread: 'thread-review-scene' }
+    const before = answerOf(client.invoke(fsReadImage, { ...read, revision: base.commitId }))
+    const after = answerOf(client.invoke(fsReadImage, read))
+    assert.isBelow(before.bytes, after.bytes)
+    assert.strictEqual(atob(before.base64).length, before.bytes)
   })
 
   it('the card scenes answer reviews.list and reviews.get with a pending review and a decided one', () => {

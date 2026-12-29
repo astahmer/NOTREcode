@@ -209,6 +209,9 @@ export const fsRead = defineOperation({
   error: ReadError,
 })
 
+/** A commit by its whole id: never a revset, a branch or an option, so a read of the past names one frozen version. */
+const CommitId = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)).annotate({ description: 'A whole commit id.' })
+
 /** The image types `fs.readImage` serves, by extension. */
 export const ImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
@@ -219,14 +222,30 @@ export const fsReadImage = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw. `size: "preview"` answers a large picture as a smaller WebP copy where the artifacts plugin is on. `thread` reads in that thread’s workspace when the call carries no thread of its own. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
+    'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw. `size: "preview"` answers a large picture as a smaller WebP copy where the artifacts plugin is on. `thread` reads in that thread’s workspace when the call carries no thread of its own. `revision` answers the file as that commit held it, also one deleted since, inside the workspace only. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
   input: Schema.Struct({
     path: RelativePath,
     thread: Schema.optionalKey(ClientThread),
     size: Schema.optionalKey(Schema.Literals(['preview'])),
+    revision: Schema.optionalKey(CommitId),
   }),
   output: Schema.Struct({ path: Schema.String, mediaType: ImageMediaType, bytes: Count, base64: Schema.String }),
   error: ImageReadError,
+})
+
+/**
+ * The seam `fs.readImage` reads the past through: a file's bytes as a commit held them. `root` and `path` are what the
+ * file tools already resolved inside the caller's workspace, so an implementation (the workspace plugin's git and jj)
+ * decides no access; it is never exposed to a page or an agent.
+ */
+export const workspaceFileAt = defineOperation({
+  id: 'workspace.fileAt',
+  kind: 'query',
+  description:
+    'One file of a workspace as a commit held it, as base64: the seam `fs.readImage` with `revision` reads through. `root` is a resolved workspace root and `path` a path inside it. Refuses a file over `maxBytes` before reading it. Read-only.',
+  input: Schema.Struct({ root: Schema.String, path: Schema.String, revision: CommitId, maxBytes: Count }),
+  output: Schema.Struct({ bytes: Count, base64: Schema.String }),
+  error: Schema.Union([FileNotFound, NotAFile, FileTooLarge, FsFailure]),
 })
 
 export const fsCheckImages = defineOperation({
@@ -869,6 +888,8 @@ export const toolOperations = [
 ] as const
 /** Seams for agents NOTREcode launches but whose own tools it does not run: their hooks and their launch call these, no agent gets them as tools. */
 export const shellGuardOperations = [shellGuard, shellReadingProgram] as const
+/** The seam a read of the past goes through (`fs.readImage` with `revision`); no agent gets it as a tool. */
+export const historyOperations = [workspaceFileAt] as const
 /** What a Force stop asks of the shell: the agent loop calls these, and no agent gets them as tools. */
 export const shellThreadOperations = [shellThreadJobs, shellEndThreadJobs] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const

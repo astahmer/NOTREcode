@@ -42,6 +42,9 @@ import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pict
  * never the focus. The panel's presentation (filter, folds, layout, current file) is its own model, so two Review panels
  * never share it (Writing plugins rule 7).
  *
+ * A changed image is drawn before and after with the size of each: after is the workspace's file, before the same read
+ * (`fs.readImage`) at the pinned base commit.
+ *
  * A comment is an annotation draft on the file's line (`annotations.add`, called by id so the annotations plugin stays
  * optional), anchored by the revision it was read at and a hash of the line: after a rewrite it follows its line, and
  * shows as Outdated when the line is gone. It joins the same draft list the Files panel's comments and the timeline's
@@ -228,10 +231,10 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ViewedFailed: { message: Schema.String, paths: Schema.Array(Schema.String), viewed: Schema.Boolean },
   /** A file's end scrolled above the top of its lane: read through, so the setting may mark it viewed. */
   ScrolledPast: { path: Schema.String },
-  /** A changed image of the thread workspace: a data URL the panel draws as it is. */
-  ImageLoaded: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
-  /** The image could not be read (too large, gone since the diff): the file keeps its binary note and says why. */
-  ImageFailed: { path: Schema.String, message: Schema.String },
+  /** One side of a changed image, as a data URL the panel draws as it is. */
+  ImageLoaded: { path: Schema.String, side: Side, src: Schema.String, bytes: Schema.Int },
+  /** That side could not be read (too large, gone since the diff): its place says why. */
+  ImageFailed: { path: Schema.String, side: Side, message: Schema.String },
   /** A file's ⋯ pressed, or its tree row right-clicked: the plugins' entries for that file open, or close. */
   ToggledFileMenu: { path: Schema.String },
   ClosedFileMenu: {},
@@ -362,24 +365,48 @@ export class Comment extends Command.Service<Comment>()('review-island/Comment',
 }
 
 /**
- * `fs.readImage` in the thread's workspace: the changed image as the agent left it, drawn instead of a binary placeholder
- * as GitHub's image diff and DSH's image-preview do. The read is the tools plugin's, so it refuses what it always refuses
- * (paths outside the workspace, other types, files over its size limit).
+ * `fs.readImage` in the thread's workspace: one side of a changed image, drawn instead of a binary placeholder as GitHub's
+ * image diff does. The new side is the file as the agent left it, the old one the file as the base commit held it. Both
+ * are the tools plugin's one read, so both refuse what it always refuses (paths outside the workspace, other types, files
+ * over its size limit).
  */
 export class LoadImage extends Command.Service<LoadImage>()('review-island/LoadImage', {
-  args: { threadId: Schema.String, path: Schema.String },
+  args: {
+    threadId: Schema.String,
+    /** The changed file the picture is drawn in. */
+    path: Schema.String,
+    side: Side,
+    /** Where that side is read: a renamed file's old side is at its old path. */
+    from: Schema.String,
+    /** The commit it is read at; `''` reads the workspace's file. */
+    revision: Schema.String,
+  },
   success: ReviewMessage,
   mode: 'switch',
+  // A newer read of one picture replaces the older one; it never stops the other pictures' reads.
+  group: ['path', 'side'],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: { readonly threadId: string; readonly path: string }) =>
-        client.invoke(fsReadImage, { path: input.path, thread: input.threadId }).pipe(
+      return ({
+        threadId,
+        path,
+        side,
+        from,
+        revision,
+      }: {
+        readonly threadId: string
+        readonly path: string
+        readonly side: Side
+        readonly from: string
+        readonly revision: string
+      }) =>
+        client.invoke(fsReadImage, { path: from, thread: threadId, ...(revision === '' ? {} : { revision }) }).pipe(
           Effect.match({
-            onSuccess: image => ReviewMessage.ImageLoaded({ path: input.path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
-            onFailure: error => ReviewMessage.ImageFailed({ path: input.path, message: explainError(error).card }),
+            onSuccess: image => ReviewMessage.ImageLoaded({ path, side, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
+            onFailure: error => ReviewMessage.ImageFailed({ path, side, message: explainError(error).card }),
           }),
         )
     }),
@@ -850,7 +877,17 @@ const styles = {
   reply: css.class({ marginInlineStart: '24px' }),
   outdated: css.class({ color: 'warning-ink', fontWeight: 'medium' }),
   commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  imageFrame: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, margin: 0, padding: 1.25 }),
+  // Before and after side by side, one above the other in a pane too narrow for both (a phone).
+  images: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    alignItems: 'start',
+    gap: 1.25,
+    padding: 1.25,
+    '@container review-pane (min-width: 480px)': { '&[data-review-images="pair"]': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
+  }),
+  imageFrame: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, margin: 0 }),
+  imageNote: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   image: css.class({
     display: 'block',
     maxWidth: '100%',
@@ -876,7 +913,9 @@ const statusStyle = {
   renamed: styles.statusRenamed,
 } satisfies Record.ReadonlyRecord<DiffFile['status'], string>
 
-const Image = Schema.Struct({ src: Schema.String, bytes: Schema.Int, error: Schema.String })
+/** One side of a changed image; `version` is the commit it stands for, so a newer change set reads it again. */
+const Image = Schema.Struct({ version: Schema.String, src: Schema.String, bytes: Schema.Int, error: Schema.String })
+type Image = typeof Image.Type
 /** A file's two texts as read for the hunks of `hunkHash`: a newer change set reads them again. */
 const Texts = Schema.Struct({
   hunkHash: Schema.String,
@@ -906,7 +945,7 @@ const ReviewModel = Schema.Struct({
   note: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
-  /** The changed images read so far, by path; `src` is `''` while the read is out. */
+  /** The sides of the changed images read so far, by `imageKey`; `src` is `''` while the first read is out. */
   images: Schema.Record(Schema.String, Image),
   /** The file whose menu is open; `''` for none. */
   menu: Schema.String,
@@ -1069,8 +1108,71 @@ const textReads = (model: ReviewModel, diff: ThreadDiff, pinned: Pinned | null) 
   }
 }
 
-/** The model after a change to what is open: the texts it now needs read. */
-const withTexts = (model: ReviewModel) => (model.diff === null ? { texts: model.texts, reads: [] } : textReads(model, model.diff, model.pinned))
+/** The file types `fs.readImage` draws, by extension. */
+const imagePath = /\.(png|jpe?g|webp|gif)$/i
+
+const imageKey = (side: Side, path: string): string => `${side}:${path}`
+
+interface ImageSide {
+  readonly side: Side
+  readonly from: string
+}
+
+/**
+ * The pictures a changed file is drawn with: the one before (a renamed file's under its old name), then the one after. An
+ * added file has only the second and a deleted one only the first; none when the file is no image, or shows lines.
+ */
+const imageSides = (file: FileRow): ReadonlyArray<ImageSide> => {
+  // A rename that kept every byte is no binary change, yet its picture is what there is to see.
+  if (file.hunks.length > 0 || !(file.binary || file.status === 'renamed') || !imagePath.test(file.path)) return []
+  const sides: ReadonlyArray<ImageSide> = [
+    ...(file.status === 'added' ? [] : [{ side: 'old' as const, from: file.oldPath ?? file.path }]),
+    ...(file.status === 'deleted' ? [] : [{ side: 'new' as const, from: file.path }]),
+  ]
+  return sides.filter(({ from }) => imagePath.test(from))
+}
+
+/** What the old side says when the change set names no base commit (a workspace of several repositories). */
+const noBase = 'The version before can’t be read here: this change set names no single base commit.'
+
+/** The images the open files still need read, each held with its version until it answers; a picture drawn stays meanwhile. */
+const imageReads = (model: ReviewModel, diff: ThreadDiff, pinned: Pinned | null) => {
+  const missing = diff.files
+    .filter(file => isOpen(model, file))
+    .flatMap(file =>
+      imageSides(file).map(({ side, from }) => {
+        const version = (side === 'old' ? pinned?.base : pinned?.head)?.commitId ?? ''
+        // One revision's own change ends at that revision; the thread's whole change ends at the files as they are.
+        return { path: file.path, side, from, version, revision: side === 'old' || diff.revision !== undefined ? version : '' }
+      }),
+    )
+    .filter(({ path, side, version }) => model.images[imageKey(side, path)]?.version !== version)
+  const held = ({ path, side, version }: (typeof missing)[number]): Image => {
+    if (side === 'old' && version === '') return { version, src: '', bytes: 0, error: noBase }
+    const drawn = model.images[imageKey(side, path)]
+    return { version, src: drawn?.src ?? '', bytes: drawn?.bytes ?? 0, error: '' }
+  }
+  return {
+    images: { ...model.images, ...Object.fromEntries(missing.map(each => [imageKey(each.side, each.path), held(each)])) },
+    reads: missing.flatMap(({ path, side, from, revision, version }) =>
+      side === 'old' && version === '' ? [] : [LoadImage.make({ threadId: diff.threadId, path, side, from, revision })],
+    ),
+  }
+}
+
+/** The images with one side's answer, at the version it was asked for. */
+const withImage = (model: ReviewModel, side: Side, path: string, answer: Omit<Image, 'version'>): ReviewModel['images'] => {
+  const key = imageKey(side, path)
+  return { ...model.images, [key]: { version: model.images[key]?.version ?? '', ...answer } }
+}
+
+/** The model after a change to what is open or read: the texts and the images it now needs, and their reads. */
+const withReads = (model: ReviewModel) => {
+  if (model.diff === null) return { held: {}, reads: [] }
+  const texts = textReads(model, model.diff, model.pinned)
+  const images = imageReads(model, model.diff, model.pinned)
+  return { held: { texts: texts.texts, images: images.images }, reads: [...images.reads, ...texts.reads] }
+}
 
 /**
  * Where a comment sits in its file now: re-anchored against the side's text as read (`@notrecode/annotations/anchor`).
@@ -1096,21 +1198,6 @@ const lineTextOf = (model: ReviewModel, editing: Editor): string => {
 
 /** The renderer's side for a comment's side. */
 const codeSide = (side: Side) => (side === 'old' ? ('base' as const) : ('head' as const))
-
-/** The file types `fs.readImage` draws, by extension. */
-const imagePath = /\.(png|jpe?g|webp|gif)$/i
-
-/** A file whose new version is an image the workspace still holds: added, modified or renamed, never deleted. */
-const isDrawnImage = (file: FileRow): boolean => file.binary && file.status !== 'deleted' && imagePath.test(file.path)
-
-/** The images of a change set not read yet: each starts a read, and holds an empty entry until it answers. */
-const imageReads = (input: { readonly threadId: string; readonly diff: ThreadDiff; readonly held: ReviewModel['images'] }) => {
-  const missing = input.diff.files.filter(file => file.hunks.length === 0 && isDrawnImage(file) && input.held[file.path] === undefined)
-  return {
-    images: { ...input.held, ...Object.fromEntries(missing.map(file => [file.path, { src: '', bytes: 0, error: '' }])) },
-    reads: missing.map(file => LoadImage.make({ threadId: input.threadId, path: file.path })),
-  }
-}
 
 /** The words a comment's head says about where it is: its line, the line it moved to, or Outdated (GitHub's label). */
 const placementText = (side: Side, placement: Placement) => {
@@ -1164,17 +1251,45 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel, editing: Editor) =
     ),
 )
 
-/** A changed image as the workspace holds it, with its size; a failed read keeps the file's place and says why. */
-const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
-  const image = model.images[file.path]
-  if (image !== undefined && image.error !== '') return h.p.attr('data-review-image-note', '').class(styles.note).children(image.error)
-  if (image === undefined || image.src === '') return h.p.attr('data-review-image-note', '').class(styles.note).children('Reading the image…')
+/** One side of a changed image with its size; a failed read keeps the side's place and says why. */
+const imageSideView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, side: Side) => {
+  const image = model.images[imageKey(side, file.path)]
+  // An added image has nothing before it, so its one picture needs no name.
+  const label = file.status === 'added' ? '' : side === 'old' ? 'Before' : 'After'
+  const caption = (words: string) => [label, words].filter(part => part !== '').join(' · ')
+  if (image === undefined || image.src === '' || image.error !== '')
+    return h.div
+      .attr('data-review-image-side', side)
+      .class(styles.imageFrame)
+      .children(
+        h.p
+          .attr('data-review-image-note', side)
+          .class(styles.imageNote)
+          .children(caption(image === undefined || image.error === '' ? 'Reading the image…' : image.error)),
+      )
   return h.figure
+    .attr('data-review-image-side', side)
     .class(styles.imageFrame)
     .children(
-      h.img.attr('data-review-image', file.path).attr('src', image.src).attr('alt', file.path).class(styles.image),
-      h.figcaption.attr('data-review-image-size', '').class(styles.imageMeta).children(TextKit.bytes(image.bytes)),
+      h.figcaption
+        .attr('data-review-image-size', side)
+        .class(styles.imageMeta)
+        .children(caption(TextKit.bytes(image.bytes))),
+      h.img
+        .attr(side === 'old' ? 'data-review-image-before' : 'data-review-image', file.path)
+        .attr('src', image.src)
+        .attr('alt', label === '' ? file.path : `${file.path}, ${label.toLowerCase()} the change`)
+        .class(styles.image),
     )
+})
+
+/** A changed image: before beside after, or the one side it has. */
+const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
+  const sides = imageSides(file)
+  return h.div
+    .attr('data-review-images', sides.length === 2 ? 'pair' : 'one')
+    .class(styles.images)
+    .children(...sides.map(({ side }) => imageSideView(h, model, file, side)))
 })
 
 /** The discussions on one file, which read under its code: a line anchor names the file as it reads now. */
@@ -1222,7 +1337,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   ]
   if (file.hunks.length === 0)
     return h.div.class(styles.fileBody).children(
-      isDrawnImage(file)
+      imageSides(file).length > 0
         ? imageView(h, model, file)
         : h.p
             .attr('data-review-no-hunks', '')
@@ -1630,8 +1745,8 @@ const laneOf = (from: Element): HTMLElement | null => {
   return null
 }
 
-/** A revealed head keeps this much room from the lane's edge. */
-const revealMargin = 8
+/** A revealed head stands this far from the lane's top: under the summary bar that sticks there, with a little room. */
+const revealMargin = Number.parseInt(summaryHeight, 10) + 8
 
 /** Brings a file's head to the top of the lane (GitHub's jump to a file). No motion, no focus move. */
 const reveal = (element: Element, file: string): void => {
@@ -1758,7 +1873,6 @@ export const ReviewNoDeps = ReviewDef.make({
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
-      const { images, reads } = imageReads({ threadId: diff.threadId, diff, held: $.model.images })
       const loaded = $.evolve({
         threadId: diff.threadId,
         diff,
@@ -1770,19 +1884,18 @@ export const ReviewNoDeps = ReviewDef.make({
         note: '',
         error: '',
         busy: false,
-        images,
         markViewedOnScroll: markViewedOnScroll ?? $.model.markViewedOnScroll,
         highlightMax: highlightMax ?? $.model.highlightMax,
         pinned: pinned === undefined ? $.model.pinned : pinned,
       })
-      const texts = withTexts(loaded.model)
-      return loaded.evolve({ texts: texts.texts }).run(...reads, ...texts.reads)
+      const { held, reads } = withReads(loaded.model)
+      return loaded.evolve(held).run(...reads)
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
     SelectedFile: ($, { path }) => {
       const next = $.evolve({ ...atFile($.model, path), fold: { ...$.model.fold, [path]: true }, treeOpen: false })
-      const texts = withTexts(next.model)
-      return next.evolve({ texts: texts.texts }).run(...texts.reads)
+      const { held, reads } = withReads(next.model)
+      return next.evolve(held).run(...reads)
     },
     MovedFile: ($, { delta }) => {
       const files = $.model.diff === null ? [] : shownFiles($.model.diff, $.model.filter)
@@ -1801,8 +1914,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const file = $.model.diff?.files.find(known => known.path === path)
       if (file === undefined) return $
       const next = $.evolve({ fold: { ...$.model.fold, [path]: !isOpen($.model, file) } })
-      const texts = withTexts(next.model)
-      return next.evolve({ texts: texts.texts }).run(...texts.reads)
+      const { held, reads } = withReads(next.model)
+      return next.evolve(held).run(...reads)
     },
     FilteredFiles: ($, { query }) => $.evolve({ filter: query }).run(reviewUrl.save({ q: query })),
     ReadUrl: ($, { q }) => $.evolve({ filter: q }),
@@ -1866,8 +1979,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, hunkHash: file.hunkHash }], viewed })
       if (!viewed) {
         const opened = $.evolve({ diff: next, fold, error: '' })
-        const texts = withTexts(opened.model)
-        return opened.evolve({ texts: texts.texts }).run(mark, ...texts.reads)
+        const { held, reads } = withReads(opened.model)
+        return opened.evolve(held).run(mark, ...reads)
       }
       if (path !== $.model.file) return $.evolve({ diff: next, fold, error: '' }).run(mark)
       // Marking the current file viewed moves on to the next one left to read, as GitHub collapses it and scrolls on.
@@ -1884,8 +1997,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, hunkHash: file.hunkHash }], viewed: true })
       return $.evolve({ diff: withViewed(diff, [path], true), fold: { ...$.model.fold, [path]: true } }).run(mark)
     },
-    ImageLoaded: ($, { path, src, bytes }) => $.evolve({ images: { ...$.model.images, [path]: { src, bytes, error: '' } } }),
-    ImageFailed: ($, { path, message }) => $.evolve({ images: { ...$.model.images, [path]: { src: '', bytes: 0, error: message } } }),
+    ImageLoaded: ($, { path, side, src, bytes }) => $.evolve({ images: withImage($.model, side, path, { src, bytes, error: '' }) }),
+    ImageFailed: ($, { path, side, message }) => $.evolve({ images: withImage($.model, side, path, { src: '', bytes: 0, error: message }) }),
     ViewedFailed: ($, { message, paths, viewed }) => {
       const diff = $.model.diff
       if (diff === null) return $.evolve({ error: message })

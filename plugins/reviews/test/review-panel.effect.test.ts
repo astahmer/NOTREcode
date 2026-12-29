@@ -578,64 +578,149 @@ describe('Viewed files in the Review panel', () => {
   )
 })
 
-const imageFile = (path: string, status: 'added' | 'deleted'): ThreadDiff['files'][number] => ({
+const imageFile = (path: string, status: ThreadDiff['files'][number]['status'], oldPath: string | null = null): ThreadDiff['files'][number] => ({
   path,
-  oldPath: null,
+  oldPath,
   status,
   additions: 0,
   deletions: 0,
-  binary: true,
+  // git calls a rename that kept every byte no binary change.
+  binary: status !== 'renamed',
   hunkHash: `f-${path}`,
   viewed: false,
   hunks: [],
 })
 
-const withImages: ThreadDiff = {
+const imagesDiff = (...files: ReadonlyArray<ThreadDiff['files'][number]>): ThreadDiff => ({
   threadId: 't1',
   base: 'abc',
   source: 'jj',
-  files: [imageFile('shot.png', 'added'), fileOf('a.ts', 'fa', false), imageFile('old.gif', 'deleted')],
-  stats: { files: 3, additions: 1, deletions: 0, binary: 2 },
+  files: [...files],
+  stats: { files: files.length, additions: 0, deletions: 0, binary: files.length },
   repos: [],
   truncated: false,
   note: null,
-}
+})
+
+type ImageRead = Parameters<typeof LoadImage.make>[0]
+/** A read of the file as the workspace holds it. */
+const now = (path: string): ImageRead => ({ threadId: 't1', path, side: 'new', from: path, revision: '' })
+/** A read of the file as the base commit held it. */
+const before = (path: string, from = path): ImageRead => ({ threadId: 't1', path, side: 'old', from, revision: 'cbase' })
+
+const drawnImage = (path: string, side: 'old' | 'new', bytes: number) => ReviewMessage.ImageLoaded({ path, side, src: `data:image/png;base64,${side}`, bytes })
 
 // GitHub and DSH's image-preview draw a changed image where a binary placeholder would be (VISION 5.17).
 describe('Changed images in the Review panel', () => {
+  const opened = Effect.map(HtmlScene.make(ReviewNoDeps, {}), scene => scene.resolve(reviewUrl.reading, reviewUrl.defaults))
+  const beforeOf = (path: string) => Locator.attr('data-review-image-before', path)
+  const afterOf = (path: string) => Locator.attr('data-review-image', path)
+
   it.effect('an added image is read from the thread workspace and drawn; a text file reads none', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
-        .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
+      const s = yield* opened
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: imagesDiff(imageFile('shot.png', 'added'), fileOf('a.ts', 'fa', false)) }))
+        .expectExact(LoadImage.make(now('shot.png')))
         .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
         .expectMount(codeOf('a.ts'))
-        .resolve(LoadImage, ReviewMessage.ImageLoaded({ path: 'shot.png', src: 'data:image/png;base64,iVBO', bytes: 2048 }))
-        .expect(Locator.attr('data-review-image', 'shot.png'))
+        .resolve(LoadImage, ReviewMessage.ImageLoaded({ path: 'shot.png', side: 'new', src: 'data:image/png;base64,iVBO', bytes: 2048 }))
+        .expect(afterOf('shot.png'))
         .toHaveAttribute('src', 'data:image/png;base64,iVBO')
         .expect(Locator.attr('data-review-image-size'))
         .toHaveText('2.0 KiB')
-        .expect(Locator.attr('data-review-image'))
+        .expect(Locator.attr('data-review-image-side'))
         .toHaveCount(1)
     }),
   )
 
-  it.effect('a deleted image keeps the binary note, and a failed read says why without an alert', () =>
+  it.effect('a modified image shows the version before beside the one after, each with its size', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
-        .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
+      const s = yield* opened
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: imagesDiff(imageFile('shot.png', 'modified')), pinned }))
+        .expectExact(LoadImage.make(before('shot.png')), LoadImage.make(now('shot.png')))
+        .expectMount(RevealFile({ file: 'shot.png', reveal: 0 }))
+        .expect(Locator.attr('data-review-image-note', 'old'))
+        .toHaveText('Before · Reading the image…')
+      s.resolve(LoadImage.make(before('shot.png')), drawnImage('shot.png', 'old', 1024))
+      s.resolve(LoadImage.make(now('shot.png')), drawnImage('shot.png', 'new', 2048))
+      s.expect(Locator.attr('data-review-images', 'pair')).toExist()
+      s.expect(beforeOf('shot.png')).toHaveAttribute('src', 'data:image/png;base64,old')
+      s.expect(beforeOf('shot.png')).toHaveAttribute('alt', 'shot.png, before the change')
+      s.expect(afterOf('shot.png')).toHaveAttribute('src', 'data:image/png;base64,new')
+      s.expect(Locator.attr('data-review-image-size', 'old')).toHaveText('Before · 1.0 KiB')
+      s.expect(Locator.attr('data-review-image-size', 'new')).toHaveText('After · 2.0 KiB')
+    }),
+  )
+
+  it.effect('a deleted image shows what it was, and a renamed one its old name’s picture before the new one', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      const diff = imagesDiff(imageFile('new.png', 'renamed', 'was.png'), imageFile('old.gif', 'deleted'))
+      const renamed = LoadImage.make(before('new.png', 'was.png'))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff, pinned }))
+        .expectExact(renamed, LoadImage.make(now('new.png')), LoadImage.make(before('old.gif')))
+        .expectMount(RevealFile({ file: 'new.png', reveal: 0 }))
+      s.resolve(renamed, drawnImage('new.png', 'old', 10))
+      s.resolve(LoadImage.make(now('new.png')), drawnImage('new.png', 'new', 10))
+      s.resolve(LoadImage.make(before('old.gif')), drawnImage('old.gif', 'old', 512))
+      s.expect(beforeOf('new.png')).toExist()
+      s.expect(afterOf('new.png')).toExist()
+      s.expect(beforeOf('old.gif')).toHaveAttribute('src', 'data:image/png;base64,old')
+      s.expect(afterOf('old.gif')).toBeAbsent()
+      s.expect(Locator.attr('data-review-no-hunks')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a side that cannot be read says why in its place, without an alert, and leaves the other drawn', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: imagesDiff(imageFile('shot.png', 'modified')), pinned })).expectMount(
+        RevealFile({ file: 'shot.png', reveal: 0 }),
+      )
+      s.resolve(LoadImage.make(before('shot.png')), ReviewMessage.ImageFailed({ path: 'shot.png', side: 'old', message: 'shot.png is over the size limit' }))
+      s.resolve(LoadImage.make(now('shot.png')), drawnImage('shot.png', 'new', 2048))
+      s.expect(Locator.attr('data-review-image-note', 'old')).toHaveText('Before · shot.png is over the size limit')
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(afterOf('shot.png')).toExist()
+    }),
+  )
+
+  it.effect('a change set with no base commit says the version before cannot be read; any other binary keeps its note', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      const diff = imagesDiff(imageFile('data.bin', 'modified'), imageFile('icon.svg', 'deleted'), imageFile('shot.png', 'modified'))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff, pinned: null }))
+        .expectExact(LoadImage.make(now('shot.png')))
+        .expectMount(RevealFile({ file: 'data.bin', reveal: 0 }))
+        .resolve(LoadImage, drawnImage('shot.png', 'new', 2048))
+      s.expect(Locator.attr('data-review-image-note', 'old')).toHaveText(/^Before · The version before can’t be read here/u)
+      s.expect(Locator.attr('data-review-no-hunks')).toHaveCount(2)
+    }),
+  )
+
+  it.effect('one revision’s change reads both sides at their commits, and a newer version is read again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      const after: ImageRead = { ...now('shot.png'), revision: 'chead' }
+      const diff = { ...imagesDiff(imageFile('shot.png', 'modified'), fileOf('a.ts', 'fa', false)), revision: 'khead' }
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff, pinned }))
         .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
         .expectMount(codeOf('a.ts'))
-        .resolve(LoadImage, ReviewMessage.ImageFailed({ path: 'shot.png', message: 'shot.png is over the size limit' }))
-        .expect(Locator.attr('data-review-image-note'))
-        .toHaveText('shot.png is over the size limit')
-        .expect(HtmlLocator.role('alert'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-review-no-hunks'))
-        .toHaveText('Binary file: no line to comment on.')
-        .expect(Locator.attr('data-review-image'))
-        .toBeAbsent()
+        .resolve(LoadImage.make(before('shot.png')), drawnImage('shot.png', 'old', 1024))
+        .resolve(LoadImage.make(after), drawnImage('shot.png', 'new', 2048))
+        .resolve(LoadTexts, ReviewMessage.TextsFailed({ path: 'a.ts', hunkHash: 'fa' }))
+        // A comment sent is what reloads the change set; the agent wrote the picture again meanwhile.
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
+        .type(Locator.attr('aria-label', 'Comment on line 2'), 'why more?')
+        .submit(Locator.attr('data-review-editor', 'new:2'))
+        .resolve(Comment, ReviewMessage.Commented())
+        .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff, pinned: { ...pinned, head: revision('next') } }))
+        .expectExact(LoadImage.make({ ...after, revision: 'cnext' }))
+        .expect(Locator.attr('data-review-image-size', 'new'))
+        .toHaveText('After · 2.0 KiB')
+        .resolve(LoadImage, drawnImage('shot.png', 'new', 4096))
+        .expect(Locator.attr('data-review-image-size', 'new'))
+        .toHaveText('After · 4.0 KiB')
     }),
   )
 })

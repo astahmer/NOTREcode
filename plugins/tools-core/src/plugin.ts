@@ -28,6 +28,7 @@ import {
   downloadOperations,
   fsDownloadRoute,
   shellEnvironment,
+  historyOperations,
   shellGuardOperations,
   shellThreadOperations,
   toolOperations,
@@ -106,7 +107,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
   definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations, ...shellThreadOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations, ...shellThreadOperations, ...historyOperations],
     setup: Effect.gen(function* () {
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }

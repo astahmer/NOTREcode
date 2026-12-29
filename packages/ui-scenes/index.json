@@ -37435,6 +37435,320 @@
         ]
       },
       {
+        "id": "reviews-image-before-after",
+        "label": "A modified image before and after side by side, a deleted one as it was, a renamed one from its old name",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "abcdef0123456789",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "assets/logo.png",
+                    "oldPath": null,
+                    "status": "modified",
+                    "hunkHash": "p1",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/banner.png",
+                    "oldPath": null,
+                    "status": "deleted",
+                    "hunkHash": "p2",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/mark.png",
+                    "oldPath": "assets/emblem.png",
+                    "status": "renamed",
+                    "hunkHash": "p3",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": false,
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 3,
+                  "additions": 0,
+                  "deletions": 0,
+                  "binary": 2
+                },
+                "repos": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          },
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/notrecode",
+                "vcs": "jj",
+                "source": {
+                  "_tag": "ChangeSet",
+                  "thread": "thread-review-scene"
+                },
+                "base": {
+                  "changeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "label": "",
+                  "author": "Ada"
+                },
+                "head": {
+                  "changeId": "cccccccccccccccccccccccccccccccc",
+                  "commitId": "cccccccccccccccccccccccccccccccccccccccc",
+                  "label": "",
+                  "author": "Ada"
+                },
+                "files": [],
+                "truncated": false,
+                "origin": "local",
+                "trusted": true,
+                "pullRequest": null
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/logo.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/logo.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/banner.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/banner.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/emblem.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/emblem.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/logo.png",
+                "mediaType": "image/png",
+                "bytes": 285,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "reviews-image-before-after-phone",
+        "label": "The same pictures at 390 px, before over after",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "abcdef0123456789",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "assets/logo.png",
+                    "oldPath": null,
+                    "status": "modified",
+                    "hunkHash": "p1",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/banner.png",
+                    "oldPath": null,
+                    "status": "deleted",
+                    "hunkHash": "p2",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/mark.png",
+                    "oldPath": "assets/emblem.png",
+                    "status": "renamed",
+                    "hunkHash": "p3",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": false,
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 3,
+                  "additions": 0,
+                  "deletions": 0,
+                  "binary": 2
+                },
+                "repos": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          },
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/notrecode",
+                "vcs": "jj",
+                "source": {
+                  "_tag": "ChangeSet",
+                  "thread": "thread-review-scene"
+                },
+                "base": {
+                  "changeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "label": "",
+                  "author": "Ada"
+                },
+                "head": {
+                  "changeId": "cccccccccccccccccccccccccccccccc",
+                  "commitId": "cccccccccccccccccccccccccccccccccccccccc",
+                  "label": "",
+                  "author": "Ada"
+                },
+                "files": [],
+                "truncated": false,
+                "origin": "local",
+                "trusted": true,
+                "pullRequest": null
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/logo.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/logo.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/banner.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/banner.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "input": {
+              "path": "assets/emblem.png",
+              "thread": "thread-review-scene",
+              "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/emblem.png",
+                "mediaType": "image/png",
+                "bytes": 104,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAL0lEQVR42mNQTX49IIhh1OJRiwfI4v8UgFGLRy0etXjU4lGL6WPxaLU4avEQtBgAMxbg+6lBu9gAAAAASUVORK5CYII="
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/logo.png",
+                "mediaType": "image/png",
+                "bytes": 285,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "reviews-card",
         "label": "The review card in a thread: the diff, the test the agent ran, a line comment and the decision",
         "state": "populated",
@@ -48994,6 +49308,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -52511,6 +52869,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -56000,6 +56402,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]
@@ -60758,6 +61204,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]

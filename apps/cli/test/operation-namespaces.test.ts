@@ -91,7 +91,8 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   {
     namespace: 'workspace',
     entries: ['tools', 'workspace'],
-    reason: 'tools defines `workspace.root`, the root the file and shell tools scope to; the workspace plugin implements it and adds `workspace.readRoots`',
+    reason:
+      'tools defines `workspace.root`, the root the file and shell tools scope to, and `workspace.fileAt`, a file at a commit; the workspace plugin implements both and adds `workspace.readRoots`',
   },
   {
     namespace: 'workstream',

@@ -844,6 +844,7 @@ export const builtinContributors: Contributors = {
   "web.serverStart": ["mcp","members","self-improve","tools"],
   "web.tailnet": ["mcp","members","self-improve","tools"],
   "workflows.run": ["mcp","self-improve"],
+  "workspace.fileAt": ["tools"],
   "workspace.readRoots": ["workspace"],
   "workspace.root": ["delegation","side-chat","threads","tools"],
   "workspaces.autoLand": ["mcp","members","self-improve","tools"],

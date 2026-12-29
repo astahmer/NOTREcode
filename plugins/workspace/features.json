@@ -542,6 +542,11 @@
         },
         {
           "kind": "system",
+          "file": "plugins/workspace/test/image-at-revision.system.test.ts",
+          "test": "jj: a thread workspace answers the base bytes of a changed and of a deleted picture, exactly"
+        },
+        {
+          "kind": "system",
           "file": "plugins/workspace/test/vcs-source.system.test.ts",
           "test": "git: a revision, a range and a change set from the merge base, a file without a base; uncommitted changes are no source"
         },
