@@ -766,9 +766,15 @@ const drawn = {
         })
       }),
   },
+  // The notice row, and the Subscriptions and Subscribers cards beside a thread for the `-cards` scenes (`plugins/thread-notify/ui/scenes.ts`).
   'thread-notify': {
-    draw: ({ element, client, scene }: SceneDraw) =>
+    draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('thread-notify-cards'))
+          return yield* drawContextColumn(
+            { element, client, scene, state },
+            { 'thread-notify.subscriptions': { open: true, attention: null }, 'thread-notify.subscribers': { open: true, attention: null } },
+          )
         const [module, scenes] = yield* Effect.all([
           loading(() => import('@notrecode/thread-notify/ui/thread-notice')),
           loading(() => import('@notrecode/thread-notify/scenes')),

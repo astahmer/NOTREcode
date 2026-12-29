@@ -106,6 +106,7 @@ export const defaultOperationRights = {
   'delegation.threadSubagents': 'read',
   'goals.watch': 'read',
   'plans.watch': 'read',
+  'threads.subscriptionsWatch': 'read',
   'handoff.brief': 'read',
   'notreui.closed.watch': 'read',
   'notreui.state.get': 'read',

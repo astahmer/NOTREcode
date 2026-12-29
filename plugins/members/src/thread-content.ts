@@ -45,7 +45,7 @@ export const makeThreadContent = (options: ThreadGuardsOptions): ReadonlyArray<E
   }
 
   return [
-    ...['checks.runs', 'plans.fromTodos', 'delegation.activity', 'delegation.unresolved'].map(id => own(id, 'read')),
+    ...['checks.runs', 'plans.fromTodos', 'delegation.activity', 'delegation.unresolved', 'threads.subscriptions'].map(id => own(id, 'read')),
     found('goals.get', 'read', goals),
     found('plans.get', 'read', plans),
     // Without a thread it says what the installation shows on every page.

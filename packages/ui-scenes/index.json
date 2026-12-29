@@ -44757,6 +44757,498 @@
         "viewport": "desktop",
         "fixtures": [],
         "drawsNothing": "before its notice is read the row draws nothing"
+      },
+      {
+        "id": "thread-notify-cards",
+        "label": "The Subscriptions and Subscribers cards of a thread that hears three threads, one muted, and is heard by one",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "thread-notify.subscriptions",
+                  "plugin": "thread-notify",
+                  "title": "Subscriptions",
+                  "icon": "now",
+                  "needs": null,
+                  "summary": "3",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Fix the parser",
+                      "detail": "created here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-parser",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-parser",
+                            "subscriberThreadId": "t1",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-parser",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Move the release notes and the changelog generator to the new documentation site",
+                      "detail": "muted · created here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-changelog",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "resume",
+                          "title": "Resume",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-changelog",
+                            "subscriberThreadId": "t1",
+                            "muted": false
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Resuming…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-changelog",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Draft the release notes",
+                      "detail": "subscribed here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-quiet",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-quiet",
+                            "subscriberThreadId": "t1",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-quiet",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                },
+                {
+                  "id": "thread-notify.subscribers",
+                  "plugin": "thread-notify",
+                  "title": "Subscribers",
+                  "icon": "now",
+                  "needs": null,
+                  "summary": "1",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Ship release 4.2",
+                      "detail": "subscribed to this thread",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-lead",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "t1",
+                            "subscriberThreadId": "th-lead",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "t1",
+                            "subscriberThreadId": "th-lead"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-notify-cards-phone",
+        "label": "The same two cards at 390 px",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "thread-notify.subscriptions",
+                  "plugin": "thread-notify",
+                  "title": "Subscriptions",
+                  "icon": "now",
+                  "needs": null,
+                  "summary": "3",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Fix the parser",
+                      "detail": "created here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-parser",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-parser",
+                            "subscriberThreadId": "t1",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-parser",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Move the release notes and the changelog generator to the new documentation site",
+                      "detail": "muted · created here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-changelog",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "resume",
+                          "title": "Resume",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-changelog",
+                            "subscriberThreadId": "t1",
+                            "muted": false
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Resuming…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-changelog",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Draft the release notes",
+                      "detail": "subscribed here",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-quiet",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "th-quiet",
+                            "subscriberThreadId": "t1",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "th-quiet",
+                            "subscriberThreadId": "t1"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                },
+                {
+                  "id": "thread-notify.subscribers",
+                  "plugin": "thread-notify",
+                  "title": "Subscribers",
+                  "icon": "now",
+                  "needs": null,
+                  "summary": "1",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Ship release 4.2",
+                      "detail": "subscribed to this thread",
+                      "value": null,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.thread.open",
+                        "input": {
+                          "threadId": "th-lead",
+                          "newTab": true
+                        }
+                      },
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "mute",
+                          "title": "Mute",
+                          "icon": null,
+                          "command": "page.threadnotify.mute",
+                          "input": {
+                            "threadId": "t1",
+                            "subscriberThreadId": "th-lead",
+                            "muted": true
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Muting…"
+                        },
+                        {
+                          "id": "unsubscribe",
+                          "title": "Stop",
+                          "icon": "close",
+                          "command": "page.threadnotify.unsubscribe",
+                          "input": {
+                            "threadId": "t1",
+                            "subscriberThreadId": "th-lead"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
       }
     ]
   },
@@ -48994,6 +49486,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -52511,6 +53047,50 @@
                     ]
                   },
                   {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -56000,6 +56580,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]
@@ -60758,6 +61382,50 @@
                         "id": "object",
                         "label": "An object: switch, choice, number, text and list",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "slider",
+                    "title": "Slider",
+                    "group": "Forms",
+                    "source": "import { bandSlider } from '@notrecode/web-plugin/slider'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/slider", "@effect/ui-kit#Slider"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "off",
+                        "label": "Off: a floor of 0, no ceiling",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "band",
+                        "label": "A band with room",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "at-maximum",
+                        "label": "Both thumbs at the top: the thumbs cannot cross",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled",
+                        "states": ["disabled"],
+                        "code": ""
+                      },
+                      {
+                        "id": "no-limit",
+                        "label": "No limit, with a floor of 6",
+                        "states": ["long"],
                         "code": ""
                       }
                     ]

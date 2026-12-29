@@ -738,6 +738,8 @@ export const builtinContributors: Contributors = {
   "threads.side.open": ["mcp","members","self-improve"],
   "threads.side.promote": ["mcp","members","self-improve"],
   "threads.subscribe": ["mcp","members","self-improve","tools"],
+  "threads.subscriptions": ["members"],
+  "threads.subscriptionsWatch": ["members"],
   "threads.suggestTitle": ["mcp","members","self-improve","tools"],
   "threads.titles": ["members"],
   "threads.tree": ["members"],

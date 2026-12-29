@@ -19,8 +19,10 @@ const partsOf = (scene: string) => decodeParts(noticeSceneProps(scene)['parts'])
 
 /** The notice row's scenes (`plugins/thread-notify/ui/scenes.ts`) carry realistic notices and answer no live read. */
 describe('the thread notice scenes', () => {
-  it('declares all five entry states through defineScenes', () => {
+  it('declares all five entry states of the row, and the two cards, through defineScenes', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/thread-notify/ui/scenes.ts', scenes }]), [
+      'thread-notify-cards',
+      'thread-notify-cards-phone',
       'thread-notify-empty',
       'thread-notify-error',
       'thread-notify-loading',
@@ -35,6 +37,8 @@ describe('the thread notice scenes', () => {
         'thread-notify-empty empty desktop',
         'thread-notify-error error desktop',
         'thread-notify-loading loading desktop',
+        'thread-notify-cards populated desktop',
+        'thread-notify-cards-phone phone phone',
       ],
     )
     assert.include(scenes.scenes.find(each => each.id === 'thread-notify-loading')?.drawsNothing ?? '', 'row draws nothing')

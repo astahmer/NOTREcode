@@ -9,22 +9,23 @@ report through [`@notrecode/delegation`](../delegation/README.md); every other t
 
 ## What it provides
 
-| Entry                      | Exports                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@notrecode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, and via contracts `threadsSubscriptions`, `threadsMute`, `threadsUnsubscribe` |
+| Entry                      | Exports                                                                                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, and via contracts `threadsSubscriptions`, `threadsSubscriptionsWatch`, `threadsMute`, `threadsUnsubscribe` |
 
 A subscription is created by the two options below — `observe` contributions on operations the threads plugin already
 has, so the threads contracts stay the source of truth and this plugin can be switched off without changing them. Three
 operations read and change what was recorded; each is exposed once, so the CLI, MCP, the web palette and agents all get
 it.
 
-| Operation                                | Kind     | What                                                                                                                                                                          |
-| ---------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `threads.subscriptions { thread }`       | query    | one thread's subscriptions both ways: `watching` is what it hears, `watchers` is who hears it, each `{ thread, title, muted, source, since }`; read-only                      |
-| `threads.create { notifyCreator }`       | option   | `true` for an agent caller: the calling agent's thread hears this thread's turn ends; `false` starts it silently; a person's create records nothing                           |
-| `messages.send { watch }`                | option   | `true` subscribes the calling agent's thread to the thread it prompts, so a thread it did not create reports back                                                             |
-| `threads.mute { thread, target, muted }` | mutation | mutes one subscription (the row stays, the wake stops) or resumes it; `thread` is the subscriber, defaults to the calling thread, and naming another thread's edge is refused |
-| `threads.unsubscribe { threadId }`       | mutation | stops the notices one thread receives for good; the subscriber defaults to the calling thread, so no thread can remove another's subscription                                 |
+| Operation                                | Kind         | What                                                                                                                                                                          |
+| ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads.subscriptions { thread }`       | query        | one thread's subscriptions both ways: `watching` is what it hears, `watchers` is who hears it, each `{ thread, title, muted, state, source, since }`; read-only               |
+| `threads.subscriptionsWatch { thread }`  | subscription | once on subscribing, then at each change of one of that thread's subscriptions, on either side: what the cards follow                                                         |
+| `threads.create { notifyCreator }`       | option       | `true` for an agent caller: the calling agent's thread hears this thread's turn ends; `false` starts it silently; a person's create records nothing                           |
+| `messages.send { watch }`                | option       | `true` subscribes the calling agent's thread to the thread it prompts, so a thread it did not create reports back                                                             |
+| `threads.mute { thread, target, muted }` | mutation     | mutes one subscription (the row stays, the wake stops) or resumes it; `thread` is the subscriber, defaults to the calling thread, and naming another thread's edge is refused |
+| `threads.unsubscribe { threadId }`       | mutation     | stops the notices one thread receives for good; the subscriber defaults to the calling thread, so no thread can remove another's subscription                                 |
 
 `thread` on `threads.subscriptions` and `threads.mute` defaults to the calling thread's scope, and a thread that names
 another thread's subscriptions is refused with `ThreadWatchRefused` rather than answered for its own; a person with no
@@ -68,14 +69,27 @@ cancelled, and `answer: …` with the last agent text of that turn clipped to `p
 --thread <id>`), and `threads.mute` is how it stops one of them without forgetting that it wanted it;
 `threads.unsubscribe` drops the edge instead.
 
-## The Subscriptions card
+Whoever reads a thread reads its subscriptions and follows them (`plugins/members`). A thread at the other end that the
+caller may not read is left out, its id too, so the count on a card is of what that person may see.
 
-The web surface of the same operations: a **Subscriptions** card in the thread's context column
-([src/ui-metadata.ts](src/ui-metadata.ts)), declared as data and drawn by the shell's generic card. It shows only when the
-thread hears another one (`threads.subscriptions`, its `watching` side), and folds on its count. Each row names the thread
-it hears, its source and how many events it took, and **Stop** runs `threads.unsubscribe` through
-`page.threadnotify.unsubscribe`. The thread's ⋯ and a thread tab's menu carry a **Subscriptions** entry that opens the
-thread the card belongs to. The TUI's `/subscriptions` screen draws the same actions for a terminal.
+## The Subscriptions and Subscribers cards
+
+The web surface of the same operations: two cards in the thread's context column ([src/ui-metadata.ts](src/ui-metadata.ts)),
+declared as data and drawn by the shell's generic card. **Subscriptions** lists what the thread hears (the `watching` side
+of `threads.subscriptions`), **Subscribers** who hears it (`watchers`); each folds on its count and stays away while its
+side is empty. A row names the other thread and why the two are paired, says `muted` when it is, and a press opens that
+thread in a tab. On each row:
+
+- **Mute** or **Resume** runs `threads.mute` through `page.threadnotify.mute`. Only a person may run that page command:
+  a page names both ends, and an agent mutes only its own subscriptions, with `threads.mute`.
+- **Stop** runs `threads.unsubscribe` through `page.threadnotify.unsubscribe`.
+
+Both cards follow `threads.subscriptionsWatch { thread }`, which speaks each time a pair of that thread changes in this
+server, so a mute made by an agent, the CLI or another tab shows at once. A thread the reader may not open is left out
+of both cards, and its pairs are not told; once it is deleted for good, its id lists without a title, as any gone thread.
+The thread's ⋯ and a thread tab's menu carry a
+**Subscriptions** entry that opens the thread the cards belong to. The TUI's `/subscriptions` screen draws the same actions
+for a terminal.
 
 ## Design decisions
 

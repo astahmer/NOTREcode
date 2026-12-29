@@ -238,6 +238,7 @@ const outlivesThread = new Set([
   'delegation.threadSubagents',
   'goals.watch',
   'plans.watch',
+  'threads.subscriptionsWatch',
   'handoff.brief',
   'notreui.closed.watch',
   'notreui.state.get',

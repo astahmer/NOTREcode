@@ -29,6 +29,8 @@ const readers = [
   ['guest', guest],
 ] as const
 
+const Ends = Schema.Array(Schema.Struct({ title: Schema.NullOr(Schema.String) }))
+
 const pull = (threadId: string, number: number, gh = '/nowhere/gh') => ({ repo: 'acme/table', number, threadId, gh })
 const openPull = {
   state: 'OPEN',
@@ -179,6 +181,35 @@ describe('what a thread reaches outside itself follows the rights in that thread
         assert.notInclude(yield* made.said(root, 'messages.list', { thread: secret.id }), words)
         yield* made.said(dave, 'agents.send', { to: `thread:${shared.id}`, body: words, wake: false })
         assert.include(yield* made.said(root, 'messages.list', { thread: shared.id }), words)
+      }),
+      withReach,
+    ),
+  )
+
+  it.live('the threads a thread hears and is heard by are listed to whoever may read them', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const { secret, shared } = made
+        const other = yield* made.threadOf(dave, 'Other')
+        const hidden = yield* made.threadOf(alice, 'Hidden')
+        yield* made.read(alice, 'threads.unshare', { thread: hidden.id })
+        for (const [threadId, subscriberThreadId] of [
+          [shared.id, secret.id],
+          [shared.id, other.id],
+          // The other way round, on another thread: two threads never hear each other.
+          [hidden.id, shared.id],
+        ] as const)
+          yield* made.read(root, 'threads.subscribe', { threadId, subscriberThreadId })
+        const listed = (who: Invocation) =>
+          made.read(who, 'threads.subscriptions', { thread: shared.id }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ watching: Ends, watchers: Ends }))),
+            Effect.map(({ watching, watchers }) => ({ watching: watching.map(({ title }) => title), watchers: watchers.map(({ title }) => title).toSorted() })),
+          )
+        // Neither its title nor its id: a row of a private thread is not there at all.
+        for (const who of [dave, bob]) assert.deepStrictEqual(yield* listed(who), { watching: [], watchers: ['Other'] })
+        assert.deepStrictEqual(yield* listed(guest), { watching: [], watchers: [] })
+        assert.deepStrictEqual(yield* listed(alice), { watching: ['Hidden'], watchers: ['Other', 'Secret'] })
       }),
       withReach,
     ),

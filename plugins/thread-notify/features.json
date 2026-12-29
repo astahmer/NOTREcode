@@ -121,6 +121,57 @@
           "phone": "plugins/thread-notify/artifacts/thread-notice/phone-closed.webp"
         }
       ]
+    },
+    {
+      "id": "subscription-cards",
+      "title": "See, mute and stop what a thread hears and who hears it",
+      "summary": "Beside an open thread, a Subscriptions card lists the threads it hears and a Subscribers card the threads that hear it; each is absent while its side is empty. A row says why the two are paired and whether it is muted, opens the other thread, and mutes, resumes or stops the subscription. The cards follow threads.subscriptionsWatch, so a change made elsewhere in the same server shows at once. Only a person mutes from a page; an agent still changes only its own subscriptions.",
+      "surfaces": ["web"],
+      "tags": ["shell"],
+      "operations": ["threads.subscriptions", "threads.mute", "threads.unsubscribe"],
+      "vision": ["5.27"],
+      "evidence": {
+        "web": {
+          "scenes": ["thread-notify-cards", "thread-notify-cards-phone"],
+          "screenshots": [
+            "plugins/thread-notify/artifacts/subscription-cards/desktop-03-muted.webp",
+            "plugins/thread-notify/artifacts/subscription-cards/phone-03-muted.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/card.test.ts",
+          "test": "says a muted one is muted, and offers Resume in place of Mute"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/card.test.ts",
+          "test": "lists who hears the thread on a card of its own, whose actions name the other thread as the subscriber"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/card.test.ts",
+          "test": "shows no card on a thread that hears nothing and is heard by nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/subscriptions-watch.test.ts",
+          "test": "tells both threads of a pair each time it changes, and nobody when nothing did"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/subscriptions-panel.system.test.ts",
+          "test": "is an entry of the ⋯, and the cards beside the thread list both sides, mute, resume and stop one, and open its thread"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/thread-notify/artifacts/subscription-cards/desktop-03-muted.webp",
+          "phone": "plugins/thread-notify/artifacts/subscription-cards/phone-03-muted.webp"
+        }
+      ]
     }
   ]
 }

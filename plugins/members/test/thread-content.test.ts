@@ -6,7 +6,7 @@ import { membersAdd, threadsShare, threadsUnshare } from '@notrecode/members/con
 import { builtin } from '@notrecode/runtime'
 import { awaitEvent, runKind, WaitOutcome } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Option, Queue, Schema, Stream } from 'effect'
 import { agentOf, alice, bob, boot, type Calls, carol, dave, guest, job, root, scene, sceneWith, type Threads } from './thread-scene.ts'
 
 /**
@@ -89,6 +89,7 @@ const reading = ({ id, goal, plan, run }: On): ReadonlyArray<Call> => [
   ['runs.replay', { runId: run }],
   ['shareLinks.preview', { thread: id }],
   ['thread.pullRequest.list', { thread: id }],
+  ['threads.subscriptions', { thread: id }],
   ['turns.summary', { threadId: id }],
   ['ui.contextCards', { threadId: id }],
   ['ui.statusItems', { threadId: id }],
@@ -133,6 +134,7 @@ const withContent = {
     'handoff',
     'share-links',
     'agent-browser',
+    'thread-notify',
     'tools',
     'ui-host',
   ],
@@ -191,6 +193,7 @@ describe('what a thread did, changed and holds follows the right to read it', { 
         const own: ReadonlyArray<Call> = [
           ['goals.get', {}],
           ['plans.get', {}],
+          ['threads.subscriptions', {}],
           ['checks.runs', {}],
           ['checks.get', { callId: 'none' }],
           ['delegation.activity', {}],
@@ -255,6 +258,7 @@ describe('what a thread did, changed and holds follows the right to read it', { 
           ['goals.watch', { threadId: id }],
           ['plans.watch', { threadId: id }],
           ['notreui.closed.watch', { threadId: id }],
+          ['threads.subscriptionsWatch', { thread: id }],
         ]
         /** How the stream ends, and a signal at its first element. */
         const follow = ([operation, input]: Call) =>
@@ -277,6 +281,38 @@ describe('what a thread did, changed and holds follows the right to read it', { 
         for (const { started } of open) yield* Deferred.await(started)
         yield* kernel.invoke(threadsUnshare, { thread: prepared.secret.id, with: 'dave' }).pipe(withInvocation(alice))
         for (const { ended } of open) assert.strictEqual(yield* Fiber.join(ended), 'OperationDenied')
+      }),
+      withContent,
+    ),
+  )
+
+  it.live('a live view of subscriptions names its thread, and says nothing of a thread the caller may not read', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* content
+        const { kernel, prepared } = made
+        const { secret, shared } = prepared
+        // Left out, the thread would be the calling one, whose right is then never checked again.
+        const unnamed = yield* kernel
+          .streamEncoded('threads.subscriptionsWatch', {})
+          .pipe(Stream.runHead, withInvocation(within(agentOf(dave), secret.id)), Effect.exit)
+        assert.isTrue(Exit.isFailure(unnamed), 'a call without a thread is refused')
+
+        const open = yield* kernel.invoke(threadsCreate, { title: 'Read by dave too' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(threadsShare, { thread: open.id, with: 'dave', rights: ['read'] }).pipe(withInvocation(alice))
+        const heard = yield* Queue.unbounded<unknown>()
+        yield* kernel.streamEncoded('threads.subscriptionsWatch', { thread: shared.id }).pipe(
+          Stream.runForEach(event => Queue.offer(heard, event)),
+          withInvocation(dave),
+          Effect.forkScoped,
+        )
+        const next = Queue.take(heard).pipe(Effect.timeout('6 seconds'))
+        yield* next
+        yield* made.read(root, 'threads.subscribe', { threadId: shared.id, subscriberThreadId: secret.id })
+        yield* made.read(root, 'threads.subscribe', { threadId: shared.id, subscriberThreadId: open.id })
+        yield* next
+        const more = yield* Queue.take(heard).pipe(Effect.timeoutOption('1 second'))
+        assert.isTrue(Option.isNone(more), 'the pair with the private thread is not told')
       }),
       withContent,
     ),

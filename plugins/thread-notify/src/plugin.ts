@@ -13,7 +13,7 @@ import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
-import { Cause, Clock, Effect, Stream } from 'effect'
+import { Cause, Clock, Effect, PubSub, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   allThreadEvents,
@@ -23,13 +23,22 @@ import {
   threadsMute,
   threadsSubscribe,
   threadsSubscriptions,
+  threadsSubscriptionsWatch,
   threadsUnsubscribe,
 } from './contracts.ts'
 import { NoticeData, threadNoticeExtension, type ThreadNotice } from './notice-data.ts'
 import { ReaderWake } from './reader-wake.ts'
-import { makeWatchStore, type Notice, type WatchRecord } from './store.ts'
-import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, threadNoticeItem, unsubscribeCommand } from './ui-metadata.ts'
-import { defaultPreviewChars, WatchModel } from './watch-model.ts'
+import { makeWatchStore, type Notice, type WatchRecord, type WatchStore } from './store.ts'
+import {
+  muteCommand,
+  subscribersCard,
+  subscriptionsCard,
+  subscriptionsCommand,
+  subscriptionsMenuItem,
+  threadNoticeItem,
+  unsubscribeCommand,
+} from './ui-metadata.ts'
+import { defaultPreviewChars, type WatchEdge, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
   /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
@@ -124,13 +133,13 @@ const failureMessage = (error: { readonly _tag: string; readonly message?: strin
   `${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`
 
 /**
- * The plugin's UI (`plans/work/plugin-ui.md` §7): one context card drawn by the shared column reader, plus the commands
- * around it. A thread's subscriptions are about that thread, so they sit beside it rather than in a panel that had to be
+ * The plugin's UI (`plans/work/plugin-ui.md` §7): two context cards drawn by the shared column reader, plus the commands
+ * around them. A thread's subscriptions are about that thread, so they sit beside it rather than in a panel that had to be
  * opened on one (owner, 2026-12-18).
  */
 const subscriptionsUi = contributeUi({
   plugin: 'thread-notify',
-  entries: [subscriptionsCard, subscriptionsCommand, unsubscribeCommand, subscriptionsMenuItem, threadNoticeItem],
+  entries: [subscriptionsCard, subscribersCard, subscriptionsCommand, muteCommand, unsubscribeCommand, subscriptionsMenuItem, threadNoticeItem],
 })
 
 /**
@@ -151,7 +160,20 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const previewChars = Math.max(80, Math.min(2_000, options.previewChars ?? defaultPreviewChars))
       yield* migrate({ plugin: 'thread-notify', migrations })
       const sql = yield* SqlClient.SqlClient
-      const store = makeWatchStore(sql)
+      const recorded = makeWatchStore(sql)
+      const changes = yield* PubSub.sliding<WatchEdge>(256)
+      /** A write of one pair that tells whoever follows either thread, when it changed something. */
+      const telling =
+        <I extends WatchEdge, A, E>(write: (input: I) => Effect.Effect<A, E>, changed: (answer: A) => boolean) =>
+        (input: I) =>
+          Effect.tap(write(input), answer => (changed(answer) ? PubSub.publish(changes, { subscriber: input.subscriber, target: input.target }) : Effect.void))
+      const store: WatchStore = {
+        ...recorded,
+        subscribe: telling(recorded.subscribe, added => added),
+        setEvents: telling(recorded.setEvents, found => found),
+        mute: telling(recorded.mute, answer => answer.changed),
+        unsubscribe: telling(recorded.unsubscribe, removed => removed),
+      }
       const readerWake = ReaderWake.make({ store, scope: yield* Effect.scope })
       const handle = yield* KernelHandle
       // A short command beside a server leaves the interrupted notices to it.
@@ -254,17 +276,26 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           return thread
         })
 
-      /** Each end's title, read once per entry: a thread that is gone or unreadable still lists, with its id and no title. */
+      /** A thread as the caller reads it: null once it is gone, `hidden` when the caller may not read it. */
+      const seen = (kernel: KernelShape, thread: string) =>
+        kernel.invoke(threadsGet, { thread }).pipe(
+          Effect.catchTag('OperationDenied', () => Effect.succeed('hidden' as const)),
+          Effect.orElseSucceed(() => null),
+        )
+
+      /** Each end's title, read once per entry: a thread that is gone still lists, with its id and no title. One the caller may not read is left out. */
       const titled = (kernel: KernelShape, records: ReadonlyArray<WatchRecord>, side: 'watching' | 'watchers') =>
         Effect.gen(function* () {
           const entries: Array<SubscriptionEntry> = []
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one title lookup per listed subscription
           for (const record of records) {
-            const thread = yield* kernel.invoke(threadsGet, { thread: record.thread }).pipe(Effect.orElseSucceed(() => null))
+            const thread = yield* seen(kernel, record.thread)
+            if (thread === 'hidden') continue
             entries.push({
               thread: record.thread,
               title: thread?.title ?? null,
               muted: record.muted,
+              state: record.muted ? 'muted' : null,
               source: record.source,
               origin: WatchModel.originOf({ source: record.source, side }),
               since: record.since,
@@ -289,6 +320,26 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               watchers: yield* titled(kernel, yield* store.watchersOf(thread), 'watchers'),
             }
           }),
+      })
+
+      const watch = contribute(threadsSubscriptionsWatch).impl({
+        name: 'pubsub',
+        run: input =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const thread = yield* readableThread(yield* CurrentInvocation, input.thread)
+              const kernel = yield* handle.ready
+              const subscription = yield* PubSub.subscribe(changes)
+              // A pair the list leaves out is not told either: the event alone would say a hidden thread is there.
+              const ofThread = Stream.fromSubscription(subscription).pipe(
+                Stream.filter(edge => edge.subscriber === thread || edge.target === thread),
+                Stream.filterEffect(edge => Effect.map(seen(kernel, edge.subscriber === thread ? edge.target : edge.subscriber), other => other !== 'hidden')),
+              )
+
+              // The first event answers the subscription itself, so a change before it is not lost to a view that read already.
+              return Stream.mapEffect(Stream.concat(Stream.make(null), ofThread), () => Effect.map(Clock.currentTimeMillis, at => ({ at })))
+            }),
+          ),
       })
 
       const mute = contribute(threadsMute).impl({
@@ -680,6 +731,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         creatorEdge,
         promptEdge,
         subscriptions,
+        watch,
         mute,
         subscribe,
         unsubscribe,

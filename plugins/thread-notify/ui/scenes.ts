@@ -1,10 +1,16 @@
+import { ContextCards, uiContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import { Schema } from 'effect'
+import { type SubscriptionEntry, threadsSubscriptions } from '../src/contracts.ts'
 import { NoticeData, type ThreadNotice } from '../src/notice-data.ts'
+import { subscribersCard, subscriptionsCard } from '../src/ui-metadata.ts'
 
 /**
  * The notice row (`plugins/thread-notify/src/ui/thread-notice.ts`): a finished thread with three notices folded into one
  * row and its latest answer, the row's empty, error and loading states, and a failed thread with the long title and its
- * reason, on a desktop and on a phone.
+ * reason, on a desktop and on a phone. The Subscriptions and Subscribers cards beside a thread are drawn by the context
+ * column from `ui.contextCards`: their scenes answer with the cards `ContextCards.view` makes from one
+ * `threads.subscriptions` answer, so they show the view the kernel would send.
  */
 
 const at = 1_796_490_000_000
@@ -121,6 +127,42 @@ export const noticeSceneParams = (scene: string) => {
 /** The growing `parts` prop the timeline hands each notice row. */
 export const noticeSceneProps = (scene: string) => ({ parts: JSON.stringify(sceneParts(scene)) })
 
+const pair = (thread: string, title: string, over: Partial<SubscriptionEntry> = {}): SubscriptionEntry => ({
+  thread,
+  title,
+  muted: false,
+  state: null,
+  source: 'create',
+  origin: 'created here',
+  events: ['turn'],
+  since: at - 40 * minute,
+  ...over,
+})
+
+const subscriptionsAnswer = Schema.decodeUnknownSync(Schema.Json)(
+  Schema.encodeSync(threadsSubscriptions.output)({
+    thread: 't1',
+    watching: [
+      pair('th-parser', fixedTitle),
+      pair('th-changelog', longTitle, { muted: true, state: 'muted' }),
+      pair('th-quiet', 'Draft the release notes', { source: 'manual', origin: 'subscribed here' }),
+    ],
+    watchers: [pair('th-lead', 'Ship release 4.2', { source: 'manual', origin: 'subscribed to this thread' })],
+  }),
+)
+
+const cards = {
+  operation: 'ui.contextCards',
+  reply: {
+    ok: true,
+    output: Schema.decodeUnknownSync(Schema.Json)(
+      Schema.encodeSync(uiContextCards.output)(
+        [subscriptionsCard, subscribersCard].flatMap(card => ContextCards.view({ now: at, card, answer: subscriptionsAnswer, threadId: 't1' }) ?? []),
+      ),
+    ),
+  },
+} as const
+
 export default defineScenes({
   plugin: 'thread-notify',
   scenes: [
@@ -160,5 +202,13 @@ export default defineScenes({
       drawsNothing: 'before its notice is read the row draws nothing',
       fixtures: [],
     },
+    {
+      id: 'thread-notify-cards',
+      label: 'The Subscriptions and Subscribers cards of a thread that hears three threads, one muted, and is heard by one',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [cards],
+    },
+    { id: 'thread-notify-cards-phone', label: 'The same two cards at 390 px', state: 'phone', viewport: 'phone', fixtures: [cards] },
   ],
 })

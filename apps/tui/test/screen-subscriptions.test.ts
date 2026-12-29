@@ -59,7 +59,9 @@ const pairKey = (subscriber: string, target: string) => `${subscriber}->${target
 const entryOf = (edge: Edge, rows: Rows, end: 'subscriber' | 'target') => {
   const key = pairKey(edge.subscriber, edge.target)
   const origin = `${edge.source === 'create' ? 'created' : 'asked to watch'} ${end === 'target' ? 'here' : 'this thread'}`
-  return { thread: edge[end], title: edge.title, muted: rows.muted.includes(key), source: edge.source, origin, since, events: ['turn' as const] }
+  const muted = rows.muted.includes(key)
+  const state = muted ? ('muted' as const) : null
+  return { thread: edge[end], title: edge.title, muted, state, source: edge.source, origin, since, events: ['turn' as const] }
 }
 
 /** The three contracts, over one table: the screen reads it, `m` and `x` write it, and the reload reads the result. */

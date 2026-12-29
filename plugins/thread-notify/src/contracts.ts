@@ -60,6 +60,8 @@ export const SubscriptionEntry = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   /** A muted subscription still records each turn's notice in the subscriber, and starts no turn to read it. */
   muted: Schema.Boolean,
+  /** The same in a word a row draws: `muted`, or null while it wakes. */
+  state: Schema.NullOr(Schema.Literal('muted')),
   /** `create` when `threads.create` recorded it, `prompt` when `messages.send { watch: true }` did, `manual` for `threads.subscribe`. */
   source: Schema.String,
   /** Why the subscriber hears the target, in words, from the side the entry is listed on (`created here`). */
@@ -87,6 +89,18 @@ export const threadsSubscriptions = defineOperation({
   error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
 })
 
+export const threadsSubscriptionsWatch = defineOperation({
+  id: 'threads.subscriptionsWatch',
+  kind: 'subscription',
+  onGenerationChange: 'restart',
+  description:
+    'Once on subscribing, then each time a subscription of one thread is recorded, muted, resumed, given other events or stopped, on either side, with when it was seen: what a live view follows to read `threads.subscriptions` again. A pair whose other thread the caller may not read is not told. Read-only.',
+  // Named, never defaulted: the right on a named thread is checked again while the stream is open.
+  input: Schema.Struct({ thread: Schema.NonEmptyString.annotate({ description: 'The thread to follow; a thread follows only its own.' }) }),
+  output: Schema.Struct({ at: Schema.Number }),
+  error: ThreadWatchRefused,
+})
+
 export const threadsMute = defineOperation({
   id: 'threads.mute',
   kind: 'mutation',
@@ -103,4 +117,4 @@ export const threadsMute = defineOperation({
   error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
 })
 
-export const operations = [threadsSubscriptions, threadsMute, threadsSubscribe, threadsUnsubscribe] as const
+export const operations = [threadsSubscriptions, threadsSubscriptionsWatch, threadsMute, threadsSubscribe, threadsUnsubscribe] as const
