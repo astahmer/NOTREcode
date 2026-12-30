@@ -973,7 +973,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 130. ◐ Automatically clean up managed storage through Leftovers and compress old Claude transcripts, restoring them before resume. missing: full managed CLI lifecycle verification and landing.
 131. ◐ See who changed a shared panel and restore its earlier values without losing history. missing: verification under owner order 416mw5f0.
 132. ○ A pack named NOTREt3 turns NOTREcode into something that works and looks as close as possible to t3code: its sidebar, composer, diff and terminal layout, its five built-in themes and its shortcuts, with plugins made for what NOTREcode lacks, unofficial and without T3 branding, applied and left like any other pack. missing: everything; the plan and the gap audit started 2026-12-30.
+133. ◐ A prompt link opens a new-thread draft with its prompt, project and model filled in and never sends it; a link with an unknown project or model still opens the draft with a note and the next step, and one can be built from draft fields. missing: pull request links do not check out a branch or worktree, and there is no copy-prompt-link action from the composer or a sent message yet.
 
 ◐ Workers share installed dependencies to reduce disk use. missing: measured savings on a warm store.
 
 ◐ Hide composer controls without changing what they do. Show a hidden control by its original label in one row for all its locations. Move a declared item to a location its plugin supports. Choose a declared view or restore the original. missing: batch evidence and owner review.
+%%%%%%% diff from: wxntlopk 0c133ff8 "feat(web): add data-driven layout and keymap presets" (rebased revision)

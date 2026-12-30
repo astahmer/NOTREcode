@@ -30672,6 +30672,111 @@
     ]
   },
   {
+    "plugin": "notret3-prompt-links",
+    "file": "plugins/notret3-prompt-links/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "notret3-prompt-links-empty",
+        "label": "No prompt link on the page: the notice draws nothing",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [],
+        "drawsNothing": "A page opened without a prompt link has no notice to show."
+      },
+      {
+        "id": "notret3-prompt-links-loading",
+        "label": "The prompt link is being resolved",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [],
+        "drawsNothing": "The notice waits for promptLinks.open before it draws."
+      },
+      {
+        "id": "notret3-prompt-links-error",
+        "label": "A malformed prompt link names what to fix",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "promptLinks.open",
+            "reply": {
+              "ok": false,
+              "error": "PromptLinkInvalid"
+            }
+          }
+        ]
+      },
+      {
+        "id": "notret3-prompt-links-populated",
+        "label": "A resolved prompt link opens with a note for what it could not apply",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "promptLinks.open",
+            "reply": {
+              "ok": true,
+              "output": {
+                "prompt": "Fix the failing build",
+                "project": {
+                  "path": "/dev/widget",
+                  "name": "widget"
+                },
+                "model": {
+                  "model": "scripted/alt",
+                  "provider": "scripted",
+                  "agent": ""
+                },
+                "notes": [
+                  {
+                    "code": "model-unknown",
+                    "message": "No model acme/missing is available here, so the default model is used.",
+                    "hint": "`notre models list` shows what can run; add an account with `notre setup`, or open the draft on the default model."
+                  }
+                ],
+                "hiddenCharacters": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notret3-prompt-links-phone",
+        "label": "The prompt-link notice on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "promptLinks.open",
+            "reply": {
+              "ok": true,
+              "output": {
+                "prompt": "Fix the failing build",
+                "project": {
+                  "path": "/dev/widget",
+                  "name": "widget"
+                },
+                "model": {
+                  "model": "scripted/alt",
+                  "provider": "scripted",
+                  "agent": ""
+                },
+                "notes": [
+                  {
+                    "code": "model-unknown",
+                    "message": "No model acme/missing is available here, so the default model is used.",
+                    "hint": "`notre models list` shows what can run; add an account with `notre setup`, or open the draft on the default model."
+                  }
+                ],
+                "hiddenCharacters": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "notreui",
     "file": "plugins/notreui/ui/scenes.ts",
     "scenes": [

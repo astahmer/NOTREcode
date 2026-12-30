@@ -90,6 +90,7 @@
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
     "@notrecode/notret3-themes",
+    "@notrecode/notret3-prompt-links",
     "@notrecode/notreui",
     "@notrecode/paired-servers",
     "@notrecode/pairing",
