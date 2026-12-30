@@ -1,0 +1,88 @@
+{
+  "format": "notrecode.pack",
+  "schema": 2,
+  "name": "notrecodex",
+  "description": "A NOTREcode distribution that works and looks as close as possible to Codex: it enables the plugins Codex has an equivalent of.",
+  "version": "0.1.0",
+  "readme": "# NOTREcodex\n\nNOTREcodex is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to Codex. It turns\non the plugins Codex has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREcodex is not affiliated with, sponsored by or endorsed\n> by OpenAI. Its behaviour is modelled on openai/codex under Apache-2.0; no OpenAI or Codex logos,\n> app icons or wordmarks are used. That licence covers the code, not its marks or trade dress.\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `cli-repl`, `cli-headless`\n- `threads`, `sessions`, `agent-loop`, `agent-runtimes`, `ai-accounts`\n- `models`, `policies`\n- `workspace`, `checkpoints`, `reviews`, `code-viewer`\n- `processes`, `delegation`, `side-chat`, `agent-plan`, `goals`\n- `instructions`, `skills`, `external-hooks`, `mcp`, `memory`, `usage`\n\nIt sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal\nchat on the current folder like `codex`. It disables no plugin yet; the\nNOTREcode-only plugins the pack turns off come from the gap audit. The Codex\nCLI is the intended default runtime through `agent-runtimes`; no setting names\na default runtime yet, so the pack sets no model route.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notrecodex\n    notre packs install packs/notrecodex\n    notre packs remove notrecodex\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "plugins": [
+    {
+      "id": "cli-repl"
+    },
+    {
+      "id": "cli-headless"
+    },
+    {
+      "id": "threads"
+    },
+    {
+      "id": "sessions"
+    },
+    {
+      "id": "agent-loop"
+    },
+    {
+      "id": "agent-runtimes"
+    },
+    {
+      "id": "ai-accounts"
+    },
+    {
+      "id": "models"
+    },
+    {
+      "id": "policies"
+    },
+    {
+      "id": "workspace"
+    },
+    {
+      "id": "checkpoints"
+    },
+    {
+      "id": "reviews"
+    },
+    {
+      "id": "code-viewer"
+    },
+    {
+      "id": "processes"
+    },
+    {
+      "id": "delegation"
+    },
+    {
+      "id": "side-chat"
+    },
+    {
+      "id": "agent-plan"
+    },
+    {
+      "id": "goals"
+    },
+    {
+      "id": "triggers"
+    },
+    {
+      "id": "instructions"
+    },
+    {
+      "id": "skills"
+    },
+    {
+      "id": "external-hooks"
+    },
+    {
+      "id": "mcp"
+    },
+    {
+      "id": "memory"
+    },
+    {
+      "id": "usage"
+    }
+  ],
+  "settings": {
+    "cli.defaultInterface": "tui"
+  }
+}
