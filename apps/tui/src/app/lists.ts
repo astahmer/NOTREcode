@@ -1,4 +1,5 @@
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
+import { statusLineBuiltinItems, terminalTitleBuiltinItems } from '@notrecode/runtime-contracts/status-line'
 import type { Thread } from '@notrecode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
 import type { Model } from './model.ts'
@@ -157,9 +158,29 @@ const sidebarThreads = (model: Model): ReadonlyArray<Thread> => {
   return [...byTitle, ...model.sidebar.hits.map(hit => hit.thread).filter(thread => !listed.has(thread.id))]
 }
 
-/** The rows of the palette, the picker and the sidebar. */
+/** The rows of the `/statusline` and `/title` pickers: each built-in item, then plugin status items. */
+const statusLinePickerRows = (model: Model, target: 'statusLine' | 'terminalTitle', selected: ReadonlyArray<string>): ReadonlyArray<Row<string>> => {
+  const marked = (id: string, label: string, detail: string): Row<string> => ({
+    key: `statusline:${id}`,
+    label: `${selected.includes(id) ? '[x]' : '[ ]'} ${label}`,
+    detail,
+    action: id,
+  })
+  const builtins =
+    target === 'statusLine'
+      ? statusLineBuiltinItems.map(item => marked(item.id, item.label, item.description))
+      : terminalTitleBuiltinItems.map(item => marked(item.id, item.label, item.description))
+  if (target === 'terminalTitle') return builtins
+  const pluginRows = model.statusItems
+    .filter(item => !statusLineBuiltinItems.some(builtin => builtin.id === item.id))
+    .map(item => marked(item.id, item.id, `plugin status item · ${item.text}`))
+  return [...builtins, ...pluginRows]
+}
+
+/** The rows of the palette, the picker, the status line pickers and the sidebar. */
 export class Lists {
   static readonly palette = paletteRows
   static readonly picker = pickerRows
+  static readonly statusLinePicker = statusLinePickerRows
   static readonly sidebarThreads = sidebarThreads
 }

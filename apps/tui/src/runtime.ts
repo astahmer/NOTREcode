@@ -1,5 +1,6 @@
 import type { Connection } from '@notrecode/sdk/client'
 import type { TuiFeatureActionOutcome as ActionOutcome } from '@notrecode/cli-plugin/tui'
+import { TerminalTitle, type StatusLineSetting, type TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import type { UiController } from '@notrecode/ui-control'
 import { Deferred, Effect, Fiber, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -11,6 +12,7 @@ import { type Command, type Model, type Msg, TuiModel } from './app/model.ts'
 import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { type TuiAction, TuiActions } from './app/actions.ts'
+import { TuiStatusLine } from './app/status-line.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { TuiControl } from './app/ui-control.ts'
 import type { Next } from './app/update.ts'
@@ -41,6 +43,12 @@ export interface TuiOptions {
   readonly mouse?: boolean
   /** `tui.statusItems`: the status items offered hidden that this status line draws anyway (the sharing chip). */
   readonly statusItems?: ReadonlyArray<string>
+  /** `tui.statusLine`: the ordered items and optional command; unset keeps the default items. */
+  readonly statusLine?: StatusLineSetting | null
+  /** `tui.terminalTitle`: the ordered terminal title items; unset or empty writes no title. */
+  readonly terminalTitle?: TerminalTitleSetting | null
+  /** The project folder the terminal acts on, when the entry knows it. */
+  readonly project?: string | null
   /**
    * Raw stdin chunks, read by `notre tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
    * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
@@ -140,12 +148,17 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
 
       const columns = yield* terminal.columns
       const rows = yield* terminal.rows
-      let model = TuiModel.initial({
-        width: columns > 0 ? columns : 80,
-        height: rows > 0 ? rows : 24,
-        channel: connection.channel,
-        place: options.place,
-      })
+      let model: Model = {
+        ...TuiModel.initial({
+          width: columns > 0 ? columns : 80,
+          height: rows > 0 ? rows : 24,
+          channel: connection.channel,
+          place: options.place,
+        }),
+        statusLine: options.statusLine ?? null,
+        terminalTitle: options.terminalTitle ?? null,
+        project: options.project ?? null,
+      }
 
       yield* Effect.acquireRelease(terminal.display(Paint.enter({ mouse })).pipe(Effect.ignore), () =>
         terminal.display(Paint.exit({ mouse })).pipe(Effect.ignore),
@@ -190,6 +203,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         })
 
       let lastScreen: Screen | undefined
+      let lastTitle: string | null = null
       let hits: ReadonlyArray<Hit> = []
       let previousCursor: Cursor = null
       let pendingCopy: Copy | undefined
@@ -205,6 +219,13 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           }
           const bytes = Paint.frame({ previous: lastScreen, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
           if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
+          const title = TerminalTitle.render({ setting: model.terminalTitle, session: TuiStatusLine.session(model) })
+          if (title !== lastTitle) {
+            // An unset or empty terminalTitle writes nothing; clearing a title this terminal wrote clears it once.
+            if (title !== null) yield* terminal.display(TerminalTitle.sequence(title)).pipe(Effect.ignore)
+            else if (lastTitle !== null) yield* terminal.display(TerminalTitle.sequence('')).pipe(Effect.ignore)
+            lastTitle = title
+          }
 
           lastScreen = frame.screen
           hits = frame.hits
