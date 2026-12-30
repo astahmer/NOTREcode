@@ -108,11 +108,14 @@ export const toolsPlugins = (config: ToolsConfig) => {
     version: '1.0.0',
     operations: approvalsPluginOperations,
     setup: Effect.gen(function* () {
-      const defaultMode = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.approvalMode
+      const defaults = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))
       const options: Types.Mutable<ApprovalsOptions> = {
         riskAdvice: config.riskAdvice,
       }
-      if (defaultMode !== undefined) options.defaultMode = defaultMode
+      if (defaults?.approvalMode !== undefined) options.defaultMode = defaults.approvalMode
+      if (defaults?.approvalCycle !== undefined) options.cycle = defaults.approvalCycle
+      if (defaults?.cycleFullAccess !== undefined) options.cycleFullAccess = defaults.cycleFullAccess
+      if (defaults?.autoReview !== undefined) options.autoReview = defaults.autoReview
       const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
       if (Option.isSome(sql)) options.projectModes = yield* makeProjectModes(sql.value)
       options.threadModes = threadModes

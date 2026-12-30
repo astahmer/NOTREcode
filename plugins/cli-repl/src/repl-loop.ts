@@ -21,7 +21,7 @@ import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
-import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
+import { approvalsCycleMode, fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
@@ -263,7 +263,13 @@ const keyFeed = Effect.gen(function* () {
           while (true) {
             const next = yield* Queue.take(input).pipe(Effect.option)
             if (Option.isNone(next)) return latest
-            latest = { input: Option.getOrUndefined(next.value.input), name: next.value.key.name, ctrl: next.value.key.ctrl, meta: next.value.key.meta }
+            latest = {
+              input: Option.getOrUndefined(next.value.input),
+              name: next.value.key.name,
+              ctrl: next.value.key.ctrl,
+              meta: next.value.key.meta,
+              shift: next.value.key.shift,
+            }
             yield* Queue.offer(keys, latest)
           }
         }),
@@ -292,6 +298,7 @@ type StatusInfo = typeof StatusInfo.Type
 
 const decodeStatusLineSetting = Schema.decodeUnknownOption(StatusLineSetting)
 const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
+const StatusItems = Schema.Array(StatusItemText)
 
 /** What the shared status line renderer and the command's stdin JSON read from the REPL session. */
 export interface StatusLineDisplay {
@@ -629,6 +636,20 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                     : lineEditor.completeMention(step.state, yield* mentionRows(step.state))
                 yield* Ref.set(editor, completed)
                 yield* out.diagnostic(lineEditor.render(shown, completed))
+
+                return Option.none()
+              }),
+            // Shift+Tab cycles the approval mode through the same operation `/permissions` and the TUI palette call.
+            Cycle: () =>
+              Effect.gen(function* () {
+                const current = yield* Ref.get(session)
+                const outcome = yield* calls
+                  .invoke(approvalsCycleMode, current.threadId !== null ? { thread: current.threadId } : { project: current.project })
+                  .pipe(Effect.result)
+                yield* out.status(
+                  Result.isFailure(outcome) ? `could not cycle the approval mode: ${outcome.failure.message}` : `[approval mode ${outcome.success.mode}]`,
+                )
+                yield* out.diagnostic(lineEditor.render(shown, yield* Ref.get(editor)))
 
                 return Option.none()
               }),
@@ -1208,7 +1229,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                   timeoutMillis: 500,
                 })
                 .pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(StatusItemText))),
+                  Effect.flatMap(Schema.decodeUnknownEffect(StatusItems)),
                   Effect.orElseSucceed((): ReadonlyArray<StatusItemText> => []),
                 )
               const statusSession: StatusLineSession = {

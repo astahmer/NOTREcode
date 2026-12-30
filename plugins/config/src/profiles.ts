@@ -479,7 +479,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     readonly enable?: ReadonlyArray<string> | undefined
     readonly disable?: ReadonlyArray<string> | undefined
     readonly packs?: ReadonlyArray<string> | undefined
-    readonly approvals?: 'ask' | 'auto-edit' | 'full-access' | undefined
+    readonly approvals?: 'ask' | 'auto-edit' | 'auto-review' | 'full-access' | undefined
     readonly layout?: string | undefined
     readonly theme?: string | undefined
     readonly overwrite?: boolean | undefined
@@ -894,7 +894,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     readonly enable?: ReadonlyArray<string> | undefined
     readonly disable?: ReadonlyArray<string> | undefined
     readonly inherit?: ReadonlyArray<string> | undefined
-    readonly approvals?: 'ask' | 'auto-edit' | 'full-access' | null | undefined
+    readonly approvals?: 'ask' | 'auto-edit' | 'auto-review' | 'full-access' | null | undefined
     readonly place?: ProfilePlace | undefined
     readonly project?: string | null | undefined
   }) {

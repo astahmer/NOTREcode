@@ -316,7 +316,13 @@ const withRuntimeServices = <R>(options: {
       Effect.provideService(RuntimeServerAddress, { host: config.server.host, port: config.server.port }),
       Effect.provideService(HostLifetime, options.lifetime),
       Effect.provideService(DrivingSettings, options.driving),
-      Effect.provideService(RuntimeDefaults, { participant: config.participant, approvalMode: config.approvals.mode }),
+      Effect.provideService(RuntimeDefaults, {
+        participant: config.participant,
+        approvalMode: config.approvals.mode,
+        approvalCycle: config.approvals.cycle,
+        cycleFullAccess: config.approvals.cycleFullAccess,
+        autoReview: config.approvals.autoReview,
+      }),
     )
   }),
 })

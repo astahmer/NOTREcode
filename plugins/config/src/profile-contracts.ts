@@ -167,7 +167,7 @@ export const profilesCreate = defineOperation({
     disable: Schema.optionalKey(Schema.Array(Schema.String)),
     /** Plugin-manager packs (`packs.list`) whose built-in plugins and presets it turns on. */
     packs: Schema.optionalKey(Schema.Array(Schema.String)),
-    approvals: Schema.optionalKey(Schema.Literals(['ask', 'auto-edit', 'full-access'])),
+    approvals: Schema.optionalKey(Schema.Literals(['ask', 'auto-edit', 'auto-review', 'full-access'])),
     layout: Schema.optionalKey(Schema.NonEmptyString),
     theme: Schema.optionalKey(Schema.NonEmptyString),
     overwrite: Schema.optionalKey(Schema.Boolean),
@@ -236,8 +236,8 @@ export const profilesUpdate = defineOperation({
     disable: Schema.optionalKey(Schema.Array(Schema.String)),
     /** Built-in plugins whose switch it drops, so the composition or the installation decides again. */
     inherit: Schema.optionalKey(Schema.Array(Schema.String)),
-    approvals: Schema.optionalKey(Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'full-access']))).annotate({
-      description: 'The permission request mode it sets: ask, auto-edit or full-access; `null` drops it.',
+    approvals: Schema.optionalKey(Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'auto-review', 'full-access']))).annotate({
+      description: 'The permission request mode it sets: ask, auto-edit, auto-review or full-access; `null` drops it.',
     }),
     place: Schema.optionalKey(ProfilePlace).annotate({
       description: 'Which copy to edit when the home and the project both have one: home or project (default: home).',

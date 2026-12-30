@@ -664,7 +664,7 @@ const overlay = (options: {
   return {
     ...installation,
     ...(plugins === undefined ? {} : { plugins }),
-    ...(mode === undefined ? {} : { approvals: { mode } }),
+    ...(mode === undefined ? {} : { approvals: { ...installation.approvals, mode } }),
   }
 }
 

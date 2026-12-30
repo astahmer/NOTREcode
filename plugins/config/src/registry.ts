@@ -141,12 +141,36 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['approvals', 'mode'],
-    description: 'When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it.',
+    description:
+      'When agents ask before acting: ask, auto-edit, auto-review (decide.ask reviews each call ask would park), or full-access. The stricter of all layers wins, so a project cannot loosen it.',
     default: 'ask',
     // Strictest first; `full-auto` is the old name of `full-access`, kept last.
-    jsonSchema: { type: 'string', enum: ['ask', 'auto-edit', 'full-access', 'full-auto'] },
+    jsonSchema: { type: 'string', enum: ['ask', 'auto-edit', 'auto-review', 'full-access', 'full-auto'] },
     scopes: both,
     merge: 'stricter',
+  },
+  {
+    path: ['approvals', 'cycle'],
+    description:
+      'The ordered modes and steps Shift+Tab and `/permissions` cycle through: `ask`, `auto-edit`, `auto-review`, `plan`, `full-access`. `auto-review` joins only while `approvals.autoReview.enabled` is true, and `plan` only while agent-plan contributes it. Default: ask, auto-edit, auto-review, plan.',
+    default: ['ask', 'auto-edit', 'auto-review', 'plan'],
+    jsonSchema: { type: 'array', items: { type: 'string' } },
+    scopes: installationOnly,
+  },
+  {
+    path: ['approvals', 'cycleFullAccess'],
+    description: 'When `full-access` joins the cycle: `started-with` (default) only if the session started in it, `always`, or `never`.',
+    default: 'started-with',
+    jsonSchema: { type: 'string', enum: ['started-with', 'always', 'never'] },
+    scopes: installationOnly,
+  },
+  {
+    path: ['approvals', 'autoReview', 'enabled'],
+    description:
+      'Let `auto-review` review calls through `decide.ask` instead of asking a person: a pass runs the call, a fail records the denial in the thread and refuses it. Off by default; `auto-review` joins the cycle only while this is on.',
+    default: false,
+    jsonSchema: { type: 'boolean' },
+    scopes: installationOnly,
   },
   {
     path: ['approvals', 'onlyReads'],

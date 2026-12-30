@@ -81,8 +81,9 @@ const fileLayers = (definition: SettingDefinition, layers: Layers): ReadonlyArra
 const approvalRank = new Map<string, number>([
   ['ask', 0],
   ['auto-edit', 1],
-  ['full-access', 2],
-  ['full-auto', 2],
+  ['auto-review', 2],
+  ['full-access', 3],
+  ['full-auto', 3],
 ])
 
 const strictness = (value: Schema.Json | undefined) => (typeof value === 'string' ? (approvalRank.get(value) ?? -1) : -1)

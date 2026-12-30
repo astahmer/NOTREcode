@@ -36,6 +36,11 @@
         {
           "kind": "cli",
           "recording": "plugins/agent-plan/artifacts/todos-get.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "agent-plan contributes the plan step; without it the cycle has no plan step"
         }
       ]
     },
