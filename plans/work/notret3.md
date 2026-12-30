@@ -12,8 +12,8 @@ close as possible to t3code; ofc we might not have everything done right now for
 for the themes & any other missing feature. the pack will be called NOTREt3. lets start with a plan and then delegate to
 executors." Status tags as in [plans/README.md](../README.md).
 
-**Resume here** — Phase 0 (audit) and Phase 1 (pack skeleton) delegated 2026-12-30; Phase 2 (themes) runs beside them.
-Phases 3+ start from the audit's gap matrix.
+**Resume here** — Phases 0–4 built (2026-12-31) and joined on bookmark `keep/notret3-integration`; no push until the
+owner answers question fafcfa44. Next: phase 5 (visual review and council), then the remaining ✗ rows (^n3t3rx6v).
 
 Reference: t3code `4ecc20bc` (2026-12-30), shallow clone in `.tmp/notret3/2026-12-30/t3code` (MIT; `~/.references/t3code`
 is absent on this machine). User docs: `docs/user/*.md`; themes: `packages/shared/src/themePalettes.ts`.
@@ -50,14 +50,20 @@ must not be mapped onto each other. The pack disables about 70 NOTREcode-only pl
 | # | Work | Who | State |
 | - | ---- | --- | ----- |
 | 0 | Gap audit: every `docs/user/*.md` page of the reference against NOTREcode on main, one row per user-visible feature with the owning plugin or operation, ✓/◐/✗/? and a file:line or command as evidence; the list of NOTREcode plugins t3code has no equivalent of (the pack disables them); reference screenshots from `docs/user/images`. Output: `.tmp/notret3/2026-12-30/gap-audit.md`, then folded into this plan. | executor | done 2026-12-30 |
-| 1 | Pack skeleton: `packs/notret3/notrecode.pack.json` + README (unofficial notice, what it changes, how to leave it), a test that the pack decodes and plans on a scratch home (`packs.plan`), and that installing then removing it puts settings back. | executor | delegated |
-| 2 | `plugins/notret3-themes` (N5) with its test, `features.json`, screenshots desktop and phone; the pack enables it and picks `notret3-chat`. | executor | delegated |
-| 3 | `t3.json` actions (N7), prompt links, layout and keybindings (N8), from the audit. | executors | delegated |
-| 4 | The ✗ rows the audit ranks highest (prompt links, theme editor N6, …), one plugin or setting each. | executors | waits on 0 |
+| 1 | Pack skeleton: `packs/notret3/notrecode.pack.json` + README (unofficial notice, what it changes, how to leave it), a test that the pack decodes and plans on a scratch home (`packs.plan`), and that installing then removing it puts settings back. | executor | done 2026-12-31 |
+| 2 | `plugins/notret3-themes` (N5) with its test, `features.json`, screenshots desktop and phone; the pack enables it and picks `notret3-chat`. | executor | done 2026-12-31 |
+| 3 | `t3.json` actions (N7), prompt links, layout and keybindings (N8), from the audit. | executors | done 2026-12-31 (built-in `t3code` layout and keymap presets; TUI side ^n3t3tq9k) |
+| 4 | The ✗ rows the audit ranks highest (prompt links, theme editor N6, …), one plugin or setting each. | executors | first slice done 2026-12-31: prompt stash `mod+s` (`plugins/notret3-stash`), snooze presets and project pin/archive (`threads`); rest ^n3t3rx6v |
 | 5 | Visual review: the same screens in NOTREt3 and t3code side by side, desktop and phone, through `questions.ask` `review` (AGENTS baseline 16) and the `replicate-best` visual council. | lead | waits on 2–4 |
 
 ## Open work
 
-- [ ] Phase 3: `t3.json` actions (N7), layout and keybindings (N8); waits on the gap audit; starts when phase 0 reports (ask `aa4fegxm`) ^n3t3jx7k
-- [ ] Phase 4: the highest-ranked ✗ rows, one plugin or setting each; waits on the gap audit (ask `aa4fegxm`) ^n3t3gp4q
+- [x] Phase 3: `t3.json` actions (N7), layout and keybindings (N8); waits on the gap audit; starts when phase 0 reports (ask `aa4fegxm`); built on `keep/notret3-integration`, scoped tests and whole typecheck green 2026-12-31 ^n3t3jx7k
+- [x] Phase 4: the highest-ranked ✗ rows, one plugin or setting each; waits on the gap audit (ask `aa4fegxm`); first slice (prompt stash, snooze presets, project pin/archive) on `keep/notret3-integration` suvtnqoy, 18 scoped test files and whole typecheck green 2026-12-31 ^n3t3gp4q
+- [ ] Remaining ✗ rows of the audit: theme editor / VS Code import / custom CSS (N6), sidebar groups and drag order, managed policy, TS workflow scripts, MCP OAuth and per-project MCP, provider adapters (ACP client, Grok, Kiro, Muse, fx); waits on phase 5 and the owner's answer to question fafcfa44 (whether NOTREt3 lands); starts with one executor per row (ask `aa4fegxm`) ^n3t3rx6v
 - [ ] Phase 5: side-by-side visual review with t3code, desktop and phone; waits on phases 2–4 (ask `aa4fegxm`) ^n3t3vr5w
+- [ ] Land: rebase the NOTREt3 line on main@upstream after the NOTREcodex lead rebases its chain under mosrlplz (pack settings), preflight and scoped tests, push to the rls606 fork, open one PR stacked on theirs that names the visual review (owner answer fafcfa44: "PR per thread from rls606 fork"); starts when the NOTREcodex lead mails the rebased mosrlplz ^n3t3pr8w
+- [x] Strict 1:1 pass (owner ask `sxmhdz8f`: "anything that doesnt fit shouldnt be there … 1:1 matching distributions that people can built on top of"): the pack names all 160 built-ins, 55 on with a README row naming the t3code feature and its docs/user page (quoted where the match is not obvious), 105 off (before: 19 on, 65 left at their default). Proof: `pnpm exec vitest run plugins/plugin-manager/test/notret3-pack.test.ts` 2 passed, red when a row is removed; `notre packs preview packs/notret3` on a scratch home in `.tmp/notret3/2026-12-31/packs-preview.txt` ^n3t3st1k
+- [ ] Side-by-side pictures for the PR (owner asks `njc1gxe6`, `np5x6c0z`, `yc3zc7ew`: "comparison screenshots of our distribution … vs the one we adapted … showing that it really does match 1:1"): the real t3code (`npx t3@latest` on a scratch home, seeded with its own showcase environment) next to NOTREt3, same screen and size, desktop and phone: new thread, a thread with a reply and a tool call, settings, project sidebar; one line per difference left; then rebase the whole line on main@upstream right before the push (with ^n3t3pr8w); starts now, the push waits:n3t3pr8w ^n3t3cm4p
+- [ ] TUI seams for the shared data: theme palettes' `syntax` colours projected onto the TUI, and `keymaps` presets with `surface: 'tui'` read by the TUI; waits on the web keymap and theme loaders (phases 2, 3c); starts when those land (ask `aa4fegxm`, NOTREcodex lead asked) ^n3t3tq9k
+- [x] `node --run check` runs the whole unit project locally when test-select picks a Full run (a new package is enough): tooling/check-changed should send a Full run to `test:remote` when fleet workers are configured; taken by thread 47d1f9fc, which refuses a local Full run when fleet workers exist (supervisor mail fd90eff0) ^n3t3fc2w

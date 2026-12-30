@@ -333,7 +333,7 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 | Three avatar hue tokens (`violet` plus two) in the preset | OPEN     | red and amber are semantic; the palette stays cobalt/green/ink until design agrees                                    | profiles.md             | 2026-11-26 |
 | Settings › Profile as an Effect UI plugin module          | DEFERRED | ships as a Foldkit plugin module now, migrates in plans/30 phase 2                                                    | profiles.md             | 2026-11-26 |
 | Remove one account declaration from a profile             | OPEN     | The doctor fix only reads removals. A profile edit needs its own command and a decision about inherited declarations. | work/health.md hth29acc | 2026-12-29 |
-| A slim `notret3` build surface (`packages/runtime/profiles/notret3.json`) | DEFERRED | The NOTREt3 pack has to work on the standard build first; a surface only trims what ships | work/notret3.md N9 | 2026-12-30 |
+| A slim `notret3` build surface (a `notret3` profile next to `packages/runtime/profiles/standard.json`) | DEFERRED | The NOTREt3 pack has to work on the standard build first; a surface only trims what ships | work/notret3.md N9 | 2026-12-30 |
 
 ## Delta
 
