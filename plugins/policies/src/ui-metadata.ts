@@ -14,7 +14,7 @@ export const policiesPanel = {
   id: 'policies',
   title: 'Policies',
   category: 'people',
-  description: 'Deny policies that refuse a call, whatever its approval mode says.',
+  description: 'Permission policies that deny, ask or allow a call by tool and input, optionally from Claude Code’s settings, whatever its approval mode says.',
   // A guardrail, not the stop square the composer draws on a running turn.
   icon: 'shield',
   multiple: true,

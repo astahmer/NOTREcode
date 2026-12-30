@@ -12,20 +12,26 @@ const Rule = Schema.Struct({
   match: Schema.String,
   reason: Schema.String,
   enabled: Schema.Boolean,
-  source: Schema.Literals(['config', 'saved']),
+  effect: Schema.optionalKey(Schema.Literals(['deny', 'ask', 'allow'])),
+  source: Schema.Literals(['config', 'saved', 'claude-user', 'claude-project', 'claude-local']),
 })
 
 const RuleList = Schema.Struct({ rules: Schema.Array(Rule) })
 
 const Removed = Schema.Struct({ removed: Schema.Boolean })
 
-const RowKey = Schema.Struct({ name: Schema.String, source: Schema.Literals(['config', 'saved']) })
+const RowKey = Schema.Struct({ name: Schema.String, source: Schema.Literals(['config', 'saved', 'claude-user', 'claude-project', 'claude-local']) })
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
 /** What a rule covers, whether it applies and why: the effect and the scope a reader compares rules by. */
 const detailOf = (rule: Schema.Schema.Type<typeof Rule>) =>
-  [rule.tool, rule.match === '' ? 'any call' : `/${rule.match}/`, rule.enabled ? 'denies' : 'off', ...(rule.reason === '' ? [] : [rule.reason])].join(' · ')
+  [
+    rule.tool,
+    rule.match === '' ? 'any call' : `/${rule.match}/`,
+    rule.enabled ? (rule.effect === 'ask' ? 'asks' : rule.effect === 'allow' ? 'allows' : 'denies') : 'off',
+    ...(rule.reason === '' ? [] : [rule.reason]),
+  ].join(' · ')
 
 /** The installation rules first, then the saved ones, each by name: the order never depends on when a rule was saved. */
 const order = (left: Schema.Schema.Type<typeof Rule>, right: Schema.Schema.Type<typeof Rule>): number =>
@@ -39,7 +45,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     key: `${rule.source}:${rule.name}`,
     label: `${rule.enabled ? '⊘' : '○'} ${rule.name}`,
     detail: detailOf(rule),
-    section: rule.source === 'config' ? 'installation' : 'saved',
+    section: rule.source === 'config' ? 'installation' : rule.source === 'saved' ? 'saved' : 'claude',
     data: { name: rule.name, source: rule.source },
   }))
 }
@@ -78,7 +84,8 @@ const policiesScreen: ScreenSpec = {
       input: row => {
         if (row.key === 'empty') throw new Error('there is no saved policy to remove yet: save one with notre policies save')
         const { name, source } = keyOf(row)
-        if (source === 'config') throw new Error('settings own that deny policy: change it in `plugins.builtin.policies.config`')
+        if (source === 'config') throw new Error('settings own that policy: change it in `plugins.builtin.policies.config`')
+        if (source !== 'saved') throw new Error('a Claude Code settings file owns that policy: change it there')
         return { name, confirm: true }
       },
       confirm: true,

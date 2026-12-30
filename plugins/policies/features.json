@@ -4,7 +4,7 @@
     {
       "id": "deny-rules",
       "title": "A denied call never runs, whatever the approval mode says",
-      "summary": "A call matching a rule is refused before it runs, by operation id or agent tool name and by a regular expression over the call's input as JSON, and the refusal carries the rule's reason so the agent can choose another approach. `policies.exempt` names the participant kinds the rules do not bind (a person is exempt by default). policies.list shows every rule with its source, and policies.check dry-runs one call and names the rule that would deny it.",
+      "summary": "A call matching a deny rule is refused before it runs, by operation id or agent tool name and by a regular expression over the call's input as JSON, and the refusal carries the rule's reason and a recovery hint so the agent can choose another approach. `policies.exempt` names the participant kinds the rules do not bind (a person is exempt by default). policies.list shows every rule with its effect, source and reason, and policies.check dry-runs one call and names the rule that would decide it.",
       "surfaces": ["cli", "agent"],
       "operations": ["policies.list", "policies.check"],
       "settings": ["policies.rules", "policies.exempt"],
@@ -19,9 +19,89 @@
       ]
     },
     {
+      "id": "allow-and-ask-rules",
+      "title": "Allow skips the prompt and ask forces one, with deny > ask > allow precedence",
+      "summary": "A rule carries an effect: `allow` lets the call run without the approval prompt (the approval policy asks policies.check and skips its own prompt for an explicit allow), `ask` prompts for a person even in full-access mode, and `deny` refuses even in full-access. Every matching rule is ranked deny > ask > allow whatever the rule order or specificity, so a broad deny blocks a narrower allow and a matching ask prompts even when an allow matches too. A configured or saved rule's effect defaults to deny; a person saves one with `notre policies save --effect`.",
+      "surfaces": ["agent"],
+      "operations": ["policies.list", "policies.check", "policies.save"],
+      "settings": ["policies.rules"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/policies.test.ts",
+          "test": "applies allow and ask rules with deny > ask > allow precedence, and saves an effect"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "allow skips the prompt, ask prompts, deny refuses with a recovery hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "evaluates deny > ask > allow across all matching rules regardless of specificity or order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "ask beats allow when both match a call"
+        }
+      ]
+    },
+    {
+      "id": "claude-code-rules",
+      "title": "Claude Code's permission rules apply from its settings files",
+      "summary": "With `claudeSettings` on (off by default; the NOTREclaude pack turns it on), policies reads `~/.claude/settings.json` and, for a trusted project only, its `.claude/settings.json` and `.claude/settings.local.json`. `permissions.allow`, `ask` and `deny` use Claude's `Tool` and `Tool(specifier)` syntax — Bash commands and prefixes, Read/Edit/Write path patterns, WebFetch domains, WebSearch, and `mcp__server__tool` — mapped onto NOTREcode tool ids. A rule naming a tool NOTREcode lacks, or a specifier with no mapping, is reported in policies.list's `unmapped` instead of being dropped. An untrusted project's files are ignored and reported with the `notre trust` hint.",
+      "surfaces": ["agent"],
+      "operations": ["policies.list", "policies.check"],
+      "settings": ["policies.claudeSettings"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "setting off ignores ~/.claude/settings.json and the approval mode still asks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "maps Claude rule syntax onto NOTREcode tool ids and reports a rule naming a tool NOTREcode lacks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "ignores an untrusted project’s .claude settings and reports it, then applies them when trusted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "applies a trusted project’s .claude/settings.json and settings.local.json"
+        }
+      ]
+    },
+    {
+      "id": "claude-mode-mapping",
+      "title": "Claude Code defaultMode maps onto NOTREcode approval modes, and dontAsk is enforced as a rule",
+      "summary": "`permissions.defaultMode` from the highest-priority Claude settings file is mapped onto the approval modes on main now: default/manual to ask, acceptEdits to auto-edit, bypassPermissions to full-access. `dontAsk` is not a mode: the plugin enforces it as ask plus a denial for every call that would otherwise prompt unless an allow rule matches, while reads still run and ask rules deny. `plan` and `auto` (`auto-review`) are reported as waiting on NOTREcodex rather than invented here.",
+      "surfaces": ["agent"],
+      "operations": ["policies.list", "policies.check"],
+      "settings": ["policies.claudeSettings"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "dontAsk denies calls that would ask unless an allow rule matches, and leaves reads alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/claude.test.ts",
+          "test": "maps defaultMode onto the modes on main now and reports the ones that wait on NOTREcodex"
+        }
+      ]
+    },
+    {
       "id": "fail-closed",
       "title": "A rule that does not compile denies everything on its tool",
-      "summary": "A configured pattern that does not compile fails closed: every call of its tool is denied rather than silently allowed, so a typo in a rule never weakens it.",
+      "summary": "A configured pattern that does not compile fails closed for deny and ask: every call of its tool is refused or prompted rather than silently allowed, while a broken allow rule matches nothing, so a typo in a rule never weakens it.",
       "surfaces": ["agent"],
       "operations": ["policies.check"],
       "proof": [
@@ -38,7 +118,7 @@
       "summary": "policies.rules is read-only through the operations, so an agent cannot rewrite the rules that bind it: policies.save and policies.remove fail for an agent with `PolicyChangeDenied`, and policies.remove needs `confirm`. A saved rule persists and reaches another connection on the same installation.",
       "surfaces": ["cli", "agent"],
       "operations": ["policies.save", "policies.remove"],
-      "settings": ["policies.rules"],
+      "settings": ["policies.rules", "policies.claudeSettings"],
       "proof": [
         {
           "kind": "unit",

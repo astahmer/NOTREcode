@@ -36,6 +36,7 @@ import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../cont
 /** What `policies.check` answers, with the operation it was asked about: a decision belongs to that one question. */
 const Decision = Schema.Struct({
   tool: Schema.String,
+  verdict: Schema.optionalKey(Schema.Literals(['deny', 'ask', 'allow'])),
   denied: Schema.Boolean,
   rule: Schema.NullOr(Schema.String),
   reason: Schema.NullOr(Schema.String),
@@ -396,6 +397,35 @@ const pickerNote = (counts: { readonly operations: number; readonly found: numbe
 
 const namespaceOf = (operation: string) => operation.split('.')[0] ?? operation
 
+const effectLabel = (effect: PolicyRow['effect']): string => {
+  switch (effect) {
+    case 'ask':
+      return 'Ask'
+    case 'allow':
+      return 'Allow'
+    case 'deny':
+      return 'Deny'
+  }
+}
+const sourceLabel = (source: PolicyRow['source']): string => {
+  switch (source) {
+    case 'config':
+      return 'Installation'
+    case 'saved':
+      return 'Saved'
+    case 'claude-user':
+      return 'Claude user'
+    case 'claude-project':
+      return 'Claude project'
+    case 'claude-local':
+      return 'Claude local'
+  }
+}
+const lockedNote = (source: PolicyRow['source']) =>
+  source === 'config'
+    ? 'Installation policy: change it in Settings › Plugins › Policies.'
+    : `Claude Code rule (${sourceLabel(source)}): change it in the .claude/settings file it comes from.`
+
 /**
  * One rule as Cloudflare's custom rules list draws one: its name and whether it is on, then the condition in words —
  * when this operation runs, if its input matches this pattern — the action (Deny), where it comes from, its reason, and
@@ -407,7 +437,7 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
     .attr('data-policy', rule.name)
     .attr('data-policy-source', rule.source)
     .attr('data-policy-effect', rule.enabled ? 'on' : 'off')
-    .attr('data-policy-hit', String(model.decision?.denied === true && model.decision.rule === rule.name))
+    .attr('data-policy-hit', String(model.decision?.rule === rule.name))
     .class(classes(panelClasses.row, panelClasses.rowStack, styles.rule))
     .children(
       h.div.class(panelClasses.rowHead).children(
@@ -425,15 +455,15 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
         h.div.class(panelClasses.chips).children(
           h.span
             .attr('data-policy-action', rule.name)
-            .class(rule.enabled ? panelClasses.chipDanger : panelClasses.chip)
-            .children(rule.enabled ? 'Deny' : 'Off'),
-          h.span.class(panelClasses.chip).children(rule.source === 'config' ? 'Installation' : 'Saved'),
+            .class(rule.enabled && rule.effect === 'deny' ? panelClasses.chipDanger : panelClasses.chip)
+            .children(rule.enabled ? effectLabel(rule.effect) : 'Off'),
+          h.span.class(panelClasses.chip).children(sourceLabel(rule.source)),
         ),
       ),
       rule.reason === '' ? [] : h.p.attr('data-policy-reason', rule.name).class(panelClasses.note).children(rule.reason),
-      // An installation rule is changed in the configuration: a button here could only pretend.
-      rule.source === 'config'
-        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation deny policy: change it in Settings › Plugins › Policies.')
+      // A rule from settings or a Claude Code settings file is changed there: a button here could only pretend.
+      rule.source !== 'saved'
+        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children(lockedNote(rule.source))
         : h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
               .attr('data-policy-remove', rule.name)
@@ -443,29 +473,36 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
     ),
 )
 
-/** What the last Check decided and why: the rule that would refuse the call, or that nothing would. */
-const decisionView = PoliciesDef.fragment((h, decision: Decision, title: string) =>
-  h.div
+/** What the last Check decided and why: the rule that would deny, ask or allow the call, or that nothing matched. */
+const decisionView = PoliciesDef.fragment((h, decision: Decision, title: string) => {
+  const verdict = decision.verdict ?? (decision.denied ? 'deny' : 'allow')
+  return h.div
     .attr('data-policies-decision', '')
     .attr('data-policies-denied', String(decision.denied))
     .attr('data-policies-rule', decision.rule ?? '')
     .attr('role', 'status')
     .class(styles.decision)
     .children(
-      decision.denied
-        ? [
+      verdict === 'allow' && decision.rule === null
+        ? h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no deny policy denies ${title}.`)
+        : [
             h.p
               .attr('data-policies-verdict', '')
               .class(styles.verdict)
-              .children(`Denied by “${decision.rule ?? ''}”`),
+              .children(
+                verdict === 'deny'
+                  ? `Denied by “${decision.rule ?? ''}”`
+                  : verdict === 'ask'
+                    ? `Approval asked by “${decision.rule ?? ''}”`
+                    : `Allowed by “${decision.rule ?? ''}”`,
+              ),
             h.p
               .attr('data-policies-why', '')
               .class(styles.why)
               .children(decision.reason ?? ''),
-          ]
-        : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no deny policy denies ${title}.`),
-    ),
-)
+          ],
+    )
+})
 
 /** The operation picker: VS Code's quick open over every operation, grouped by namespace, its id beside its title. */
 const pickerView = PoliciesDef.fragment((h, model: PoliciesModel) => {
@@ -621,7 +658,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
         PanelParts.header(h, {
           title: 'Policies',
           count: model.error === '' ? model.rules.length : undefined,
-          subtitle: 'Calls these deny policies refuse never run, whatever the approval mode says.',
+          subtitle: 'Permission policies that deny, ask or allow a call, whatever its approval mode says.',
         }),
         model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''

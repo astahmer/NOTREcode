@@ -169,6 +169,30 @@ interface SaidCall {
 }
 
 const decodeCall = Schema.decodeUnknownOption(CallDescription)
+const decodeJsonInput = Schema.decodeUnknownOption(Schema.Json)
+const PolicyAnswer = Schema.Struct({
+  verdict: Schema.Literals(['deny', 'ask', 'allow']),
+  rule: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+})
+const decodePolicyAnswer = Schema.decodeUnknownOption(PolicyAnswer)
+
+/**
+ * What the optional `policies` plugin decides for this call, or undefined when it is not loaded or could not answer.
+ * Only an explicit rule answers: the plugin's own guard still enforces deny and ask, and this lets an allow rule (or a
+ * Claude Code `dontAsk` denial) replace the approval mode for the call.
+ */
+const policyDecision = (operationId: string, input: Schema.Json) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('policies.check')))) return undefined
+    const answer = yield* Effect.option(kernel.invokeEncoded('policies.check', { tool: operationId, arguments: input }))
+    if (Option.isNone(answer)) return undefined
+
+    return Option.getOrUndefined(decodePolicyAnswer(answer.value))
+  }).pipe(
+    Effect.catchCause(cause => Effect.logDebug('the policy check failed, so the approval mode decides', cause).pipe(Effect.as(undefined))),
+  )
 const CallFields = Schema.Record(Schema.String, Schema.Unknown)
 
 /** A call of a tool that declares `changesFiles`: the place it writes, as `path`, and the plain values it was given. */
@@ -460,7 +484,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
 
       const verdictFor = (
         operation: AnyOperation,
-        { call, described, loads, granted }: SaidCall & { readonly loads: boolean; readonly granted: boolean },
+        { call, described, loads, granted, input }: SaidCall & { readonly loads: boolean; readonly granted: boolean; readonly input: Schema.Json },
         invocation: Invocation,
       ) =>
         Effect.gen(function* () {
@@ -477,6 +501,15 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             threads: lockedThreads,
           })
           if (onlyReads !== undefined) return Verdict.deny(onlyReads)
+          const policy = yield* policyDecision(operationId, input)
+          // A plain allow with no rule is only `policies.check`'s default: no rule matched, so the mode decides.
+          if (policy !== undefined && (policy.verdict !== 'allow' || policy.rule !== null)) {
+            if (policy.verdict === 'deny')
+              return Verdict.deny(policy.reason ?? `Denied by policy${policy.rule === null ? '' : ` “${policy.rule}”`}`)
+            if (policy.verdict === 'ask')
+              return Verdict.ask(policy.reason ?? `${described} (policy${policy.rule === null ? '' : ` “${policy.rule}”`})`)
+            return Verdict.allow
+          }
           const mode = (yield* modeOf(invocation.scope)).mode
           const allowed = isFullAccess(mode) || (mode === 'auto-edit' && operation.asksAs === undefined && changesFiles(operation) && !editsSettings(call))
           const reason = `${described} (approval mode ${mode})`
@@ -535,11 +568,16 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
                   Option.getOrElse(GuardedCall.fields(input), () => ({})),
                 ),
               )
+              const policyInput = Option.getOrElse(decodeJsonInput(input), (): Schema.Json => null)
               if (StartedRun.names(operation)) {
                 const does = isAgentMade(invocation.participant) ? yield* startedRun(operation, fields) : undefined
                 if (does === undefined) return Verdict.allow
 
-                return yield* verdictFor(operation, { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false, granted }, invocation)
+                return yield* verdictFor(
+                  operation,
+                  { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false, granted, input: policyInput },
+                  invocation,
+                )
               }
               const said = saidCall(
                 operation,
@@ -549,7 +587,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
 
               if (said === undefined || (yield* OwnAddress.namedBy(operation, fields))) return Verdict.allow
 
-              return yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields), granted }, invocation)
+              return yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields), granted, input: policyInput }, invocation)
             }),
         }),
       })
