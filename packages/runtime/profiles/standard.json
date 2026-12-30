@@ -414,6 +414,10 @@
         "starters": {
           "source": "notrecode:standard"
         },
+        "notret3-prompt-links": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "side-chat": {
           "source": "notrecode:standard"
         },

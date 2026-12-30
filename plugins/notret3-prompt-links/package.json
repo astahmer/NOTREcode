@@ -1,0 +1,29 @@
+{
+  "name": "@notrecode/notret3-prompt-links",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/settings.ts",
+    "./ui/landing": "./src/ui/landing.ts",
+    "./ui/draft": "./src/ui/draft.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
+  "notrecode": {
+    "id": "notret3-prompt-links"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "plugin": "notret3-prompt-links",
+  "features": [
+    {
+      "id": "prompt-link-draft",
+      "title": "A prompt link opens a new-thread draft that never sends itself",
+      "summary": "A URL with prompt, repo, provider and model parameters opens a new-thread draft with its text, project and model filled in and waits for the person to press Send. Crafted links are capped at 8,000 characters by default and invisible formatting characters are removed with a note. Unknown projects or models keep the draft open with a note and the next step; malformed parameters show a refusal with a hint and open nothing. promptLinks.make builds a link from draft fields with the same checks. The plugin is off until the NOTREt3 pack turns it on.",
+      "surfaces": ["web", "agent", "mcp"],
+      "evidence": {
+        "web": {
+          "scenes": ["notret3-prompt-links-populated"],
+          "screenshots": ["plugins/notret3-prompt-links/artifacts/desktop-opened-draft.webp", "plugins/notret3-prompt-links/artifacts/phone-opened-draft.webp"],
+          "recordings": []
+        }
+      },
+      "operations": ["promptLinks.open", "promptLinks.make"],
+      "settings": ["notret3-prompt-links.enabled", "notret3-prompt-links.maxPromptLength"],
+      "vision": ["16.126"],
+      "evidenceVersion": 1,
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.test.ts",
+          "test": "opens a prompt link into a draft with its prompt, project and model, never starting a run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.test.ts",
+          "test": "names an unknown project or model in a note with a next step instead of failing the draft"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.test.ts",
+          "test": "refuses malformed parameters with a hint, and caps the prompt at the configured length"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.test.ts",
+          "test": "builds a link that opens to the same draft fields"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.test.ts",
+          "test": "exposes both operations as tools on every channel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/ui.effect.test.ts",
+          "test": "draws the opened draft notice with its notes, opens a new-thread page and never emits a send"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/ui.effect.test.ts",
+          "test": "draws a refusal with its hint and dismisses the notice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-prompt-links/test/ui.effect.test.ts",
+          "test": "fills the new-thread draft and model from a pending link, once per link"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notret3-prompt-links/test/prompt-links.system.test.ts",
+          "test": "a prompt link fills a new-thread draft with its prompt, project and model and sends nothing"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/notret3-prompt-links/artifacts/desktop-opened-draft.webp",
+          "phone": "plugins/notret3-prompt-links/artifacts/phone-opened-draft.webp"
+        }
+      ]
+    }
+  ]
+}
