@@ -34,11 +34,16 @@ export interface PlanInput {
   readonly current: CurrentSettings
 }
 
-const modes = ['ask', 'auto-edit', 'full-access'] as const
+const modes = ['ask', 'auto-edit', 'auto-review', 'full-access'] as const
 type ApprovalMode = (typeof modes)[number]
 
 /** Looser modes rank higher; `full-auto` is `full-access` with a different name. */
-const rankOf = (mode: string): number => (mode === 'full-access' || mode === 'full-auto' ? 2 : mode === 'auto-edit' ? 1 : 0)
+const rankOf = (mode: string): number => {
+  if (mode === 'full-access' || mode === 'full-auto') return 3
+  if (mode === 'auto-review') return 2
+  if (mode === 'auto-edit') return 1
+  return 0
+}
 
 const serverNames = /^[a-z0-9][a-z0-9_-]{0,31}$/u
 
