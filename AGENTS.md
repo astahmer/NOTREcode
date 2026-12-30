@@ -169,6 +169,7 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 20. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
 21. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
 22. `mockup` — asking a person to pick between drawn design options: decisions with lettered options and one recommendation on one interactive page (`questions.ask` with `mockup`), and what to build from the picks.
+23. `vocabulary` — before research, `replicate-best` or a council in a field you do not know well: fresh models list its terms of art by subdomain, each checked against a source, kept out of `ask-rephrased` round 1.
 
 ## Delegation and recovery
 

@@ -17,6 +17,8 @@ You can outline the remaining work, but give no verdict until all three steps ha
 2. Round 1 to fresh agents (two providers at least): which 2–4 products solved it best, what to copy, what to skip.
 3. Record every round-1 answer verbatim before round 2 shows our default.
 4. Output for step 2: the reference products, ranked, with what each answer said to copy.
+5. A field you do not know well: once the neutral description is frozen and round 1 is sent, run `vocabulary` on it.
+   Round 1 never sees the list; step 2 searches with it.
 
 ## 2. `replicate-best`: study, then copy
 

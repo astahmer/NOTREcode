@@ -21,7 +21,8 @@ A change with both, such as a feature end to end, runs both tracks in one resear
 
 1. **Name the decision.** Rewrite the request as the question the research must settle: "research the board"
    becomes "what does a row show before you open it, and how is the list ordered?". Research with no decision behind
-   it turns into a moodboard. Read what notrecode already has first, and write down the constraints every reference
+   it turns into a moodboard. In a field you do not know well, build its [vocabulary](../vocabulary/SKILL.md)
+   first and search with its terms. Read what notrecode already has first, and write down the constraints every reference
    is judged against: who uses it, how often, next to what, on which channels (web, phone, CLI, MCP). Ask the owner
    only when two readings would send you to different products; otherwise state the question and go on.
 2. Pick four to six references for this exact need, whoever makes them. Cover all four kinds:

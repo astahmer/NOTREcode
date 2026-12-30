@@ -27,6 +27,8 @@ From that, a short product description, as if for a product that does not exist 
 3. What goes wrong today, stated as user pain ("they can't tell which of eight copies has unfinished work"),
    never as our screen's flaws.
 4. Never include our names, labels, screenshots, code, file paths or "our/the current" anything.
+5. Never paste a [vocabulary](../vocabulary/SKILL.md) list into round 1: terms of art carry solutions and anchor the
+   seats. It may inform round 2.
 
 ## 3. Ask
 
