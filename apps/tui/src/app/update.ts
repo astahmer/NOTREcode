@@ -2296,7 +2296,10 @@ const update = (model: Model, msg: Msg): Next => {
       // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
       // good, is read again.
       const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.delete'
-      return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
+      if (msg.isError) return stay(next)
+      const reloaded = moved && model.sidebar.archived ? [{ _tag: 'LoadThreads' } as const] : []
+      // Any operation the person ran may have changed what the plugins' status items report (`approvals.cycleMode`).
+      return run(next, ...reloaded, { _tag: 'LoadStatusItems', thread: model.selected })
     },
     Notice: (msg): Next => stay({ ...model, notice: msg.text }),
   })

@@ -66,6 +66,12 @@ describe('line editor', () => {
     assert.strictEqual(common.buffer, '/a')
   })
 
+  it('Shift+Tab asks to cycle the approval mode while Tab still completes', () => {
+    assert.deepStrictEqual(press(emptyEditor([]), key('tab', { shift: true })).actions, ['Cycle'])
+    assert.deepStrictEqual(press(emptyEditor([]), key('tab')).actions, ['Complete'])
+    assert.deepStrictEqual(press(emptyEditor([]), typed('x'), key('tab', { shift: true })).state.buffer, 'x')
+  })
+
   it('renders the line and puts the cursor back where it was', () => {
     const state = press(emptyEditor([]), typed('abc'), key('left'), key('left')).state
     assert.strictEqual(renderLine('> ', state), '\r\u001b[2K> abc\u001b[2D')

@@ -1,0 +1,20 @@
+$ notre config set approvals.cycle '["ask","auto-edit"]'
+approvals.cycle = ["ask","auto-edit"]  [installation: <home>/config.json]
+Saved. A running `notre serve` picks it up by itself; add --remote to have it confirm.
+
+$ notre approvals get-mode t1
+auto-edit mode, from the thread
+file edits run unasked; shell and network still ask
+
+$ notre approvals cycle-mode t1
+approval mode ask
+
+$ notre approvals cycle-mode t1
+approval mode auto-edit
+
+$ notre approvals retry-denied --thread t1
+error: no recent auto-review denial is recorded for this thread
+hint: Ask for the change again in auto-review mode; each denial names its id and is recorded in the thread as an approvals.denial data part.
+
+$ notre ui status-items --thread-id t1
+approval ask

@@ -47,6 +47,11 @@
           "kind": "unit",
           "file": "plugins/cli-repl/test/prompt-before-boot.test.ts",
           "test": "a REPL left at its first prompt starts the boot only after the prompt shows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-repl/test/line-editor.test.ts",
+          "test": "Shift+Tab asks to cycle the approval mode while Tab still completes"
         }
       ]
     }
