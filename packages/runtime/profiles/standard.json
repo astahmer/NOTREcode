@@ -117,6 +117,9 @@
         "browser-use": {
           "source": "notrecode:standard"
         },
+        "browser-cdp": {
+          "source": "notrecode:standard"
+        },
         "integration-queue": {
           "source": "notrecode:standard"
         },

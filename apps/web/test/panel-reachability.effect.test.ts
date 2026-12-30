@@ -86,7 +86,7 @@ describe('panel reachability', () => {
         [],
         "a thread view is missing from its thread's Views",
       )
-      for (const id of ['files', 'review', 'agent-browser', 'preview', 'branch-map', 'side-chat', 'portals', 'checkpoints']) assert.include([...views], id)
+      for (const id of ['files', 'review', 'preview', 'branch-map', 'side-chat', 'portals', 'checkpoints']) assert.include([...views], id)
     }),
   )
 })

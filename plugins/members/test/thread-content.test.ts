@@ -65,7 +65,10 @@ const reading = ({ id, goal, plan, run }: On): ReadonlyArray<Call> => [
   ['browser.snapshot', { threadId: id }],
   ['browser.screenshot', { threadId: id }],
   ['browser.console', { threadId: id }],
+  ['browser.drawn', { threadId: id, viewer: 'panel', number: 0, size: 1, sharp: false }],
   ['browser.network', { threadId: id }],
+  ['browser.status', { threadId: id }],
+  ['browser.tabs', { threadId: id }],
   ['checkpoints.list', { threadId: id }],
   ['checkpoints.diff', { threadId: id, since: { message: 'none' } }],
   ['checkpoints.diff', { since: { turn: run } }],
@@ -258,6 +261,7 @@ describe('what a thread did, changed and holds follows the right to read it', { 
           ['goals.watch', { threadId: id }],
           ['plans.watch', { threadId: id }],
           ['threads.subscriptionsWatch', { thread: id }],
+          ['browser.view', { threadId: id, viewer: 'panel' }],
         ]
         /** How the stream ends, and a signal at its first element. */
         const follow = ([operation, input]: Call) =>

@@ -5,6 +5,8 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
+import { typedAddress } from '../src/address.ts'
+import { WordSearch } from '../src/word-search.ts'
 import { browserNavigate } from '../src/contracts.ts'
 import { browserPlugin } from '../src/plugin.ts'
 
@@ -42,4 +44,51 @@ describe('the address of a thread browser', () => {
     ['localhost:3000', 'OperationDenied'],
     ['not an address', 'OperationDenied'],
   ] as const)('%s: %s', ([url, outcome]) => Effect.map(outcomeOf(url), seen => assert.strictEqual(seen, outcome)))
+})
+
+describe('an address a person types', () => {
+  it.each([
+    ['5173', 'http://localhost:5173/'],
+    [':8080/docs', 'http://localhost:8080/docs'],
+    ['localhost:3000/a?b=1', 'http://localhost:3000/a?b=1'],
+    ['app.localhost:3000', 'http://app.localhost:3000/'],
+    ['192.168.1.20:8080', 'http://192.168.1.20:8080/'],
+    ['example.com/docs', 'https://example.com/docs'],
+    ['http://example.com', 'http://example.com/'],
+    ['localhost', 'http://localhost/'],
+    ['127.0.0.1/a', 'http://127.0.0.1/a'],
+    ['[::1]:3000', 'http://[::1]:3000/'],
+    ['box:3000', 'http://box:3000/'],
+    ['intranet/', 'http://intranet/'],
+    ['http://intranet', 'http://intranet/'],
+    ['bücher.example', 'https://xn--bcher-kva.example/'],
+    ['', undefined],
+    ['d', undefined],
+    ['two words', undefined],
+    ['either/or', undefined],
+    ['3.14', undefined],
+    ['node.js', undefined],
+    ['e.g.', undefined],
+    ['file:///etc/passwd', undefined],
+    ['javascript:alert(1)', undefined],
+    ['http://me:secret@example.com', undefined],
+  ])('%s: %s', (typed, url) => assert.strictEqual(typedAddress(typed), url))
+})
+
+describe('words a person types that are no address', () => {
+  it.each([
+    ['d', 'https://www.google.com/search?q=d'],
+    ['  effect schema ', 'https://www.google.com/search?q=effect%20schema'],
+    ['c# & "$&"', 'https://www.google.com/search?q=c%23%20%26%20%22%24%26%22'],
+    ['javascript:alert(1)', 'https://www.google.com/search?q=javascript%3Aalert(1)'],
+    ['me@example.com', 'https://www.google.com/search?q=me%40example.com'],
+    ['\uD800', 'https://www.google.com/search?q=%EF%BF%BD'],
+    ['', undefined],
+    // Said to be wrong, and never handed to a search engine: a local file's path, a password.
+    ['file:///etc/passwd', undefined],
+    ['http://me:secret@example.com', undefined],
+    ['http://me:secret@example.com now', undefined],
+    ['me:secret@example.com', undefined],
+    ['me:secret@example.com now', undefined],
+  ])('%s: %s', (typed, url) => assert.strictEqual(WordSearch.addressOf(typed, WordSearch.google), url))
 })

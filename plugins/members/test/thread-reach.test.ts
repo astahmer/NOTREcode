@@ -49,6 +49,11 @@ const fakeGh = `#!/bin/sh\n[ "$1 $2" = "pr view" ] && printf '%s\\n' '${JSON.str
 const steering = (id: string): ReadonlyArray<Call> => [
   ['browser.click', { threadId: id, ref: 'e1' }],
   ['browser.fill', { threadId: id, ref: 'e1', value: 'words' }],
+  ['browser.history', { threadId: id, step: 'reload' }],
+  ['browser.tab', { threadId: id, action: 'new' }],
+  ['browser.viewport', { threadId: id, width: 390, height: 844 }],
+  ['browser.input', { threadId: id, viewer: 'panel', number: 1, events: [] }],
+  ['browser.hold', { threadId: id, held: false }],
   ['browser.close', { threadId: id }],
   ['chatBridge.catchUp', { thread: id, through: 'none', action: 'dismiss' }],
   ['accounts.useForThread', { thread: id, account: 'none' }],

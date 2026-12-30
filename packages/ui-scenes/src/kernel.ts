@@ -156,16 +156,20 @@ export class SceneKernel {
         }
         return reply.ok ? Effect.succeed(reply.output) : Effect.fail(unanswered(operation, input.scene, reply.error))
       },
-      // A stream the scene answers sends its fixture once, decoded as one element, and stays open as a live watch does.
+      // A stream the scene answers sends its fixture, then what the fixture lists after it, and stays open as a live watch does.
       stream: (operation, streamInput) => {
         // SAFETY: as `invoke`: a stream's input crosses the transport as JSON.
         const reply = resolve(operation.id, streamInput as SceneRefusal['input'])
         if (reply === undefined) return emptyStream()
         if (!reply.ok) return Stream.fail(unanswered(operation.id, input.scene, reply.error))
         return Stream.concat(
-          Stream.fromEffect(
-            Schema.decodeUnknownEffect(operation.output)(reply.output).pipe(
-              Effect.mapError((error: Schema.SchemaError) => unanswered(operation.id, input.scene, `the fixture does not match its output: ${error.message}`)),
+          Stream.fromIterable([reply.output, ...(reply.followedBy ?? [])]).pipe(
+            Stream.mapEffect(sent =>
+              Schema.decodeUnknownEffect(operation.output)(sent).pipe(
+                Effect.mapError((error: Schema.SchemaError) =>
+                  unanswered(operation.id, input.scene, `the fixture does not match its output: ${error.message}`),
+                ),
+              ),
             ),
           ),
           Stream.never,

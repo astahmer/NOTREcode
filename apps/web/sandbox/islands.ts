@@ -490,7 +490,7 @@ const drawn = {
         const module = yield* loading(() => import('@notrecode/agent-browser/ui/browser-panel'))
         yield* mountIsland({
           component: module.BrowserPanel,
-          events: module.BrowserPanelEvents,
+          events: module.default.events,
           props: {},
           element,
           // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares a browser for.

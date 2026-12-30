@@ -14,6 +14,9 @@ import { css } from '@notrecode/design/css'
  * widens it. `anchor: 'start'` is a column hanging from its container's start edge (a file tree beside its file): its
  * width is the pointer's distance from that edge, so the right arrow widens it. `anchor: 'end'` hangs from the box's end
  * edge (the thread's context column at the pane's right): its width is the distance to that edge, so the left arrow widens it.
+ *
+ * `anchor: 'bottom'` is a dock along the box's lower edge (DevTools under the page it inspects): `width`, `min` and `max`
+ * are its height, the handle lies on its upper edge, and the up arrow makes it taller.
  */
 
 /** The element whose edge and width the pointer drags against. */
@@ -26,8 +29,8 @@ const ColumnHandleProps = Schema.Struct({
   scope: Schema.String,
   /** Inside `scope`, the box the column is measured against when it is not the scope itself (`null`: the scope). */
   track: Schema.NullOr(Schema.String),
-  /** Where the width comes from: a centred column, or one hanging from the box's start or end edge. */
-  anchor: Schema.Literals(['centre', 'start', 'end']),
+  /** Where the width comes from: a centred column, or one hanging from the box's start, end or lower edge. */
+  anchor: Schema.Literals(['centre', 'start', 'end', 'bottom']),
   label: Schema.String,
   tip: Schema.String,
 })
@@ -51,7 +54,7 @@ const DragColumn = Mount.makeStream(
       track: Schema.NullOr(Schema.String),
       width: Schema.Number,
       widest: Schema.Number,
-      anchor: Schema.Literals(['centre', 'start', 'end']),
+      anchor: Schema.Literals(['centre', 'start', 'end', 'bottom']),
     },
   },
   (handle: HTMLElement, args, changes) =>
@@ -69,8 +72,10 @@ const DragColumn = Mount.makeStream(
           // A page inside a column of its own (Settings' section beside its list) is measured against that column, not the panel.
           const box = (args.track === null ? scope : (scope.querySelector(args.track) ?? scope)).getBoundingClientRect()
           const centre = box.left + box.width / 2
-          const widest = box.width > 0 ? Math.min(box.width, bounds.widest) : bounds.widest
+          const room = args.anchor === 'bottom' ? box.height : box.width
+          const widest = room > 0 ? Math.min(room, bounds.widest) : bounds.widest
           const reach = (move: PointerEvent) => {
+            if (args.anchor === 'bottom') return box.bottom - move.clientY
             if (args.anchor === 'centre') return 2 * Math.abs(move.clientX - centre)
             return args.anchor === 'start' ? move.clientX - box.left : box.right - move.clientX
           }
@@ -80,6 +85,8 @@ const DragColumn = Mount.makeStream(
             window.removeEventListener('pointermove', onMove)
             window.removeEventListener('pointerup', onUp)
           }
+          // A frame in the column would swallow the moves over it. Only a real pointer can be captured.
+          if (down.isTrusted) handle.setPointerCapture(down.pointerId)
           window.addEventListener('pointermove', onMove)
           window.addEventListener('pointerup', onUp)
         }
@@ -124,6 +131,8 @@ const styles = {
     transitionDuration: 'fast',
     _groupHover: { backgroundColor: 'border-strong' },
   }),
+  across: css.class({ cursor: 'row-resize' }),
+  lineAcross: css.class({ top: '3px', bottom: 'auto', left: 0, right: 0, width: 'auto', height: '2px' }),
 }
 
 const ColumnHandleDef = Html.component({
@@ -142,10 +151,10 @@ export const ColumnHandle = ColumnHandleDef.make({
   view: h =>
     h.div
       .attr('id', h.props.id)
-      .class(`${styles.handle} group`)
+      .class(`${styles.handle} group`, h.props.anchor === 'bottom' ? styles.across : '')
       .attr('data-part', 'column-handle')
       .attr('role', 'separator')
-      .attr('aria-orientation', 'vertical')
+      .attr('aria-orientation', h.props.anchor === 'bottom' ? 'horizontal' : 'vertical')
       .attr('aria-label', h.props.label)
       .attr('aria-valuemin', String(h.props.min))
       .attr('aria-valuemax', String(h.props.max))
@@ -157,7 +166,12 @@ export const ColumnHandle = ColumnHandleDef.make({
           Mount.map(width => ColumnHandleMessage.Resized({ width })),
         ),
       )
-      .children(h.span.class(styles.line).attr('data-part', 'column-line').attr('aria-hidden', 'true'))
+      .children(
+        h.span
+          .class(styles.line, h.props.anchor === 'bottom' ? styles.lineAcross : '')
+          .attr('data-part', 'column-line')
+          .attr('aria-hidden', 'true'),
+      )
       .on('dblclick', ColumnHandleMessage.Resized({ width: null }))
       .on(
         'keydown',
@@ -168,6 +182,10 @@ export const ColumnHandle = ColumnHandleDef.make({
           const grow = h.props.anchor === 'start' ? 1 : -1
           const moved = (delta: number) => Math.min(h.props.max, Math.max(h.props.min, h.props.width + delta))
           if (key === 'Home') return ColumnHandleMessage.Resized({ width: null })
+          if (h.props.anchor === 'bottom') {
+            if (key === 'ArrowUp') return ColumnHandleMessage.Resized({ width: moved(step) })
+            return key === 'ArrowDown' ? ColumnHandleMessage.Resized({ width: moved(-step) }) : undefined
+          }
           if (key === 'ArrowRight') return ColumnHandleMessage.Resized({ width: moved(grow * step) })
           if (key === 'ArrowLeft') return ColumnHandleMessage.Resized({ width: moved(-grow * step) })
           return undefined

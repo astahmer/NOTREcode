@@ -23,6 +23,7 @@
     "@notrecode/backup",
     "@notrecode/best-of",
     "@notrecode/branch-map",
+    "@notrecode/browser-cdp",
     "@notrecode/browser-use",
     "@notrecode/bubblify",
     "@notrecode/budgets",

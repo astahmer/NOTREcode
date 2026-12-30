@@ -49,6 +49,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"agent-browser","enabled":false,"conditional":false,"people":false,"operations":["browser.*"]},
   {"id":"device-cockpit","enabled":false,"conditional":false,"people":false,"operations":["deviceCockpit.*","device.*"]},
   {"id":"browser-use","enabled":false,"conditional":false,"people":false,"operations":["chrome.*"]},
+  {"id":"browser-cdp","enabled":false,"conditional":false,"people":false,"operations":[]},
   {"id":"integration-queue","enabled":true,"conditional":false,"people":false,"operations":["integrations.*","landing.*"]},
   {"id":"agent-mail","enabled":true,"conditional":false,"people":false,"operations":["agents.send","agents.read","agents.mail","agents.mail.watch"]},
   {"id":"thread-notify","enabled":true,"conditional":false,"people":false,"operations":["threads.subscribe","threads.unsubscribe"]},

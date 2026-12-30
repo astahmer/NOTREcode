@@ -642,19 +642,20 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
  * agent naming that thread show it instead of adding a second VCS graph beside it. One pinned to that thread counts too.
  * A place the person picked (`chosen`, the places chevron) only reuses a panel already there: the rail tab stays in the
  * rail and the pick opens one where it asked. An open on another thread opens its own. An open naming no thread (the
- * code viewer's way back to VCS) means "that view", so it returns to the one already open rather than piling up copies.
+ * code viewer's way back to VCS, the rail's Browser button) means "that view", so it returns to the one already open
+ * rather than piling up copies; with a thread in front, one pinned to another thread is not that view.
  */
 const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params: JsonObject, chosen: PanelPlacement | undefined): Panel | undefined => {
   if (!FollowsFocus.kind(kind)) return undefined
   const threadId = params['threadId']
   const anyThread = threadId === undefined
-  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== ShellRead.tabThreadId(model))) return undefined
+  const focused = ShellRead.tabThreadId(model)
+  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== focused)) return undefined
+  const shows = (panel: Panel) => FollowsFocus.panel(panel) || panel.params['threadId'] === focused
   const layout = model.panels.layout
-  const showing = Object.values(layout.panels).filter(
-    panel => panel.kind === kind.id && (anyThread || panel.params['threadId'] === threadId || FollowsFocus.panel(panel)),
-  )
+  const showing = Object.values(layout.panels).filter(panel => panel.kind === kind.id && ((anyThread && focused === '') || shows(panel)))
   const there = chosen === undefined ? showing : showing.filter(panel => PanelPlacesStore.placeOf(layout, panel.id) === chosen)
-  return there.find(panel => panel.id === ShellRead.currentTab(model)) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
+  return there.find(panel => panel.id === ShellRead.currentTab(model)) ?? there.find(panel => panel.params['threadId'] === focused) ?? there[0]
 }
 
 interface AskedBeside {

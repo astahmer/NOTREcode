@@ -5,6 +5,7 @@ import { distributionMounts, distributionPeerClient } from '../src/distribution-
 
 /** Every HTTP route the shipped plugins declare. Written out, so a route the index loses on its way to the server is red. */
 const routes = [
+  'agent-browser /browser-devtools/',
   'agent-runtimes /agent-runtimes/shell-hook',
   'artifacts /artifacts/',
   'chat-bridge /chat-bridge/events/',

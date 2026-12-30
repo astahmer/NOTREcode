@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { browserPanel } from '@notrecode/agent-browser/ui-metadata'
+import { browserLauncher } from '@notrecode/agent-browser/ui-metadata'
 import * as agentLoop from '@notrecode/agent-loop/ui-metadata'
 import * as agentPlan from '@notrecode/agent-plan/ui-metadata'
 import * as aiAccounts from '@notrecode/ai-accounts/ui-metadata'
@@ -62,6 +62,7 @@ const entries = [
 
 /** The left rail foot's plugin launchers (owner round 6, item 2): command items the page draws, with no view to load. */
 const launchers = [
+  ['agent-browser', browserLauncher],
   ['backlog', boardLauncher],
   ['webmcp', pairLauncher],
 ] as const
@@ -134,7 +135,7 @@ describe('ui-metadata entries', () => {
   // Owner round 9: a view of one thread that does not say so opens from the palette and the new tab's launcher with no
   // thread, and draws only "open it for a thread". Declaring the param makes the palette fill the focused thread.
   it('declare threadId on the panels that show one thread, so they open on the focused thread', () => {
-    for (const entry of [workspace.pullRequestPanel, browserPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
+    for (const entry of [workspace.pullRequestPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
   })
 
   // Owner 2026-12-22 (plans/work/web-thread-ux.md RM-8): a band that folds and declares no words for the thread's one line

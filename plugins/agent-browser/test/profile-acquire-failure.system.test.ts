@@ -99,7 +99,7 @@ describe('browser profile acquisition', () => {
           const supervisor = yield* makeBrowserSupervisor({ profileRoot: root }).pipe(Effect.provideService(Host, { ...host, execPath: executable }))
           const refused = yield* supervisor.call({ threadId: 'thread-ended', body: { method: 'snapshot' } }).pipe(Effect.flip)
           assert.include(refused.message, 'ended with code 3: no such entry')
-          assert.include(refused.hint, 'browser.close')
+          assert.include(refused.hint, 'browser.navigate')
           yield* supervisor.close('thread-ended')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),

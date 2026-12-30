@@ -8,7 +8,7 @@ import { bundleCopy, cliBundle } from '@notrecode/cli-testing/served'
 
 /**
  * The claim these tests make: `agent-browser` is a runtime built-in that stays off until the installation asks for it,
- * and once it is on, its eight operations are one declaration that reaches the CLI (`notre browser navigate`), the agent
+ * and once it is on, its fourteen operations are one declaration that reaches the CLI (`notre browser navigate`), the agent
  * and MCP tool lists and the palette — and a thread that is archived takes its browser, its Chromium and its profile
  * with it.
  *
@@ -175,7 +175,7 @@ const threadIdOf = (created: Spawned) => {
 
 describe('the thread browser as a runtime built-in', () => {
   it.live(
-    'is off by default, and `notre plugins enable agent-browser` puts its eight operations on every channel',
+    'is off by default, and `notre plugins enable agent-browser` puts its fourteen operations on every channel',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -196,7 +196,22 @@ describe('the thread browser as a runtime built-in', () => {
 
         const help = yield* run(['browser', '--help'])
         assert.strictEqual(help.exitCode, 0, `notre browser --help: ${help.stderr}`)
-        for (const verb of ['navigate', 'snapshot', 'click', 'fill', 'screenshot', 'console', 'network', 'close'])
+        for (const verb of [
+          'navigate',
+          'status',
+          'snapshot',
+          'click',
+          'fill',
+          'screenshot',
+          'console',
+          'network',
+          'history',
+          'tabs',
+          'tab',
+          'viewport',
+          'engines',
+          'close',
+        ])
           assert.include(help.stdout, verb, `notre browser ${verb} is a generated command`)
         assert.include(help.stdout, 'Exposed operations under browser.*', 'the group is generated from the operations, not hand-written')
       }).pipe(Effect.provide(NodeServices.layer)),

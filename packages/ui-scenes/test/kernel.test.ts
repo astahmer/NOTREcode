@@ -137,6 +137,17 @@ describe('scene fake kernel', () => {
     }),
   )
 
+  it.effect('sends what a stream fixture lists after its first answer, in order, each decoded like the first', () =>
+    Effect.gen(function* () {
+      const answer = (followedBy: ReadonlyArray<Schema.Json>) =>
+        SceneKernel.make({ scene: 'health-populated', fixtures: [{ operation: 'health.watch', reply: { ok: true, output: { entries: [] }, followedBy } }] })
+      const kernel = yield* answer([{ entries: [{ key: 'a' }] }])
+      assert.deepStrictEqual(yield* Stream.runCollect(Stream.take(kernel.client.stream(watch, {}), 2)), [{ entries: [] }, { entries: [{ key: 'a' }] }])
+      const drifted = yield* answer([{ entries: 7 }])
+      assert.include((yield* Effect.flip(Stream.runCollect(drifted.client.stream(watch, {})))).message, 'the fixture does not match its output')
+    }),
+  )
+
   it.effect('answers a stream the scene declares with its fixture once, and leaves it open as a live watch stays', () =>
     Effect.gen(function* () {
       const kernel = yield* SceneKernel.make({ scene: 'health-populated', fixtures: [fixture('health.watch', { entries: [{ key: 'a' }] })] })

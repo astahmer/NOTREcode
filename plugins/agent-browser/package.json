@@ -6,9 +6,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./address": "./src/address.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./engine": "./src/engine.ts",
+    "./http-mount": "./src/http-mount.ts",
     "./sidecar": "./src/sidecar.ts",
+    "./testing": "./test/running-chrome.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/browser-panel": "./src/ui/browser-panel.ts"
   },
@@ -18,26 +22,40 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "playwright-core": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
+    "oxc-parser": "catalog:",
     "vite": "catalog:"
   },
   "notrecode": {
     "id": "agent-browser",
+    "extends": [
+      "./address",
+      "./engine"
+    ],
     "entries": {
       "browser-sidecar": "./sidecar"
-    }
+    },
+    "mounts": [
+      {
+        "prefix": "/browser-devtools/",
+        "module": "./http-mount"
+      }
+    ]
   }
 }

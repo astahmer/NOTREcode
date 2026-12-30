@@ -4,16 +4,21 @@
     {
       "id": "thread-browser",
       "title": "A browser per thread that an agent reads and drives",
-      "summary": "browser.navigate opens a URL in that thread's own Chromium, browser.snapshot reads the page as roles, names and refs, and browser.click and browser.fill act on one ref of the latest snapshot; a stale ref is refused with \"take a new snapshot\". browser.screenshot returns a PNG, browser.console and browser.network read the bounded console messages and request metadata (never a body), and browser.close ends it. Try it with `notre browser navigate <thread> http://127.0.0.1:3000/`, then `notre browser snapshot <thread>`.",
+      "summary": "browser.navigate opens a URL in that thread's own browser, browser.snapshot reads the page as roles, names and refs, and browser.click and browser.fill act on one ref of the latest snapshot; a stale ref is refused with \"take a new snapshot\". browser.screenshot returns a PNG, browser.console and browser.network read the bounded console messages and request metadata (never a body), browser.history goes back, forward or loads again, browser.tabs and browser.tab list and change the tabs, browser.viewport lays the page out as on a phone, and browser.close ends it. Try it with `notre browser navigate <thread> http://127.0.0.1:3000/`, then `notre browser snapshot <thread>`.",
       "surfaces": ["agent", "mcp"],
       "operations": [
         "browser.navigate",
+        "browser.status",
         "browser.snapshot",
         "browser.click",
         "browser.fill",
         "browser.screenshot",
         "browser.console",
         "browser.network",
+        "browser.history",
+        "browser.tabs",
+        "browser.tab",
+        "browser.viewport",
         "browser.close"
       ],
       "settings": ["agent-browser.adapter", "agent-browser.profileRoot"],
@@ -26,14 +31,14 @@
         {
           "kind": "system",
           "file": "plugins/agent-browser/test/channels.system.test.ts",
-          "test": "is off by default, and `notre plugins enable agent-browser` puts its eight operations on every channel"
+          "test": "is off by default, and `notre plugins enable agent-browser` puts its fourteen operations on every channel"
         }
       ]
     },
     {
       "id": "isolated-profile",
       "title": "A fresh profile per thread, never the browser you are signed into",
-      "summary": "Every thread gets a directory this installation makes, and it is removed when the thread's browser closes. A `profileRoot` that points at a browser people sign in to is refused with the setting named, and a browser that cannot start is a refusal with its own fix: it never borrows the one on your desktop. Navigating off loopback asks a person first, because leaving this machine is a decision; only http and https addresses open, and a redirect or a click that ends on a host nobody approved is refused.",
+      "summary": "Every thread gets a directory this installation makes, and it is removed when the thread's browser closes. A `profileRoot` that points at a browser people sign in to is refused with the setting named, and a browser that cannot start is a refusal with its own fix: it never borrows the one on your desktop. An agent that leaves this machine asks a person first, because that is a decision; a person who types the address or clicks the link themselves has decided; only http and https addresses open, and a redirect or a click that ends on a host nobody approved is refused.",
       "surfaces": ["agent", "mcp"],
       "operations": ["browser.navigate", "browser.close"],
       "settings": ["agent-browser.profileRoot"],
@@ -47,13 +52,18 @@
           "kind": "system",
           "file": "plugins/agent-browser/test/sidecar.system.test.ts",
           "test": "checks where a redirect and a click end up, and stays on a host a person approved"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/live-view.system.test.ts",
+          "test": "lets a person leave this machine by their own click or address, and still asks for an agent"
         }
       ]
     },
     {
       "id": "off-by-default",
       "title": "Off until you turn it on, and gone when the thread is archived",
-      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `notre plugins enable agent-browser` as the one step, and enabling it puts the nine operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
+      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `notre plugins enable agent-browser` as the one step, and enabling it puts its fourteen operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
       "surfaces": ["server"],
       "operations": ["browser.close"],
       "proof": [
@@ -70,34 +80,214 @@
       ]
     },
     {
+      "id": "no-browser-left",
+      "title": "No Chromium is left behind",
+      "summary": "Every Chromium belongs to one thread and is found by its own profile. Close, archiving the thread and stopping the server end all its processes, a frozen one included. One that nobody used, watched or held for 30 minutes closes by itself (`agent-browser.idleMinutes`, 0 keeps it). When Chromium or its child dies, the other goes too, the panel says why and the next page opens in a new browser. A server that starts ends what a killed one left on this machine.",
+      "surfaces": ["server"],
+      "operations": ["browser.close"],
+      "settings": ["agent-browser.idleMinutes"],
+      "vision": ["3.53"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "a frozen Chromium is gone when its thread closes it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "a server that stops while it cleans up after a frozen Chromium still ends it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "a browser nobody uses is closed after the idle time, but not while a person holds it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "a start ends what a dead server left, and leaves the browsers of a running one alone"
+        }
+      ]
+    },
+    {
       "id": "browser-panel",
-      "title": "The thread's browser, drawn beside the thread it belongs to",
-      "summary": "The Thread browser panel shows the page that thread's browser is on: its URL and title, the frame the last capture took, who holds the input, and the one control that ends it. Take over pauses the captures and hands a person the link to drive the page themselves; Give it back captures what the agent inherits; Close asks twice and then leaves no Chromium and no profile. Open it from the palette (⌘K, \"Open Thread browser\"), or beside a thread through the layout's own open action so it shows that thread.",
+      "title": "The pages of your instance, live in a panel you can use",
+      "summary": "The Browser panel shows the page of the thread's browser live, on the machine NOTREcode runs on: press a dev server that runs there or type localhost:3000, then click, type and scroll in the page from any device, a phone included. It has tabs, back, forward, reload and an address bar. Device size lays the page out as a desktop, a tablet or a phone, or at a width and height you type, turned and zoomed; DevTools opens Chrome's own under the page. Take over keeps agents out until Give back; Close asks once more and leaves no browser and no profile. Open it from the Browser button at the foot of the left rail, a thread's header or the palette (⌘K, \"Browser\"); opened from the rail it follows the thread in front.",
       "surfaces": ["web"],
-      "operations": ["browser.status", "browser.snapshot", "browser.screenshot", "browser.close"],
-      "vision": ["3.18", "16.12"],
+      "operations": [
+        "browser.input",
+        "browser.devtools.send",
+        "browser.hold",
+        "browser.navigate",
+        "browser.history",
+        "browser.tab",
+        "browser.viewport",
+        "browser.close"
+      ],
+      "vision": ["3.18", "3.53", "16.12"],
       "evidence": {
         "web": {
           "scenes": ["agent-browser-populated", "agent-browser-phone", "agent-browser-empty", "agent-browser-loading", "agent-browser-error"],
-          "screenshots": ["apps/web/artifacts/scene-agent-browser-populated-1280-dark.png", "apps/web/artifacts/scene-agent-browser-phone-390-dark.png"],
+          "screenshots": ["apps/web/artifacts/scene-agent-browser-populated-1280-dark.webp", "apps/web/artifacts/scene-agent-browser-phone-390-dark.webp"],
           "recordings": []
         }
       },
       "proof": [
         {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/live-view.system.test.ts",
+          "test": "shows the page a person opens, takes their clicks and keys, follows its tabs, and keeps an agent out while they hold it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/devtools.system.test.ts",
+          "test": "opens Chrome’s console on the page, and runs what a person types there"
+        },
+        {
           "kind": "unit",
-          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
-          "test": "reads whether a browser is open and never starts one: a thread with none shows the no-page state"
+          "file": "plugins/agent-browser/test/devtools.test.ts",
+          "test": "passes on what is about the page, and nothing that reaches another tab, the browser or a file"
         },
         {
           "kind": "system",
           "file": "plugins/agent-browser/test/thread-browser-panel.system.test.ts",
-          "test": "shows the frame a real loopback browser captured in all four light and dark cells, and leaves no sidecar behind"
+          "test": "opens a local page from the panel, takes the clicks and keys of a person on it, gives it the size of a phone, and leaves no sidecar behind, in all four cells"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "starts no browser by being opened, and opens the dev server a person presses at the size of the panel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "drives the page from its bar: history, tabs, and who holds the browser"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "gives the page the size of a device, typed or picked, and the size of the panel again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "docks DevTools under the page, on the tab in front"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "follows the focused thread when it was opened on none, and keeps nothing of the last one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/beside-the-thread.system.test.ts",
+          "test": "opens in the right sidebar, and gives the agent the page as the person left it"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/agent-browser/artifacts/thread-browser-desktop.png",
-          "phone": "plugins/agent-browser/artifacts/thread-browser-phone.png"
+          "desktop": "plugins/agent-browser/artifacts/browser-beside-thread-desktop.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-browser/artifacts/thread-browser-desktop.webp",
+          "phone": "plugins/agent-browser/artifacts/thread-browser-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-browser/artifacts/browser-device-desktop.webp",
+          "phone": "plugins/agent-browser/artifacts/browser-device-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-browser/artifacts/browser-devtools-desktop.webp",
+          "phone": "plugins/agent-browser/artifacts/browser-devtools-phone.webp"
+        }
+      ]
+    },
+    {
+      "id": "live-video",
+      "title": "The page as a sharp, fluid video",
+      "summary": "The Browser panel shows the page as an AV1 or VP9 video: it stays readable while it scrolls and is sent nearly without loss once it rests, for a fraction of the weight of whole pictures. Nothing piles up on a slow line: old pictures are skipped and the newest is shown. A browser without WebCodecs, a page opened over plain http from another machine and a machine too slow to encode get JPEGs. `agent-browser.video` switches it off. On Linux a graphics card draws the pages when the account may open one, `agent-browser.gpu` keeps them on the processor.",
+      "surfaces": ["web"],
+      "operations": ["browser.drawn"],
+      "settings": ["agent-browser.video", "agent-browser.gpu"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/graphics.system.test.ts",
+          "test": "is given up when its driver draws on the processor, and the profile opens again without it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/live-view.system.test.ts",
+          "test": "sends a video to a viewer who can show one, of pictures that build on each other, and JPEG to both once one comes who cannot"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/live-view.system.test.ts",
+          "test": "keeps to JPEG where the video is switched off"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "the video encoder goes when its thread closes the browser, and as soon as nobody can show its video"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/process-lifecycle.system.test.ts",
+          "test": "a frozen video encoder is gone with its thread, and one that is killed leaves the page in JPEG"
+        }
+      ]
+    },
+    {
+      "id": "address-suggestions",
+      "title": "An address bar that remembers and searches",
+      "summary": "While you type in the Browser panel's address, the pages you saw there are offered, by title and address, with the letters that fit in colour. Pick one with the arrow keys, a click or a tap. Enter opens an address, and searches Google for words that are none; `agent-browser.searchUrl` names another search. Nothing you type is sent anywhere before Enter. The pages are kept on your server for you alone, never one with a password or a token in its address, and More › Forget visited pages… deletes them.",
+      "surfaces": ["web"],
+      "operations": ["browser.suggestions", "browser.forget"],
+      "settings": ["agent-browser.searchUrl"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/thread-browser-panel.system.test.ts",
+          "test": "offers the pages this person saw while they type an address, opens the one they pick, and looks up words that are no address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/visited.test.ts",
+          "test": "come back to that person only, the latest first and each once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "forgets the visited pages once the person confirms it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-browser/artifacts/browser-address-desktop.webp",
+          "phone": "plugins/agent-browser/artifacts/browser-address-phone.webp"
+        }
+      ]
+    },
+    {
+      "id": "several-browsers",
+      "title": "Several browsers behind one panel",
+      "summary": "`notre browser engines` and the panel's Open in list the browsers a thread can open in, and what is missing for one that is not ready. The default is a fresh Chromium; a plugin adds another by saying where it is, as Browser over CDP does for a Chrome that already runs, and the live view, the hand-off and the questions stay the same.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["browser.engines", "browser.navigate"],
+      "settings": ["agent-browser.engine"],
+      "vision": ["3.53"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/live-view.system.test.ts",
+          "test": "opens a thread in the browser another plugin adds, and keeps it in the one it opened in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "offers the other browsers before one is open, with what is missing for the picked one"
         }
       ]
     }

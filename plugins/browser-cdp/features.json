@@ -1,0 +1,41 @@
+{
+  "plugin": "browser-cdp",
+  "features": [
+    {
+      "id": "running-chrome",
+      "title": "A thread opens its pages in a Chrome that already runs",
+      "summary": "Browser over CDP adds one more browser to the Browser panel: the Chrome of your own computer through `ssh -R`, one in a container, or a hosted one, reached at its DevTools address. Pages open in a private window without its sign-ins unless the profile is set to `own`, and closing the thread's browser leaves that Chrome and its tabs alone. An address that holds a token is kept as `secret:ALIAS`. Try it with `notre plugins configure browser-cdp`, then `notre browser navigate <thread> <url> --engine cdp`.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["browser.engines", "browser.navigate"],
+      "settings": ["browser-cdp.endpoint", "browser-cdp.profile", "browser-cdp.label"],
+      "vision": ["3.53"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/browser-cdp/test/browser-cdp.system.test.ts",
+          "test": "opens a thread in a running Chrome, signed out by default and signed in when its own profile is chosen, and leaves that Chrome open"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/browser-cdp/test/browser-cdp.system.test.ts",
+          "test": "lists the browser with what is missing until it has an address, and names the secret that is not set"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/browser-cdp/test/browser-cdp.system.test.ts",
+          "test": "takes a DevTools address or a secret, and nothing else"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/browser-cdp/test/browser-cdp-panel.system.test.ts",
+          "test": "opens a page in the Chrome a person picks, with its DevTools, and leaves that Chrome as it was"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/browser-cdp/artifacts/browser-cdp-desktop.webp",
+          "phone": "plugins/browser-cdp/artifacts/browser-cdp-phone.webp"
+        }
+      ]
+    }
+  ]
+}

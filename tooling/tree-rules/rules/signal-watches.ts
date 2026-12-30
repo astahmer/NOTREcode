@@ -7,6 +7,8 @@ type Sends = 'state' | 'signals'
 const marks: ReadonlyMap<string, Sends> = new Map(
   Object.entries({
     annotationsWatch: 'state',
+    browserDevTools: 'state',
+    browserView: 'state',
     commentsWatch: 'state',
     delegationSubagentsWatch: 'state',
     // The three Device Cockpit watches each send their value on a new connection: the state ref's current value, the

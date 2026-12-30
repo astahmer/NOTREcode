@@ -86,6 +86,15 @@ export const adapters: ReadonlyArray<string> = [
   // The archive's gzip level: the Web `CompressionStream` ignores `level` in Node (measured: the same bytes at 1, 6 and 9),
   // and no Effect service compresses. Loaded lazily, so a host with no zlib keeps the Web encoder and its default.
   "plugins/backup/src/compression.ts: import('node:zlib",
+  // DevTools' files are copied out of Chromium into the home the first time somebody opens them. The sidecar that owns the
+  // browser is a plain child with no Effect runtime, and loads this only then.
+  "plugins/agent-browser/src/sidecar.ts: import('node:fs/promises",
+  // The same child hands the page's pictures to the Chromium that makes a video of them, as bytes on a port of this machine.
+  "plugins/agent-browser/src/encoder-feed.ts: import('node:http",
+  // It writes the small extension that films a tab into that browser's profile, and asks whether this account may open a
+  // graphics card, before the browser starts.
+  "plugins/agent-browser/src/tab-video.ts: import('node:fs/promises",
+  "plugins/agent-browser/src/graphics.ts: import('node:fs/promises",
   // The fake `browse` answers what the real one printed, from the page a test writes, and records what it was asked: a plain
   // child script with no Effect runtime in its process.
   "plugins/browser-use/test/fixtures/fake-browse.mjs: from 'node:fs",

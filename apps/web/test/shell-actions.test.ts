@@ -438,6 +438,21 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: {}, panel: rail } })],
         'an open naming no thread returns to the panel already open',
       )
+      // The rail's Browser button names no thread either: one pinned to another thread would show that thread's page.
+      const pinnedTo = (threadId: string) => {
+        const pinned = Layouts.openPanel(shell.panels.layout, { kind: 'test.graph', params: { threadId }, to: { _tag: 'Dock', side: 'left', index: 0 } })
+        const panel = Object.values(pinned.panels).find(each => each.kind === 'test.graph')?.id ?? ''
+        return { panel, model: { ...shell, panels: { ...shell.panels, layout: pinned } } }
+      }
+      const own = pinnedTo('t1')
+      assert.deepStrictEqual(
+        open(own.model, {}),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't1' }, panel: own.panel } })],
+        'one pinned to the focused thread is shown again',
+      )
+      const asked = JSON.stringify(open(pinnedTo('t2').model, {}))
+      assert.include(asked, '"kind":"test.graph","params":{}', 'beside one pinned to another thread, a new one follows the focused thread')
+      assert.notInclude(asked, '"panel":')
       // The Changes card's places chevron: a pick reuses only a panel already there, so the rail tab stays in the rail.
       const pick = (to: 'main' | 'left') =>
         opener?.run({ m: ShellMessage, model: railed, input: { kind: 'test.graph', params: { threadId: 't1' }, to }, correlationId: '' })

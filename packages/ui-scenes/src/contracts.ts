@@ -22,7 +22,12 @@ type SceneState = typeof SceneState.Type
  * is JSON, like the answer a live kernel encodes before it sends it, so a scene stands in for the transport as it is.
  */
 export const SceneReply = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), output: Schema.Json }),
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    output: Schema.Json,
+    /** What a stream sends after `output`, in order: a live view says how it stands, then shows its picture. */
+    followedBy: Schema.optionalKey(Schema.Array(Schema.Json)),
+  }),
   Schema.Struct({ ok: Schema.Literal(false), error: Schema.String }),
 ])
 export type SceneReply = typeof SceneReply.Type

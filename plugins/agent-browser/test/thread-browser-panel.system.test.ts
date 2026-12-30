@@ -3,36 +3,28 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { openSession, pairedTools, platform, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, pairedTools, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { ordersControls, ordersPage } from './orders-page.ts'
 
 /**
- * The thread browser panel on the running app (work order NN5): the existing panel draws the frame a real browser
- * captured, for the thread it belongs to, at a desk and on a phone, in light and in dark — proven against the real
- * loopback sidecar, not against a scene.
+ * The Browser panel on the running app: a person opens a thread's browser from the panel, sees the page a local server
+ * serves, and uses it with their pointer or finger and their keys, at a desk and on a phone, in light and in dark. The
+ * page, the sidecar and its Chromium are real; what the person did is read back from the page's own title.
  *
- * The panel is not modified by this proof and nothing is simulated into it. The installation is a scratch dev session
- * with `agent-browser` enabled; the owner creates one thread through the app's own door (`threads.create`), navigates
- * that thread's browser to the plugin's own fixture served on loopback (`browser.navigate`, loopback only, so no person
- * is asked to approve leaving this machine), and opens one instance of the existing panel kind with that thread's params
- * through the page's typed `page.layout.open` action. The frame the panel then draws is the sidecar's own PNG: the img's
- * `src` decodes to a PNG (its data URL carries the format's signature), the browser reports a positive natural width,
- * and the panel names the thread it is showing.
+ * Closing is the panel's own two presses, and what it leaves is checked as the plugin's other system tests check it: the
+ * sidecar this session started is gone and its profile directory removed.
  *
- * Closing is the panel's own two-press control, and what it leaves is checked the way the plugin's own system test checks
- * it: the sidecar process this session started is gone and the profile directory it was given is removed, so no process
- * and no profile outlive the panel. The panel then draws its closed state and no frame, and nothing on it would capture
- * again — a later `browser.snapshot` would open a new browser, so this test never calls one: it pins the panel's refusal,
- * which is what a person sees.
- *
- * Four cells, light and dark at 1280×800 and 390×844, as the desktop and phone rule wants. The two matched light cells
- * are the committed pair (`NOTRECODE_SCREENSHOTS=1` refreshes them); the four cells' measurements are recorded in
- * `apps/web/artifacts/thread-browser-evidence.md` next to the pair.
- *
- * What this does not prove: a browser on a remote host, a real phone's touch input, or anything off loopback. The
- * sidecar is not OS-sandboxed here either, which the plugin's plan still owes.
+ * The two light cells are the committed pair (`NOTRECODE_SCREENSHOTS=1` refreshes them). What this does not prove: a
+ * browser on a remote host, a real phone's own keyboard, or anything off loopback.
  */
+
+/**
+ * The app's offline worker claims the page about a second after it loads, and the chunks of the thread that are on their
+ * way then fail with `net::ERR_FAILED` (plans/17, RED9). These tests hold for every page error, and claim nothing about it.
+ */
+const withoutWorker = { serviceWorkers: 'block' } as const
 
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' },
@@ -42,39 +34,48 @@ const variants: ReadonlyArray<Viewport> = [
 ]
 
 /** The pair `plugins/agent-browser/features.json` names: the matched light cells, one per width. */
-const captureNames = ['thread-browser-desktop.png', 'thread-browser-phone.png'] as const
-/** The file one cell writes: only the matched light cells are committed, so the dark ones write nothing. */
-const captureOf = (cell: string) => (cell === 'desktop-light' ? 'thread-browser-desktop.png' : cell === 'phone-light' ? 'thread-browser-phone.png' : undefined)
+const captureNames = ['thread-browser', 'browser-address', 'browser-device'].flatMap(name => [`${name}-desktop.webp`, `${name}-phone.webp`])
+/** How the files of one cell end: only the matched light cells are committed, so the dark ones write nothing. */
+const captureOf = (cell: string) => (cell === 'desktop-light' ? 'desktop.png' : cell === 'phone-light' ? 'phone.png' : undefined)
 
 const turns = [{ text: ['Noted.'] }]
 
 const panel = '#browser-panel'
-/** The panel with its first read settled: `live` once `browser.snapshot` and `browser.screenshot` answered. */
-const livePanel = `${panel}[data-browser-state="live"]`
-const frameImage = '[data-browser-frame]'
-/** The panel's heading: the thread's title, read through `threads.get`. */
-const threadHeading = `${panel} [data-panel-title]`
-/** A PNG's base64 data URL always starts with the signature's own prefix: the image decodes to a PNG, not a placeholder. */
-const pngDataUrlPrefix = 'data:image/png;base64,iVBORw0KGgo'
+const picture = `${panel} [data-browser-frame]`
+const addressBar = `${panel} #browser-address`
 
-/** The fixture the sidecar is pointed at: the plugin's own page, never a real site and never an account's page. */
-const fixtureFile = new URL('../../../plugins/agent-browser/test/fixture/index.html', import.meta.url)
+/** A page to be on while another is looked for, plain to tell from it. */
+const guidePage = `<!doctype html><html lang="en"><meta charset="utf-8"><title>The guide</title><style>
+body{margin:24px;max-width:560px;font:16px/1.5 system-ui;color:#1f2328}h1{margin:0 0 4px;font-size:26px}h2{margin:24px 0 4px;font-size:18px}p{margin:0}.lead{color:#59636e}
+</style><h1>The guide</h1><p class="lead">How we open and close the shop.</p>
+<h2>In the morning</h2><p>Switch the grinder on first, then weigh two shots and throw them away.</p>
+<h2>At noon</h2><p>Count the beans. Under two kilos, order more before three o’clock.</p>
+<h2>In the evening</h2><p>Clean the machine, note the takings, and lock the back door.</p>`
 
-/**
- * The fixture served on loopback for this run: `http://127.0.0.1:<port>` with the plugin's page on every path. Nothing
- * leaves this machine, so `browser.navigate` has no off-host decision to hand to a person.
- */
-const serveFixture = (html: string) =>
+/** A site with a page per address, and a search that says what it was asked for. */
+const site = (url: string) => {
+  const { pathname, searchParams } = new URL(url, 'http://localhost')
+  if (pathname === '/orders') return ordersPage
+  if (pathname === '/guide') return guidePage
+
+  const title = `Found: ${searchParams.get('q')}`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><body style="margin:24px;font:16px/1.4 system-ui"><h1>${title}</h1>`
+}
+
+/** The page served on loopback for this run. Nothing leaves this machine. */
+const servePage = (html: (url: string) => string) =>
   Effect.gen(function* () {
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(
-      Effect.map(HttpServerRequest.HttpServerRequest, () =>
-        HttpServerResponse.text(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }),
+      Effect.map(HttpServerRequest.HttpServerRequest, ({ url }) =>
+        HttpServerResponse.text(html(url), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }),
       ),
     )
 
     return HttpServer.formatAddress(server.address)
   })
+
+const Tabs = Schema.fromJsonString(Schema.Struct({ tabs: Schema.Array(Schema.Struct({ title: Schema.String })) }))
 
 /** One process this machine runs: its id, its parent's and its whole command line. */
 interface ProcessRow {
@@ -122,52 +123,43 @@ const sidecarsOf = (home: string) =>
     })
   })
 
-/** The thread's own browser: one instance of the existing panel, opened with that thread's params. */
+/** The panel of one thread, with its live view answered and no browser yet. */
 const openPanel = (page: Page, viewport: Viewport, threadId: string) =>
   Effect.gen(function* () {
     const tools = yield* pairedTools(page, viewport)
     const answered = yield* tools.call('page.layout.open', { kind: 'agent-browser', params: { threadId } })
     assert.isFalse(answered.isError, `page.layout.open opened the panel kind: ${JSON.stringify(answered.content)}`)
-    yield* seeVisible(page, livePanel, 90_000)
+    yield* seeVisible(page, `${panel}[data-browser-state="blank"]`, 90_000)
+    // The pairing is the test's own way in; put away, the pictures show what a person has.
+    yield* Effect.promise(() => page.locator('[data-webmcp-pairing] button').last().click())
   })
 
 /** The page's own width readout: an element wider than the viewport is the only thing that scrolls a phone sideways. */
 const documentWidths = (page: Page) =>
   Effect.promise(() => page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth })))
 
-/** What the panel shows about its frame: the thread title it is headed with, the URL, and the image's own decoded size. */
-const frameOf = (page: Page) =>
+/** Presses a place of the page on its picture: a click at a desk, a tap on a phone. */
+const press = (page: Page, viewport: Viewport, at: { readonly x: number; readonly y: number }) =>
   Effect.promise(async () => {
-    const image = page.locator(frameImage).first()
-    const src = await image.getAttribute('src')
-    const box = await image.boundingBox()
-    const natural = await image.evaluate((node: HTMLImageElement) => ({ width: node.naturalWidth, height: node.naturalHeight }))
-    const measured = await page.locator(panel).evaluate(node => {
-      // The panel's box is transparent: the theme it was drawn in shows in its text color, not its background.
-      return { color: getComputedStyle(node).color }
-    })
-    return {
-      thread: await page.locator(threadHeading).first().innerText(),
-      url: await page.locator('[data-browser-url]').first().innerText(),
-      src: src ?? '',
-      natural,
-      boxWidth: Math.round(box?.width ?? 0),
-      measured,
-    }
+    const canvas = page.locator(picture)
+    const box = await canvas.boundingBox()
+    const [width = 0, height = 0] = ((await canvas.getAttribute('data-browser-frame')) ?? '').split('x').map(Number)
+    if (box === null || width === 0 || height === 0) throw new Error('the page has no picture to press')
+    const [x, y] = [box.x + (at.x / width) * box.width, box.y + (at.y / height) * box.height]
+    await (viewport.touch === true ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
   })
 
-/** One cell's measurements: what the evidence log records for the four cells this run compared. */
-interface Cell {
-  readonly cell: string
-  readonly url: string
-  readonly natural: { readonly width: number; readonly height: number }
-  readonly boxWidth: number
-  /** The panel's own text color: the theme it was drawn in, which the panel's transparent background cannot say. */
-  readonly color: string
-  /** The page's width readout before this panel opened and after it drew, so the panel's own share is attributable. */
-  readonly before: { readonly client: number; readonly scroll: number }
-  readonly after: { readonly client: number; readonly scroll: number }
-}
+/** How many colors the canvas holds: the first picture can be the empty page the browser had before the load painted. */
+const colorsDrawn = (page: Page) =>
+  Effect.promise(() =>
+    page.locator(picture).evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) return 0
+      const pixels = node.getContext('2d')?.getImageData(0, 0, node.width, node.height).data ?? new Uint8ClampedArray()
+      const colors = new Set<number>()
+      for (let at = 0; at < pixels.length; at += 4) colors.add(((pixels[at] ?? 0) << 16) | ((pixels[at + 1] ?? 0) << 8) | (pixels[at + 2] ?? 0))
+      return colors.size
+    }),
+  )
 
 describe('the thread browser panel on the running app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -189,14 +181,12 @@ describe('the thread browser panel on the running app', () => {
     )
 
     it.effect(
-      'shows the frame a real loopback browser captured in all four light and dark cells, and leaves no sidecar behind',
-      () => {
-        const cells = new Array<Cell>()
-        return Effect.gen(function* () {
+      'opens a local page from the panel, takes the clicks and keys of a person on it, gives it the size of a phone, and leaves no sidecar behind, in all four cells',
+      () =>
+        Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const html = yield* fs.readFileString(yield* path.fromFileUrl(fixtureFile))
-          const fixture = yield* serveFixture(html)
+          const origin = yield* servePage(() => ordersPage)
           const { paths, open, pageErrors, home } = yield* openSession(
             JSON.stringify(variants.flatMap(() => turns)),
             // `agent-browser` is off by default: it is a process and machine time an installation chooses to spend.
@@ -205,7 +195,7 @@ describe('the thread browser panel on the running app', () => {
           )
 
           for (const viewport of variants) {
-            const page = yield* open(viewport)
+            const page = yield* open(viewport, withoutWorker)
             const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
             const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server, 'the page carries its transport URL')
@@ -213,89 +203,175 @@ describe('the thread browser panel on the running app', () => {
             // The app's own door, as the page's connection calls it: fixtures are operations, never simulated input.
             const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
 
-            const title = `Browser proof ${viewport.name}`
-            const created = yield* call('threads.create', { title })
+            const created = yield* call('threads.create', { title: 'Search in the orders page' })
             const threadId = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created).id
-            yield* call('browser.navigate', { threadId, url: `${fixture}/` })
-
-            // The sidecar exists before the panel draws: the profile it was given is what the close must remove.
-            const opened = yield* sidecarsOf(home)
-            assert.lengthOf(opened, 1, `one browser sidecar for this session (${opened.map(each => String(each.pid)).join(', ')})`)
-            const sidecar = opened[0]
-            assert.isDefined(sidecar, 'the sidecar this cell started is the one its close must end')
-            const before = yield* documentWidths(page)
+            const title = (wanted: string) =>
+              call('browser.tabs', { threadId }).pipe(
+                Effect.map(answer => Schema.decodeUnknownSync(Tabs)(answer).tabs[0]?.title),
+                Effect.repeat({ until: seen => seen === wanted, schedule: Schedule.spaced('50 millis') }),
+                Effect.timeout('20 seconds'),
+              )
 
             yield* openPanel(page, viewport, threadId)
-            const shown = yield* frameOf(page)
-            assert.strictEqual(shown.thread, title, 'the panel is headed with the thread whose browser it shows')
-            assert.isTrue(shown.url.startsWith(fixture), `the panel names the page the browser is on: ${shown.url}`)
-            assert.isTrue(shown.src.startsWith(pngDataUrlPrefix), `the frame is a PNG the sidecar captured: ${shown.src.slice(0, 48)}`)
-            assert.isAbove(shown.natural.width, 0, 'the browser decoded the frame to an image with a positive natural width')
-            assert.isAbove(shown.natural.height, 0)
+            assert.deepStrictEqual(yield* sidecarsOf(home), [], 'opening the panel starts no browser')
+
+            // The address as a person types it, without its scheme.
+            yield* Effect.promise(() => page.locator(addressBar).fill(origin.replace('http://', '')))
+            yield* Effect.promise(() => page.locator(addressBar).press('Enter'))
+            yield* seeVisible(page, `${panel}[data-browser-state="live"]`, 60_000)
+            yield* seeVisible(page, picture, 60_000)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(addressBar).inputValue()), `${origin}/`)
+            yield* colorsDrawn(page).pipe(Effect.repeat({ until: colors => colors > 8, schedule: Schedule.spaced('50 millis') }), Effect.timeout('20 seconds'))
+
+            const opened = yield* sidecarsOf(home)
+            assert.lengthOf(opened, 1, 'one browser sidecar for this session')
+            const [sidecar] = opened
+
+            // The page is laid out for the panel, so its text is as large as the app's own.
+            const stage = yield* Effect.promise(() => page.locator('[data-browser-page]').boundingBox())
+            yield* seeVisible(page, `${panel} [data-browser-frame^="${Math.round(stage?.width ?? 0)}x"]`, 20_000)
+
+            yield* press(page, viewport, ordersControls.add)
+            yield* title('Orders: 7')
+            yield* press(page, viewport, ordersControls.search)
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-browser-action="keyboard"]').click())
+            yield* Effect.promise(() => page.keyboard.type('Ada'))
+            yield* title('Orders: Ada')
+
             const widths = yield* documentWidths(page)
-            // A phone shows the panel inside its own width: the frame does not scroll the page sideways at 390 px. (A desk's
-            // own shell is wider than its window before this panel opens, which `before` records and this does not claim.)
-            if (viewport.width < 768) assert.isAtMost(widths.scroll, widths.client, `${viewport.name} does not scroll sideways with the frame drawn`)
-            cells.push({
-              cell: viewport.name,
-              url: shown.url,
-              natural: shown.natural,
-              boxWidth: shown.boxWidth,
-              color: shown.measured.color,
-              before,
-              after: widths,
-            })
+            if (viewport.width < 768) assert.isAtMost(widths.scroll, widths.client, `${viewport.name} does not scroll sideways with the page drawn`)
 
             const named = captureOf(viewport.name)
-            if (named !== undefined) yield* paths.shoot(page, named)
+            if (named !== undefined) yield* paths.shoot(page, `thread-browser-${named}`)
 
-            // Closing is the panel's own two presses, and the confirmation is its own state, never a timer.
+            // A size of its own: the page is laid out for that phone, whatever the panel's width.
+            yield* Effect.promise(() => page.locator('[data-browser-action="device"]').click())
+            yield* seeVisible(page, `${panel} [data-browser-frame="390x844"]`, 20_000)
+            yield* title('Orders: Ada')
+            if (named !== undefined) yield* paths.shoot(page, `browser-device-${named}`)
+
+            // Closing is in the More menu and asks once more; the question is the panel's own state, never a timer.
+            yield* Effect.promise(() => page.locator('[data-browser-action="more"]').first().click())
             yield* Effect.promise(() => page.locator('[data-browser-action="close"]').first().click())
             yield* Effect.promise(() => page.locator('[data-browser-action="confirm-close"]').first().click())
-            yield* seeVisible(page, `${panel}[data-browser-state="closed"]`, 60_000)
-            assert.strictEqual(yield* text(page, threadHeading), title, 'the closed panel still names its thread')
-            assert.strictEqual(yield* Effect.promise(() => page.locator(frameImage).count()), 0, 'a closed browser has no frame to show')
-            assert.strictEqual(
-              yield* Effect.promise(() => page.locator('[data-browser-action="refresh"]').count()),
-              0,
-              'the closed panel draws nothing that would capture again',
-            )
+            yield* seeVisible(page, `${panel}[data-browser-state="blank"]`, 60_000)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(picture).count()), 0, 'a closed browser has no picture to show')
 
-            // Nothing outlives the panel: the process this session started is gone and its profile directory removed.
-            const after = yield* sidecarsOf(home)
-            assert.deepStrictEqual(
-              after.map(remaining => remaining.pid),
-              [],
-              'the closed browser left no sidecar process of this session',
+            // Nothing outlives the panel, which says the browser is closed at once: its process ends and its profile
+            // directory goes right after. One that stays fails here.
+            yield* sidecarsOf(home).pipe(
+              Effect.repeat({ until: left => left.length === 0, schedule: Schedule.spaced('50 millis') }),
+              Effect.timeout('20 seconds'),
             )
+            assert.strictEqual(yield* Effect.promise(() => page.locator(picture).count()), 0, 'no picture that was still on its way comes after')
             if (sidecar !== undefined)
-              assert.isFalse(yield* fs.exists(sidecar.profileDir), `the profile directory ${sidecar.profileDir} is removed with the browser`)
+              yield* fs
+                .exists(sidecar.profileDir)
+                .pipe(Effect.repeat({ until: exists => !exists, schedule: Schedule.spaced('50 millis') }), Effect.timeout('20 seconds'))
 
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
-
-          // Every cell asked for its own theme: a light cell and its dark sibling never render the same panel text.
-          const light = new Map(cells.filter(cell => cell.cell.endsWith('light')).map(cell => [cell.cell.replace('-light', ''), cell]))
-          for (const dark of cells.filter(cell => cell.cell.endsWith('dark'))) {
-            const sibling = light.get(dark.cell.replace('-dark', ''))
-            assert.isDefined(sibling, `a light cell was measured for ${dark.cell}`)
-            assert.notStrictEqual(dark.color, sibling?.color, `${dark.cell} renders the panel in the dark theme`)
-          }
-          // A phone draws the frame at its own width, a desk at its panel's: the two viewports are two layouts, not one
-          // picture scaled.
-          const desk = cells.find(cell => cell.cell === 'desktop-light')
-          const phone = cells.find(cell => cell.cell === 'phone-light')
-          assert.isDefined(desk, 'the desktop cell was measured')
-          assert.isDefined(phone, 'the phone cell was measured')
-          assert.isBelow(phone?.boxWidth ?? 0, desk?.boxWidth ?? 0, 'the phone draws the frame narrower than the desk does')
-          for (const cell of cells) yield* Effect.logInfo(`thread-browser cell ${JSON.stringify(cell)}`)
-        }).pipe(Effect.scoped)
-      },
+        }).pipe(Effect.scoped),
       // Boots Vite and the kernel, then four cells of a real sidecar Chromium, a panel open, a capture and a close each:
       // the first cell waits for Vite to transform the plugin island.
       300_000,
+    )
+
+    it.effect(
+      'offers the pages this person saw while they type an address, opens the one they pick, and looks up words that are no address',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const origin = yield* servePage(site)
+          const { paths, open, pageErrors, invoke } = yield* openSession(JSON.stringify([]), {
+            env: { NOTRECODE_WEB_ENABLE: 'agent-browser' },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* invoke('config.set', { key: 'agent-browser.searchUrl', value: `${origin}/find?q=%s` })
+          // The panel shows JPEGs here, as it does over plain http from another machine; the test before this one has the video.
+          yield* invoke('config.set', { key: 'agent-browser.video', value: false })
+
+          for (const viewport of variants.filter(({ colorScheme }) => colorScheme === 'light')) {
+            const page = yield* open(viewport, withoutWorker)
+            const created = yield* invoke('threads.create', { title: 'Search in the orders page' })
+            const threadId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(created).id
+            const field = page.locator(addressBar)
+            const offered = page.locator(`${panel} [data-browser-suggestion="page"]`)
+            const says = (url: string) => seeVisible(page, `${addressBar}[data-browser-url="${url}"]`, 60_000)
+            const go = (typed: string) => Effect.promise(() => field.fill(typed).then(() => field.press('Enter')))
+
+            yield* openPanel(page, viewport, threadId)
+            yield* go(`${origin.replace('http://', '')}/orders`)
+            yield* says(`${origin}/orders`)
+            yield* go(`${origin}/guide`)
+            yield* says(`${origin}/guide`)
+            yield* seeVisible(page, `${picture}[data-browser-codec="jpeg"]`, 60_000)
+
+            // The page in front is not offered: they are on it.
+            yield* Effect.promise(() => field.click().then(() => page.keyboard.type('ord')))
+            yield* Effect.promise(() => offered.first().waitFor({ state: 'visible' }))
+            assert.deepStrictEqual(yield* Effect.promise(() => offered.allInnerTexts()), [`Orders\n${origin.replace('http://', '')}/orders`])
+            const named = viewport.touch === true ? 'browser-address-phone.png' : 'browser-address-desktop.png'
+            yield* paths.shoot(page, named)
+            const widths = yield* documentWidths(page)
+            assert.isAtMost(widths.scroll, widths.client, `${viewport.name} does not scroll sideways with the list open`)
+            const veil = yield* Effect.promise(() =>
+              page.locator(`${panel} :popover-open`).evaluate(list => getComputedStyle(list, '::backdrop').backdropFilter),
+            )
+            assert.strictEqual(veil, 'none', 'what a person types stays readable behind the list')
+            const row = yield* Effect.promise(() => offered.first().boundingBox())
+            assert.isAtLeast(row?.height ?? 0, viewport.touch === true ? 44 : 24, 'a row is as tall as a finger needs')
+
+            yield* Effect.promise(() =>
+              viewport.touch === true ? offered.first().tap() : page.keyboard.press('ArrowDown').then(() => page.keyboard.press('Enter')),
+            )
+            yield* says(`${origin}/orders`)
+            yield* Effect.promise(() => offered.first().waitFor({ state: 'hidden' }))
+
+            // Enter does what is typed, with the list open and nothing picked in it.
+            yield* Effect.promise(() => field.click().then(() => page.keyboard.type('flat white')))
+            yield* seeVisible(page, `${panel} [data-browser-suggestion="search"]`, 20_000)
+            yield* Effect.promise(() => page.keyboard.press('Enter'))
+            yield* says(`${origin}/find?q=flat%20white`)
+
+            // Safari can leave a closed list in its top layer, when an address is pasted and sent at once: it is not drawn there.
+            const leftOpen = yield* Effect.promise(() =>
+              page.locator(`${panel} [popover]:has([role="listbox"][aria-label="Suggestions"])`).evaluate(list => {
+                if (!(list instanceof HTMLElement)) return undefined
+                list.showPopover()
+                const { height } = list.getBoundingClientRect()
+                list.hidePopover()
+                return height
+              }),
+            )
+            assert.strictEqual(leftOpen, 0, 'a closed list covers nothing of the page')
+
+            // Escape closes the list, and then gives the page's address back.
+            yield* Effect.promise(() => field.click().then(() => page.keyboard.type('guide')))
+            yield* Effect.promise(() => offered.first().waitFor({ state: 'visible' }))
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => page.locator(`${panel} [popover][data-ending-style]`).waitFor({ state: 'detached' }))
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            assert.strictEqual(yield* Effect.promise(() => field.inputValue()), `${origin}/find?q=flat%20white`)
+
+            // The next person on this page starts with no list.
+            yield* Effect.promise(() => page.locator('[data-browser-action="more"]').first().click())
+            yield* Effect.promise(() => page.locator('[data-browser-action="forget"]').first().click())
+            yield* Effect.promise(() => page.locator('[data-browser-action="confirm-forget"]').first().click())
+            yield* Effect.promise(() => page.locator('[data-browser-confirm="forget"]').waitFor({ state: 'detached' }))
+            yield* Effect.promise(() => field.click().then(() => page.keyboard.type('guide')))
+            yield* seeVisible(page, `${panel} [data-browser-suggestion="search"]`, 20_000)
+            assert.strictEqual(yield* Effect.promise(() => offered.count()), 0)
+            yield* invoke('browser.close', { threadId })
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
+        }).pipe(Effect.scoped),
+      // Two cells of a real sidecar Chromium with five page loads each, behind the session's own boot.
+      180_000,
     )
   })
 })
