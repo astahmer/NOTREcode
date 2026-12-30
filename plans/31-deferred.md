@@ -334,6 +334,7 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 | Settings › Profile as an Effect UI plugin module                                      | DEFERRED | ships as a Foldkit plugin module now, migrates in plans/30 phase 2                                                    | profiles.md             | 2026-11-26 |
 | Remove one account declaration from a profile                                         | OPEN     | The doctor fix only reads removals. A profile edit needs its own command and a decision about inherited declarations. | work/health.md hth29acc | 2026-12-29 |
 | A slim `notrecodex` build surface (a `notrecodex` runtime profile next to `standard`) | DEFERRED | The NOTREcodex pack has to work on the standard build first; a surface only trims what ships                          | work/notrecodex.md X12  | 2026-12-30 |
+| A slim `notreclaude` build surface (`packages/runtime/profiles/notreclaude.json`)     | DEFERRED | The NOTREclaude pack has to work on the standard build first; a surface only trims what ships                         | work/notreclaude.md C13 | 2026-12-30 |
 
 ## Delta
 
