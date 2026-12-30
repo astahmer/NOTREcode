@@ -44,6 +44,8 @@
     "plugins/agent-loop/test/only-reads-dock.system.test.ts → plugins/agent-runtimes",
     "plugins/agent-loop/test/questions-routing.test.ts → plugins/mcp",
     "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
-    "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes"
+    "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes",
+    "plugins/plugin-manager/src/packs.ts → packs/notrecodex",
+    "plugins/plugin-manager/test/pack-skeleton.ts → packs"
   ]
 }
