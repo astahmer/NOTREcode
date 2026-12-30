@@ -51,7 +51,7 @@ const labelsOf = (file: TreeFile): ReadonlyArray<string> => {
 /** Every label a source writes; the words PRINCIPLES.md bans are matched against them on each run. */
 export const labels = treeRule({
   id: 'labels',
-  reads: path => /^(?:apps\/web\/src|packages\/[^/]+\/src|plugins\/[^/]+\/(?:src|ui))\/.*\.ts$/u.test(path) && !/\.(?:test|gen|d)\.ts$/u.test(path),
+  reads: path => /^(?:apps\/[^/]+\/src|packages\/[^/]+\/src|plugins\/[^/]+\/(?:src|ui))\/.*\.ts$/u.test(path) && !/\.(?:test|gen|d)\.ts$/u.test(path),
   scan: file => some(labelsOf(file)),
 })
 
