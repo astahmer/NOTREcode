@@ -1542,6 +1542,8 @@ const styles = {
   sheetBody: css.class({ display: 'flex', flexDirection: 'column' }),
   /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
   sheetTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug', overflowWrap: 'anywhere' }),
+  /** The title is a button for F2 and a double-click: a phone gives it a 44 px target. */
+  sheetTitleTarget: css.class({ phone: { minHeight: 'tap', paddingBlock: 1.5, boxSizing: 'border-box' } }),
   /** The title as its own field: the same text where it was, in a thin accent outline, growing with what it holds. */
   titleField: css.class({
     display: 'block',
@@ -3253,7 +3255,7 @@ const titleView = (h: Html.H<BacklogMessage>, item: Item, retitling: BacklogMode
     ? [
         h.h3
           .attr('id', 'backlog-sheet-title')
-          .class(styles.sheetTitle)
+          .class(classes(styles.sheetTitle, styles.sheetTitleTarget))
           .attr('tabindex', '0')
           .attr('aria-keyshortcuts', 'F2')
           .on('dblclick', BacklogMessage.RetitleBegan())

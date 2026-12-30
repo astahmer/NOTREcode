@@ -437,6 +437,7 @@ const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs:
             .attr('checked', done ? '' : undefined)
             .attr('aria-label', done ? 'Done' : 'Not done')
             .attr('aria-readonly', 'true')
+            .disabled(true)
             .attr('tabindex', '-1'),
           ...inline(h, entry.text.slice(task[0].length), refs),
           ...nested,

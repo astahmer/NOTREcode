@@ -190,6 +190,7 @@ export const styles = {
     _disabled: { cursor: 'default', opacity: 0.45 },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
     wide: { $raw: { width: '32px', height: '32px' } },
+    phone: { width: 'tap', height: 'tap' },
     '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
   }),
   railButtonPressed: css.class({
@@ -243,6 +244,7 @@ export const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _disabled: { cursor: 'default', opacity: 0.5 },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    phone: { minHeight: 'tap' },
   }),
   menuItemDanger: css.class({
     color: 'danger',

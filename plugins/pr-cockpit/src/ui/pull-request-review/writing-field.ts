@@ -182,6 +182,7 @@ const styles = {
     paddingLeft: 1.5,
     borderWidth: '0',
     outline: 'none',
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     backgroundColor: 'transparent',
     color: 'fg',
     fontFamily: 'sans',

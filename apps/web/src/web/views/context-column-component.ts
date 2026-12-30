@@ -544,6 +544,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    phone: { width: 'tap', height: 'tap' },
   }),
   // A section of the column, not a box (DESIGN.md principle 15): a hairline between two sections, as Linear's issue
   // sidebar and Zed's panels divide theirs, so the controls inside are the only bordered things.
@@ -1101,6 +1102,8 @@ const styles = {
     zIndex: 2,
     overflow: 'hidden',
     '& [data-part="column-line"]': { left: 0 },
+    // A phone has no column edge to drag: its context is a sheet, as the other column handles hide there.
+    phone: { display: 'none' },
   }),
   // A phone hides the strip while it only says Where (machine, folder, Open in editor): the folder is in the composer's ⋯,
   // and an editor would open on the server's screen. Another card (a plan, a question) still shows it.

@@ -611,7 +611,7 @@ const segmented = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'semibold' },
-    phone: { height: '40px' },
+    phone: { height: 'tap' },
   }),
   // `fg-muted`: the subtle tone reads 4.2:1 on the pressed segment's fill, under the 4.5:1 the redesign test holds.
   count: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
@@ -661,7 +661,7 @@ const styles = {
     display: 'flex',
     flexWrap: 'wrap',
     gap: 0.5,
-    phone: { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', marginInline: -1, paddingInline: 1 },
+    phone: { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' },
   }),
   tag: css.class({
     display: 'inline-flex',

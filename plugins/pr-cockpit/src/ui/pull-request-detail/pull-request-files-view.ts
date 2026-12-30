@@ -196,6 +196,7 @@ const styles = {
     cursor: 'pointer',
     scrollMarginTop: 'var(--pr-file-tree-top, 54px)',
     _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: 'tap' },
   }),
   filePath: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   previousPath: css.class({ color: 'fg-muted' }),
