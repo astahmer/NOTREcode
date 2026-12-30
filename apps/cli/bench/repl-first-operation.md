@@ -44,9 +44,8 @@ Pass 2, a fresh home — 5.42 → 5.27:
 | local |   5 |         280.7 |         290.1 |                219.1 |                233.5 |
 | ready |   5 |         681.0 |         688.5 |                  7.1 |                 17.8 |
 
-The echo milestone landed 1–5 ms after the prompt in every sample of both passes (asserted by
-`apps/cli/test/repl-first-operation-bench.test.ts`, not reported here): the keys a person typed are queued behind the
-boot, never dropped.
+The echo milestone landed 1–5 ms after the prompt in every sample of both passes (the ordering the tests keep apart,
+not reported here): the keys a person typed are queued behind the boot, never dropped.
 
 ## Reading it
 
@@ -67,8 +66,10 @@ boot, never dropped.
 No budget moves: plans/03's startup budgets, the broad ledger and the chunk graph are owned elsewhere, and this bench
 measures an installed bundle from a warm manifest on a loaded laptop — instructions and CPU per run on an idle machine
 are what a budget decision should use. The samples time the Node bundle only; the Bun binary and the TUI are other rows.
-Nothing here is asserted in Vitest: the test checks that the three milestones arrive in order and that the marker is
-read in both modes, so a slower machine changes these tables and not the suite.
+No timing bound is asserted in Vitest: `apps/cli/test/repl-first-operation-bench.test.ts` pins the reader's milestones
+against recorded frames, and `apps/cli/test/repl-first-operation-bench.system.test.ts` runs the harness once per mode
+and checks that the three milestones arrive in order and that the marker is read in both modes, so a slower machine
+changes these tables and not the suite.
 
 ## Refusals worth knowing
 
