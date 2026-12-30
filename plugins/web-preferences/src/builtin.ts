@@ -1,4 +1,6 @@
 import { densityNames } from '@notrecode/design/tokens'
+import { builtinKeymapPresets, KeymapActive, KeymapBinding, KeymapPreset, keymapPresets } from '@notrecode/runtime-contracts/keymap'
+import { LayoutPreset } from '@notrecode/runtime-contracts/layout'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
@@ -250,6 +252,32 @@ const WebConfig = Schema.Struct({
       default: {},
     }),
   ),
+  layoutPresets: Schema.optionalKey(
+    Schema.Array(LayoutPreset).annotate({
+      description:
+        'Named panel layouts as data, each an id, a name and a docklayout document. Any pack or person declares its own here and selects one with `web.layoutPreset`. The built-in `t3code` layout preset is always available first; unset, no other named layout exists and today’s layout stays the default.',
+    }),
+  ),
+  layoutPreset: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      'The id of the layout preset a browser profile with no saved layout starts on, and the one Restore default layout returns to: `t3code` opens the default layout of the reference harness, or an id from `web.layoutPresets`. Unset, or an id no preset names, keeps today’s layout (the thread list in a 320 px left sidebar and the new-thread page in the middle). A saved layout on a device always wins until it is reset.',
+  }),
+  keymapPresets: Schema.optionalKey(
+    Schema.Array(KeymapPreset).annotate({
+      description:
+        'Named keymaps as data, each { id, name, bindings: [{ key, command, when?, surface }] }: `key` is a chord such as `mod+b`, `command` a typed page command or operation id, `when` an optional context expression (`composerFocus && !terminalFocus`) and `surface` web, tui or any. Any pack or person declares its own preset here and selects one with `web.keymapActive`. The built-in `t3code` keymap preset is always available first.',
+    }),
+  ),
+  keymapActive: Schema.optionalKey(KeymapActive.annotate({
+    description:
+      'The active keymap preset per surface: `web` (and later `tui`) names a preset from the built-in `t3code` keymap or `web.keymapPresets`. Unset, the shell keeps its own keys plus `web.keymapBindings`; an id no preset names also keeps them.',
+  })),
+  keymapBindings: Schema.optionalKey(
+    Schema.Array(KeymapBinding).annotate({
+      description:
+        'Your own key bindings, applied on top of the active preset: each { key, command, when?, surface, input? }. An entry replaces the preset binding of the same command and answers its chord before the preset’s other commands.',
+    }),
+  ),
   documentWidth: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 6000 }))).annotate({
       description:
@@ -325,5 +353,6 @@ export const webBuiltin = {
     'documentWidth',
     'statusChips',
   ],
+  offers: async () => builtinKeymapPresets.map(keymapPresets.offer),
   load: async () => [],
 }

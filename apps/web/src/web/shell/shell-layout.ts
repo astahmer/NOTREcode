@@ -163,7 +163,12 @@ const defaultLayout: Layout = {
   seq: 5,
 }
 
-const defaultDocument = (): LayoutDocument => ({ version: documentVersion, layout: defaultLayout, states: {} })
+/** The layout `web.layoutPreset` names for a device with no saved arrangement; `null` keeps today’s default. */
+let configuredDefault: LayoutDocument | null = null
+
+const builtInDocument = (): LayoutDocument => ({ version: documentVersion, layout: defaultLayout, states: {} })
+
+const defaultDocument = (): LayoutDocument => configuredDefault ?? builtInDocument()
 
 /** A layout saved before the sidebar was a dock (no `docks`): the thread list goes into the left sidebar. */
 const upgradeLayout = (layout: Layout): Layout => {
@@ -189,5 +194,9 @@ export class ShellLayout {
   static readonly listFolderOf = listFolderOf
   static readonly registerKinds = registerShellKinds
   static readonly defaultDocument = defaultDocument
+  /** `web.layoutPreset`: the default document a new device starts on and Restore default layout applies; `null` puts today’s back. */
+  static readonly setDefaultLayout = (document: LayoutDocument | null): void => {
+    configuredDefault = document
+  }
   static readonly upgrade = upgradeLayout
 }

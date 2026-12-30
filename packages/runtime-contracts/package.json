@@ -139,7 +139,8 @@
     "./only-reads": "./src/only-reads.ts",
     "./layout": "./src/layout/index.ts",
     "./layout-operations": "./src/layout-operations.ts",
-    "./slot-order": "./src/slot-order.ts"
+    "./slot-order": "./src/slot-order.ts",
+    "./keymap": "./src/keymap.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
