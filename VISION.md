@@ -972,6 +972,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 129. ✓ Copy comes first on a shell block. Its menu names the machine where the terminal app will open the workspace folder. Remote or unknown connections hide the entry. missing: none.
 130. ◐ Automatically clean up managed storage through Leftovers and compress old Claude transcripts, restoring them before resume. missing: full managed CLI lifecycle verification and landing.
 131. ◐ See who changed a shared panel and restore its earlier values without losing history. missing: verification under owner order 416mw5f0.
+132. ○ A pack named NOTREt3 turns NOTREcode into something that works and looks as close as possible to t3code: its sidebar, composer, diff and terminal layout, its five built-in themes and its shortcuts, with plugins made for what NOTREcode lacks, unofficial and without T3 branding, applied and left like any other pack. missing: everything; the plan and the gap audit started 2026-12-30.
 
 ◐ Workers share installed dependencies to reduce disk use. missing: measured savings on a warm store.
 
