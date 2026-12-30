@@ -23,6 +23,7 @@ type SlashCommand =
   | 'title'
   | 'palette'
   | 'help'
+  | 'vim'
   | 'exit'
   | 'quit'
 
@@ -72,6 +73,7 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'title', argument: 'none', summary: 'Choose the terminal title items (off by default)', when: always },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
+  { name: 'vim', argument: 'none', summary: 'Toggle Vim mode for the composer (tui.composer.vim)', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },
   { name: 'quit', argument: 'none', summary: 'Same as /exit', when: always },
 ]

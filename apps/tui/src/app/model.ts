@@ -21,6 +21,7 @@ import type { PaneIntent } from './pane-policy.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
+import { initialVim, type VimState } from './vim.ts'
 import { type ViewportState, TranscriptViewport } from './transcript-viewport.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
@@ -267,6 +268,11 @@ export interface Model {
   readonly questionPick: ReadonlyArray<string>
   readonly focus: Focus
   readonly composer: Field
+  /**
+   * Vim editing in the composer (`tui.composer.vim`, `/vim`): its mode, pending operator, counts, register, search,
+   * undo/redo and dot-repeat history, all as plain data so an update, a test and the TUI MCP drive the same state.
+   */
+  readonly vim: VimState
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
@@ -367,6 +373,8 @@ const initialModel = (options: {
   readonly channel: 'local' | 'remote'
   /** Defaults to the channel: only an attach to this installation's own daemon tells them apart. */
   readonly place?: 'local' | 'remote' | undefined
+  /** `tui.composer.vim`: start with modal Vim editing in the composer (default off). */
+  readonly vim?: boolean | undefined
 }): Model => ({
   width: options.width,
   height: options.height,
@@ -397,6 +405,7 @@ const initialModel = (options: {
   questionPick: [],
   focus: 'composer',
   composer: emptyField,
+  vim: initialVim(options.vim ?? false),
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
@@ -566,6 +575,10 @@ export type Msg =
   /** The editor `ctrl+g` opened answered: its saved file is the whole draft now, paste markers and all. */
   | { readonly _tag: 'DraftEdited'; readonly text: string }
   | { readonly _tag: 'ComposerEdit'; readonly edit: FieldEdit }
+  /** `/vim` or `tui.composer.vim`: switch Vim mode and write `tui.composer.vim` through `config.set`. */
+  | { readonly _tag: 'SetVim'; readonly enabled: boolean }
+  /** The answer or rollback of a `SetVimSetting` command: the model follows what the config operation did. */
+  | { readonly _tag: 'VimSet'; readonly enabled: boolean }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
   /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */
@@ -687,6 +700,8 @@ export type Command =
    * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.
    */
   | { readonly _tag: 'EditDraft'; readonly text: string }
+  /** Writes `tui.composer.vim`; a refused write rolls the model back through `VimSet`. */
+  | { readonly _tag: 'SetVimSetting'; readonly enabled: boolean; readonly previous: boolean }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

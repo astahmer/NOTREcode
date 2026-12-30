@@ -80,6 +80,12 @@ const TuiFileSettings = Schema.Struct({
   statusLine: Schema.optionalKey(StatusLineSetting),
   /** `tui.terminalTitle`: ordered terminal title item ids written with OSC 0; unset or empty is off. */
   terminalTitle: Schema.optionalKey(TerminalTitleSetting),
+  /** `tui.composer.vim`: modal Vim editing in the composer (normal, insert and replace); off by default. */
+  composer: Schema.optionalKey(
+    Schema.Struct({
+      vim: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
 })
 
 /** The sections of `<home>/config.json` an entry point reads without booting: the one Schema every fast reader shares. */

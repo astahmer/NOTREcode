@@ -11,6 +11,7 @@ import { ThreadTitles } from '@notrecode/threads/contracts'
 import { ThreadFeed, type ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
 import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
+import { Text } from '../render/text.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
 import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
@@ -38,6 +39,7 @@ import {
 import { type PasteBlock, Pastes } from './pastes.ts'
 import { PromptHistory } from './prompt-history.ts'
 import { Results } from './result-content.ts'
+import { Vim } from './vim.ts'
 import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -190,6 +192,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     drafts,
     // The agent and model belong to the thread too: only its own choice comes back, or the defaults when it has none.
     choice: choiceOf(model, id),
+    vim: Vim.clearPending(model.vim),
     composer: arriving === undefined ? emptyField : { text: arriving.text, caret: Math.min(arriving.caret, arriving.text.length) },
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
@@ -257,11 +260,12 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (model.connection !== 'ready') return stay(model)
   const command = Slash.parse(model, typed)
   if (command === 'unknown') return stay({ ...model, notice: unknownNotice(model, typed) })
-  if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
+  const resetVim: Model = model.vim.enabled ? { ...model, vim: Vim.afterSubmit(model.vim) } : model
+  if (command !== 'not-a-command') return runSlash({ ...resetVim, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
   const cleared = PromptHistory.cleared({
-    ...model,
+    ...resetVim,
     composer: emptyField,
     pastes: [],
     timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
@@ -652,6 +656,15 @@ const openOperation = (model: Model, tool: ToolDescriptor): Next => {
   return run({ ...model, notice: `running ${tool.operation}` }, { _tag: 'Invoke', operation: tool.operation, input: input.text, render: tool.render })
 }
 
+/** `/vim` and `tui.composer.vim`: the model answers at once, and `config.set` persists `tui.composer.vim`. */
+const withVimMode = (model: Model, enabled: boolean): Model => ({
+  ...model,
+  vim: Vim.withEnabled(model.vim, enabled),
+  notice: enabled ? 'Vim mode enabled.' : 'Vim mode disabled.',
+})
+
+const requestVim = (model: Model, enabled: boolean): Next => run(withVimMode(model, enabled), { _tag: 'SetVimSetting', enabled, previous: model.vim.enabled })
+
 const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
@@ -735,6 +748,8 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
       return openPalette(model)
     case 'help':
       return openHelp(model)
+    case 'vim':
+      return requestVim(model, !model.vim.enabled)
     case 'exit':
     case 'quit':
       return stay({ ...model, quit: true })
@@ -1383,13 +1398,43 @@ const pickSuggestion = (model: Model, index: number): Next => {
   return row === undefined ? stay(model) : stay({ ...model, composer: { text: row.insert, caret: row.insert.length } })
 }
 
+const applyVimResult = (model: Model, key: KeyPress): Next => {
+  const result = Vim.key(model.composer, model.vim, key)
+  if (!result.handled) return stay(model)
+  const changed =
+    result.composer.text !== model.composer.text || result.composer.caret !== model.composer.caret || result.composer.anchor !== model.composer.anchor
+  if (!changed) return stay(result.vim === model.vim ? model : { ...model, vim: result.vim })
+  return editComposer({ ...model, vim: result.vim }, result.composer)
+}
+
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
+    // Enter accepts a Vim search query; everywhere else it sends.
+    if (model.vim.enabled && model.vim.search.input !== null) return applyVimResult(model, key)
     const paste = collapsedPasteAt(model)
     if (paste !== undefined) return stay({ ...model, pastes: model.pastes.map((block, index) => (index === paste ? { ...block, expanded: true } : block)) })
     return submit(model, 'next-step')
   }
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
+  if (model.vim.enabled) {
+    if (key.id === 'escape') {
+      const active =
+        model.vim.mode !== 'normal' || model.vim.pending !== null || model.vim.count > 0 || model.vim.operatorCount > 0 || model.vim.search.input !== null
+      return active ? applyVimResult(model, key) : stay(PromptHistory.abandon(model) ?? model)
+    }
+    // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
+    const suggestion = /^ctrl\+([1-3])$/u.exec(key.id)
+    if (suggestion !== null && model.composer.text === '') return pickSuggestion(model, Number(suggestion[1]) - 1)
+    // In insert and replace mode Up/Down still walk the prompts this thread sent at a line boundary; normal mode gets them as Vim motions.
+    if (key.id === 'up' || key.id === 'down') {
+      if (model.vim.mode !== 'normal') {
+        const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
+        if (walked !== undefined) return stay(walked)
+      }
+      return applyVimResult(model, key)
+    }
+    return applyVimResult(model, key)
+  }
   // Esc ends a walk through the prompts with the draft it started from; with nothing open it never touches the draft.
   if (key.id === 'escape') return stay(PromptHistory.abandon(model) ?? model)
   // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
@@ -1445,8 +1490,10 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+f':
       return stay(startSearch(model))
     // Ctrl+R searches the prompts this thread sent, and only where a composer is typed into: the panels keep their keys.
+    // In Vim normal mode it redoes the last undone edit instead, as in Vim.
     case 'ctrl+r':
-      return model.focus === 'composer' ? stay(PromptHistory.open(model)) : undefined
+      if (model.focus !== 'composer' || (model.vim.enabled && model.vim.mode === 'normal')) return undefined
+      return stay(PromptHistory.open(model))
     // Ctrl+G hands the draft to the person's own editor; what it saved comes back as `DraftEdited`.
     case 'ctrl+g':
       return model.focus === 'composer' ? run(model, { _tag: 'EditDraft', text: Pastes.expand(model.composer.text, model.pastes) }) : undefined
@@ -1498,6 +1545,19 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
   // Esc dismisses a transcript selection before it reaches the focused panel.
   if (key.id === 'escape' && cleared.selection !== null) return stay({ ...cleared, selection: null })
+  if (
+    key.id === 'escape' &&
+    cleared.focus === 'composer' &&
+    cleared.vim.enabled &&
+    (cleared.vim.mode !== 'normal' ||
+      cleared.vim.pending !== null ||
+      cleared.vim.count > 0 ||
+      cleared.vim.operatorCount > 0 ||
+      cleared.vim.search.input !== null) &&
+    !cleared.find.searching &&
+    !PromptHistory.searching(cleared)
+  )
+    return updateComposer(cleared, key)
   const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
   if (slash !== undefined) return slash
   const mention = MentionsMenu.isOpen(cleared) ? updateMention(cleared, key) : undefined
@@ -1528,6 +1588,15 @@ const updateInput = (model: Model, event: InputEvent): Next => {
         return stay({ ...model, overlay: { ...model.overlay, query: FieldEditor.insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
         return stay({ ...model, overlay: { ...model.overlay, input: FieldEditor.insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
+      if (model.vim.enabled && model.overlay._tag === 'None' && model.focus === 'composer') {
+        if (!Pastes.collapses(event.text)) {
+          const pasted = Vim.paste(model.composer, model.vim, event.text)
+          return editComposer({ ...model, vim: pasted.vim }, pasted.composer)
+        }
+        const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
+        const pasted = Vim.paste(model.composer, model.vim, block.marker)
+        return editComposer({ ...model, vim: pasted.vim, pastes: [...model.pastes, block] }, pasted.composer)
+      }
       if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, event.text))
       const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
       return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, FieldEditor.insert(model.composer, block.marker))
@@ -1779,10 +1848,33 @@ const update = (model: Model, msg: Msg): Next => {
         ? openThread(model, msg.id)
         : stay({ ...model, notice: `unknown thread ${msg.id}` }),
     PanesSet: (msg): Next => setPanes(model, msg.mode),
-    ComposerType: (msg): Next => editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text)),
+    ComposerType: (msg): Next => {
+      if (!model.vim.enabled || model.focus !== 'composer' || model.overlay._tag !== 'None')
+        return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text))
+      let next: Next = stay({ ...model, focus: 'composer' })
+      for (const grapheme of Text.graphemes(msg.text)) {
+        const applied = updateComposer(next.model, { id: 'char', text: grapheme })
+        next = { ...applied, commands: [...next.commands, ...applied.commands] }
+      }
+      return next
+    },
     // The editor wrote the whole draft: no marker survives, so the paste blocks go with it.
-    DraftEdited: (msg): Next => stay({ ...model, focus: 'composer', composer: { text: msg.text, caret: msg.text.length }, pastes: [], notice: '' }),
-    ComposerEdit: (msg): Next => editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit)),
+    DraftEdited: (msg): Next =>
+      stay({
+        ...model,
+        focus: 'composer',
+        composer: { text: msg.text, caret: msg.text.length },
+        vim: Vim.clearPending(model.vim),
+        pastes: [],
+        notice: '',
+      }),
+    ComposerEdit: (msg): Next =>
+      editComposer(
+        { ...model, notice: '', vim: model.vim.enabled ? Vim.afterExternalEdit(model.vim) : model.vim },
+        FieldEditor.apply(model.composer, msg.edit),
+      ),
+    SetVim: (msg): Next => requestVim(model, msg.enabled),
+    VimSet: (msg): Next => (model.vim.enabled === msg.enabled ? stay(model) : stay({ ...model, vim: Vim.withEnabled(model.vim, msg.enabled) })),
     PaletteRun: (msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
@@ -1958,7 +2050,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         next,
         { _tag: 'ReadRun', runId: msg.runId },
-        ...(parkedOn === null ? [] : [loadStatusItems(next, parkedOn) as Command]),
+        ...(parkedOn === null ? [] : [loadStatusItems(next, parkedOn)]),
         ...(parkedOn === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread: parkedOn, feature }) as const)),
       )
     },
