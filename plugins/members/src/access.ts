@@ -620,6 +620,8 @@ export interface AccessOptions {
   readonly store: MembersStore
   readonly installationOwners: ReadonlySet<string>
   readonly defaultVisibility: Visibility
+  /** `members.friendAgents`: whether a friend may start and steer agents. */
+  readonly friendAgents?: boolean
   /** `members.defaultApprovals`: who needs approval in a thread that chose nothing. */
   readonly defaultApprovals: ApprovalPolicy
   readonly cacheMillis: number
@@ -632,11 +634,17 @@ export const makeAccess = (options: AccessOptions) => {
   const state = options.state
   const resumes = watchResumesOf(state)
 
+  /** An expired membership counts as absent from the next call that reads the snapshot. */
+  const alive = (snapshot: Snapshot, now: number): Snapshot => {
+    if (!snapshot.memberships.some(row => row.expiresAt !== undefined && row.expiresAt <= now)) return snapshot
+    return { ...snapshot, memberships: snapshot.memberships.filter(row => row.expiresAt === undefined || row.expiresAt > now) }
+  }
+
   const cached: Effect.Effect<CachedSnapshot, MembersFailure> = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const kept = yield* Ref.get(state.cache)
     if (kept !== undefined && now - kept.at < options.cacheMillis) return kept
-    const snapshot = yield* options.store.snapshot
+    const snapshot = alive(yield* options.store.snapshot, now)
     const read = { snapshot, at: now, keepsPrivate: Policy.keepsPrivate({ snapshot, defaultVisibility: options.defaultVisibility }) }
     yield* Ref.set(state.cache, read)
 
@@ -893,6 +901,7 @@ export const makeAccess = (options: AccessOptions) => {
       thread: options_.thread,
       project: options_.project,
       defaultVisibility: options.defaultVisibility,
+      friendAgents: options.friendAgents === true,
     })
 
   /**
@@ -1145,6 +1154,7 @@ export const makeAccess = (options: AccessOptions) => {
                   thread: facts,
                   project: facts.project,
                   defaultVisibility: options.defaultVisibility,
+                  friendAgents: options.friendAgents === true,
                 }).allowed
               if (id === facts.createdBy || options.installationOwners.has(id) || holdsReadThere(setting, id) || member || authored.has(`${facts.id} ${id}`))
                 seen.add(id)
@@ -1687,6 +1697,7 @@ export const makeAccess = (options: AccessOptions) => {
         thread,
         defaultVisibility: options.defaultVisibility,
         defaultApprovals: options.defaultApprovals,
+        friendAgents: options.friendAgents === true,
       })
       if (!asks || (yield* OwnAddress.namedBy(operation, given))) return Verdict.allow
       if (UndeclaredTools.possible(operation) && !(yield* isChangingTool(operation.id))) return Verdict.allow

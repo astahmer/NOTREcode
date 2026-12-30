@@ -40,5 +40,10 @@ export const MembersOptions = Schema.Struct({
   invitationTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 31_536_000_000 }))).annotate({
     description: 'How long an invitation code stays valid when `members.invite` names no `ttlMs`. Default 7 days.',
   }),
+  /** Whether a friend (role friend) may start and steer agents. Off by default: a friend reads and comments only, and no account of this installation runs for them. */
+  friendAgents: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Whether a friend (role friend) may start and steer agents. Off by default: a friend reads and comments only, and no account of this installation runs for them.',
+  }),
 })
 export type MembersOptions = typeof MembersOptions.Type

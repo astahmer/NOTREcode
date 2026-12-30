@@ -493,10 +493,14 @@ const sharingOperations = new Set([
   'hosting.export',
 ])
 
+/** A friend with `members.friendAgents` on: everything a friend reads and comments, plus starting and steering agents, never sharing. */
+const friendAgentPatterns = operationsNeeding(['read', 'comment', 'queue', 'steer']).filter(operation => !sharingOperations.has(operation))
+
 const builtinPatterns = {
   owner: ['*'],
   admin: ['*'],
   member: Object.keys(defaultOperationRights).filter(operation => !sharingOperations.has(operation)),
+  friend: operationsNeeding(['read', 'comment']),
   commenter: operationsNeeding(['read', 'comment']),
   viewer: operationsNeeding(['read']),
 } satisfies Readonly<Record<BuiltinRole, ReadonlyArray<string>>>
@@ -575,10 +579,12 @@ const membershipOf = (snapshot: Snapshot, options: { readonly org: string; reado
   return rows.find(row => options.project !== null && row.project === options.project) ?? rows.find(row => row.project === null)
 }
 
-const patternsOf = (snapshot: Snapshot, options: { readonly org: string; readonly role: string }): ReadonlyArray<string> =>
-  isBuiltinRole(options.role)
-    ? builtinPatterns[options.role]
-    : (snapshot.roles.find(role => role.org === options.org && role.name === options.role)?.operations ?? [])
+const patternsOf = (snapshot: Snapshot, options: { readonly org: string; readonly role: string; readonly friendAgents?: boolean | undefined }): ReadonlyArray<string> =>
+  options.role === 'friend' && options.friendAgents === true
+    ? friendAgentPatterns
+    : isBuiltinRole(options.role)
+      ? builtinPatterns[options.role]
+      : (snapshot.roles.find(role => role.org === options.org && role.name === options.role)?.operations ?? [])
 
 const isAdminRole = (role: string | undefined) => role === 'owner' || role === 'admin'
 
@@ -606,6 +612,8 @@ export interface DecideOptions {
   /** The project of a call without a thread (`threads.create { project }`, the invocation's scope). */
   readonly project: string | null
   readonly defaultVisibility: Visibility
+  /** `members.friendAgents`: whether a friend may start and steer agents (off: it reads and comments only). */
+  readonly friendAgents?: boolean
 }
 
 /** Whether any thread is private: by the default, or because somebody chose it. */
@@ -672,7 +680,8 @@ const decide = (options: DecideOptions): Decision => {
   // A delegated manage grant does not transfer ownership of history.
   if (compact && (!membership || options.thread?.createdBy !== options.subject)) return deny(ownerOnly)
   if (options.thread !== undefined) {
-    if (membership !== undefined && options.thread.createdBy === options.subject) return allow
+    // The creator rule: a friend never holds the creator powers (share, unshare, approval policy, share links, export).
+    if (membership !== undefined && membership.role !== 'friend' && options.thread.createdBy === options.subject) return allow
     const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
     const right = options.right
     const granted = (grants: ReadonlyArray<ThreadGrant>) =>
@@ -691,7 +700,8 @@ const decide = (options: DecideOptions): Decision => {
     return deny(
       `${options.subject} is not a member of organization ${org.id}${project === null ? '' : ` (project ${project})`}; ask an owner or admin to run \`notre members add ${org.id} ${options.subject} --role member\` or to send an invitation (\`notre members invite ${org.id}\`)`,
     )
-  if (patternsOf(options.snapshot, { org: org.id, role: membership.role }).some(pattern => matches(pattern, options.operation))) return allow
+  if (patternsOf(options.snapshot, { org: org.id, role: membership.role, friendAgents: options.friendAgents }).some(pattern => matches(pattern, options.operation)))
+    return allow
   return deny(
     `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`notre members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,
   )
@@ -721,7 +731,9 @@ const approvalPolicyOf = (options: {
 const asksApproval = (
   options: Omit<DecideOptions, 'operation' | 'right' | 'project'> & { readonly thread: ThreadFacts; readonly defaultApprovals?: ApprovalPolicy },
 ): boolean => {
-  if (options.installationOwners.has(options.subject) || options.thread.createdBy === options.subject) return false
+  const org = orgOf(options.snapshot, options.thread.project)
+  const membership = org === undefined ? undefined : membershipOf(options.snapshot, { org: org.id, subject: options.subject, project: options.thread.project })
+  if (options.installationOwners.has(options.subject) || (options.thread.createdBy === options.subject && membership?.role !== 'friend')) return false
   const policy = approvalPolicyOf(options)
   if (policy === 'nobody') return false
   if (policy === 'everyone') return true
@@ -785,6 +797,7 @@ const joinsTurnOf = (options: {
   readonly thread: ThreadFacts
   readonly defaultVisibility: Visibility
   readonly defaultApprovals?: ApprovalPolicy
+  readonly friendAgents?: boolean
 }): boolean => {
   const { snapshot, writer, reader, installationOwners } = options
   if (installationOwners.has(writer.id) || (!writer.outside && !enforced(snapshot))) return true

@@ -161,12 +161,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
       const defaultApprovals = options.defaultApprovals ?? defaultApprovalPolicy
+      const friendAgents = options.friendAgents === true
       const access = makeAccess({
         state,
         // Every decision reads a snapshot through the deadlines: a share past its deadline is gone before it decides.
         store: { ...store, snapshot: shares.prune(store.snapshot) },
         installationOwners,
         defaultVisibility,
+        friendAgents,
         defaultApprovals,
         cacheMillis: options.cacheMillis ?? defaultCacheMillis,
         operationRights: options.operationRights ?? defaultOperationRights,
@@ -470,7 +472,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             )
 
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
-          const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
+          const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility, friendAgents }
           const ownerRights = Policy.threadRights({ ...decide, subject: facts.createdBy })
           return {
             thread: facts.id,
@@ -682,6 +684,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           installationOwners,
           thread: options.facts,
           defaultVisibility,
+          friendAgents,
         })
 
       /**
@@ -698,6 +701,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           thread: options.facts,
           project: options.facts.project,
           defaultVisibility,
+          friendAgents,
         }).allowed
 
       return [
@@ -810,7 +814,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
               // Membership off lets everyone manage, so the fail-closed answer is the installation owners, as invites does.
               const managers = Policy.enforced(snapshot)
-                ? MembershipAudience.managers({ snapshot, installationOwners, defaultVisibility, thread: facts })
+                ? MembershipAudience.managers({ snapshot, installationOwners, defaultVisibility, friendAgents, thread: facts })
                 : [...installationOwners].sort()
               return { thread: facts.id, managers }
             }),
@@ -1291,7 +1295,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const rows = yield* Effect.forEach(ruled, ([id]) =>
                 Effect.map(access.factsOf(id), facts => {
                   if (facts === undefined) return []
-                  const decide = { snapshot, subject: who.subject.id, installationOwners, thread: facts, defaultVisibility }
+                  const decide = { snapshot, subject: who.subject.id, installationOwners, thread: facts, defaultVisibility, friendAgents }
                   if (!Policy.threadRights(decide).includes('read')) return []
                   const { grants, visibility } = Policy.settingOf({ snapshot, thread: facts, defaultVisibility })
                   const teams = RuleShare.teams(accessEntries({ snapshot, facts, grants, visibility, ownerRights: [] }))
@@ -1563,6 +1567,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     thread,
                     defaultVisibility,
                     defaultApprovals,
+                    friendAgents,
                   })
 
                 return joins ? yield* next(input) : { joins: false }
@@ -1653,6 +1658,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                               snapshot,
                               installationOwners,
                               defaultVisibility,
+                              friendAgents,
                               thread: facts,
                               except,
                             }),
@@ -1675,7 +1681,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                                 'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
                               ),
                             )
-                          return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
+                          return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, friendAgents, thread: facts, starter }))
                         }),
                       Team: () =>
                         Effect.fail(

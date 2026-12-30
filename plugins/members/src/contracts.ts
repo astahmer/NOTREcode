@@ -22,7 +22,7 @@ export {
  * import this entry without loading the store or the guards.
  */
 
-export const builtinRoles = ['owner', 'admin', 'member', 'commenter', 'viewer'] as const
+export const builtinRoles = ['owner', 'admin', 'member', 'friend', 'commenter', 'viewer'] as const
 export type BuiltinRole = (typeof builtinRoles)[number]
 
 export const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
@@ -61,6 +61,10 @@ export const Membership = Schema.Struct({
   reportsTo: Schema.NullOr(Schema.String),
   addedBy: Schema.String,
   addedAt: Millis,
+  /** When this membership stops counting (ms epoch); absent: never. */
+  expiresAt: Schema.optionalKey(Millis),
+  /** The invitation that made this row; absent for a membership added directly. */
+  invitation: Schema.optionalKey(Schema.String),
 })
 export type Membership = typeof Membership.Type
 

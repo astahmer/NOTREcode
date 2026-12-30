@@ -33,6 +33,7 @@ export class MembershipAudience {
     readonly snapshot: Snapshot
     readonly installationOwners: ReadonlySet<string>
     readonly defaultVisibility: Visibility
+    readonly friendAgents?: boolean
     readonly thread: ThreadFacts
     readonly subject: string
   }): boolean =>
@@ -46,6 +47,7 @@ export class MembershipAudience {
       thread: options.thread,
       project: options.thread.project,
       defaultVisibility: options.defaultVisibility,
+      friendAgents: options.friendAgents === true,
     }).allowed
 
   /**
@@ -73,6 +75,7 @@ export class MembershipAudience {
     readonly snapshot: Snapshot
     readonly installationOwners: ReadonlySet<string>
     readonly defaultVisibility: Visibility
+    readonly friendAgents?: boolean
     readonly thread: ThreadFacts
     readonly except: string | undefined
   }): ReadonlyArray<string> => {
@@ -104,6 +107,7 @@ export class MembershipAudience {
     readonly snapshot: Snapshot
     readonly installationOwners: ReadonlySet<string>
     readonly defaultVisibility: Visibility
+    readonly friendAgents?: boolean
     readonly thread: ThreadFacts
     readonly starter: string | undefined
   }): ReadonlyArray<string> => {
@@ -126,6 +130,7 @@ export class MembershipAudience {
             thread: options.thread,
             project: options.thread.project,
             defaultVisibility: options.defaultVisibility,
+            friendAgents: options.friendAgents === true,
           }).allowed,
       )
       .sort()
@@ -142,6 +147,7 @@ export class MembershipAudience {
     readonly snapshot: Snapshot
     readonly installationOwners: ReadonlySet<string>
     readonly defaultVisibility: Visibility
+    readonly friendAgents?: boolean
     readonly thread: ThreadFacts
   }): ReadonlyArray<string> =>
     MembershipAudience.thread({ ...options, except: undefined }).filter(
@@ -155,6 +161,7 @@ export class MembershipAudience {
           thread: options.thread,
           project: options.thread.project,
           defaultVisibility: options.defaultVisibility,
+          friendAgents: options.friendAgents === true,
         }).allowed,
     )
 

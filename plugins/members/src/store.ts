@@ -87,6 +87,19 @@ const migrations: ReadonlyArray<Migration> = [
       sql`CREATE TABLE members_signouts (org TEXT NOT NULL, participant TEXT NOT NULL, PRIMARY KEY (org, participant)) WITHOUT ROWID`.pipe(Effect.asVoid),
     ),
   },
+  {
+    // Friends and installation invites: a membership can expire and remember the invitation that made it.
+    id: '009-members-friend-invites',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`ALTER TABLE members_memberships ADD COLUMN expires_at INTEGER`,
+          sql`ALTER TABLE members_memberships ADD COLUMN invitation TEXT`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
 ]
 
 const OrgRow = Schema.Struct({
@@ -107,6 +120,8 @@ const MembershipRow = Schema.Struct({
   added_by: Schema.String,
   added_at: Schema.Number,
   reports_to: Schema.NullOr(Schema.String),
+  expires_at: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  invitation: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const RoleRow = Schema.Struct({ org: Schema.String, name: Schema.String, operations: Schema.fromJsonString(Schema.Array(Schema.String)) })
 const ProjectRow = Schema.Struct({ project: Schema.String, org: Schema.String })
@@ -164,6 +179,8 @@ const toMembership = (row: typeof MembershipRow.Type): Membership => ({
   reportsTo: row.reports_to,
   addedBy: row.added_by,
   addedAt: row.added_at,
+  ...(row.expires_at === undefined || row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+  ...(row.invitation === undefined || row.invitation === null ? {} : { invitation: row.invitation }),
 })
 
 const toInvitation = (row: typeof InvitationRow.Type): Invitation => ({
@@ -260,7 +277,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
           (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at, 'team', team)
             ORDER BY created_at, id) FROM members_orgs) AS orgs,
           (SELECT json_group_array(json_object('org', org, 'participant', participant, 'project', project, 'name', name, 'source', source, 'role', role,
-            'added_by', added_by, 'added_at', added_at, 'reports_to', reports_to) ORDER BY added_at, participant) FROM members_memberships) AS memberships,
+            'added_by', added_by, 'added_at', added_at, 'reports_to', reports_to, 'expires_at', expires_at, 'invitation', invitation) ORDER BY added_at, participant) FROM members_memberships) AS memberships,
           (SELECT json_group_array(json_object('org', org, 'name', name, 'operations', operations) ORDER BY org, name) FROM members_roles) AS roles,
           (SELECT json_group_array(json_object('project', project, 'org', org) ORDER BY project) FROM members_projects) AS projects,
           (SELECT json_group_array(json_object('thread', thread, 'visibility', visibility)) FROM members_threads) AS threads,
@@ -282,9 +299,10 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
    * instant cannot both pass, whatever each read before. No row back means the demotion was refused.
    */
   const putMembership = (membership: Membership) =>
-    sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
-        VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt}, ${membership.reportsTo})
-        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name), reports_to = excluded.reports_to
+    sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to, expires_at, invitation)
+        VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt}, ${membership.reportsTo}, ${membership.expiresAt ?? null}, ${membership.invitation ?? null})
+        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name), reports_to = excluded.reports_to,
+          expires_at = excluded.expires_at, invitation = excluded.invitation
         WHERE NOT (members_memberships.role = 'owner' AND excluded.role != 'owner' AND members_memberships.project = ''
           AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = excluded.org AND owners.role = 'owner' AND owners.project = '') <= 1)
         RETURNING participant`.pipe(Effect.map((rows): 'stored' | 'last-owner' => (rows.length > 0 ? 'stored' : 'last-owner')))
