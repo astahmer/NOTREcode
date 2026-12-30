@@ -29,9 +29,10 @@ describe('the pre-boot settings reader', () => {
 
   it.effect('reads tui.mouse and the cli section from one file', () =>
     Effect.gen(function* () {
-      const home = yield* homeWith(JSON.stringify({ tui: { mouse: false }, cli: { defaultInterface: 'tui' } }))
+      const home = yield* homeWith(JSON.stringify({ tui: { mouse: false, composer: { vim: true } }, cli: { defaultInterface: 'tui' } }))
       const read = yield* readFileSettings({ home })
       assert.isFalse(read.settings.tui?.mouse)
+      assert.isTrue(read.settings.tui?.composer?.vim)
       assert.strictEqual(read.settings.cli?.defaultInterface, 'tui')
       assert.isUndefined(read.malformed)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -298,6 +298,7 @@ export const InstallationConfigFile = Schema.Struct({
   /**
    * `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it.
    * `statusItems` names the status items offered hidden that the status line draws anyway (`plugin-manager.sharing-mode`).
+   * `composer.vim` turns on modal Vim editing in the composer (`/vim` toggles it); off by default.
    */
   tui: Schema.optionalKey(
     Schema.Struct({
@@ -305,6 +306,7 @@ export const InstallationConfigFile = Schema.Struct({
       statusItems: Schema.optionalKey(Schema.Array(Schema.String)),
       statusLine: Schema.optionalKey(StatusLineSetting),
       terminalTitle: Schema.optionalKey(TerminalTitleSetting),
+      composer: Schema.optionalKey(Schema.Struct({ vim: Schema.optionalKey(Schema.Boolean) })),
     }),
   ),
   /** `notre assist`: `releaseBaseUrl` is where the printed one-liner downloads `notre` and where this command reads SHA256SUMS; `--release-url` wins. */

@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Vim in the composer ────────────────────────────────┐
+│/ search              ││                                                      │
+│● Vim in the composer ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ NORMAL · message · enter sends · ctrl+j newline ────┐
+│                      ││ alpha beta                                           │
+│                      ││ gamma delta                                          │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default                 enter send · ctrl+j newline · tab focus
