@@ -9,6 +9,14 @@ import { ProjectScript } from './settings.ts'
  * `script:<id>`, idempotent by name: pressing Dev twice keeps one dev server.
  */
 
+/** `t3.json` exists but could not be read or decoded as a T3 project file. */
+export class T3JsonInvalid extends Schema.TaggedError<T3JsonInvalid>()('T3JsonInvalid', {
+  file: Schema.String,
+  problem: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** A script id no declaration names: the answer lists the ones that exist, so the next try works. */
 export class ScriptNotFound extends Schema.TaggedError<ScriptNotFound>()('ScriptNotFound', {
   id: Schema.String,
@@ -24,6 +32,7 @@ export const projectScriptsList = defineOperation({
     "The run actions this project declares (Dev, Test, Storybook): each script's id, name, command and preview address, with the process name its run uses. Read-only: it starts nothing.",
   input: Schema.Struct({}),
   output: Schema.Struct({ scripts: Schema.Array(Schema.Struct({ ...ProjectScript.fields, process: Schema.String })) }),
+  error: T3JsonInvalid,
 })
 
 export const projectScriptsRun = defineOperation({
@@ -36,7 +45,7 @@ export const projectScriptsRun = defineOperation({
     thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace it runs in; default the calling thread.' })),
   }),
   output: Schema.Struct({ process: Process, previewUrl: Schema.NullOr(Schema.String) }),
-  error: Schema.Union([ScriptNotFound, ProcessesError]),
+  error: Schema.Union([ScriptNotFound, T3JsonInvalid, ProcessesError]),
 })
 
 export const projectScriptsStop = defineOperation({
@@ -46,5 +55,5 @@ export const projectScriptsStop = defineOperation({
     "Stops one of the project's scripts (`processes.stop`), keeping its log. A script that is not running is returned as it is. Runs only when a person asked.",
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The script, as `notre scripts list` names it (`dev`).' }) }),
   output: Schema.Struct({ process: Process }),
-  error: Schema.Union([ScriptNotFound, ProcessesError]),
+  error: Schema.Union([ScriptNotFound, T3JsonInvalid, ProcessesError]),
 })
