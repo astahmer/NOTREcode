@@ -28,6 +28,7 @@ describe('runtime contracts', () => {
       [
         ['ask', false],
         ['auto-edit', false],
+        ['auto-review', false],
         ['full-auto', true],
         ['full-access', true],
       ],

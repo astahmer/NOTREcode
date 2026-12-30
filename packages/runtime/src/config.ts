@@ -2,7 +2,7 @@ import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runt
 import { EventBusSettings } from '@notrecode/events-bus/settings'
 import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
-import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import { ApprovalCycleFullAccess, ApprovalMode, ApprovalModes, approvalCycleDefault } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
@@ -286,6 +286,15 @@ export type TrustSettings = typeof TrustSettings.Type
 /** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
+  /** The approval policy of this installation: the mode, the Shift+Tab cycle and its full-access rule, and auto-review. */
+  approvals: Schema.optionalKey(
+    Schema.Struct({
+      mode: Schema.optionalKey(ApprovalMode),
+      cycle: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      cycleFullAccess: Schema.optionalKey(ApprovalCycleFullAccess),
+      autoReview: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })),
+    }),
+  ),
   /** The profile this installation uses by default, and per project (absolute path → name). `--profile` wins over both. */
   profile: Schema.optionalKey(
     Schema.Struct({
@@ -432,7 +441,12 @@ export const NotrecodeConfig = Schema.Struct({
     busyWaitMs: Schema.Int,
   }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
-  approvals: Schema.Struct({ mode: ApprovalMode }),
+  approvals: Schema.Struct({
+    mode: ApprovalMode,
+    cycle: Schema.Array(Schema.NonEmptyString),
+    cycleFullAccess: ApprovalCycleFullAccess,
+    autoReview: Schema.Struct({ enabled: Schema.Boolean }),
+  }),
   secrets: Schema.Record(Schema.String, Schema.String),
   /** Absent: the in-process bus with its defaults. */
   events: Schema.optional(EventBusSettings),
@@ -584,7 +598,12 @@ export const mergeConfig = (options: {
     },
     server: serverSettings(installation.server),
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
-    approvals: { mode: ApprovalModes.stricter(installationMode, projectMode) },
+    approvals: {
+      mode: ApprovalModes.stricter(installationMode, projectMode),
+      cycle: installation.approvals?.cycle ?? [...approvalCycleDefault],
+      cycleFullAccess: installation.approvals?.cycleFullAccess ?? 'started-with',
+      autoReview: { enabled: installation.approvals?.autoReview?.enabled ?? false },
+    },
     secrets: { ...installation.secrets },
     events: installation.events,
     storage: installation.storage,

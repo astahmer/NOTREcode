@@ -85,7 +85,10 @@ annotations.send
 annotations.sent
 annotations.update
 annotations.watch
+approvals.cycleMode
+approvals.cycleSteps
 approvals.getMode
+approvals.retryDenied
 approvals.setMode
 assist.deliver
 assist.list

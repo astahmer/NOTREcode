@@ -8,7 +8,7 @@ import { runsList } from '@notrecode/runs/contracts'
 import { threadsArchive, threadsCreate, threadsGet, threadsDelete, ThreadTitles } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 
-const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
+const permissionModes = ['ask', 'auto-edit', 'auto-review', 'full-access', 'full-auto'] as const
 
 interface ChatOptions {
   /** A thread id, or `new` to create one titled from the message. */
@@ -228,7 +228,7 @@ export const chat = defineCliCommand({
     yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every waiting tool call without asking.' })),
     permissionMode: Schema.optionalKey(
       Schema.Literals(permissionModes).annotate({
-        description: "Set the thread's permission mode first (the `approvals.setMode` operation): ask | auto-edit | full-access (full-auto is its old name).",
+        description: "Set the thread's permission mode first (the `approvals.setMode` operation): ask | auto-edit | auto-review | full-access (full-auto is its old name).",
       }),
     ),
     workspace: Schema.optionalKey(Schema.Boolean.annotate({ description: "Create the new thread's JJ workspace together with it." })),
