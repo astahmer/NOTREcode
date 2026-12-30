@@ -189,7 +189,15 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
     ...(model.overlay._tag === 'Screen' ? [...screenKeys(model.overlay), ...screenRows(model.overlay)] : []),
   ],
   composerLength: model.composer.text.length,
-  islands: { 'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null } },
+  islands: {
+    'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null },
+    'tui.vim': {
+      enabled: model.vim.enabled,
+      mode: model.vim.mode,
+      pending: model.vim.pending === null ? null : model.vim.pending._tag,
+      count: model.vim.count,
+    },
+  },
 })
 
 /**
@@ -259,6 +267,7 @@ const declaredSpecs = {
   'tui.sidebar.archived': { affects: [threads] },
   'tui.composer.type': { affects: ['composer.length'], when: opened },
   'tui.composer.edit': { affects: ['composer.length', 'islands.tui.composer'], when: opened },
+  'tui.composer.vim': { affects: ['islands.tui.vim'], when: opened },
   'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
   'tui.composer.history.next': { affects: ['composer.length'], when: opened },
   'tui.composer.history.search': { affects: ['composer.length'], when: opened },
@@ -727,10 +736,13 @@ export class TuiControl {
    * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
    */
   static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
-    const edit = FieldEditor.shortcut(key)
-    if (edit !== undefined) {
-      const messages = composerEdit.messages(edit, model)
-      if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }
+    // Vim editing owns every composer key, arrows and word deletions included, so a shortcut never bypasses it.
+    if (!model.vim.enabled) {
+      const edit = FieldEditor.shortcut(key)
+      if (edit !== undefined) {
+        const messages = composerEdit.messages(edit, model)
+        if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }
+      }
     }
     const found = keyBindings.find(entry => answers(entry.binding, key))
     if (found === undefined) return undefined

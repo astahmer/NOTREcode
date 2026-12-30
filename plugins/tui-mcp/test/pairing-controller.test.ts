@@ -121,6 +121,7 @@ describe('an agent driving the paired terminal', () => {
               'tui.frame.read',
               'tui.composer.type',
               'tui.composer.edit',
+              'tui.composer.vim',
               'tui.composer.history.previous',
               'tui.composer.history.next',
               'tui.composer.history.search',

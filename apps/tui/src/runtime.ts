@@ -49,6 +49,8 @@ export interface TuiOptions {
   readonly terminalTitle?: TerminalTitleSetting | null
   /** The project folder the terminal acts on, when the entry knows it. */
   readonly project?: string | null
+  /** `tui.composer.vim`: start with modal Vim editing in the composer; `/vim` toggles it live. */
+  readonly vim?: boolean
   /**
    * Raw stdin chunks, read by `notre tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
    * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
@@ -154,6 +156,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           height: rows > 0 ? rows : 24,
           channel: connection.channel,
           place: options.place,
+          vim: options.vim ?? false,
         }),
         statusLine: options.statusLine ?? null,
         terminalTitle: options.terminalTitle ?? null,

@@ -5,7 +5,7 @@ import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
-import { StatusLine } from '@notrecode/runtime-contracts/status-line'
+import { StatusLine, StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
@@ -36,6 +36,10 @@ const DeclaredMentionSource = Schema.Struct({
   operation: Schema.String,
 })
 const decodeMentionSource = Schema.decodeUnknownOption(DeclaredMentionSource)
+const ConfigValue = Schema.Struct({ value: Schema.Json })
+const decodeConfigValue = Schema.decodeUnknownEffect(ConfigValue)
+const BranchChanges = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
+const decodeBranchChanges = Schema.decodeUnknownEffect(BranchChanges)
 const backlogOperationOf = (contributions: Schema.Json): string | undefined => {
   if (!Array.isArray(contributions)) return undefined
   for (const entry of contributions) {
@@ -406,18 +410,18 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
     SaveStatusLine: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.statusLine', value: command.setting as unknown as Schema.Json }).pipe(
+      connection.invokeEncoded('config.set', { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) }).pipe(
         Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting })),
       ),
     SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.terminalTitle', value: command.setting as unknown as Schema.Json }).pipe(
+      connection.invokeEncoded('config.set', { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) }).pipe(
         Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting })),
       ),
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const readSetting = (key: string) =>
           connection.invokeEncoded('config.resolve', { key }).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ value: Schema.Json }))),
+            Effect.flatMap(decodeConfigValue),
             Effect.map(answer => answer.value),
             Effect.orElseSucceed(() => null),
           )
@@ -429,7 +433,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
             command.thread === null
               ? Effect.succeed<Schema.Json>(null)
               : connection.invokeEncoded('workspaces.changes', { thread: command.thread }).pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ branch: Schema.NullOr(Schema.String) }))),
+                  Effect.flatMap(decodeBranchChanges),
                   Effect.map(answer => answer.branch),
                   Effect.orElseSucceed(() => null),
                 ),
@@ -650,6 +654,17 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
           at: command.at ?? null,
           opened: Result.getOrUndefined(opened),
         })
+      }),
+    // `/vim` and `tui.composer.vim` write one boolean setting; a refused write puts the old mode back and shows why.
+    SetVimSetting: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const result = yield* connection.invokeEncoded('config.set', { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
+        if (result._tag === 'Failure') {
+          yield* emit({ _tag: 'VimSet', enabled: command.previous })
+          yield* emit({ _tag: 'Failed', message: describe(result.failure) })
+          return
+        }
+        yield* emit({ _tag: 'VimSet', enabled: command.enabled })
       }),
   })
 }

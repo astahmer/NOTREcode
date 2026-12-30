@@ -254,10 +254,36 @@ const drawThreadCard = (screen: Screen, rect: Rect, model: Model, theme: Theme) 
   Canvas.put(screen, rect.x + 2, rect.y + rect.height - 2, Text.truncate(actions, width), theme.accent, maxX)
 }
 
+/** The pending operator, text object or find as the composer title spells it. */
+const pendingLabel = (model: Model): string => {
+  const pending = model.vim.pending
+  if (pending === null) return ''
+  if (pending._tag === 'Operator') return ` ${pending.operator}`
+  if (pending._tag === 'TextObject') return ` ${pending.operator}${pending.scope === 'inner' ? 'i' : 'a'}`
+  if (pending._tag === 'Replace') return ' r'
+  if (pending._tag === 'Find') return ` ${pending.motion}`
+  return ' g'
+}
+
+/** The Vim mode indicator at the front of the composer title: `NORMAL`, `INSERT`, `REPLACE`, a pending command or search query. */
+const vimLabel = (model: Model): string => {
+  if (!model.vim.enabled) return ''
+  const input = model.vim.search.input
+  if (input !== null) return `NORMAL ${input.direction === 'forward' ? '/' : '?'}${input.text}▏`
+  const count = `${model.vim.operatorCount > 0 ? model.vim.operatorCount : ''}${model.vim.count > 0 ? model.vim.count : ''}`
+  const pending = pendingLabel(model)
+  return `${model.vim.mode.toUpperCase()}${count === '' ? '' : ` ${count}`}${pending}`
+}
+
 const composerTitle = (model: Model): string => {
-  if (model.selected === null) return 'new thread · enter sends'
-  if (model.run !== null && model.run.state !== 'waitingApproval') return 'steer · enter next step · meta+enter now'
-  return 'message · enter sends · ctrl+j newline'
+  const title =
+    model.selected === null
+      ? 'new thread · enter sends'
+      : model.run !== null && model.run.state !== 'waitingApproval'
+        ? 'steer · enter next step · meta+enter now'
+        : 'message · enter sends · ctrl+j newline'
+  const vim = vimLabel(model)
+  return vim === '' ? title : `${vim} · ${title}`
 }
 
 const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>): Cursor => {
@@ -323,6 +349,45 @@ interface StatusChip {
 /** The theme style a status item's tone draws with (`StatusItem.tone`); an item without one is muted, like the numbers. */
 const statusTones = { accent: 'accent', warning: 'warn', danger: 'error', muted: 'muted' } as const satisfies Record<string, keyof Theme>
 
+/** The action a click on a status chip runs, or null when it is not clickable. */
+const statusAction = (id: string): AffordanceAction | null => {
+  switch (id) {
+    case 'place':
+    case 'status':
+      return 'connection'
+    case 'model':
+      return 'picker'
+    case 'mode':
+      return 'mode'
+    case 'pairing':
+      return 'pairing'
+    default:
+      return null
+  }
+}
+
+/** The style of one status chip: its role's clickable look, or its tone. */
+const statusChipStyle = (entry: StatusLineEntry, theme: Theme, bar: (style: Style) => Style, statusStyle: Style): Style => {
+  switch (entry.id) {
+    case 'place':
+    case 'pairing':
+      return clickable(theme.statusKey)
+    case 'status':
+      return clickable(bar(statusStyle))
+    case 'model':
+      return clickable(theme.statusBar)
+    case 'mode':
+      return clickable(bar(theme.warn))
+    case 'notice':
+      return bar(theme.accent)
+    case 'statusline-hint':
+      return bar(theme.warn)
+    default:
+      if (entry.tone !== null) return bar(theme[statusTones[entry.tone] ?? 'muted'])
+      return entry.plugin ? bar(theme.muted) : bar(theme.statusBar)
+  }
+}
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
@@ -351,34 +416,8 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   const standing: Array<StatusChip> = []
   const metrics: Array<StatusChip> = []
   for (const entry of entries) {
-    const action: AffordanceAction | null =
-      entry.id === 'place' || entry.id === 'status'
-        ? 'connection'
-        : entry.id === 'model'
-          ? 'picker'
-          : entry.id === 'mode'
-            ? 'mode'
-            : entry.id === 'pairing'
-              ? 'pairing'
-              : null
-    const style =
-      entry.id === 'place' || entry.id === 'pairing'
-        ? clickable(theme.statusKey)
-        : entry.id === 'status'
-          ? clickable(bar(theme[label.style]))
-          : entry.id === 'model'
-            ? clickable(theme.statusBar)
-            : entry.id === 'mode'
-              ? clickable(bar(theme.warn))
-              : entry.id === 'notice'
-                ? bar(theme.accent)
-                : entry.id === 'statusline-hint'
-                  ? bar(theme.warn)
-                  : entry.tone !== null
-                    ? bar(theme[statusTones[entry.tone] ?? 'muted'])
-                    : entry.plugin
-                      ? bar(theme.muted)
-                      : bar(theme.statusBar)
+    const action = statusAction(entry.id)
+    const style = statusChipStyle(entry, theme, bar, theme[label.style])
     const chip: StatusChip = { text: ` ${entry.text} `, style, action }
     if (core.has(entry.id)) standing.push(chip)
     else metrics.push(chip)

@@ -120,6 +120,15 @@ describe('settings registry', () => {
       path: ['plugins', 'builtin', 'runs', 'config', 'pollIntervalMillis'],
     })
     assert.deepInclude(registry.find('server.tokens')?.info, { secret: true, apply: 'live' })
+    assert.deepInclude(registry.find('tui.composer.vim')?.info, {
+      plugin: 'runtime',
+      default: false,
+      hasDefault: true,
+      scopes: ['installation'],
+      apply: 'live',
+      path: ['tui', 'composer', 'vim'],
+    })
+    assert.deepStrictEqual(registry.find('tui.composer.vim')?.info.jsonSchema, { type: 'boolean' })
     assert.deepInclude(registry.find('sqlite')?.info, { apply: 'restart' })
     // Owner r18-img5: the alias → variable map kept its value type, so the form draws it as rows, not raw JSON.
     assert.deepStrictEqual(registry.find('secrets')?.info.jsonSchema['patternProperties'], { '^[A-Za-z0-9_]+$': { type: 'string', minLength: 1 } })

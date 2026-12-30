@@ -220,6 +220,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     jsonSchema: jsonSchemaOf(TerminalTitleSetting),
   },
   {
+    path: ['tui', 'composer', 'vim'],
+    description:
+      'Vim mode in the `notre tui` composer: normal, insert and replace editing with motions, operators, text objects and registers. Off by default; `/vim` in the composer toggles it.',
+    default: false,
+  },
+  {
     path: ['assist', 'releaseBaseUrl'],
     description:
       'Where `notre assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.',
