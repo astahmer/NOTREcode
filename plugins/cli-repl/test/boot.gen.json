@@ -1,0 +1,3 @@
+{
+  "test/slash-commands.test.ts": ["accounts.list","agentPresets.list","approvals.getMode","harness.versions","health.list","hooks.list","installation.doctor","instructions.list","messages.list","messages.send","models.list","models.recommend","models.route.get","models.route.set","policies.list","runs.recover","runs.watch","threads.create","threads.export","threads.get","threads.list","threads.unlistedKinds","tools.exposed","ui.contributions","usage.report"]
+}

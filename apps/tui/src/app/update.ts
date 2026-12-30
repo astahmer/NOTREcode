@@ -248,7 +248,12 @@ const sending = (model: Model, cleared: Model): Model => ({
 const unknownNotice = (model: Model, typed: string): string => {
   const word = (typed.split(/\s/u)[0] ?? '').replace(/^\//u, '')
   const hidden = Slash.hiddenScreen(model, word)
-  if (hidden === undefined) return `unknown command /${word}: type / for the list, or // to send a message starting with /`
+  if (hidden === undefined) {
+    const suggestion = Slash.suggestion(model, word)
+    return suggestion === undefined
+      ? `unknown command /${word}: type / for the list, or // to send a message starting with /`
+      : `unknown command /${word}: did you mean /${suggestion}? type / for the list, or // to send a message starting with /`
+  }
   const missing = hidden.operations.find(operation => !(model.tools ?? []).some(tool => tool.operation === operation)) ?? hidden.operations[0]
   return `unknown command /${word}: this server does not expose ${missing}, which its screen needs; \`notre ops describe ${missing}\` names the plugin that serves it, or // sends it as a message.`
 }
@@ -711,9 +716,57 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   }
   switch (action.name) {
     case 'new':
+    case 'clear':
       return openThread(model, null)
     case 'threads':
-      return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
+    case 'resume': {
+      if (argument === '') return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
+      const picked = Lists.sidebarThreads(model).find(thread => thread.id.startsWith(argument) || thread.title === argument)
+      return picked === undefined ? stay({ ...model, notice: `no thread ${argument}; /threads lists them` }) : openThread(model, picked.id)
+    }
+    case 'switch': {
+      const picked = Lists.sidebarThreads(model).find(thread => thread.id.startsWith(argument))
+      return picked === undefined ? stay({ ...model, notice: `no thread ${argument}; /threads lists them` }) : openThread(model, picked.id)
+    }
+    case 'effort': {
+      const target = model.selected === null ? { _tag: 'Installation' as const } : { _tag: 'Thread' as const, thread: model.selected }
+      const level = argument.trim()
+      return run(
+        { ...model, notice: level === '' ? 'reading the effort' : `setting effort ${level}` },
+        {
+          _tag: 'Invoke',
+          operation: level === '' ? 'models.route.get' : 'models.route.set',
+          input: JSON.stringify(level === '' ? { target } : { target, effort: level }),
+          render: toolNamed(model, level === '' ? 'models.route.get' : 'models.route.set')?.render,
+        },
+      )
+    }
+    case 'permissions':
+      return run({ ...model, notice: 'reading permissions' }, { _tag: 'InspectPermissions', thread: model.selected })
+    case 'hooks': {
+      const status = argument.trim()
+      return run(
+        { ...model, notice: 'listing hooks' },
+        {
+          _tag: 'Invoke',
+          operation: 'hooks.list',
+          input: JSON.stringify(status === '' ? {} : { status }),
+          render: toolNamed(model, 'hooks.list')?.render,
+        },
+      )
+    }
+    case 'export': {
+      if (model.selected === null) return stay({ ...model, notice: '/export acts on a thread: open one first' })
+      return run(
+        { ...model, notice: 'exporting this thread' },
+        {
+          _tag: 'Invoke',
+          operation: 'threads.export',
+          input: JSON.stringify({ threadId: model.selected }),
+          render: toolNamed(model, 'threads.export')?.render,
+        },
+      )
+    }
     case 'search': {
       const searching = startSearch(model)
       if (argument === '') return stay(searching)
@@ -736,6 +789,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'reject':
       return reject(model)
     case 'interrupt':
+    case 'stop':
       return interrupt(model)
     case 'steer':
     case 'now':
@@ -1829,6 +1883,7 @@ const update = (model: Model, msg: Msg): Next => {
         loadStatusItems(connected, model.selected),
         { _tag: 'LoadSuggestions' },
         { _tag: 'LoadSharing' },
+        { _tag: 'LoadAliases' },
         ...paired,
         ...statusLineCommands(connected),
       )
@@ -1916,6 +1971,7 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
       commands.push({ _tag: 'LoadSharing' })
+      commands.push({ _tag: 'LoadAliases' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
       if (model.pickers.length > 0) commands.push(...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker', feature }) as const))
       const thread = model.selected
@@ -2166,6 +2222,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(next, ...statusLineCommands(next).filter(command => command._tag === 'RunStatusLine'))
     },
     SharingRead: (msg): Next => stay({ ...model, sharing: msg.mode }),
+    AliasesLoaded: (msg): Next => stay({ ...model, aliases: msg.aliases }),
     // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
     ContextLoaded: (msg): Next =>
       stay(

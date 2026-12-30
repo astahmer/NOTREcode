@@ -8,8 +8,20 @@ import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
 import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import {
+  AgentsListAnswer,
+  EffortRouteAnswer,
+  HooksListAnswer,
+  InstructionsListAnswer,
+  PolicyRulesAnswer,
+  SlashAliases,
+  SlashText,
+  slashCommands,
+} from '@notrecode/cli-plugin/slash-commands'
 import { modelsList } from '@notrecode/models/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
+import { reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import {
   defaultStatusLineItems,
   StatusLine,
@@ -20,14 +32,13 @@ import {
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
-import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
-import { approvalsCycleMode, fsMentions, shellRun } from '@notrecode/tools-core/contracts'
+import { messagesList, threadsCreate, threadsExport, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
+import { approvalsCycleMode, approvalsGetMode, fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
-import { replCommands } from './repl-commands.ts'
 
 /** The fields the REPL reads from a `backlog.list` answer for the `@` completion. */
 const BacklogMentions = Schema.Struct({
@@ -239,9 +250,16 @@ export class ReplInput {
 
 /** Slash names the REPL completes: its own commands, then the shell's top-level commands it can run in-process. */
 const slashNamesOf = (table: ReadonlyArray<ReplShellCommand>) => [
-  ...replCommands.map(command => `/${command.name}`),
+  ...slashCommands.map(command => `/${command.name}`),
   ...new Set(table.filter(entry => entry.path.length > 0).map(entry => `/${entry.path.split(' ')[0] ?? ''}`)),
 ]
+
+/** The top-level words of a shell command table (`runs list` → `runs`). */
+const topWordsOf = (entries: ReadonlyArray<ReplShellCommand>): ReadonlyArray<string> =>
+  entries
+    .filter(entry => entry.path.length > 0)
+    .map(entry => entry.path.split(' ')[0] ?? '')
+    .filter(word => word.length > 0)
 
 /** What is typed next: a line, or the end of input (Ctrl-D, closed stdin, Ctrl-C twice, /exit). */
 type Read = Option.Option<string>
@@ -407,6 +425,32 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       /** Runs this REPL answered itself: an approval from another shell is the only case the follower reports. */
       const handledLocally = yield* Ref.make<ReadonlySet<string>>(new Set())
       const followed = yield* Ref.make<ReadonlySet<string>>(new Set())
+      /** The `cli-repl.aliases` table, read once when first needed: the prompt is drawn before the runtime boots. */
+      const aliasesRef = yield* Ref.make<Readonly<Record<string, string>> | null>(null)
+      const loadAliases = () =>
+        Effect.gen(function* () {
+          const cached = yield* Ref.get(aliasesRef)
+          if (cached !== null) return cached
+          const loaded = yield* calls.invoke(configResolve, { key: 'cli-repl.aliases' }).pipe(
+            Effect.map(resolved => SlashAliases.decode(resolved.value)),
+            Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+          )
+          yield* Ref.set(aliasesRef, loaded)
+
+          return loaded
+        })
+      const loadContributions = () =>
+        calls.invokeEncoded('ui.contributions', {}).pipe(
+          Effect.map(ComposerCommands.read),
+          Effect.orElseSucceed((): ReadonlyArray<ContributedSlash> => []),
+        )
+      const knownCommandNames = (aliases: Readonly<Record<string, string>>) =>
+        Effect.gen(function* () {
+          const introduced = (yield* loadContributions()).map(command => command.slash)
+          const shell = [...topWordsOf(host.tableCommands), ...topWordsOf(yield* host.generatedCommands)]
+
+          return [...new Set([...slashCommands.map(command => command.name), ...Object.keys(aliases), ...introduced, ...shell])]
+        })
       const loopScope = yield* Effect.scope
       /**
        * Steers a CLI runtime queued as next turns while this terminal drove one (`delivered: "queued"`), and the watch that
@@ -453,57 +497,58 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
 
         return latest
       })
-      /** `--resume` with no id on a terminal: this project's recent threads, each with its last message. */
-      const pickThread = Effect.gen(function* () {
-        if (keys === undefined) return yield* mostRecent
-        // The picker is a screen only `-r` with no id shows: imported here, not with the loop, so a plain REPL boot and
-        // its line editor never load it.
-        const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
-        const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit })
-        if (page.threads.length === 0)
-          return yield* failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `notre threads new "<title>"`.', 'not_found')
-        const rows = yield* Effect.forEach(
-          page.threads,
-          thread =>
-            calls
-              .invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })
-              .pipe(Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) }))),
-          { concurrency: 'unbounded' },
-        )
-        const now = yield* Clock.currentTimeMillis
-        let state = threadPicker.start(rows)
-        let drawn = 0
-        const draw = (current: typeof state) =>
-          Effect.sync(() => {
-            const lines = threadPicker.lines({ state: current, now, project: options.project })
-            drawn = lines.length
-            return `${lines.join('\n')}\n`
-          })
-        const erase = () => out.diagnostic(`\u001b[${drawn}A\u001b[0J`)
-        yield* out.diagnostic(yield* draw(state))
-        while (true) {
-          const pressed = yield* Queue.take(keys).pipe(Effect.option)
-          if (Option.isNone(pressed)) {
-            yield* erase()
-            return undefined
-          }
-          const step = threadPicker.step(state, pressed.value)
-          const settled = yield* Match.valueTags(step, {
-            Redraw: redraw =>
-              Effect.gen(function* () {
-                state = redraw.state
-                yield* erase()
-                yield* out.diagnostic(yield* draw(state))
+      /** `--resume` and `/resume` with no id on a terminal: this project's recent threads, each with its last message. */
+      const pickThread = (cancelNotice = '[no thread picked: starting a new thread]') =>
+        Effect.gen(function* () {
+          if (keys === undefined) return yield* mostRecent
+          // The picker is a screen only `-r` with no id shows: imported here, not with the loop, so a plain REPL boot and
+          // its line editor never load it.
+          const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
+          const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit })
+          if (page.threads.length === 0)
+            return yield* failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `notre threads new "<title>"`.', 'not_found')
+          const rows = yield* Effect.forEach(
+            page.threads,
+            thread =>
+              calls
+                .invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })
+                .pipe(Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) }))),
+            { concurrency: 'unbounded' },
+          )
+          const now = yield* Clock.currentTimeMillis
+          let state = threadPicker.start(rows)
+          let drawn = 0
+          const draw = (current: typeof state) =>
+            Effect.sync(() => {
+              const lines = threadPicker.lines({ state: current, now, project: options.project })
+              drawn = lines.length
+              return `${lines.join('\n')}\n`
+            })
+          const erase = () => out.diagnostic(`\u001b[${drawn}A\u001b[0J`)
+          yield* out.diagnostic(yield* draw(state))
+          while (true) {
+            const pressed = yield* Queue.take(keys).pipe(Effect.option)
+            if (Option.isNone(pressed)) {
+              yield* erase()
+              return undefined
+            }
+            const step = threadPicker.step(state, pressed.value)
+            const settled = yield* Match.valueTags(step, {
+              Redraw: redraw =>
+                Effect.gen(function* () {
+                  state = redraw.state
+                  yield* erase()
+                  yield* out.diagnostic(yield* draw(state))
 
-                return Option.none()
-              }),
-            Pick: pick => Effect.as(erase(), Option.some(pick.thread)),
-            Cancel: () => erase().pipe(Effect.andThen(out.status('[no thread picked: starting a new thread]')), Effect.as(Option.some(undefined))),
-            None: () => Effect.succeed(Option.none()),
-          })
-          if (Option.isSome(settled)) return settled.value
-        }
-      })
+                  return Option.none()
+                }),
+              Pick: pick => Effect.as(erase(), Option.some(pick.thread)),
+              Cancel: () => erase().pipe(Effect.andThen(out.status(cancelNotice)), Effect.as(Option.some(undefined))),
+              None: () => Effect.succeed(Option.none()),
+            })
+            if (Option.isSome(settled)) return settled.value
+          }
+        })
       // `--resume <id>` opens that thread (a unique id prefix is enough); `-c` opens the most recently updated thread of
       // this project; `--resume` with no id picks one here, or continues the most recent one off a terminal. All print
       // its last messages, so a resumed session shows where the conversation was.
@@ -511,7 +556,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       const resumed: Effect.Effect<Thread | undefined, CliFailure, R | ReplPlatform> = Effect.gen(function* () {
         if (requested !== undefined) return yield* calls.invoke(threadsGet, { thread: requested })
         if (!options.options.resumePick) return options.options.continueLast ? yield* mostRecent : undefined
-        if (keys !== undefined) return yield* pickThread
+        if (keys !== undefined) return yield* pickThread()
         const latest = yield* mostRecent
         yield* out.status(`[--resume with no thread: no terminal to pick one, continuing the most recent thread ${latest.id}]`)
 
@@ -632,7 +677,10 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               Effect.gen(function* () {
                 const completed =
                   lineEditor.mentionTyping(step.state) === null
-                    ? lineEditor.complete(step.state, step.state.buffer.startsWith('/') ? slashNames : [])
+                    ? lineEditor.complete(
+                        step.state,
+                        step.state.buffer.startsWith('/') ? [...slashNames, ...Object.keys(yield* loadAliases()).map(name => `/${name}`)] : [],
+                      )
                     : lineEditor.completeMention(step.state, yield* mentionRows(step.state))
                 yield* Ref.set(editor, completed)
                 yield* out.diagnostic(lineEditor.render(shown, completed))
@@ -908,13 +956,16 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
         })
 
       const help = Effect.gen(function* () {
-        for (const command of replCommands) yield* out.line(`${command.usage.padEnd(28)}${command.summary}`)
-        const contributed = yield* calls.invokeEncoded('ui.contributions', {}).pipe(
-          Effect.map(ComposerCommands.read),
-          Effect.orElseSucceed(() => []),
-        )
+        for (const command of slashCommands) yield* out.line(`${command.usage.padEnd(28)}${command.summary}`)
+        const aliases = yield* loadAliases()
+        for (const alias of SlashAliases.entries(aliases)) {
+          if (slashCommands.some(own => own.name === alias.name)) continue
+          const target = slashCommands.find(own => own.name === alias.target)
+          yield* out.line(`${`/${alias.name}`.padEnd(28)}Alias for /${alias.target}${target === undefined ? '.' : ` — ${target.summary}`}`)
+        }
+        const contributed = yield* loadContributions()
         for (const command of contributed) {
-          if (replCommands.some(own => own.name === command.slash)) continue
+          if (slashCommands.some(own => own.name === command.slash) || aliases[command.slash] !== undefined) continue
           const generated = yield* host.generatedFor(command.operation)
           const usage = ComposerCommands.usage(command, generated === undefined ? [] : positionalFields(generated))
           yield* out.line(`${usage.padEnd(28)}${command.description ?? command.title}`)
@@ -930,12 +981,21 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       const pickFrom = <A>(label: string, list: ReadonlyArray<A>, render: (item: A) => string) =>
         list.length === 0 ? out.line(`no ${label}.`) : Effect.forEach(list, item => out.line(render(item)), { discard: true })
 
-      /** A plugin's `/` command by name (`ComposerCommand` in `ui.contributions`); none on a server without the layout. */
-      const contributedCommand = (name: string) =>
-        calls.invokeEncoded('ui.contributions', {}).pipe(
-          Effect.map(contributions => ComposerCommands.read(contributions).find(command => command.slash === name)),
-          Effect.orElseSucceed(() => undefined),
+      const unreadable = (what: string) =>
+        failure(
+          `${what} answered data this REPL could not read`,
+          'Run `notre upgrade` to match the plugin that serves it, or `notre doctor` to see which version answered.',
+          'operation_failed',
         )
+      const decodeEffort = Schema.decodeUnknownEffect(EffortRouteAnswer)
+      const decodeRules = Schema.decodeUnknownEffect(PolicyRulesAnswer)
+      const decodeHooks = Schema.decodeUnknownEffect(HooksListAnswer)
+      const decodeAgents = Schema.decodeUnknownEffect(AgentsListAnswer)
+      const decodeInstructions = Schema.decodeUnknownEffect(InstructionsListAnswer)
+      const decodeDoctor = Schema.decodeUnknownEffect(DoctorReport)
+
+      /** A plugin's `/` command by name (`ComposerCommand` in `ui.contributions`); none on a server without the layout. */
+      const contributedCommand = (name: string) => Effect.map(loadContributions(), commands => commands.find(command => command.slash === name))
 
       /**
        * Runs it as its operation's `notre` command: the words after the name are that command's flags and arguments over the
@@ -987,7 +1047,14 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       const slash = (line: string): Effect.Effect<boolean, CliFailure, R | ReplPlatform> =>
         Effect.gen(function* () {
           const words = ReplInput.splitWords(line.slice(1))
-          const [name, ...rest] = words
+          const [typedName, ...rest] = words
+          const aliases = yield* loadAliases()
+          const resolution = typedName === undefined ? ({ kind: 'none' } as const) : SlashAliases.target(typedName, aliases)
+          if (resolution.kind === 'cycle') {
+            yield* out.status(`alias loop: /${typedName ?? ''} → ${resolution.name}; set cli-repl.aliases so each alias names a command.`)
+            return false
+          }
+          const name = resolution.kind === 'target' ? resolution.target : typedName
           const argument = rest.join(' ')
           const current = yield* Ref.get(session)
           switch (name) {
@@ -1035,6 +1102,27 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 yield* opened(thread)
               }
               return false
+            case 'clear':
+              yield* Ref.update(session, state => landingOn(state, null))
+              yield* out.status('[new thread: it starts with your next message]')
+              return false
+            case 'resume': {
+              const picked =
+                argument.length > 0
+                  ? yield* calls.invoke(threadsGet, { thread: argument })
+                  : keys !== undefined
+                    ? yield* pickThread('[no thread picked: staying on this thread]')
+                    : yield* mostRecent.pipe(Effect.catch(error => Effect.as(out.status(`[${error.message}] ${error.hint}`), undefined)))
+              if (picked === undefined) return false
+              if (picked.project !== null && picked.project !== current.project) {
+                yield* Ref.update(session, state => ({ ...state, project: picked.project ?? current.project }))
+                yield* out.status(`[project ${picked.project}]`)
+              }
+              yield* Ref.update(session, state => landingOn(state, picked.id))
+              yield* showHistory(picked)
+              yield* opened(picked)
+              return false
+            }
             case 'threads':
               if (rest.length > 0) break
               {
@@ -1185,6 +1273,74 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               }
               yield* host.slashFallback(['context', current.threadId])
               return false
+            case 'effort': {
+              const target = current.threadId === null ? { _tag: 'Installation' as const } : { _tag: 'Thread' as const, thread: current.threadId }
+              const requested = argument.trim()
+              if (requested.length === 0) {
+                const answer = yield* calls.invokeEncoded('models.route.get', { target })
+                const route = yield* decodeEffort(answer).pipe(Effect.mapError(() => unreadable('models.route.get')))
+                for (const line of SlashText.effort(route)) yield* out.line(line)
+                return false
+              }
+              const choices = ['default', ...reasoningEfforts]
+              if (!choices.includes(requested)) {
+                yield* out.status(`usage: /effort [${choices.join('|')}]`)
+                return false
+              }
+              const answer = yield* calls.invokeEncoded('models.route.set', { target, effort: requested })
+              const route = yield* decodeEffort(answer).pipe(Effect.mapError(() => unreadable('models.route.set')))
+              yield* out.status(`[effort ${route?.effort ?? requested} for the next turns]`)
+              return false
+            }
+            case 'permissions': {
+              const mode = yield* calls.invoke(approvalsGetMode, current.threadId === null ? {} : { thread: current.threadId })
+              const rulesResult = yield* calls.invokeEncoded('policies.list', {}).pipe(
+                Effect.map(answer => ({ _tag: 'ok' as const, answer })),
+                Effect.catch(error => Effect.succeed({ _tag: 'unavailable' as const, hint: error.hint.length === 0 ? error.message : error.hint })),
+              )
+              const rules =
+                rulesResult._tag === 'ok' ? yield* decodeRules(rulesResult.answer).pipe(Effect.mapError(() => unreadable('policies.list'))) : undefined
+              for (const line of SlashText.permissions(mode, rules, rulesResult._tag === 'unavailable' ? rulesResult.hint : '')) yield* out.line(line)
+              return false
+            }
+            case 'hooks': {
+              const status = argument.trim()
+              const answer = yield* calls.invokeEncoded('hooks.list', status.length === 0 ? {} : { status })
+              const listed = yield* decodeHooks(answer).pipe(Effect.mapError(() => unreadable('hooks.list')))
+              for (const line of SlashText.hooks(listed)) yield* out.line(line)
+              return false
+            }
+            case 'agents': {
+              const answer = yield* calls.invokeEncoded('agentPresets.list', {})
+              const listed = yield* decodeAgents(answer).pipe(Effect.mapError(() => unreadable('agentPresets.list')))
+              for (const line of SlashText.presets(listed)) yield* out.line(line)
+              return false
+            }
+            case 'export': {
+              if (current.threadId === null) {
+                yield* out.status('no thread yet; send a message first.')
+                return false
+              }
+              const exported = yield* calls.invoke(threadsExport, { threadId: current.threadId })
+              yield* out.line(JSON.stringify(exported, null, 2))
+              return false
+            }
+            case 'memory': {
+              const answer = yield* calls.invokeEncoded('instructions.list', { cwd: current.project })
+              const listed = yield* decodeInstructions(answer).pipe(Effect.mapError(() => unreadable('instructions.list')))
+              for (const line of SlashText.instructions(listed)) yield* out.line(line)
+              return false
+            }
+            case 'doctor': {
+              const answer = yield* calls.invokeEncoded('installation.doctor', {})
+              const report = yield* decodeDoctor(answer).pipe(Effect.mapError(() => unreadable('installation.doctor')))
+              yield* out.status(`doctor  ${report.worst}`)
+              for (const finding of report.findings) {
+                yield* out.line(`${finding.status.padEnd(4)} ${finding.check}\t${finding.summary}`)
+                if (finding.hint !== null) yield* out.line(`     ${finding.hint}`)
+              }
+              return false
+            }
             case 'status': {
               const info = yield* calls.invokeEncoded('runtime.info', {}).pipe(
                 Effect.flatMap(Schema.decodeUnknownEffect(StatusInfo)),
@@ -1266,7 +1422,19 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           }
           const contributed = name === undefined ? undefined : yield* contributedCommand(name)
           if (contributed !== undefined) return (yield* runContributed(contributed, rest)) === true
-          yield* host.slashFallback(words)
+          const known = yield* knownCommandNames(aliases)
+          if (name === undefined || !known.includes(name)) {
+            const suggestion = SlashAliases.suggest(typedName ?? '', known)
+            if (resolution.kind === 'target') {
+              yield* out.status(`/${typedName ?? ''} is an alias for /${name}, which is not a command here; /help lists what you can run.`)
+            } else if (suggestion === undefined || suggestion === name) {
+              yield* out.status(`unknown command /${typedName ?? ''}; /help lists what you can run.`)
+            } else {
+              yield* out.status(`unknown command /${typedName ?? ''}; did you mean /${suggestion}? /help lists what you can run.`)
+            }
+            return false
+          }
+          yield* host.slashFallback(name === typedName ? words : [name, ...rest])
 
           return false
         })

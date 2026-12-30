@@ -312,6 +312,8 @@ export interface Model {
   readonly tools: ReadonlyArray<ToolDescriptor> | null
   /** The `/` commands plugins contribute (`ComposerCommand`), read with the tools: offered while their operation is. */
   readonly composerCommands: ReadonlyArray<ContributedSlash>
+  /** The `cli-repl.aliases` setting: extra slash names → existing command names or operation ids. */
+  readonly aliases: Readonly<Record<string, string>>
   /** The answers plugins declare for a run waiting on their tool (`ApprovalView`), read with the tools. */
   readonly approvalViews: ReadonlyArray<ApprovalView>
   /** The page commands plugins contribute whose run is an operation (`PageCommand`), read with the tools: their keys and the card actions run them. */
@@ -421,6 +423,7 @@ const initialModel = (options: {
   choices: {},
   tools: null,
   composerCommands: [],
+  aliases: {},
   approvalViews: [],
   tuiCommands: [],
   cards: null,
@@ -526,6 +529,8 @@ export type Msg =
   | { readonly _tag: 'StatusLineCommand'; readonly result: StatusLineCommandResult }
   | { readonly _tag: 'StatusLineFactsLoaded'; readonly facts: Model['statusFacts'] }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
+  /** The `cli-repl.aliases` setting, read on connect and after every plugin generation. */
+  | { readonly _tag: 'AliasesLoaded'; readonly aliases: Readonly<Record<string, string>> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -628,6 +633,10 @@ export type Command =
   | { readonly _tag: 'SaveTerminalTitle'; readonly setting: TerminalTitleSetting }
   /** Reads whether the installation is solo, shared or team (`sharing.status`). */
   | { readonly _tag: 'LoadSharing' }
+  /** Reads the shared slash alias table (`cli-repl.aliases`). */
+  | { readonly _tag: 'LoadAliases' }
+  /** Reads the approval mode and deny policies for `/permissions` and shows them as one result. */
+  | { readonly _tag: 'InspectPermissions'; readonly thread: string | null }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadCards'; readonly thread: string }
   /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */

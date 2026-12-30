@@ -1,6 +1,8 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { PermissionModeAnswer, PolicyRulesAnswer, SlashAliases, SlashText } from '@notrecode/cli-plugin/slash-commands'
 import { TuiContributions, type TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -180,6 +182,7 @@ export interface CommandSettings {
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
   LoadAgents: 'agents',
+  LoadAliases: 'aliases',
   LoadTools: 'tools',
   SearchThreads: 'search',
 }
@@ -410,13 +413,13 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
     SaveStatusLine: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) }).pipe(
-        Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting })),
-      ),
+      connection
+        .invokeEncoded('config.set', { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting }))),
     SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) }).pipe(
-        Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting })),
-      ),
+      connection
+        .invokeEncoded('config.set', { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting }))),
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const readSetting = (key: string) =>
@@ -474,6 +477,27 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         Effect.orElseSucceed(() => null),
         Effect.flatMap(mode => emit({ _tag: 'SharingRead', mode })),
       ),
+    // The shared slash alias table (`cli-repl.aliases`): an installation without the cli-repl plugin, or an older
+    // server, has none, and the built-in names alone stay.
+    LoadAliases: (): Effect.Effect<void, unknown> =>
+      connection.invoke(configResolve, { key: 'cli-repl.aliases' }).pipe(
+        Effect.map(resolved => SlashAliases.decode(resolved.value)),
+        Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+        Effect.flatMap(aliases => emit({ _tag: 'AliasesLoaded', aliases })),
+      ),
+    InspectPermissions: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const mode = yield* connection
+          .invokeEncoded('approvals.getMode', command.thread === null ? {} : { thread: command.thread })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PermissionModeAnswer)))
+        const rulesAnswer = yield* connection.invokeEncoded('policies.list', {}).pipe(
+          Effect.map(answer => ({ _tag: 'Some' as const, answer })),
+          Effect.catch(error => Effect.succeed({ _tag: 'None' as const, message: describe(error) })),
+        )
+        const rules = rulesAnswer._tag === 'Some' ? yield* Schema.decodeUnknownEffect(PolicyRulesAnswer)(rulesAnswer.answer) : undefined
+        const text = SlashText.permissions(mode, rules, rulesAnswer._tag === 'None' ? rulesAnswer.message : '').join('\n')
+        yield* emit({ _tag: 'Invoked', operation: 'permissions', text, isError: false, screen: '', at: null })
+      }),
     LoadCards: (command): Effect.Effect<void, unknown> => readCards(connection, emit, command.thread),
     // A contributed key or card action: the plugin's data names the operation, and the cards are read again after it.
     RunContributed: (command): Effect.Effect<void, unknown> =>
