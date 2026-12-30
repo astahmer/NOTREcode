@@ -19,6 +19,8 @@ type SlashCommand =
   | 'interrupt'
   | 'steer'
   | 'now'
+  | 'statusline'
+  | 'title'
   | 'palette'
   | 'help'
   | 'exit'
@@ -66,6 +68,8 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
   { name: 'now', argument: 'required', summary: 'Stop the step in flight and continue with this message', when: model => model.run !== null },
+  { name: 'statusline', argument: 'none', summary: 'Choose the status line items', when: always },
+  { name: 'title', argument: 'none', summary: 'Choose the terminal title items (off by default)', when: always },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },

@@ -267,6 +267,10 @@ export interface TuiChoiceCard {
 export interface TuiContextRead {
   readonly through: number
   readonly mode: 'build' | 'plan'
+  /** Share of the context window the next prompt fills, in percent, when the source knows it. */
+  readonly contextUsed?: number | undefined
+  /** Tokens the next prompt uses (window.used), when the source knows it. */
+  readonly tokens?: number | undefined
 }
 
 /** A `context-source` feature: the read the mode chip and the context wait behind, for the thread the shell has open. */
