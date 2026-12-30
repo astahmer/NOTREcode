@@ -285,7 +285,7 @@ map, or no edit. Exit 1 is a red test, 2 bad usage, 75 a place in the heavy queu
 ```sh
 node --run test:select                      # the files this change must run, one per line
 node --run test:select -- --json            # the `Selection` as JSON
-node --run test:select -- --run             # run them, and record the map again
+node --run test:select -- --run             # run them, and record the map again (a full run needs --allow-local here with fleet workers)
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
 node --run test:select -- --json --budget 900 --related --durations results.json   # without what no moved name reaches
@@ -386,7 +386,9 @@ record connects to the change, so a run cut to a budget starts with them.
 `--run` starts nothing for `Selected` with no file: no Vitest process, exit `0`, and the summary says `nothing to run`.
 That answer and a full run read differently on purpose — one says the change decides nothing, the other says the record
 cannot carry it and the whole project runs. For every other answer `--run` spawns `vitest run` with
-`--experimental.recordDependencies` and exits with the code the run itself exits with.
+`--experimental.recordDependencies` and exits with the code the run itself exits with. A `Full` selection is refused on a
+machine with fleet workers configured, exit `2`, naming `node --run test:remote -- unit --changed --typecheck`; pass
+`--allow-local` (or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`) to run the whole unit project there anyway.
 
 ## Two deviations from a bare `vitest list --changed <base>`, both measured
 
