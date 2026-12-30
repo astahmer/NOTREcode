@@ -7041,6 +7041,20 @@
         ]
       },
       {
+        "id": "artifacts-block-table",
+        "label": "A csv code block of an answer as a table",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "artifacts-block-phone",
+        "label": "The csv code block on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": []
+      },
+      {
         "id": "artifacts-preview-error",
         "label": "The file was deleted",
         "state": "error",

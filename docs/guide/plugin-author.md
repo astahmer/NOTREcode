@@ -348,7 +348,8 @@ button {
     `CodeBlockAction` puts a button before the block's Copy on the blocks whose language (the fence's word, lowercase)
     is in its `languages`: the page command it runs, with `{text}` (the code), `{language}` and `{threadId}` filled, and a
     `rank`. A slot item of `markdown.code:<language>` draws a whole block in place of its code with
-    `{ threadId, language, text }`; the bar keeps its buttons and Copy. Both wait for the closing fence, so a streaming
+    `{ threadId, language, text }`; the bar keeps its buttons and Copy. `language` and `text` also come as the component's own
+    props (both optional strings), so it can draw them in its first frame. Both wait for the closing fence, so a streaming
     block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action. A
     block-level HTML comment whose first word names it (`<!--name …-->`) is never drawn as text: a slot item of
     `markdown.comment:<name>` draws it where it stands with `{ threadId, name }`. The body comes as the component's own

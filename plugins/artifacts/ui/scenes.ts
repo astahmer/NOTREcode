@@ -7,7 +7,8 @@ import type { MediaItem } from '../src/contracts.ts'
  * and an image the agent only named by path), the same on a phone, and the all-threads panel. The `artifacts-card-*` scenes
  * are the page and diagram card under an `artifacts.put` tool row (`plugins/artifacts/src/ui/render-card.ts`), the
  * `artifacts-files-*` scenes the delivered files under an `artifacts.deliver` row (`src/ui/file-card.ts`), and the
- * `artifacts-preview-*` scenes the File preview panel (`src/ui/file-preview.ts`).
+ * `artifacts-preview-*` scenes the File preview panel (`src/ui/file-preview.ts`), the `artifacts-block-*` scenes a CSV code
+ * block of an answer (`src/ui/table-block.ts`).
  */
 
 /** 2026-12-05T17:00:00Z: the scene clock (`apps/web/test/scene-captures.ts`). */
@@ -404,6 +405,8 @@ export default defineScenes({
     { id: 'artifacts-preview-phone', label: 'The README on a phone', state: 'phone', viewport: 'phone', fixtures: [readmeFile] },
     { id: 'artifacts-preview-table', label: 'A CSV file as a table', state: 'populated', viewport: 'desktop', fixtures: [pricesFile] },
     { id: 'artifacts-preview-table-phone', label: 'The CSV table on a phone', state: 'phone', viewport: 'phone', fixtures: [pricesFile] },
+    { id: 'artifacts-block-table', label: 'A csv code block of an answer as a table', state: 'populated', viewport: 'desktop', fixtures: [] },
+    { id: 'artifacts-block-phone', label: 'The csv code block on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
     {
       id: 'artifacts-preview-error',
       label: 'The file was deleted',

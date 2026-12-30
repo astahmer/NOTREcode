@@ -291,7 +291,15 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
   const key = `${refs?.key ?? `${language}:${item.text}`}:code-${at}`
   const drawn =
     closed && language !== ''
-      ? slotItems(h, { slot: `markdown.code:${language}`, params: { threadId: refs?.threadId ?? '', language, text: item.text }, key })
+      ? slotItems(h, {
+          slot: `markdown.code:${language}`,
+          params: { threadId: refs?.threadId ?? '', language, text: item.text },
+          // The same code as props: an item that declares them draws it in its first frame, one that reads its params a frame later.
+          live: { language, text: item.text },
+          key,
+          // The code the person was reading stays in sight while the item's own code loads, so closing the fence blanks nothing.
+          pending: () => h.pre.class(codeBlock).children(h.code.children(item.text)),
+        })
       : []
   const diff = drawn.length === 0 && DiffFence.is(language)
   // Copy leads; the chevron beside it opens what the block's language offers, and only then is there a second half.

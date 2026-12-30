@@ -103,6 +103,8 @@ const TableDef = Html.component({
     truncated: Schema.Boolean,
     /** The attribute of the table's box; the page buttons carry `<marker>-page`. */
     marker: Schema.String,
+    /** Where the whole text is when the table leaves some out, as the words to act on; `Download` unless said. */
+    whole: Schema.optional(Schema.String),
   }),
   model: Schema.Struct({ table: Schema.declare((value): value is Delimited => typeof value === 'object' && value !== null), page: Schema.Int }),
   message: TableMessage,
@@ -120,15 +122,15 @@ const pageOf = (table: Delimited, page: number) => {
 }
 
 /** What the table does not show as the file writes it, one line each. */
-const notesOf = (table: Delimited, shown: ReturnType<typeof pageOf>): ReadonlyArray<string> => {
+const notesOf = (table: Delimited, shown: ReturnType<typeof pageOf>, whole: string): ReadonlyArray<string> => {
   const { uneven, openQuote } = table
   const notes: Array<string> = []
   if (uneven.count === 1) notes.push(`Row ${count(uneven.first)} has more or fewer cells than the header.`)
   if (uneven.count > 1) notes.push(`${count(uneven.count)} rows have more or fewer cells than the header, the first is row ${count(uneven.first)}.`)
   if (openQuote !== null) notes.push(`A quote opened in ${openQuote === 0 ? 'the header' : `row ${count(openQuote)}`} is never closed, so it is shown as text.`)
-  if (table.columns > shown.columns) notes.push(`Showing the first ${count(shown.columns)} of ${count(table.columns)} columns. Download for the rest.`)
+  if (table.columns > shown.columns) notes.push(`Showing the first ${count(shown.columns)} of ${count(table.columns)} columns. ${whole} for the rest.`)
   if (shown.rows.some(row => row.some(cell => cell.length > cellChars)))
-    notes.push(`Cells are cut after ${count(cellChars)} characters. Download for the whole text.`)
+    notes.push(`Cells are cut after ${count(cellChars)} characters. ${whole} for the whole text.`)
   return notes
 }
 
@@ -156,7 +158,7 @@ export const DelimitedTable = TableDef.make({
     const shown = pageOf(table, page)
     const columns = Array.from({ length: shown.columns }, (_, column) => column)
     const look = (column: number) => (table.numeric[column] === true ? styles.number : styles.words)
-    const notes = notesOf(table, shown)
+    const notes = notesOf(table, shown, h.props.whole ?? 'Download')
     const step = (label: string, to: number, off: boolean) =>
       Button(h, { props: { type: 'button', disabled: off }, onPress: TableMessage.PickedPage({ page: to }) })
         .attr(`${marker}-page`, label.toLowerCase())

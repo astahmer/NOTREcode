@@ -17,6 +17,8 @@ const kernelFor = (id: string) => {
 describe('the Media panel scenes', () => {
   it('declares the entry states, a phone viewport and the all-threads panel', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/artifacts/ui/scenes.ts', scenes }]), [
+      'artifacts-block-phone',
+      'artifacts-block-table',
       'artifacts-card-diagram',
       'artifacts-card-errors',
       'artifacts-card-errors-phone',

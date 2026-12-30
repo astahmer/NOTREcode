@@ -21,7 +21,8 @@
     "./ui/file-card": "./src/ui/file-card.ts",
     "./ui/file-preview": "./src/ui/file-preview.ts",
     "./ui/media": "./src/ui/media.ts",
-    "./ui/render-card": "./src/ui/render-card.ts"
+    "./ui/render-card": "./src/ui/render-card.ts",
+    "./ui/table-block": "./src/ui/table-block.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

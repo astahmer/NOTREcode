@@ -187,6 +187,10 @@ export const ArtifactsOptions = Schema.Struct({
       'Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram draws through the diagrams plugin, and shows its source while that plugin is off.',
     default: true,
   }),
+  codeTables: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Draw a closed `csv` or `tsv` code block as a table, its code one press away. Default true; false keeps it as code.',
+    default: true,
+  }),
   /** Tool operation ids or model tool names whose results may attach the artifact images they carry; artifact-like objects in any other tool output are ignored. Default `artifacts.put`, `artifacts.get`, `artifacts.list`, `tweets.context`, `animations.frames`. */
   toolAttachments: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
     description:

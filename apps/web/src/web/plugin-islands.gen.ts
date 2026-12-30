@@ -40,6 +40,7 @@ export const pluginIslands = {
   '@notrecode/artifacts/ui/file-preview': () => import('@notrecode/artifacts/ui/file-preview'),
   '@notrecode/artifacts/ui/media': () => import('@notrecode/artifacts/ui/media'),
   '@notrecode/artifacts/ui/render-card': () => import('@notrecode/artifacts/ui/render-card'),
+  '@notrecode/artifacts/ui/table-block': () => import('@notrecode/artifacts/ui/table-block'),
   '@notrecode/backlog/ui/board': () => import('@notrecode/backlog/ui/board'),
   '@notrecode/backlog/ui/ready': () => import('@notrecode/backlog/ui/ready'),
   '@notrecode/backlog/ui/thread-item-chip': () => import('@notrecode/backlog/ui/thread-item-chip'),

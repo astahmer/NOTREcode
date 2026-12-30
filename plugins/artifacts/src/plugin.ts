@@ -91,6 +91,7 @@ import {
   mediaMenuItem,
   mediaPanel,
   renderCardSlot,
+  tableBlocks,
 } from './ui-metadata.ts'
 
 /**
@@ -898,9 +899,11 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       })
 
       const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot, fileCardSlot] })]
+      const codeTables = options.codeTables === false ? [] : [contributeUi({ plugin: 'artifacts', entries: tableBlocks })]
 
       return [
         ...cards,
+        ...codeTables,
         artifactsUi,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
         ...pages,

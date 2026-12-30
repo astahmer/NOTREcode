@@ -267,6 +267,36 @@ describe('slotItems', () => {
       assert.strictEqual(mounts, 1)
     }),
   )
+  it.effect("keeps a closed code block's text in sight while its item's own code loads, then draws the item", () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let arrive: (loaded: IslandModule) => void = () => undefined
+      const loaded = new Promise<IslandModule>(resolve => (arrive = resolve))
+      pageSlots.provide({
+        ordered: slot => (slot === 'markdown.code:csv' ? [{ id: 'tables.csv' }] : []),
+        load: () => loaded,
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const Prose = Html.component({ name: 'Prose', model: Schema.String, message: Schema.Never }).make({
+        init: $ => $.set('```csv\nx,y\n8,9\n```'),
+        update: {},
+        view: (h, source) => h.div.children(...markdownNodes(h, source)),
+      })
+      yield* BrowserHost.mountEffect(Prose, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
+      const item = element.querySelector('[data-slot-item="tables.csv"]')
+      assert.strictEqual(item?.querySelector('pre code')?.textContent, 'x,y\n8,9')
+      arrive(body)
+      yield* appeared(element, '[data-slot-item="tables.csv"] [data-loaded]')
+      assert.isNull(item?.querySelector('pre') ?? null)
+    }),
+  )
+
   // The turn's own Land lives in the timeline, whose host acts on panels and commands alone: an ask of the page must not
   // be dropped with the tags that host does not know (the page owns the question, the answer outlives the row).
   it.effect('hands an item’s ask of the page over, even where the host knows no such event', () =>

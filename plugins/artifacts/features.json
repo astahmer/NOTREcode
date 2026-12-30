@@ -418,6 +418,43 @@
           "recording": "plugins/artifacts/artifacts/artifacts-deliver.txt"
         }
       ]
+    },
+    {
+      "id": "code-table",
+      "title": "A CSV or TSV code block shows as a table",
+      "summary": "A closed csv or tsv code block in an answer draws as a table with its row and column counts, scrolling in its own box. Code shows the text it came from, and the block's Copy always hands over that text. While the answer streams the block stays code, and text that is not clearly a table (one column, rows of different widths, a quote never closed) stays code for good. Every cell is drawn as text. Turn it off with the artifacts `codeTables` setting.",
+      "operations": [],
+      "surfaces": ["web"],
+      "settings": ["artifacts.codeTables"],
+      "evidence": {
+        "web": {
+          "scenes": ["artifacts-block-table", "artifacts-block-phone"],
+          "screenshots": ["plugins/artifacts/artifacts/desktop-table-block-01-table.webp", "plugins/artifacts/artifacts/phone-table-block-01-table.webp"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/table-block.effect.test.ts",
+          "test": "draws every cell as text, a French block cut at its semicolons and a tsv one at its tabs only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/table-block.effect.test.ts",
+          "test": "text that is not a whole table stays exactly the code it is, with no switch"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/artifacts/test/table-block.system.test.ts",
+          "test": "never blanks while it arrives, scrolls in its own box, copies its source, and leaves broken text as code"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/desktop-table-block-01-table.webp",
+          "phone": "plugins/artifacts/artifacts/phone-table-block-01-table.webp"
+        }
+      ]
     }
   ]
 }

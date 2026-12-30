@@ -172,3 +172,19 @@ export const filePreviewCommand = {
   readOnly: true,
   run: { _tag: 'OpenPanel', kind: 'file-preview', params: { threadId: '{input.threadId}', id: '{input.id}', name: '{input.name}' } },
 } satisfies UiContribution
+
+/**
+ * A closed ```` ```csv ```` or ```` ```tsv ```` fence drawn as a table, in place of its code (`markdown.code:<language>`), wherever
+ * the page draws Markdown. The block keeps its bar and Copy; with this plugin off the fence stays code.
+ */
+const tableBlock = (language: 'csv' | 'tsv') =>
+  ({
+    _tag: 'SlotItem',
+    plugin: 'artifacts',
+    slot: `markdown.code:${language}`,
+    id: `artifacts.${language}-block`,
+    title: `${language.toUpperCase()} table`,
+    source: { _tag: 'Island', module: '@notrecode/artifacts/ui/table-block' },
+  }) satisfies UiContribution
+
+export const tableBlocks = [tableBlock('csv'), tableBlock('tsv')]

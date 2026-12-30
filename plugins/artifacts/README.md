@@ -47,7 +47,9 @@ An agent hands finished files over with `artifacts.deliver { files: [{ path | te
 
 5. **The table.** `src/ui/delimited.ts` reads a CSV or TSV file: quotes, separators and line breaks inside them, CRLF, a byte order mark, and the separator (tab, `;` or `,`) found from the first rows. The first row is the header. `src/ui/delimited-table.ts` draws at most 500 rows and 100 columns at a time, with pages for the rest, in a box of its own that scrolls both ways under a header that stays. Every cell is a text node. It says what is off or left out: rows wider or narrower than the header, a quote nobody closes, cells past 1,000 characters, a file past 2,000,000 characters. Deliverables draws the same table.
 
-Research, references and council: [research/chat-file-delivery-2026-12-24.md](../../research/chat-file-delivery-2026-12-24.md). Tests: `test/deliver.test.ts`, `test/file-card.effect.test.ts`, `test/http-mount.test.ts`, `test/delimited.test.ts`, `test/delimited-table.effect.test.ts`, `test/csv-table.system.test.ts`. Not built: [plans/31](../../plans/31-deferred.md#files-handed-over-in-a-thread-2026-12-24).
+6. **A code block of an answer.** A closed ` ```csv ` or ` ```tsv ` fence draws as that same table (`src/ui/table-block.ts`, in the `markdown.code:csv` and `markdown.code:tsv` slots), with Table and Code above it; the block's own Copy hands over the source. While the answer streams the block is code. It stays code, with no switch, when its text is not clearly a table: fewer than two columns, a row wider or narrower than the header, a quote nobody closes. A long block scrolls in its own box. `codeTables: false` keeps every block as code.
+
+Research, references and council: [research/chat-file-delivery-2026-12-24.md](../../research/chat-file-delivery-2026-12-24.md). Tests: `test/deliver.test.ts`, `test/file-card.effect.test.ts`, `test/http-mount.test.ts`, `test/delimited.test.ts`, `test/delimited-table.effect.test.ts`, `test/csv-table.system.test.ts`, `test/table-block.effect.test.ts`, `test/table-block.system.test.ts`. Not built: [plans/31](../../plans/31-deferred.md#files-handed-over-in-a-thread-2026-12-24).
 
 ## Configuration
 
@@ -70,6 +72,7 @@ Research, references and council: [research/chat-file-delivery-2026-12-24.md](..
 | `maxRedirects`        | 5          | redirects a `url` source follows; each hop passes the address guard                                                                                                    |
 | `allowRemotePaths`    | false      | let remote callers (MCP, transport tokens, relay devices) attach files by `path`, inside the workspace root only (Design 8)                                            |
 | `fetchTimeoutSeconds` | 15         | download deadline for a `url` source                                                                                                                                   |
+| `codeTables`          | true       | a closed `csv` or `tsv` code block draws as a table, its code one press away; `false` keeps it as code                                                                 |
 
 ### A bucket
 

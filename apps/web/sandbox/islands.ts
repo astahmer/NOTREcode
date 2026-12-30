@@ -1224,6 +1224,19 @@ const drawn = {
             onEvent: () => {},
           })
         }
+        if (scene.startsWith('artifacts-block-')) {
+          const block = yield* loading(() => import('@notrecode/artifacts/ui/table-block'))
+          // The fence's code, as the Markdown renderer hands it (`markdown.code:csv`).
+          const text = 'Produit;Prix HT;Quantité;Livraison\n"Câble USB-C, 2 m";12,90 €;140;2026-01-12\nClavier compact;89,50 €;32;2026-01-15'
+          return yield* mountIsland({
+            component: block.TableBlock,
+            events: block.default.events,
+            props: { language: 'csv', text },
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+        }
         const module = yield* loading(() => import('@notrecode/artifacts/ui/media'))
         yield* mountIsland({
           component: module.Media,
