@@ -77,6 +77,7 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
   const statusItems = read?.settings.tui?.statusItems ?? []
   const statusLine = read?.settings.tui?.statusLine ?? null
   const terminalTitle = read?.settings.tui?.terminalTitle ?? null
+  const vim = read?.settings.tui?.composer?.vim ?? false
   // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
   // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
   // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
@@ -101,6 +102,7 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
     statusLine,
     terminalTitle,
     project: options.project ?? null,
+    vim,
     input: processInput,
     editor: processEditor(env),
     onFrame: (frame: Frame, model: Model) =>
