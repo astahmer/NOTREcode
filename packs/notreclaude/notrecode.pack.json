@@ -1,0 +1,85 @@
+{
+  "format": "notrecode.pack",
+  "schema": 2,
+  "name": "notreclaude",
+  "description": "A Claude Code-like NOTREcode setup: the terminal REPL, headless turns, skills, hooks, checkpoints and plan tools, reading .claude/ project files.",
+  "version": "0.1.0",
+  "readme": "# NOTREclaude\n\nNOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work and look as close as possible to Claude Code: the terminal REPL, headless turns, skills, hooks, checkpoints, plan tools and the `.claude/` project files a Claude Code repository already holds.\n\n**Unofficial.** NOTREclaude is not affiliated with, sponsored by or endorsed by Anthropic. \"Claude\" and \"Claude Code\" are Anthropic trademarks. Nothing is copied from Claude Code's code, which is all rights reserved: the pack configures NOTREcode's own plugins and reads Claude Code's public file formats so an existing project keeps working. It ships no Anthropic logo, mascot or wordmark.\n\n**Claude runs through its official CLI or an API key.** Turns on Claude models use Anthropic's official `claude` CLI through `agent-runtimes` (one profile per account) or an Anthropic API key configured in NOTREcode. The pack never reads or reuses a credential stored by Claude Code itself.\n\n## What it changes\n\n- Enables the plugins Claude Code has an equivalent of: `cli-repl`, `cli-headless`, `agent-loop`, `agent-runtimes`, `instructions`, `memory`, `skills`, `external-hooks`, `agent-presets`, `delegation`, `mcp`, `checkpoints`, `agent-plan`, `models`, `usage`, `policies`, `approved-command`, `sessions` and `workspace`, together with the core plugins they require (`threads`, `runs`, `tools`, `triggers`).\n- Turns on Claude Code project sources where a setting exists: `external-hooks` reads `.claude/settings.json` and `.claude/settings.local.json` beside NOTREcode's own hooks (`sources: [\"notrecode\", \"claude\"]`); `skills` reads `.claude/skills` before `.agents/skills`. `instructions` already reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules`.\n- Project hooks wait for your approval (`notre hooks approve`), as every hook outside `<home>/hooks.json` does.\n\nThe pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (custom slash commands, `.claude/agents`, `.mcp.json`, permission modes, themes) come in later phases.\n\n## Install, preview and leave\n\nFrom a NOTREcode checkout:\n\n```sh\nnotre packs preview packs/notreclaude     # every item and what it would change; writes nothing\nnotre packs install packs/notreclaude --yes\n```\n\nIn an installation that lists the pack by name:\n\n```sh\nnotre packs preview notreclaude\nnotre packs install notreclaude --yes\n```\n\nLeave it and put back the switches and settings it changed:\n\n```sh\nnotre packs remove notreclaude --yes\n```\n\n`notre packs list` shows the pack, its contents and whether it is applied.\n",
+  "plugins": [
+    {
+      "id": "threads"
+    },
+    {
+      "id": "runs"
+    },
+    {
+      "id": "tools"
+    },
+    {
+      "id": "triggers"
+    },
+    {
+      "id": "models"
+    },
+    {
+      "id": "agent-loop"
+    },
+    {
+      "id": "agent-runtimes"
+    },
+    {
+      "id": "cli-repl"
+    },
+    {
+      "id": "cli-headless"
+    },
+    {
+      "id": "instructions"
+    },
+    {
+      "id": "memory"
+    },
+    {
+      "id": "skills",
+      "config": {
+        "projectRoots": [".claude/skills", ".agents/skills"]
+      }
+    },
+    {
+      "id": "external-hooks",
+      "config": {
+        "sources": ["notrecode", "claude"]
+      }
+    },
+    {
+      "id": "agent-presets"
+    },
+    {
+      "id": "delegation"
+    },
+    {
+      "id": "mcp"
+    },
+    {
+      "id": "checkpoints"
+    },
+    {
+      "id": "agent-plan"
+    },
+    {
+      "id": "usage"
+    },
+    {
+      "id": "policies"
+    },
+    {
+      "id": "approved-command"
+    },
+    {
+      "id": "sessions"
+    },
+    {
+      "id": "workspace"
+    }
+  ]
+}
