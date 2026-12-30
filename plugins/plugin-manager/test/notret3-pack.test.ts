@@ -1,0 +1,156 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import {
+  PackDocument,
+  packsInstall,
+  packsList,
+  packsPreview,
+  packsRemove,
+  pluginsConfigure,
+  pluginsDisable,
+  pluginsInfo,
+} from '../src/contracts.ts'
+import { scratch, session } from './harness.ts'
+
+/** The shipped NOTREt3 pack folder: a configuration of built-in plugins, never a fork. */
+const packFolder = (path: Path.Path) => path.join(import.meta.dirname, '..', '..', '..', 'packs', 'notret3')
+
+const decodePack = Effect.fn('decode notret3 pack')(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const text = yield* fs.readFileString(path.join(folder, 'notrecode.pack.json'))
+  const readme = yield* fs.readFileString(path.join(folder, 'README.md'))
+  const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PackDocument))(text)
+
+  return { document, readme }
+})
+
+describe('the NOTREt3 pack', () => {
+  it.live('decodes as a schema 2 pack document whose readme is its README.md, with its list of built-in plugins', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = packFolder(path)
+      const { document, readme } = yield* decodePack(folder)
+
+      assert.strictEqual(document.format, 'notrecode.pack')
+      assert.strictEqual(document.schema, 2)
+      assert.strictEqual(document.name, 'notret3')
+      assert.strictEqual(document.version, '0.1.0')
+      assert.isAbove(document.description.length, 20)
+      assert.strictEqual(document.readme, readme, 'notrecode.pack.json and README.md say the same thing')
+      assert.include(document.readme ?? '', 'not affiliated')
+      assert.include(document.readme ?? '', 'T3 Tools Inc.')
+      assert.include(document.readme ?? '', 'MIT')
+      assert.include(document.readme ?? '', 'notre packs preview packs/notret3')
+      assert.include(document.readme ?? '', 'notre packs install packs/notret3')
+      assert.include(document.readme ?? '', 'notre packs remove notret3')
+      assert.isTrue(yield* fs.exists(path.join(folder, 'README.md')))
+
+      const ids = (document.plugins ?? []).map(plugin => plugin.id)
+      assert.deepStrictEqual(ids, [...new Set(ids)], 'no plugin is named twice')
+      assert.includeMembers(ids, [
+        'threads',
+        'projects',
+        'inbox',
+        'agent-loop',
+        'agent-runtimes',
+        'workspace',
+        'checkpoints',
+        'reviews',
+        'code-viewer',
+        'terminal',
+        'delegation',
+        'goals',
+        'usage',
+        'mcp',
+        'skills',
+        'project-scripts',
+      ])
+      for (const plugin of document.plugins ?? []) {
+        assert.notStrictEqual(plugin.enabled, false, `${plugin.id}: the skeleton disables no plugin yet`)
+        assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    'plans on a scratch home with no skip items, and installing then removing it restores the previous settings',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const folder = packFolder(path)
+        const { document } = yield* decodePack(folder)
+        const ids = (document.plugins ?? []).map(plugin => plugin.id)
+        const configFile = path.join(dirs.home, 'config.json')
+
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // Previous settings: one of the pack's plugins switched off on purpose, and one configured.
+            yield* kernel.invoke(pluginsDisable, { id: 'project-scripts' })
+            yield* kernel.invoke(pluginsConfigure, { id: 'checkpoints', config: { eachTurn: true } })
+            const before: unknown = JSON.parse(yield* fs.readFileString(configFile))
+
+            const plan = yield* kernel.invoke(packsPreview, { source: folder })
+            assert.isFalse(plan.installed)
+            assert.strictEqual(plan.pack, 'notret3')
+            assert.strictEqual(plan.version, '0.1.0')
+            assert.strictEqual(plan.origin, 'notrecode')
+            assert.strictEqual(plan.readme, document.readme)
+            assert.deepStrictEqual(plan.unmapped, [])
+            assert.deepStrictEqual(plan.warnings, [])
+            assert.deepStrictEqual(
+              plan.items.filter(item => item.action === 'skip'),
+              [],
+              'every plugin of the pack exists as a built-in on this runtime',
+            )
+            assert.deepStrictEqual(
+              plan.items.map(item => item.kind),
+              ids.map(() => 'plugin'),
+            )
+            assert.deepStrictEqual(
+              plan.items.map(item => item.id),
+              ids,
+            )
+            assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
+
+            const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
+            assert.deepStrictEqual(installed.installed, [], 'every plugin is a built-in')
+            assert.deepStrictEqual(installed.enabled, ids)
+            assert.deepStrictEqual(installed.items.filter(item => item.action === 'skip'), [])
+            assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'notret3.json')))
+            for (const id of ids) {
+              const info = yield* kernel.invoke(pluginsInfo, { id })
+              assert.notStrictEqual(info.status, 'disabled', `${id} is enabled by the pack`)
+            }
+            assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
+
+            const removed = yield* kernel.invoke(packsRemove, { name: 'notret3', confirm: true })
+            assert.strictEqual(removed.pack, 'notret3')
+            assert.strictEqual(
+              (yield* kernel.invoke(pluginsInfo, { id: 'project-scripts' })).status,
+              'disabled',
+              'project-scripts is back off',
+            )
+            assert.strictEqual(
+              (yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' })).status,
+              'disabled',
+              'checkpoints is back to the profile default (off)',
+            )
+            assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
+            assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(configFile)), before, 'the settings file is as it was')
+            assert.isFalse(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'notret3.json')))
+            assert.isUndefined((yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notret3' && pack.installed !== null))
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, the install generation and the removal generation.
+    30_000,
+  )
+})
