@@ -11,11 +11,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      ││                                                      │
-│                      │┌─ commands 4 ─────────────────────────────────────────┐
+│                      │┌─ commands 5 ─────────────────────────────────────────┐
 │                      ││› /model         Use a model for the next turns, or p…│
 │                      ││  /memory        Memory · memory.list                 │
 │                      ││  /memory.search Ranked search over durable notes.    │
+│                      ││  /permissions   The approval mode in effect and the …│
 │                      ││  /runtime.info  Runtime, generation and plugins.     │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

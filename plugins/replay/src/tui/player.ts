@@ -199,8 +199,9 @@ const play = Effect.fn('replay play')(function* (input: {
     Effect.gen(function* () {
       // A lease is live state, like a generation: the replay answers one itself and the recording declares none.
       if (msg._tag === 'Paired' || msg._tag === 'PairEnded') return
-      // The sharing mode is read again after each generation, and a replay has none: the first read folds in, uncounted.
-      if (msg._tag === 'SharingRead') return
+      // The sharing mode and the shared slash aliases are read again after each generation, and a replay has none: the
+      // first read folds in, uncounted.
+      if (msg._tag === 'SharingRead' || msg._tag === 'AliasesLoaded') return
       // A comment's text module is code this build loads itself, not an answer: recordings hold none.
       if (msg._tag === 'CommentLoaded') return
       produced.push(msg._tag)
@@ -463,8 +464,16 @@ const play = Effect.fn('replay play')(function* (input: {
         diverged({ kind: 'missing', seq: missing.seq, operation: 'tui', path: 'witness', expected: missing.message, actual: 'nothing produced it' }),
       )
     const claimed = yield* archive.claimed
-    // `sharing.status` is asked once more per generation, which a replay never sees: those reads have no caller here.
-    const unclaimed = input.records.find(record => record.kind === 'call' && record.operation !== 'sharing.status' && !claimed.has(record.call))
+    // `sharing.status` and the shared slash alias table are asked once more per generation, which a replay never sees:
+    // those reads have no caller here.
+    const inputKeyOf = (input: Schema.Json): string | undefined =>
+      typeof input === 'object' && input !== null && !Array.isArray(input) && 'key' in input && typeof input.key === 'string'
+        ? input.key
+        : undefined
+    const generationRead = (record: ReplayRecord): boolean =>
+      record.kind === 'call' &&
+      (record.operation === 'sharing.status' || (record.operation === 'config.resolve' && inputKeyOf(record.input) === 'cli-repl.aliases'))
+    const unclaimed = input.records.find(record => !generationRead(record) && record.kind === 'call' && !claimed.has(record.call))
     if (whole && unclaimed !== undefined && unclaimed.kind === 'call')
       return yield* Effect.fail(
         diverged({
