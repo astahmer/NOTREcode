@@ -179,6 +179,31 @@
       ]
     },
     {
+      "id": "claude-commands",
+      "title": "Claude Code custom commands run as /name",
+      "summary": "With `claudeCommands` on, `.claude/commands` files in the user home and in a trusted project become human `/name` commands, subfolders namespaced as `/folder:name`. They reuse the skill slash path: `skills.list` and `skills.get` list and return them (`installed` in the user home, `project` in the project), and `/name` loads it with `$ARGUMENTS` and `$1`, `$2`… filled from the text after the name. Description, argument-hint, allowed-tools and model are read; off by default.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["skills.list", "skills.get"],
+      "settings": ["skills.claudeCommands"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/claude-commands.test.ts",
+          "test": "the claudeCommands setting off loads no command files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/claude-commands.test.ts",
+          "test": "a command runs as /name with $ARGUMENTS and $1, and subfolders become /folder:name"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/claude-commands.test.ts",
+          "test": "an untrusted project loads no .claude/commands, while the user home commands still load"
+        }
+      ]
+    },
+    {
       "id": "skill-history",
       "title": "See which commits changed a skill, and what they changed",
       "summary": "A skill that lives in a checkout, or whose pack declares a repository, lists the commits that touched its folder and shows any commit's diff of it, read through the VCS plugin and never stored. A skill outside a checkout answers unknown with the reason, not an empty list.",

@@ -16,6 +16,14 @@ export const AgentPresetsOptions = Schema.Struct({
   presets: Schema.optionalKey(Schema.Array(AgentPreset)).annotate({
     description: 'Presets as config, below the home and project files and above the built-ins.',
   }),
+  /**
+   * Load Claude Code subagent files (`~/.claude/agents/*.md` and a trusted project's `.claude/agents/*.md`) as agent
+   * presets. Off by default: only what a NOTREclaude pack or a person turns on is read.
+   */
+  claudeAgents: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Load Claude Code subagent files (`~/.claude/agents/*.md` and a trusted project's `.claude/agents/*.md`) as agent presets. Off by default.",
+    default: false,
+  }),
   /** The preset picker in the web thread header. On by default. */
   picker: Schema.optionalKey(Schema.Boolean).annotate({ description: 'The preset picker in the web thread header. On by default.', default: true }),
   /**

@@ -4,7 +4,8 @@ Agent presets as data (VISION §3.3): a named role (prompt, model, tool policy, 
 thread chooses, or that the installation uses by default. The agent loop asks `agentPresets.resolve` when a turn starts
 and applies the answer; a thread without a preset runs exactly as before. Built, not ported: opencode's agents
 (`.opencode/agent/*.md`) and Claude Code's subagents (`.claude/agents/*.md`) are the same idea as prompt files, but
-neither has a tool policy that can only narrow, nor a rule that an agent cannot loosen its own role.
+neither has a tool policy that can only narrow, nor a rule that an agent cannot loosen its own role. A Claude Code
+project's subagent files can be read as presets with the `claudeAgents` setting (below).
 
 ## A preset
 
@@ -82,6 +83,33 @@ project's files load only under the same trust rule as the rest of its `.notreco
 what `create`/`update` write and what a person edits by hand; config is for presets shipped with a profile or pack. A
 file whose `id` does not match its name, or that does not decode, is skipped with the reason.
 
+### Claude Code subagent files
+
+`plugins.builtin.agent-presets.config.claudeAgents` (default `false`: nothing is read) turns on loading
+`~/.claude/agents/*.md` (honoring `CLAUDE_CONFIG_DIR`) and `<project>/.claude/agents/*.md` as presets, in the home and
+project layers respectively. A project's Claude agents load only while the project is trusted (`notre trust grant`),
+like hooks; an untrusted one is listed under `skipped` with how to trust it. Native `.notrecode/agents/*.json` files in
+the same layer win over a Claude file with the same id, which is skipped with the reason.
+
+The YAML front matter is decoded with Effect Schema and mapped onto the preset fields:
+
+| Claude Code field | Preset field      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | `id` and `name`   | Lower-case letters, digits and hyphens; the preset id.                                                                                                                                                                                                                                                                                                                                                                           |
+| `description`     | `description`     | Required.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| prompt body       | `instructions`    | Required; the role prompt after the closing `---`.                                                                                                                                                                                                                                                                                                                                                                               |
+| `tools`           | `tools.allow`     | `Read`→`fs.read`, `Write`→`fs.write`, `Edit`/`MultiEdit`→`fs.edit`, `Glob`/`LS`→`fs.glob`, `Grep`→`fs.grep`, `Bash`→`shell.run`, `BashOutput`→`shell.output`, `KillBash`/`KillShell`→`shell.kill`, `Task`→`agent.delegate`, `WebFetch`→`web.fetch`, `WebSearch`→`web.search`, `TodoWrite`→`todos.write`, `mcp__<server>__<tool>`→`mcp.<server>.<tool>`. Only these are kept, so the preset narrows tools and never loosens them. |
+| `disallowedTools` | `tools.deny`      | Same mapping; the named operations are denied.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `model`           | `model`           | Only a `provider/model` route id is set; `inherit` leaves it unset. A Claude alias such as `sonnet` is reported, never guessed.                                                                                                                                                                                                                                                                                                  |
+| `permissionMode`  | `approvals`       | `default` becomes `ask` (stricter); any other value has no preset equivalent and is reported.                                                                                                                                                                                                                                                                                                                                    |
+| `maxTurns`        | `budget.maxSteps` | A whole number from 1 to 10000.                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+Every field or tool with no preset equivalent (`hooks`, `mcpServers`, `skills`, `background`, `isolation`, `effort`, an
+unmapped tool, a `Bash(...)` restriction, a model alias, a stricter-only `permissionMode` value) is listed on the
+preset's `unsupported` array with its field, value, why and what to do instead; it is never silently dropped. A file
+that does not decode, has no `name` or prompt body, or has a bad `maxTurns` is listed under `skipped` with its path and
+the fix, and the other files beside it still load.
+
 Which preset a thread runs with is the setting `agent-presets.preset`, read through `config.resolve`, in three states:
 
 1. **Inherit** (no thread value; `set inherit <thread>` returns to it): the project, profile or installation value
@@ -144,7 +172,7 @@ import { distributionBuiltins } from '@notrecode/runtime'
 const entry = (yield * distributionBuiltins()).find(candidate => candidate.id === 'agent-presets') // on by default
 ```
 
-Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean }`.
+Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean, claudeAgents?: boolean }` (`claudeAgents` defaults to `false`).
 
 ## Design: Settings › Tool presets
 

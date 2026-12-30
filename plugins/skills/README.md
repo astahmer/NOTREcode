@@ -32,6 +32,22 @@ The composer offers skills in both menus by default. Set `plugins.builtin.skills
 
 The first root holding a name wins: an installed skill shadows a project skill of the same name (a pack preview warns about it).
 
+### Claude Code custom commands
+
+`plugins.builtin.skills.config.claudeCommands` (default `false`: nothing is read) turns on Claude Code custom commands:
+every Markdown file under `~/.claude/commands` (honoring `CLAUDE_CONFIG_DIR`) and a trusted project's
+`<project>/.claude/commands` becomes a human `/name` command, with subfolders namespaced as `/folder:name`. A project's
+commands load only while the project is trusted (`notre trust grant`), like hooks; an untrusted project contributes
+nothing.
+
+Commands reuse the skill path and the slash loader (`slash.ts`), not a second command system: `skills.list`
+(`origin: installed` for the user home, `origin: project` for the project) lists them, `skills.get` returns the body, and a person's `/name` message loads it as a
+`skill-loaded` context entry. Front matter reads `description`, `argument-hint`, `allowed-tools` and `model`; the body
+substitutes `$ARGUMENTS` with the whole text after `/name` and `$1`, `$2`… with its (quote-aware) words. The command runs
+in the thread's own agent and model, so `allowed-tools` and `model` are shown with the command as metadata and do not
+change the agent's tool policy or model. Claude Code commands are files of the user or the project, so `skills.remove`
+never deletes them.
+
 ## Design decisions
 
 1. **On demand, not in the system prompt.** The agent loop already defers its tool catalog behind `tools.search`; a skill catalog in every prompt would spend tokens on every turn. `skills.get` is a query tool the agent calls when a description matches (adopted from Claude Code skills and the DSH skill tool).

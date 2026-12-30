@@ -371,7 +371,7 @@ describe('the Skills panel is the skills plugin’s own panel, and Settings keep
   })
 
   it('exposes the skills options as the built-in config, so Settings › Skills lists that form', () => {
-    assert.deepStrictEqual(Object.keys(skillsBuiltin.config.fields), ['menus', 'projectRoots'])
+    assert.deepStrictEqual(Object.keys(skillsBuiltin.config.fields), ['claudeCommands', 'menus', 'projectRoots'])
   })
 
   it.effect('draws the shared panel page: the Skills header above its list', () =>

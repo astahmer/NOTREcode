@@ -84,6 +84,15 @@ export type AgentPreset = typeof AgentPreset.Type
 export const PresetSource = Schema.Literals(['home', 'project', 'config', 'builtin'])
 export type PresetSource = typeof PresetSource.Type
 
+/** One front matter field or tool of a Claude Code agent that has no NOTREcode preset equivalent. */
+export const PresetUnsupported = Schema.Struct({
+  field: Schema.String,
+  value: Schema.String,
+  reason: Schema.String,
+  fix: Schema.String,
+})
+export type PresetUnsupported = typeof PresetUnsupported.Type
+
 /** A preset with where it came from and the lower layers it shadows. */
 export const PresetEntry = Schema.Struct({
   ...AgentPreset.fields,
@@ -102,6 +111,11 @@ export const PresetEntry = Schema.Struct({
    * Claude Code, Codex and other CLIs its rules do not cover the CLI's own shell and file tools.
    */
   rulesOutsideCli: Schema.Boolean,
+  /**
+   * Fields or tools of a Claude Code agent file this preset came from that NOTREcode has no equivalent for, with why and
+   * what to do instead (only present when there are any).
+   */
+  unsupported: Schema.optionalKey(Schema.Array(PresetUnsupported)),
 })
 export type PresetEntry = typeof PresetEntry.Type
 
