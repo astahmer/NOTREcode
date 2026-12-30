@@ -88,6 +88,7 @@
     "@notrecode/multiplayer",
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
+    "@notrecode/notret3-themes",
     "@notrecode/notreui",
     "@notrecode/paired-servers",
     "@notrecode/pairing",

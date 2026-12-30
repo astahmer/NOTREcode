@@ -454,6 +454,8 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   light: Schema.optionalKey(ThemeSchemeColors),
   dark: Schema.optionalKey(ThemeSchemeColors),
+  /** Optional terminal and code syntax colours by token name, kept for renderers that read a theme's syntax. */
+  syntax: Schema.optionalKey(Schema.Record(Schema.String, ThemeColor)),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
 /**

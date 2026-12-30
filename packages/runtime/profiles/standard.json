@@ -429,6 +429,10 @@
         "themes": {
           "source": "notrecode:standard"
         },
+        "notret3-themes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "tailscale": {
           "source": "notrecode:standard"
         },

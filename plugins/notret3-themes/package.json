@@ -1,0 +1,26 @@
+{
+  "name": "@notrecode/notret3-themes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./palette": "./src/palette.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  },
+  "notrecode": {
+    "id": "notret3-themes",
+    "extends": [
+      "./palette"
+    ]
+  }
+}
