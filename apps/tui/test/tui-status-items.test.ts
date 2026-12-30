@@ -18,15 +18,28 @@ describe('notre tui reads tui.statusItems', () => {
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'tui-status-items-' })
 
       const unset = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(unset, { mouse: undefined, statusItems: [] }, 'no config.json: the defaults, no hidden item')
+      assert.deepStrictEqual(
+        unset,
+        { mouse: undefined, statusItems: [], statusLine: null, terminalTitle: null },
+        'no config.json: the defaults, no hidden item',
+      )
 
       yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ tui: { mouse: false, statusItems: ['plugin-manager.sharing-mode'] } }))
       const set = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(set, { mouse: false, statusItems: ['plugin-manager.sharing-mode'] })
+      assert.deepStrictEqual(set, {
+        mouse: false,
+        statusItems: ['plugin-manager.sharing-mode'],
+        statusLine: null,
+        terminalTitle: null,
+      })
 
       yield* fs.writeFileString(path.join(home, 'config.json'), '{ not json')
       const malformed = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(malformed, { mouse: undefined, statusItems: [] }, 'a malformed file is the defaults, not a failed start')
+      assert.deepStrictEqual(
+        malformed,
+        { mouse: undefined, statusItems: [], statusLine: null, terminalTitle: null },
+        'a malformed file is the defaults, not a failed start',
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

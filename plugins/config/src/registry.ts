@@ -1,4 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@notrecode/runtime'
+import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
@@ -205,6 +206,18 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description:
       'Mouse in `notre tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',
     default: true,
+  },
+  {
+    path: ['tui', 'statusLine'],
+    description:
+      'The TUI and REPL status line: ordered item ids (model, effort, approval, folder, branch, context-used, tokens, thread-name, status, place, mode, pairing, notice, or a plugin status item id) and an optional shell command run with the session JSON on stdin whose first line is the line. Unset shows the default items and every plugin status item.',
+    jsonSchema: jsonSchemaOf(StatusLineSetting),
+  },
+  {
+    path: ['tui', 'terminalTitle'],
+    description:
+      'The TUI terminal title (OSC 0): ordered item ids (activity, thread-name, project-name, current-dir, model, git-branch, status). Unset or an empty list leaves the terminal title alone (off by default).',
+    jsonSchema: jsonSchemaOf(TerminalTitleSetting),
   },
   {
     path: ['assist', 'releaseBaseUrl'],

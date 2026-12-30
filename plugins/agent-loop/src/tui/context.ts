@@ -11,6 +11,8 @@ const read: TuiContextSource['read'] = options =>
   Effect.map(options.connection.invoke(agentContext, { threadId: options.thread, summary: true }), context => ({
     through: context.through,
     mode: context.mode,
+    contextUsed: context.window.percent,
+    tokens: context.window.used,
   }))
 
 const context: TuiContextSource = { read }

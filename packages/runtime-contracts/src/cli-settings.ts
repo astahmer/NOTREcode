@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { StatusLineSetting, TerminalTitleSetting } from './status-line.ts'
 
 /**
  * `cli.aliases`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `notre s` spell
@@ -75,6 +76,10 @@ const TuiFileSettings = Schema.Struct({
    * menu adds one: `plugin-manager.sharing-mode` is the solo, shared or team chip. Empty, a hidden item costs no read.
    */
   statusItems: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** `tui.statusLine`: ordered status line item ids (built-in or plugin), and an optional command whose first line is the line. */
+  statusLine: Schema.optionalKey(StatusLineSetting),
+  /** `tui.terminalTitle`: ordered terminal title item ids written with OSC 0; unset or empty is off. */
+  terminalTitle: Schema.optionalKey(TerminalTitleSetting),
 })
 
 /** The sections of `<home>/config.json` an entry point reads without booting: the one Schema every fast reader shares. */

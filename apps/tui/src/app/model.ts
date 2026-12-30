@@ -5,6 +5,7 @@ import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-sugg
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import type { StatusLineCommandResult, StatusLineSession, StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
@@ -76,6 +77,13 @@ export type Overlay =
             readonly label: string
           }
         | undefined
+    }
+  /** The `/statusline` or `/title` picker: its own selection, unsaved until Enter. */
+  | {
+      readonly _tag: 'StatusLinePicker'
+      readonly target: 'statusLine' | 'terminalTitle'
+      readonly index: number
+      readonly selected: ReadonlyArray<string>
     }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
@@ -322,6 +330,20 @@ export interface Model {
    * status line's numbers (the budget, the context share).
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
+  /** The project folder this terminal acts on, when known: the `folder` status line item reads it. */
+  readonly project: string | null
+  /** `tui.statusLine`: null when unset (the default items and every plugin status item). */
+  readonly statusLine: StatusLineSetting | null
+  /** `tui.terminalTitle`: null when unset (off); an empty item list is off too. */
+  readonly terminalTitle: TerminalTitleSetting | null
+  /** The last outcome of `tui.statusLine.command`, for the frame it draws. */
+  readonly statusLineResult: StatusLineCommandResult | null
+  /** Facts read through operations for the status line items (approval, effort, branch). */
+  readonly statusFacts: {
+    readonly effort: string | null
+    readonly approval: string | null
+    readonly branch: string | null
+  }
   /**
    * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
    * after every plugin generation; `null` until read, or where the server does not say. A solo home offers Share.
@@ -397,6 +419,11 @@ const initialModel = (options: {
   suggestions: [],
   suggestionsLoaded: false,
   statusItems: [],
+  project: null,
+  statusLine: null,
+  terminalTitle: null,
+  statusLineResult: null,
+  statusFacts: { effort: null, approval: null, branch: null },
   sharing: null,
   context: null,
   overlay: { _tag: 'None' },
@@ -485,6 +512,10 @@ export type Msg =
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'StatusLineSaved'; readonly setting: StatusLineSetting }
+  | { readonly _tag: 'TerminalTitleSaved'; readonly setting: TerminalTitleSetting }
+  | { readonly _tag: 'StatusLineCommand'; readonly result: StatusLineCommandResult }
+  | { readonly _tag: 'StatusLineFactsLoaded'; readonly facts: Model['statusFacts'] }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
@@ -573,7 +604,15 @@ export type Command =
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
-  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
+  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null; readonly hidden?: ReadonlyArray<string> | undefined }
+  /** Reads the approval mode, reasoning effort and workspace branch the status line items show. */
+  | { readonly _tag: 'LoadStatusLineFacts'; readonly thread: string | null }
+  /** Runs `tui.statusLine.command` with the session JSON on stdin. */
+  | { readonly _tag: 'RunStatusLine'; readonly setting: StatusLineSetting; readonly session: StatusLineSession; readonly cwd?: string | undefined }
+  /** Writes `tui.statusLine` through `config.set`. */
+  | { readonly _tag: 'SaveStatusLine'; readonly setting: StatusLineSetting }
+  /** Writes `tui.terminalTitle` through `config.set`. */
+  | { readonly _tag: 'SaveTerminalTitle'; readonly setting: TerminalTitleSetting }
   /** Reads whether the installation is solo, shared or team (`sharing.status`). */
   | { readonly _tag: 'LoadSharing' }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */

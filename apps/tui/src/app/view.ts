@@ -1,7 +1,6 @@
 import { dialogBodyText } from '@notrecode/ui-control/dialog'
 import type { ScreenRow } from './screens/spec.ts'
 import { Match } from 'effect'
-import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
@@ -20,13 +19,13 @@ import { ScreenSpecs } from './screens/spec.ts'
 import { MentionsMenu } from './mentions.ts'
 import { coreItemOf, type FrameRegion, type TuiRegion } from './regions.ts'
 import { Slash } from './slash.ts'
-import type { Theme, ThemeRole } from './theme.ts'
+import type { Theme } from './theme.ts'
 import { Timeline, type TimelineRow } from './timeline.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
-import { RunWaits } from '@notrecode/runs/contracts'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { StatusLine, type StatusLineEntry } from '@notrecode/runtime-contracts/status-line'
+import { TuiStatusLine } from './status-line.ts'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {
@@ -308,27 +307,6 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   return focused ? { x: rect.x + padding + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
-interface RunLabel {
-  readonly text: string
-  readonly style: ThemeRole
-}
-
-const runLabel = (model: Model): RunLabel => {
-  if (model.connection === 'connecting') return { text: '○ connecting', style: 'muted' }
-  if (model.connection === 'failed') return { text: '✗ offline', style: 'error' }
-  if (model.run !== null) {
-    if (model.run.state === 'waitingApproval') return { text: '⏸ permission', style: 'warn' }
-    const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
-    if (reason !== undefined)
-      return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: WallClock.currentTimeMillis() })}`, style: 'warn' }
-    if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
-    return { text: `▶ ${model.run.state}`, style: 'accent' }
-  }
-  if (model.lastRun !== null)
-    return { text: model.lastRun.state === 'completed' ? '✓ done' : `✗ ${model.lastRun.state}`, style: model.lastRun.state === 'completed' ? 'ok' : 'error' }
-  return { text: '● idle', style: 'muted' }
-}
-
 /**
  * A chip that is a hit target: its role's style with an underline, the one cue a terminal draws before a press. SGR 1002
  * reports motion only while a button is down (`paint` never asks for 1003), so there is no hover state to style.
@@ -355,20 +333,56 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
       hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: chip.action } })
     column = end
   }
-  const label = runLabel(model)
-  // A picked model wins; otherwise the model the thread last answered on, so the chip never hides what runs.
-  const running = ModelChanges.currentOf(model.messages)
-  const shownModel = model.choice.model ?? (running === null ? null : ModelChanges.label(running))
-  const choice = `${model.choice.agent ?? 'default'}${shownModel === null ? '' : ` · ${shownModel}`}`
-  // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
-  const standing: ReadonlyArray<StatusChip> = [
-    { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },
-    { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
-    { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
-    ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),
-    ...(model.pairing === null ? [] : [{ text: ` pair ${model.pairing.id.slice(0, 8)} `, style: clickable(theme.statusKey), action: 'pairing' as const }]),
-    ...(model.notice === '' ? [] : [{ text: ` ${model.notice} `, style: bar(theme.accent), action: null }]),
-  ]
+  const label = TuiStatusLine.runLabel(model)
+  const session = TuiStatusLine.session(model)
+  const setting = model.statusLine
+  let entries: ReadonlyArray<StatusLineEntry>
+  if (setting?.command !== undefined) {
+    if (model.statusLineResult?._tag === 'Text') {
+      entries = [{ id: 'command', text: model.statusLineResult.text, tone: null, plugin: false }]
+    } else if (model.statusLineResult?._tag === 'Failed') {
+      entries = [
+        ...StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems }),
+        { id: 'statusline-hint', text: model.statusLineResult.hint, tone: 'warning', plugin: false },
+      ]
+    } else entries = StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems })
+  } else entries = StatusLine.render({ setting, session, pluginItems: model.statusItems })
+  const core = new Set(['place', 'status', 'model', 'mode', 'pairing', 'notice', 'statusline-hint'])
+  const standing: Array<StatusChip> = []
+  const metrics: Array<StatusChip> = []
+  for (const entry of entries) {
+    const action: AffordanceAction | null =
+      entry.id === 'place' || entry.id === 'status'
+        ? 'connection'
+        : entry.id === 'model'
+          ? 'picker'
+          : entry.id === 'mode'
+            ? 'mode'
+            : entry.id === 'pairing'
+              ? 'pairing'
+              : null
+    const style =
+      entry.id === 'place' || entry.id === 'pairing'
+        ? clickable(theme.statusKey)
+        : entry.id === 'status'
+          ? clickable(bar(theme[label.style]))
+          : entry.id === 'model'
+            ? clickable(theme.statusBar)
+            : entry.id === 'mode'
+              ? clickable(bar(theme.warn))
+              : entry.id === 'notice'
+                ? bar(theme.accent)
+                : entry.id === 'statusline-hint'
+                  ? bar(theme.warn)
+                  : entry.tone !== null
+                    ? bar(theme[statusTones[entry.tone] ?? 'muted'])
+                    : entry.plugin
+                      ? bar(theme.muted)
+                      : bar(theme.statusBar)
+    const chip: StatusChip = { text: ` ${entry.text} `, style, action }
+    if (core.has(entry.id)) standing.push(chip)
+    else metrics.push(chip)
+  }
   for (const chip of standing) put(chip)
   // The numbers come next and only while the keys of what the user is doing keep their room: a metric that hides the
   // way out is worth less than the hint it displaced.
@@ -376,16 +390,9 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     const shown = KeyHelp.footer(model, Math.max(0, room))
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
-  // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
-  // status bar's items, in the same words. The line stops at the first that does not fit, so a warning or a danger is
-  // drawn before the rest: on 80 columns a count must not push "budget 100%" off.
-  const alerts = (item: Model['statusItems'][number]) => item.tone === 'warning' || item.tone === 'danger'
-  const ordered = [...model.statusItems.filter(alerts), ...model.statusItems.filter(item => !alerts(item))]
-  const metrics: ReadonlyArray<StatusChip> = ordered.map(item => ({
-    text: ` ${item.text} `,
-    style: bar(theme[statusTones[item.tone ?? 'muted']]),
-    action: null,
-  }))
+  // The plugins' status items are entries like any other: the budget, the context share, the web status bar's items,
+  // in the same words. The line stops at the first that does not fit, so a warning or a danger is drawn before the
+  // rest: on 80 columns a count must not push "budget 100%" off.
   for (const chip of metrics) {
     if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
     put(chip)
@@ -524,6 +531,14 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         rows: Lists.picker(model, overlay.query.text),
         title: overlay.pending === undefined ? 'agent · model' : `${overlay.pending.label} · choose a model`,
       }),
+    StatusLinePicker: (overlay): OverlayDraw => {
+      const rows = Lists.statusLinePicker(model, overlay.target, overlay.selected)
+      const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 2)) })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, `${overlay.target === 'statusLine' ? 'status line' : 'terminal title'} items · space toggles · enter saves`)
+      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits, 'overlay')
+      return { cursor: undefined, rect }
+    },
     Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on
