@@ -3356,6 +3356,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'layout.bottom.toggle',
+    affects: ['layout.bottom'],
+    webmcpLocal: true,
+    title: 'Show or hide the bottom panel',
+    description:
+      "Shows or hides the bottom panel under the stage, as its Hide button, its status chip and Ctrl+Alt+J do (the `t3code` keymap preset binds Mod+J for the terminal drawer): its views stay mounted while hidden, so a terminal keeps its process and scrollback.",
+    input: noInput,
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledBottom() })],
+    palette: () => [
+      { label: 'Show or hide the bottom panel', icon: 'terminal', keywords: 'terminal drawer bottom panel console hide show toggle', input: empty, onQuery: true },
+    ],
+  }),
+  action({
     name: 'rail.reset',
     affects: ['layout.docks'],
     webmcpLocal: true,

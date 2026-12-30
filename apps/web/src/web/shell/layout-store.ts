@@ -1,9 +1,9 @@
 import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
-import { Deferred, Effect, Layer, Option } from 'effect'
+import { Context, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl, landedSettings } from '../layout-url.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
-import type { LayoutDocument } from '@notrecode/runtime-contracts/layout'
+import { builtinLayoutPresets, decodeLayoutPresets, type LayoutDocument, layoutPresetDocument } from '@notrecode/runtime-contracts/layout'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { ShellLayout } from './shell-layout.ts'
@@ -20,6 +20,39 @@ const guestLayoutKeyPrefix = 'notrecode.layout'
  * the guest's own participant, so two people in one browser profile keep their own arrangement.
  */
 const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
+
+const ConfiguredSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.optionalKey(Schema.String), value: Schema.Json })) })
+
+/**
+ * The layout document `web.layoutPreset` / `web.layoutPresets` select, for a device with no saved layout: the layout a
+ * new browser profile starts on. The answer is kept in `ShellLayout` too, so Restore default layout uses the same
+ * document; a missing preset or a failure keeps today’s layout.
+ */
+const configuredDefaultLayout = (client: Context.Service.Shape<typeof KernelClient>): Effect.Effect<LayoutDocument | null> =>
+  client.invokeById('config.get', { keys: ['web.layoutPreset', 'web.layoutPresets'] }, { readOnly: true }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredSettings)),
+    Effect.map(({ settings }) => {
+      const selected = settings.find(setting => setting.key === 'web.layoutPreset')?.value
+      const declared = settings.find(setting => setting.key === 'web.layoutPresets')?.value
+      const layout = layoutPresetDocument(
+        [...builtinLayoutPresets, ...decodeLayoutPresets(declared)],
+        typeof selected === 'string' ? selected : undefined,
+      )
+      ShellLayout.setDefaultLayout(layout)
+      return layout
+    }),
+    Effect.orElseSucceed(() => null),
+  )
+
+/** A kernel store whose `load` takes the configured default layout when the device saved none. */
+const withConfiguredDefault = (kernel: LayoutStoreShape, client: Context.Service.Shape<typeof KernelClient>): LayoutStoreShape => ({
+  ...kernel,
+  load: Effect.gen(function* () {
+    const saved = yield* kernel.load
+
+    return saved ?? (yield* configuredDefaultLayout(client))
+  }),
+})
 
 /** Moves the settings a link carries under the sender's panel id to the panel it landed on, before any panel reads them. */
 const settleLink = (landed: LayoutDocument, url: PageUrlState): LayoutDocument => {
@@ -80,7 +113,7 @@ export const layoutStoreLayer = Layer.effect(
       const tab = guest
         ? undefined
         : UnsentLayout.over({
-            store: kernelStore({ device, invoke: client.invoke }),
+            store: withConfiguredDefault(kernelStore({ device, invoke: client.invoke }), client),
             key: UnsentLayout.keyOf({ participant: Option.getOrElse(participant, () => ''), device }),
             device,
             storage: globalThis.sessionStorage,

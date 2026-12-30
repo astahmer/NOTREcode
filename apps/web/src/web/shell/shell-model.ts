@@ -11,6 +11,7 @@ import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 export { LayoutMessage, LayoutModel }
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { SearchPinMove } from '../views/search-pins.ts'
+import { KeymapResolved } from '@notrecode/runtime-contracts/keymap'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'
@@ -256,6 +257,8 @@ export const ShellModel = Schema.Struct({
   searchPins: Schema.Array(SearchPin),
   /** `web.phoneBar`, followed live: the phone bottom bar's places, `None` while unset (today's bar). */
   phoneBar: Schema.Option(PhoneBar),
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings, overrides first. */
+  keymap: KeymapResolved,
   /** `web.floatingPhoneLook`, followed live and loaded: the page wears the floating phone look. */
   phoneLook: Schema.Boolean,
   /** `web.clockStyle`, followed live: how every clock time writes its hour (the formatter holds the same value). */
@@ -548,6 +551,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   MovedSearchPin: { move: SearchPinMove },
   /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (`None` while unset) and where Search opens on a phone. */
   ReceivedPhoneBar: { phoneBar: Schema.Option(PhoneBar), search: Schema.Literals(['palette', 'screen']) },
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings. */
+  ReceivedKeymap: { keymap: KeymapResolved },
   /** `web.floatingPhoneLook`, followed live: sent once the look's own code is there, or gone. */
   ReceivedPhoneLook: { on: Schema.Boolean },
   /** `web.clockStyle`, followed live: sent after the formatter took the style, so the page draws its clock times again. */
