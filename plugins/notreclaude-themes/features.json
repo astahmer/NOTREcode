@@ -1,0 +1,45 @@
+{
+  "plugin": "notreclaude-themes",
+  "features": [
+    {
+      "id": "notreclaude-themes",
+      "title": "Pick one of the six NOTREclaude themes",
+      "summary": "Six `Theme` UI contributions Settings › Appearance offers beside the built-in and `plugins/themes` ones: Dark, Light, Dark/Light colour-blind friendly (blue and orange diffs) and Dark/Light terminal colours (the standard 16 ANSI colours). Every text, ring and field role is fitted to WCAG AA by `@notrecode/design/theme`. The colours are our own, picked to read like Claude Code's `/theme` choices; nothing was taken from Claude Code. Off by default: the NOTREclaude pack turns it on and picks `notreclaude-dark`; turning the plugin off leaves the built-in themes.",
+      "surfaces": [],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notreclaude-themes/test/catalog.test.ts",
+          "test": "are off by default and register the six themes in the kernel under the pack’s ids"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreclaude-themes/test/catalog.test.ts",
+          "test": "declares each theme for its own light or dark scheme, and no other"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreclaude-themes/test/catalog.test.ts",
+          "test": "every theme is a UI contribution any client decodes, with provenance, under an id no built-in or plugins/themes takes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreclaude-themes/test/catalog.test.ts",
+          "test": "every text role keeps 4.5:1, and rings and field edges 3:1, in every scheme of every theme"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/notreclaude-themes/artifacts/notreclaude-themes-appearance-desktop.webp",
+          "phone": "plugins/notreclaude-themes/artifacts/notreclaude-themes-appearance-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/notreclaude-themes/artifacts/notreclaude-themes-thread-desktop.webp",
+          "phone": "plugins/notreclaude-themes/artifacts/notreclaude-themes-thread-phone.webp"
+        }
+      ]
+    }
+  ]
+}
