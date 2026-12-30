@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect } from 'effect'
+import { DrawnLayout } from '../src/web/shell/drawn-layout.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
@@ -20,6 +21,14 @@ const shellActions = makeShellActions(Effect.succeed(pageActions))
 await Effect.runPromise(shellActions.load)
 const shell = makeShellUpdate({ registry, shellActions, dialogs: makeDialogHost() })
 const initial = (): ShellModel => shell.init('').model
+
+// `shell.init` reads the theme, quick actions and drawn layout this browser kept from localStorage, and test files share
+// one worker's module graph (`isolate: false`): clear what another file may have left, so the installation's default is
+// the bare one every case expects.
+beforeEach(() => {
+  globalThis.localStorage.clear()
+  DrawnLayout.clear()
+})
 
 /** What a step asked the theme part to paint, if anything. */
 const paints = (step: { readonly commands: ReadonlyArray<unknown> }) =>

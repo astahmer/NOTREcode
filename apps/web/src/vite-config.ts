@@ -434,11 +434,16 @@ export const hotBuildDefine = 'import.meta.env.NOTRECODE_HOT'
  * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with
  * its class string and serves the atomic stylesheet as `yumcss:css`.
  */
-export const webViteConfig = (options: { readonly root: string; readonly env?: Readonly<Record<string, string | undefined>> }): InlineConfig => {
+export const webViteConfig = (options: {
+  readonly root: string
+  readonly env?: Readonly<Record<string, string | undefined>>
+  /** The stylesheet source extractor to share with a caller that already scanned the sources. */
+  readonly extractor?: ReturnType<typeof StylesheetSources.extractor>
+}): InlineConfig => {
   const env = options.env ?? {}
   const devtools = effectUiDevtools(env)
   const cacheDir = env[cacheDirEnv]
-  const extractor = StylesheetSources.extractor()
+  const extractor = options.extractor ?? StylesheetSources.extractor()
   const config: InlineConfig = {
     root: options.root,
     configFile: false,
