@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
@@ -76,6 +76,61 @@ describe('side chat', () => {
             if (refused._tag !== 'SideChatRefused') return assert.fail(`expected a refusal, got ${refused._tag}`)
             assert.include(refused.hint, `agents.send with to: "thread:${other.id}"`)
             assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, before)
+          }),
+        )
+      }),
+    firstBoot,
+  )
+
+  it.live(
+    "in an organization a side chat answers whoever may read its thread, in that thread's folder, and is archived and back with it",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script, shared: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invokeEncoded('orgs.create', { id: 'acme' })
+            yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'bob', role: 'member' })
+            const main = yield* createThread(kernel, 'Work of the team', dirs.folder)
+            yield* prompt(kernel, main.id, 'the parser drops the last line')
+            /** bob comes in through a server, with a credential of his own. */
+            const asBob = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+              call.pipe(
+                withInvocation({ participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'side-chat-by-bob' }),
+                Effect.provideService(CallerGrant, new Set([...operations.map(operation => operation.id), 'agent.run'])),
+              )
+
+            const byOwner = yield* kernel.invoke(threadsSideAsk, { thread: main.id, text: 'why?', wait: true })
+            assert.strictEqual(byOwner.state, 'completed', 'the owner')
+            const byMember = yield* asBob(kernel.invoke(threadsSideAsk, { thread: main.id, text: 'and why?', wait: true }))
+            assert.strictEqual(byMember.state, 'completed', 'a member')
+
+            const side = byOwner.sideChat.threadId
+            const { root } = yield* kernel
+              .invoke(workspaceRoot, {})
+              .pipe(withInvocation({ participant: { id: 'alice', kind: 'human' }, scope: { thread: side }, correlationId: 'side-chat-folder' }))
+            assert.strictEqual(root, dirs.folder)
+
+            const archivedAt = Effect.map(kernel.invoke(threadsGet, { thread: side }), thread => thread.archivedAt)
+            yield* kernel.invoke(threadsArchive, { thread: main.id })
+            assert.isNotNull(yield* archivedAt, 'archived with its thread')
+            yield* kernel.invoke(threadsUnarchive, { thread: main.id })
+            assert.isNull(yield* archivedAt, 'back with its thread')
+
+            // Only this server's own jobs: a credential that calls itself one reads, lists and archives nothing.
+            const posing = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+              call.pipe(
+                withInvocation({ participant: { id: 'side-chat', kind: 'service' }, scope: {}, correlationId: 'side-chat-posing' }),
+                Effect.provideService(CallerGrant, new Set([threadsGet.id, threadsList.id, threadsArchive.id])),
+              )
+            for (const operation of [threadsGet, threadsArchive]) {
+              const refused = yield* Effect.exit(posing(kernel.invoke(operation, { thread: side })))
+              assert.include(JSON.stringify(refused), 'is not a member of organization acme', operation.id)
+            }
+            const listed = yield* posing(kernel.invoke(threadsList, { parent: main.id, linkKind: sideChatLinkKind, localOnly: true }))
+            assert.deepStrictEqual(listed.threads, [])
           }),
         )
       }),

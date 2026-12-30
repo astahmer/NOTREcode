@@ -333,8 +333,11 @@ const outlivesThread = new Set([
 ])
 /** What names a run by its id alone: an unknown run and one of a thread the caller cannot read get the same answer. */
 const namesRun = new Set(['runs.fork', 'runs.skip', 'runs.compensate', 'runs.replay'])
-/** What ends with its thread: a server job does it for nobody, and once the thread is gone there is nothing left to guard. */
-const endsWithThread = new Set(['browser.close'])
+/**
+ * What ends with its thread, or is put away and brought back with it (its side chats): a server job does it for nobody, and
+ * once the thread is gone there is nothing left to guard.
+ */
+const endsWithThread = new Set(['browser.close', 'threads.archive', 'threads.unarchive'])
 
 export interface CachedSnapshot {
   readonly snapshot: Snapshot
@@ -944,8 +947,9 @@ export const makeAccess = (options: AccessOptions) => {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
       const snapshot = yield* current
-      if (exempt(snapshot, invocation) || ((outlivesThread.has(operation) || endsWithThread.has(operation)) && (yield* actsForNobody(invocation))))
-        return Verdict.allow
+      // A server job that acts for nobody reads any thread, as in `readsAll`: where a side chat works, what a person refused.
+      const jobMay = right === 'read' || outlivesThread.has(operation) || endsWithThread.has(operation)
+      if (exempt(snapshot, invocation) || (jobMay && (yield* actsForNobody(invocation)))) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
       const subject = subjectOf(invocation)
       const guest = Policy.isGuest(subject)
@@ -1358,9 +1362,10 @@ export const makeAccess = (options: AccessOptions) => {
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const snapshot = yield* current
+      if (yield* actsForNobody(invocation)) return threads
 
       return yield* Effect.filter(threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id }))
-    }).pipe(Effect.orElseSucceed((): globalThis.Array<Row> => []))
+    }).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
 
   /**
    * A server job that acts for nobody (a sweep, a clean-up): this process started it, no credential did, and no person's

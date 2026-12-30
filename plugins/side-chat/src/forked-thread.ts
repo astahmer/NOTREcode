@@ -1,7 +1,7 @@
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { ContentHash } from '@notrecode/kernel/hash'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerSession, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
@@ -23,8 +23,16 @@ import { Effect } from 'effect'
 import { SideChatText } from './context.ts'
 import { sideChatLinkKind, untitledSideChat } from './contracts.ts'
 
-/** These reads decide where a thread works and what it is told, whoever asks, so no caller's view narrows them. */
-const reader = withInvocation({ participant: { id: 'side-chat', kind: 'service' }, scope: {}, correlationId: 'side-chat' })
+/**
+ * These reads decide where a thread works and what it is told, whoever asks, so no caller's view narrows them: they are the
+ * server's own, without the credential the caller came in with.
+ */
+const reader = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  effect.pipe(
+    withInvocation({ participant: { id: 'side-chat', kind: 'service' }, scope: {}, correlationId: 'side-chat' }),
+    Effect.provideService(CallerGrant, undefined),
+    Effect.provideService(CallerSession, undefined),
+  )
 
 /** The thread a side chat belongs to; undefined for every other thread, and once that thread is deleted. */
 export const mainThreadOf = Effect.fn('side-chat main thread')(function* (thread: string) {
