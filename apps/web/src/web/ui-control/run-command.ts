@@ -6,8 +6,10 @@ import type { ShellStep } from '../shell/shell-update.ts'
 import type { PageActions, ShellAction } from '../shell-actions.ts'
 import { ShellMessage, type ShellMessages, type ShellModel } from '../shell/shell-model.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
+import { webKeyContext } from '../shell/key-context.ts'
 import { WebCommands } from './commands.ts'
 import { WebKeys } from './key-bindings.ts'
+import { keymapCommandOf } from './keymap-command.ts'
 import { makeWebUiController } from './controller.ts'
 import { pageCommandId, type PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { webPlaceOf, webUiSnapshot } from './snapshot.ts'
@@ -57,6 +59,13 @@ export class PageCommands {
    * command's own key (`PageCommand.keys`, never one the page keeps); `undefined` for none.
    */
   static keyCommand(options: { readonly model: ShellModel; readonly keys: string; readonly actions: ReadonlyArray<ShellAction> }): PaletteCommand | undefined {
+    const custom = keymapCommandOf({
+      keys: options.keys,
+      keymap: options.model.keymap.bindings,
+      threadId: options.model.threads[options.model.currentPanel]?.threadView.threadId ?? '',
+      context: webKeyContext(options.model),
+    })
+    if (custom !== undefined) return custom
     const binding =
       WebCommands.key({ snapshot: webUiSnapshot(options.model, webPlaceOf(globalThis.location.href), 0), keys: options.keys, actions: options.actions }) ??
       WebKeys.contributed(pageRegistry.pageCommands()).bindings.find(each => each.keys === options.keys)

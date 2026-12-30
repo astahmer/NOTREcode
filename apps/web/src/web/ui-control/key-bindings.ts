@@ -84,10 +84,30 @@ const contributed = (
   return { bindings, clashes }
 }
 
+const punctuationKeys = new Map([
+  ['BracketLeft', '['],
+  ['BracketRight', ']'],
+  ['Comma', ','],
+  ['Period', '.'],
+  ['Slash', '/'],
+  ['Minus', '-'],
+  ['Equal', '='],
+])
+
+/** The key a physical code names in the shell's grammar: a letter, a digit or a punctuation mark a page binds. */
+const keyNameOf = (code: string): string | undefined => {
+  const letter = /^Key([A-Z])$/u.exec(code)?.[1]
+  if (letter !== undefined) return letter
+  const digit = /^Digit([0-9])$/u.exec(code)?.[1]
+  if (digit !== undefined) return digit
+  return punctuationKeys.get(code)
+}
+
 /**
- * A press as a chord in the shell's grammar, when it holds `Mod` or `Alt` (`Mod+Shift+D`, `Alt+1`): what a plugin's page
- * command key (`PageCommand.keys`) is matched against. Read from the physical key, so Alt on a Mac (which types `∂` for
- * D) still names D. Undefined for a press with neither, or a key that is not a letter or a digit.
+ * A press as a chord in the shell's grammar, when it holds `Mod` or `Alt` (`Mod+Shift+D`, `Mod+[`, `Alt+1`): what a
+ * plugin's page command key (`PageCommand.keys`), the page's own keys and an active keymap binding are matched against.
+ * Read from the physical key, so Alt on a Mac (which types `∂` for D) still names D. Undefined for a press with neither,
+ * or a key the page's grammar does not name.
  */
 const chordOf = (event: {
   readonly metaKey: boolean
@@ -96,10 +116,10 @@ const chordOf = (event: {
   readonly shiftKey: boolean
   readonly code: string
 }): string | undefined => {
-  const key = /^(?:Key([A-Z])|Digit([0-9]))$/u.exec(event.code)
+  const key = keyNameOf(event.code)
   const mod = event.metaKey || event.ctrlKey
-  if (key === null || (!mod && !event.altKey)) return undefined
-  return [mod ? 'Mod' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key[1] ?? key[2] ?? ''].filter(part => part !== '').join('+')
+  if (key === undefined || (!mod && !event.altKey)) return undefined
+  return [mod ? 'Mod' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(part => part !== '').join('+')
 }
 
 /** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */

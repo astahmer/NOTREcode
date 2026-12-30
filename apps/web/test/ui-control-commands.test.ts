@@ -234,6 +234,7 @@ describe('the web command catalog', () => {
       'history.forward',
       // Project scope on the layout shown (views-and-projects VP4): a presentation switch, like a sidebar's collapse.
       // The layout's bubbles (VP18): which projects show and their order, a presentation choice saved with the layout.
+      'layout.bottom.toggle',
       'layout.projects',
       'layout.apps',
       'layout.projectscope',

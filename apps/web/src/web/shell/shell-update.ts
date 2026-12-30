@@ -22,6 +22,8 @@ import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import type { PageCommands } from '../ui-control/run-command.ts'
+import { keymapCommandOf } from '../ui-control/keymap-command.ts'
+import { webKeyContext } from './key-context.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
@@ -1135,6 +1137,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
+    const custom = keymapCommandOf({
+      keys,
+      keymap: model.keymap.bindings,
+      threadId: model.threads[model.currentPanel]?.threadView.threadId ?? '',
+      context: webKeyContext(model),
+    })
+    if (custom !== undefined) return opened(model, runCommand(model, custom, from), from)
     const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].find(binding => binding.keys === keys)
     if (bound !== undefined) return opened(model, runCommand(model, { id: bound.command, input: {} }), from)
     return update(model, model.palette.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
@@ -1422,6 +1431,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, searchPins: pins }, [SaveSearchPins.make({ pins, before })])
       },
       ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
+      ReceivedKeymap: (message): ShellStep => step({ ...model, keymap: message.keymap }),
       ReceivedPhoneLook: (message): ShellStep => step({ ...model, phoneLook: message.on }),
       ReceivedClockStyle: (message): ShellStep => step({ ...model, clockStyle: message.style }),
       OpenedQuickActions: (message): ShellStep => {
@@ -2222,6 +2232,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
       searchPins: [],
       phoneBar: Option.none(),
+      keymap: { surface: 'web', preset: null, bindings: [] },
       phoneLook: false,
       clockStyle: 'none',
       search: 'screen',
