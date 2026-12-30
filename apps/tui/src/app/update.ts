@@ -49,6 +49,8 @@ import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
 import { TuiDialogs } from './ui-control.ts'
+import { defaultStatusLineItems } from '@notrecode/runtime-contracts/status-line'
+import { TuiStatusLine } from './status-line.ts'
 
 export interface Next {
   readonly model: Model
@@ -158,10 +160,31 @@ const chose = (model: Model, choice: ThreadChoice): Model => ({
 })
 
 /** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
+const statusLineCommands = (model: Model): ReadonlyArray<Command> => {
+  const commands: Array<Command> = []
+  if (TuiStatusLine.needsFacts(model)) commands.push({ _tag: 'LoadStatusLineFacts', thread: model.selected })
+  const setting = model.statusLine
+  if (setting?.command !== undefined)
+    commands.push({
+      _tag: 'RunStatusLine',
+      setting,
+      session: TuiStatusLine.session(model),
+      ...(model.project === null ? {} : { cwd: model.project }),
+    })
+  return commands
+}
+
+const loadStatusItems = (model: Model, thread: string | null): Command => ({
+  _tag: 'LoadStatusItems',
+  thread,
+  ...(TuiStatusLine.hiddenItems(model).length === 0 ? {} : { hidden: TuiStatusLine.hiddenItems(model) }),
+})
+
 const openThread = (model: Model, id: string | null, focus: Focus = 'composer'): Next => {
   // The draft belongs to the thread it was typed in: leave it there, and pick up whatever that thread still holds.
   const drafts = DraftHistory.keep(model.drafts, model.selected, { text: model.composer.text, caret: model.composer.caret, pastes: model.pastes })
   const arriving = DraftHistory.of(drafts, id)
+  const opened = id === null ? undefined : model.threads.find(thread => thread.id === id)
   const base: Model = {
     ...model,
     drafts,
@@ -189,20 +212,23 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     context: null,
     cards: null,
     cardsRead: false,
+    ...(opened === undefined || opened.project === null ? {} : { project: opened.project }),
   }
-  if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
+  if (id === null) return run(base, loadStatusItems(base, null), ...statusLineCommands(base))
   const questions = questionSources(model)
   const contexts = offered(model, 'context-source')
   const comments = offered(model, 'markdown-comment').filter(feature => !model.comments.includes(feature))
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
+  const selected: Model = { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } }
   return run(
-    { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
+    selected,
     { _tag: 'FindRun', thread: id },
-    { _tag: 'LoadStatusItems', thread: id },
+    loadStatusItems(selected, id),
     { _tag: 'LoadCards', thread: id },
     ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
     ...contexts.map(feature => ({ _tag: 'LoadContext', thread: id, feature }) as const),
     ...comments.map(feature => ({ _tag: 'LoadComment', feature }) as const),
+    ...statusLineCommands(selected),
   )
 }
 
@@ -370,6 +396,17 @@ const openPicker = (model: Model, pending?: Extract<Overlay, { _tag: 'Picker' }>
  * The keys, on the page of what is happening now (the same key opens it again, from anywhere) or on the page of the
  * screen that asked for them (`KeyHelp.screenPage`).
  */
+const openStatusLinePicker = (model: Model, target: 'statusLine' | 'terminalTitle'): Next =>
+  stay({
+    ...model,
+    overlay: {
+      _tag: 'StatusLinePicker',
+      target,
+      index: 0,
+      selected: target === 'statusLine' ? [...(model.statusLine?.items ?? defaultStatusLineItems)] : [...(model.terminalTitle?.items ?? [])],
+    },
+  })
+
 const openHelp = (model: Model, page: HelpPage = 'current'): Next => stay({ ...model, overlay: { _tag: 'Help', page, scroll: 0 } })
 
 /** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
@@ -690,6 +727,10 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'steer':
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
+    case 'statusline':
+      return openStatusLinePicker(model, 'statusLine')
+    case 'title':
+      return openStatusLinePicker(model, 'terminalTitle')
     case 'palette':
       return openPalette(model)
     case 'help':
@@ -992,6 +1033,26 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
+    },
+    StatusLinePicker: (overlay): Next => {
+      const rows = Lists.statusLinePicker(model, overlay.target, overlay.selected)
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      if (key.id === 'char' && key.text === ' ') {
+        const row = rows[overlay.index]
+        if (row === undefined) return stay(model)
+        const selected = overlay.selected.includes(row.action) ? overlay.selected.filter(id => id !== row.action) : [...overlay.selected, row.action]
+        return stay({ ...model, overlay: { ...overlay, selected } })
+      }
+      if (key.id === 'return') {
+        const closed: Model = { ...model, overlay: { _tag: 'None' } }
+        if (overlay.target === 'statusLine') {
+          const setting = { items: [...overlay.selected], ...(model.statusLine?.command ? { command: model.statusLine.command } : {}) }
+          return run(closed, { _tag: 'SaveStatusLine', setting })
+        }
+        return run(closed, { _tag: 'SaveTerminalTitle', setting: { items: [...overlay.selected] } })
+      }
+      return stay(model)
     },
     OpForm: (overlay): Next => {
       if (key.id === 'return') {
@@ -1481,12 +1542,13 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
   Match.value(overlay).pipe(
     Match.tag('Palette', palette => Lists.palette(model, palette.query.text).length),
     Match.tag('Picker', picker => Lists.picker(model, picker.query.text).length),
+    Match.tag('StatusLinePicker', picker => Lists.statusLinePicker(model, picker.target, picker.selected).length),
     Match.orElse(() => undefined),
   )
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
-  return overlay._tag === 'Palette' || overlay._tag === 'Picker' ? { ...model, overlay: { ...overlay, index } } : model
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'StatusLinePicker' ? { ...model, overlay: { ...overlay, index } } : model
 }
 
 const press = (id: string): KeyPress => ({ id, text: '' })
@@ -1692,12 +1754,14 @@ const update = (model: Model, msg: Msg): Next => {
           : FeatureRegistry.ofKind('lease').flatMap(entry =>
               model.unavailable.includes(entry.feature) ? [] : [{ _tag: 'PairOpen' as const, feature: entry.feature }],
             )
+      const connected: Model = { ...model, connection: 'ready', me: msg.me, error: '' }
       return run(
-        { ...model, connection: 'ready', me: msg.me, error: '' },
-        { _tag: 'LoadStatusItems', thread: model.selected },
+        connected,
+        loadStatusItems(connected, model.selected),
         { _tag: 'LoadSuggestions' },
         { _tag: 'LoadSharing' },
         ...paired,
+        ...statusLineCommands(connected),
       )
     },
     ConnectFailed: (msg): Next => stay({ ...model, connection: 'failed', error: msg.message }),
@@ -1874,7 +1938,7 @@ const update = (model: Model, msg: Msg): Next => {
         const thread = model.selected
         return run(
           ended,
-          { _tag: 'LoadStatusItems', thread },
+          loadStatusItems(ended, thread),
           ...(thread === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread, feature }) as const)),
           // A run held for review, a check that ran: what the turn left behind is the cards' to say.
           ...(thread === null ? [] : [{ _tag: 'LoadCards', thread } as const]),
@@ -1894,7 +1958,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         next,
         { _tag: 'ReadRun', runId: msg.runId },
-        ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
+        ...(parkedOn === null ? [] : [loadStatusItems(next, parkedOn) as Command]),
         ...(parkedOn === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread: parkedOn, feature }) as const)),
       )
     },
@@ -1996,6 +2060,19 @@ const update = (model: Model, msg: Msg): Next => {
     DialogSettled: (msg): Next => stay(closeDialog(model, msg.id)),
     // Items read for a thread the user already left never draw over the open one's.
     StatusItemsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model),
+    StatusLineSaved: (msg): Next => {
+      const next: Model = { ...model, statusLine: msg.setting, statusLineResult: null, notice: 'status line saved' }
+      return run(next, loadStatusItems(next, next.selected), ...statusLineCommands(next))
+    },
+    TerminalTitleSaved: (msg): Next => {
+      const next: Model = { ...model, terminalTitle: msg.setting, notice: 'terminal title saved' }
+      return run(next, ...(TuiStatusLine.needsFacts(next) ? [{ _tag: 'LoadStatusLineFacts' as const, thread: next.selected }] : []))
+    },
+    StatusLineCommand: (msg): Next => stay({ ...model, statusLineResult: msg.result }),
+    StatusLineFactsLoaded: (msg): Next => {
+      const next: Model = { ...model, statusFacts: msg.facts }
+      return run(next, ...statusLineCommands(next).filter(command => command._tag === 'RunStatusLine'))
+    },
     SharingRead: (msg): Next => stay({ ...model, sharing: msg.mode }),
     // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
     ContextLoaded: (msg): Next =>

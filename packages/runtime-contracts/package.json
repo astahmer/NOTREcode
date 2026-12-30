@@ -110,6 +110,7 @@
     "./asked-address": "./src/asked-address.ts",
     "./started-kind": "./src/started-kind.ts",
     "./status-items": "./src/status-items.ts",
+    "./status-line": "./src/status-line.ts",
     "./status-rows": "./src/status-rows.ts",
     "./text": "./src/text.ts",
     "./thread-bands": "./src/thread-bands.ts",

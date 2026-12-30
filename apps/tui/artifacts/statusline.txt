@@ -1,0 +1,37 @@
+== configured items ==
+ default · scripted/default  effort high  approval auto-edit  folder /work/app  branch feat/statusline  ctx 42%  tokens 1.5k  Status line work                                                 enter send · ctrl+j newline · tab focus · ? keys
+== command first line ==
+ from-command                                                                                        enter send · ctrl+j newline · tab focus · ? keys
+== failed command: items and hint ==
+ default · scripted/default  status line command failed (exit 1): fix tui.statusLine.command, or clear it to show the items again          enter send
+== /statusline picker ==
+┌─ threads 1 ──────────────────┐┌─ Status line work ─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                                                    │
+│● Status line work            ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              ││    ┌─ status line items · space toggles · enter saves ────────────────────────┐                                    │
+│                              ││    │ › [x] Model            Agent and model the next turn runs on             │                                    │
+│                              ││    │   [ ] Reasoning effort Reasoning effort of the next turns (omitted when… │                                    │
+│                              ││    │   [ ] Approval mode    When agents ask before acting: ask, auto-edit or… │                                    │
+│                              ││    │   [ ] Folder           The project folder this terminal is in            │                                    │
+│                              ││    │   [ ] Branch           The thread workspace branch or bookmark (omitted… │                                    │
+│                              ││    │   [ ] Context used     Share of the context window the next prompt fills │                                    │
+│                              ││    │   [ ] Tokens           Prompt tokens the open thread uses (omitted when… │                                    │
+│                              ││    │   [ ] Thread name      Title of the open thread (omitted when unnamed)   │                                    │
+│                              ││    │   [x] Run state        Compact run state: Ready, Working, approval, wai… │                                    │
+│                              ││    │   [x] Server           Whether this terminal talks to the local install… │                                    │
+│                              ││    │   [x] Plan mode        Shows plan when the thread is in plan mode        │                                    │
+│                              ││    │   [x] Terminal pairing The lease an agent drives this terminal through,… │                                    │
+│                              ││    │   [x] Notice           The short message the terminal last announced     │                                    │
+│                              ││    └──────────────────────────────────────────────────────────────────────────┘                                    │
+│                              ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              ││                                                                                                                    │
+│                              │└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ───────────────────────────────────────────────────────────────────────────┐
+│                              ││                                                                                                                    │
+└──────────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default · scripted/default                                                                      esc close · enter save · space toggle

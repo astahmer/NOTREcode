@@ -4,6 +4,7 @@ import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
@@ -298,7 +299,14 @@ export const InstallationConfigFile = Schema.Struct({
    * `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it.
    * `statusItems` names the status items offered hidden that the status line draws anyway (`plugin-manager.sharing-mode`).
    */
-  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean), statusItems: Schema.optionalKey(Schema.Array(Schema.String)) })),
+  tui: Schema.optionalKey(
+    Schema.Struct({
+      mouse: Schema.optionalKey(Schema.Boolean),
+      statusItems: Schema.optionalKey(Schema.Array(Schema.String)),
+      statusLine: Schema.optionalKey(StatusLineSetting),
+      terminalTitle: Schema.optionalKey(TerminalTitleSetting),
+    }),
+  ),
   /** `notre assist`: `releaseBaseUrl` is where the printed one-liner downloads `notre` and where this command reads SHA256SUMS; `--release-url` wins. */
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),

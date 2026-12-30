@@ -2,6 +2,7 @@
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
+import { agentContext } from '@notrecode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
 import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
 import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
@@ -9,11 +10,20 @@ import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { modelsList } from '@notrecode/models/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import {
+  defaultStatusLineItems,
+  StatusLine,
+  StatusLineSetting,
+  type StatusLineCommandResult,
+  type StatusLineSession,
+} from '@notrecode/runtime-contracts/status-line'
+import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
@@ -33,7 +43,7 @@ const BacklogMentions = Schema.Struct({
  */
 
 /** What the loop needs from the platform the CLI provides once. */
-export type ReplPlatform = FileSystem.FileSystem | Path.Path | Stdio.Stdio | Terminal.Terminal | Output
+export type ReplPlatform = FileSystem.FileSystem | Path.Path | Stdio.Stdio | Terminal.Terminal | Output | ChildProcessSpawner.ChildProcessSpawner
 
 /** A shell command a `/` line names: `/help` lists it and Tab completes its first word. */
 export interface ReplShellCommand {
@@ -280,13 +290,63 @@ export interface StatusSession {
 const StatusInfo = Schema.Struct({ project: Schema.NullOr(Schema.String), home: Schema.String, approvals: Schema.String })
 type StatusInfo = typeof StatusInfo.Type
 
-/** What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info` answer. */
-export const statusLines = (info: StatusInfo, session: StatusSession): ReadonlyArray<string> => [
-  `thread  ${session.threadId ?? '(new with the next message)'}`,
-  `run     ${session.runId ?? '(none yet)'}`,
-  `agent   ${session.agent ?? '(default)'} · model ${session.model ?? '(agent default)'}`,
-  `project ${info.project ?? session.project} · home ${info.home} · approvals ${info.approvals}`,
-]
+const decodeStatusLineSetting = Schema.decodeUnknownOption(StatusLineSetting)
+const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
+
+/** What the shared status line renderer and the command's stdin JSON read from the REPL session. */
+export interface StatusLineDisplay {
+  readonly setting: StatusLineSetting | null
+  readonly command?: StatusLineCommandResult | undefined
+  readonly pluginItems?: ReadonlyArray<StatusItemText> | undefined
+  readonly facts?:
+    | {
+        readonly effort?: string | null
+        readonly branch?: string | null
+        readonly contextUsed?: number | null
+        readonly tokens?: number | null
+        readonly threadName?: string | null
+      }
+    | undefined
+}
+
+/** What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info` answer, then the shared status line when asked. */
+export const statusLines = (info: StatusInfo, session: StatusSession, statusLine?: StatusLineDisplay): ReadonlyArray<string> => {
+  const lines = [
+    `thread  ${session.threadId ?? '(new with the next message)'}`,
+    `run     ${session.runId ?? '(none yet)'}`,
+    `agent   ${session.agent ?? '(default)'} · model ${session.model ?? '(agent default)'}`,
+    `project ${info.project ?? session.project} · home ${info.home} · approvals ${info.approvals}`,
+  ]
+  if (statusLine === undefined) return lines
+  const facts: StatusLineSession = {
+    threadId: session.threadId,
+    threadName: statusLine.facts?.threadName ?? null,
+    project: info.project ?? session.project,
+    model: session.model ?? null,
+    agent: session.agent ?? 'default',
+    effort: statusLine.facts?.effort ?? null,
+    approval: info.approvals,
+    branch: statusLine.facts?.branch ?? null,
+    contextUsed: statusLine.facts?.contextUsed ?? null,
+    tokens: statusLine.facts?.tokens ?? null,
+    status: session.runId === null ? '● idle' : '▶ active',
+  }
+  const setting = statusLine.setting
+  if (setting?.command !== undefined) {
+    if (statusLine.command?._tag === 'Text') return [...lines, statusLine.command.text]
+    if (statusLine.command?._tag === 'Failed') {
+      const fallback = StatusLine.fallback({
+        setting: { items: setting.items },
+        session: facts,
+        pluginItems: statusLine.pluginItems,
+        hint: statusLine.command.hint,
+      })
+      return [...lines, ...(fallback.text === '' ? [] : [fallback.text]), `hint: ${fallback.hint}`]
+    }
+  }
+  const text = StatusLine.text(StatusLine.render({ setting, session: facts, pluginItems: statusLine.pluginItems }))
+  return text === '' ? lines : [...lines, text]
+}
 
 /** The triggers plugin's supervisor stream, by id: it is optional, so this plugin neither requires nor imports it. */
 const triggersRunId = 'triggers.run'
@@ -1109,7 +1169,77 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 Effect.flatMap(Schema.decodeUnknownEffect(StatusInfo)),
                 Effect.mapError(() => failure('runtime.info answered no status', 'Run `notre status` for the installation, or restart `notre`.')),
               )
-              for (const line of statusLines(info, current)) yield* out.line(line)
+              const resolved = yield* calls.invoke(configResolve, { key: 'tui.statusLine' }).pipe(Effect.option)
+              const setting = Option.isSome(resolved) ? (Option.getOrUndefined(decodeStatusLineSetting(resolved.value.value)) ?? null) : null
+              const items = setting?.items ?? defaultStatusLineItems
+              const wants = (id: string) => setting?.command !== undefined || items.includes(id)
+              const readSetting = (key: string) =>
+                calls.invoke(configResolve, { key }).pipe(
+                  Effect.map(answer => answer.value),
+                  Effect.orElseSucceed(() => null),
+                )
+              const effort = wants('effort') ? yield* readSetting('agent-loop.reasoningEffort') : null
+              const branch =
+                wants('branch') && current.threadId !== null
+                  ? yield* calls.invokeEncoded('workspaces.changes', { thread: current.threadId }).pipe(
+                      Effect.flatMap(Schema.decodeUnknownEffect(WorkspaceBranch)),
+                      Effect.map(answer => answer.branch),
+                      Effect.orElseSucceed(() => null),
+                    )
+                  : null
+              const context =
+                (wants('context-used') || wants('tokens')) && current.threadId !== null
+                  ? yield* calls.invoke(agentContext, { threadId: current.threadId, summary: true }).pipe(
+                      Effect.map(report => ({ contextUsed: report.window.percent, tokens: report.window.used })),
+                      Effect.orElseSucceed(() => null),
+                    )
+                  : null
+              const threadName =
+                wants('thread-name') && current.threadId !== null
+                  ? yield* calls.invoke(threadsGet, { thread: current.threadId }).pipe(
+                      Effect.map(thread => thread.title),
+                      Effect.orElseSucceed(() => null),
+                    )
+                  : null
+              const pluginItems = yield* calls
+                .invokeEncoded('ui.statusItems', {
+                  ...(current.threadId === null ? {} : { threadId: current.threadId }),
+                  includeHidden: true,
+                  timeoutMillis: 500,
+                })
+                .pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(StatusItemText))),
+                  Effect.orElseSucceed((): ReadonlyArray<StatusItemText> => []),
+                )
+              const statusSession: StatusLineSession = {
+                threadId: current.threadId,
+                threadName,
+                project: info.project ?? current.project,
+                model: current.model ?? null,
+                agent: current.agent ?? 'default',
+                effort: typeof effort === 'string' ? effort : null,
+                approval: info.approvals,
+                branch: typeof branch === 'string' ? branch : null,
+                contextUsed: context?.contextUsed ?? null,
+                tokens: context?.tokens ?? null,
+                status: current.runId === null ? '● idle' : '▶ active',
+              }
+              let command: StatusLineCommandResult | undefined
+              if (setting?.command !== undefined)
+                command = yield* StatusLine.runCommand({ command: setting.command, session: statusSession, cwd: current.project })
+              for (const line of statusLines(info, current, {
+                setting,
+                ...(command === undefined ? {} : { command }),
+                pluginItems,
+                facts: {
+                  effort: typeof effort === 'string' ? effort : null,
+                  branch: typeof branch === 'string' ? branch : null,
+                  contextUsed: context?.contextUsed ?? null,
+                  tokens: context?.tokens ?? null,
+                  threadName,
+                },
+              }))
+                yield* out.line(line)
               return false
             }
           }

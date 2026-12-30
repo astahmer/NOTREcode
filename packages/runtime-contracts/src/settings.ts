@@ -89,6 +89,9 @@ export const runtimeSettings: RuntimeSettingTable = {
   'cli.queriesViaDaemon': live,
   // Read by `notre tui` each time it starts.
   'tui.mouse': live,
+  // Read by the TUI and the REPL when drawing their status line (and the TUI terminal title).
+  'tui.statusLine': live,
+  'tui.terminalTitle': live,
   // Read by `notre assist` each time it mints a line, so a mirror applies on the next run.
   'assist.releaseBaseUrl': live,
   // The user profile layer (`notre profiles use`): the next generation loads with the newly selected profile.

@@ -37,6 +37,23 @@ describe('the pre-boot settings reader', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('reads tui.statusLine and tui.terminalTitle with the tui section', () =>
+    Effect.gen(function* () {
+      const home = yield* homeWith(
+        JSON.stringify({
+          tui: {
+            statusLine: { items: ['model', 'folder'], command: 'echo ready' },
+            terminalTitle: { items: ['thread-name', 'project-name'] },
+          },
+        }),
+      )
+      const read = yield* readFileSettings({ home })
+      assert.deepStrictEqual(read.settings.tui?.statusLine, { items: ['model', 'folder'], command: 'echo ready' })
+      assert.deepStrictEqual(read.settings.tui?.terminalTitle, { items: ['thread-name', 'project-name'] })
+      assert.isUndefined(read.malformed)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('answers the defaults for a missing file, and names a malformed one', () =>
     Effect.gen(function* () {
       const missing = yield* readFileSettings({ home: yield* homeWith(undefined) })
