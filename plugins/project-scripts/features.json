@@ -57,6 +57,36 @@
           "recording": "plugins/project-scripts/artifacts/project-scripts.txt"
         }
       ]
+    },
+    {
+      "id": "t3json-scripts",
+      "title": "Read a project's actions from t3.json",
+      "summary": "With `project-scripts.sources` naming `t3json`, a trusted project's repository-root t3.json contributes its `scripts` as project actions beside the plugin's own scripts, with ids derived from their names. A malformed t3.json fails with T3JsonInvalid naming the file and the setting that turns the source off; an untrusted project's file and a source that is off are ignored.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["projectScripts.list", "projectScripts.run", "projectScripts.stop"],
+      "settings": ["project-scripts.sources"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/t3json.test.ts",
+          "test": "reads a repository's t3.json scripts as project actions when the t3json source is on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/t3json.test.ts",
+          "test": "refuses a malformed t3.json with a typed error naming the file and the setting that turns the source off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/t3json.test.ts",
+          "test": "ignores t3.json while the t3json source is off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/t3json.test.ts",
+          "test": "ignores a t3.json in a project the runtime does not trust"
+        }
+      ]
     }
   ]
 }
