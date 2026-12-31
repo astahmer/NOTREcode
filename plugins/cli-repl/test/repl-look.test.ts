@@ -7,7 +7,8 @@ import { type ReplGenerated, replLoop, type ReplShell, ReplWelcome } from '../sr
 
 /**
  * `cli-repl.look`: the `transcript` look draws a welcome block and a `>` prompt with no thread id. The banner and the first
- * prompt come before the runtime boots, so they read the copy of the setting the home keeps (`repl-look`), never a call.
+ * prompt come before the runtime boots, so they read the copy of the setting the home keeps (`repl-look`), never a call;
+ * a home with no copy yet waits for the setting once.
  */
 
 /** A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. */
@@ -30,14 +31,18 @@ const scriptedTerminal = (lines: ReadonlyArray<string>) =>
     }),
   )
 
-const recordedCalls = (log: Ref.Ref<ReadonlyArray<string>>): ReplCalls => {
+/** Records every call; `config.resolve` answers `look` when one is given, every other call fails like an unreached boot. */
+const recordedCalls = (log: Ref.Ref<ReadonlyArray<string>>, look?: string): ReplCalls => {
   const record = (label: string) =>
     Effect.andThen(
       Ref.update(log, current => [...current, label]),
       Effect.fail(failure('the boot was not reached', 'This test stops at the first call the REPL makes.', 'operation_failed')),
     )
   return {
-    invoke: operation => record(`call ${operation.id}`),
+    invoke: operation =>
+      operation.id === 'config.resolve' && look !== undefined
+        ? Effect.as(Ref.update(log, current => [...current, `call ${operation.id}`]), { value: look } as never)
+        : record(`call ${operation.id}`),
     stream: operation => Stream.fromEffect(record(`stream ${operation.id}`)),
     invokeEncoded: operationId => record(`call ${operationId}`),
     streamEncoded: operationId => Stream.fromEffect(record(`stream ${operationId}`)),
@@ -55,14 +60,17 @@ const emptyShell: ReplShell<ReplGenerated, never> = {
 
 /** Every line the loop writes, in order, whichever stream it went to. */
 const capturedOutput = (written: Ref.Ref<ReadonlyArray<string>>) => {
-  const push = (text: string) => Ref.update(written, current => [...current, text])
+  const push = (text = '') => Ref.update(written, current => [...current, text])
   return Layer.succeed(Output, { write: push, line: push, status: push, diagnostic: push })
 }
 
 const noOptions = { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined }
 
-/** The REPL's first screen on a home that kept `look`, with `/exit` typed at its first prompt, and the calls it made. */
-const firstScreen = (look: string | undefined) =>
+/**
+ * The REPL's first screen on a home that kept `look`, with `/exit` typed at its first prompt, the calls it made and the copy
+ * the home keeps afterwards. `setting` is what `cli-repl.look` resolves to; with none, the call fails like an unreached boot.
+ */
+const firstScreen = (look: string | undefined, setting?: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -72,7 +80,7 @@ const firstScreen = (look: string | undefined) =>
     if (look !== undefined) yield* fs.writeFileString(path.join(home, 'repl-look'), `${look}\n`)
     const written = yield* Ref.make<ReadonlyArray<string>>([])
     const log = yield* Ref.make<ReadonlyArray<string>>([])
-    yield* replLoop({ calls: recordedCalls(log), shell: emptyShell, home, project: '/work/app', options: { ...noOptions, model: 'sonnet' } }).pipe(
+    yield* replLoop({ calls: recordedCalls(log, setting), shell: emptyShell, home, project: '/work/app', options: { ...noOptions, model: 'sonnet' } }).pipe(
       Effect.provide(
         Layer.mergeAll(
           NodeServices.layer,
@@ -83,7 +91,8 @@ const firstScreen = (look: string | undefined) =>
       ),
     )
 
-    return { written: yield* Ref.get(written), calls: yield* Ref.get(log) }
+    const kept = yield* fs.readFileString(path.join(home, 'repl-look')).pipe(Effect.orElseSucceed(() => ''))
+    return { written: yield* Ref.get(written), calls: yield* Ref.get(log), kept: kept.trim() }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
 
 describe('the REPL look', () => {
@@ -95,6 +104,17 @@ describe('the REPL look', () => {
       assert.include(screen.written, '> ')
       assert.isFalse(screen.written.some(text => text.includes('notre ›') || text.includes('NOTREcode REPL ·')))
       assert.deepStrictEqual(screen.calls, [])
+    }),
+  )
+
+  // Planted fault: draw the banner from the kept copy alone, and the first REPL after a pack install shows the bracketed one.
+  it.live('a home that kept nothing waits for the setting once, so the first REPL after an install has the pack look', () =>
+    Effect.gen(function* () {
+      const screen = yield* firstScreen(undefined, 'transcript')
+      assert.strictEqual(screen.written[0], ReplWelcome.block({ version: '', model: 'sonnet', project: '/work/app', columns: 80 }))
+      assert.include(screen.written, '> ')
+      assert.deepStrictEqual(screen.calls, ['call config.resolve'])
+      assert.strictEqual(screen.kept, 'transcript')
     }),
   )
 

@@ -601,22 +601,27 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       /**
        * `cli-repl.look`, as this home last resolved it: the banner and the first prompt are drawn before the runtime boots,
        * so they read the copy kept in `repl-look`, and the setting resolved once the runtime answers takes over (and is
-       * kept) from the first turn on.
+       * kept) from the first turn on. A home with no copy yet (the first REPL after a pack install) waits for the setting
+       * once, so its first banner already has the look the pack picked.
        */
       const lookFile = path.join(options.home, 'repl-look')
-      const keptLook: TurnLook = (yield* fs.readFileString(lookFile).pipe(Effect.orElseSucceed(() => ''))).trim() === 'transcript' ? 'transcript' : 'bracketed'
-      const look = yield* Ref.make<TurnLook>(keptLook)
+      const keptText = yield* fs.readFileString(lookFile).pipe(Effect.option)
+      const look = yield* Ref.make<TurnLook>(Option.isSome(keptText) && keptText.value.trim() === 'transcript' ? 'transcript' : 'bracketed')
       const resolveLook = calls.invoke(configResolve, { key: 'cli-repl.look' }).pipe(
         Effect.map((resolved): TurnLook => (resolved.value === 'transcript' ? 'transcript' : 'bracketed')),
         Effect.flatMap(resolved =>
           Effect.andThen(
             Ref.set(look, resolved),
-            resolved === keptLook ? Effect.void : fs.writeFileString(lookFile, `${resolved}\n`, { mode: 0o600 }).pipe(Effect.ignore),
+            Option.isSome(keptText) && keptText.value.trim() === resolved
+              ? Effect.void
+              : fs.writeFileString(lookFile, `${resolved}\n`, { mode: 0o600 }).pipe(Effect.ignore),
           ),
         ),
         Effect.ignore,
       )
       const lookResolved = yield* Ref.make(false)
+      if (Option.isNone(keptText)) yield* Ref.set(lookResolved, true).pipe(Effect.andThen(resolveLook))
+      const keptLook = yield* Ref.get(look)
       const currentLook = Effect.gen(function* () {
         if (!(yield* Ref.getAndSet(lookResolved, true))) yield* resolveLook
         return yield* Ref.get(look)
