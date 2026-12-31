@@ -77,6 +77,7 @@ What each can do, costs and leaves out is in [the research page](../../research/
 - [ ] One review of the connect flow, desktop and phone, before and after, sent to the orchestrator (owner via orchestrator, mail d50d697a) waits:cfagcnct ^cfagrvw2
 - [ ] The agent loop on the crew deploy, with a key by reference and daily limits; deferred: the owner answered "Not yet" (31 December 2026), so nothing is built and no key is stored until the owner says yes, as its row in [31-deferred](../31-deferred.md) says (mail 1e062af9) ^cfagagnt
 - [x] `GET /health` on a deployed Worker also answers the commit id it was built from, and nothing else about the deployment (no address, no host name), so a person can tell which build is live: `NOTRECODE_BUILD` at deploy time, refused unless it is a commit id; proof: `deploy/test/worker.system.test.ts` (orchestrator, mail a41140e3) ^cfagbdv3
+- [ ] A redeployed Worker answers its commit id on `GET /health` right away: after a redeploy with the build bound, the answer still had no `build`, likely an installation object from before the deploy; starts again on the landing lead's choice between waiting for eviction and reading the id per request (mail 163f831e) ^cfagbdhv
 
 ### What a deploy makes, and how to undo it
 
