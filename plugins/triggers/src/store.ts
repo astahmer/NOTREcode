@@ -127,9 +127,17 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '011-triggers-off-archived',
     run: statements(`CREATE INDEX triggers_off_archived ON triggers (wake_thread) WHERE off_by = 'archive'`),
   },
+  {
+    // The supervisor asks every 5 seconds which triggers are on and which changed: 86 whole rows, 62 KB, on 25 Dec.
+    // migration-guard-allow: it reads the triggers table once, and holds only the triggers that are on
+    id: '012-triggers-on-versions',
+    run: statements(`CREATE INDEX triggers_on_versions ON triggers (created_at, id, updated_at) WHERE enabled = 1`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
+
+const decodeVersions = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, updated_at: Schema.Number })))
 
 const TriggerRow = Schema.Struct({
   id: Schema.String,
@@ -269,6 +277,14 @@ export const makeStore = Effect.gen(function* () {
         getRow(id),
         Option.map(row => ({ trigger: toTrigger(row), cursor: row.cursor }) satisfies StoredTrigger),
       ),
+
+    /** The triggers that are on, newest first, with when each last changed: what the supervisor compares, from one index. */
+    versions: query('versions')(
+      Effect.flatMap(
+        sql`SELECT id, updated_at FROM triggers INDEXED BY triggers_on_versions WHERE enabled = 1 ORDER BY created_at DESC LIMIT 1000`,
+        decodeVersions,
+      ),
+    ),
 
     list: (filter: {
       readonly enabled?: boolean | undefined

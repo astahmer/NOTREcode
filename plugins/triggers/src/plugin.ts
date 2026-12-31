@@ -910,10 +910,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         const subscription = yield* PubSub.subscribe(changes)
         yield* store.abandonFiring
         const running = new Map<string, { readonly version: number; readonly fiber: Fiber.Fiber<void, unknown> }>()
+        // Only the triggers that are new or changed are read whole: the rest keep running on what they read.
         const reconcile = Effect.gen(function* () {
-          const enabled = yield* store.list({ enabled: true })
-          const wanted = new Map(enabled.map(stored => [stored.trigger.id, stored]))
-          const stale = [...running].filter(([id, entry]) => wanted.get(id)?.trigger.updatedAt !== entry.version)
+          const wanted = new Map((yield* store.versions).map(row => [row.id, row.updated_at]))
+          const stale = [...running].filter(([id, entry]) => wanted.get(id) !== entry.version)
           yield* Effect.forEach(
             stale,
             ([id, entry]) =>
@@ -924,8 +924,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             { discard: true },
           )
           yield* Effect.forEach(
-            [...wanted].filter(([id]) => !running.has(id)),
-            ([id, stored]) => Effect.map(Effect.forkChild(runTrigger(kernel, stored)), fiber => running.set(id, { version: stored.trigger.updatedAt, fiber })),
+            [...wanted.keys()].filter(id => !running.has(id)),
+            id =>
+              Effect.gen(function* () {
+                const stored = Option.getOrUndefined(yield* store.get(id))
+                if (stored === undefined || !stored.trigger.enabled) return
+                running.set(id, { version: stored.trigger.updatedAt, fiber: yield* Effect.forkChild(runTrigger(kernel, stored)) })
+              }),
             { discard: true },
           )
         })
