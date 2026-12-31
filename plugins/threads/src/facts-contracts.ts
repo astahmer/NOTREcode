@@ -52,6 +52,11 @@ export const ThreadFacts = Schema.Struct({
   /** The caller snoozed it until then; `null` when not snoozed or the time has passed. */
   snoozedUntil: Schema.NullOr(Schema.Number),
   /**
+   * Where the caller dragged it in a flat list (`threads.mark { orderAt }`): a list sorts it as if last written at this
+   * epoch time in ms. Absent when never dragged.
+   */
+  orderAt: Schema.optionalKey(Schema.Number),
+  /**
    * No write for the settle delay (`threads.settleAfterHours`, the delay `threads.housekeeping` reads), and not pinned:
    * the list draws it under Done without anyone marking it. A new message un-settles it.
    */
@@ -368,7 +373,7 @@ export const threadsMark = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the person asked.",
+    "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it), places it in a flat list (`orderAt`, as a drag does) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the person asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pin the thread (`true`) or unpin it (`false`).' }),
@@ -381,6 +386,9 @@ export const threadsMark = defineOperation({
      * nothing. A Boolean, not `true`-only: a generated command read that as the confirm, so `--yes` marked a thread unread.
      */
     unread: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mark the thread unread for the caller.' }),
+    orderAt: Schema.optionalKey(Schema.NullOr(Schema.Number)).annotate({
+      description: 'Place the thread in a flat list as if last written at this epoch time in ms (a drag); `null` puts it back at its own time.',
+    }),
   }),
   output: Schema.Struct({ thread: Schema.String, pinned: Schema.Boolean, done: Schema.Boolean, snoozedUntil: Schema.NullOr(Schema.Number) }),
   error: ReadError,

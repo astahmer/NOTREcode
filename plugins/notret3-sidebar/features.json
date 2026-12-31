@@ -16,6 +16,27 @@
           "test": "scene: two-line rows with project and status, the title, and where it runs"
         }
       ]
+    },
+    {
+      "id": "manual-order",
+      "title": "Drag threads in the NOTREt3 sidebar to order them by hand",
+      "summary": "A row dragged onto another lands in front of or behind it; Alt+ArrowUp and Alt+ArrowDown move the focused row, and on a phone Arrange threads shows 44 px Move buttons. The place is the reader's orderAt mark (threads.mark), kept on the server.",
+      "surfaces": [],
+      "operations": ["threads.mark"],
+      "settings": ["notret3-sidebar.enabled"],
+      "vision": ["16.130"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-sidebar/test/sidebar.effect.test.ts",
+          "test": "scene: a row dropped on the top half of another lands in front of it and writes its place"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-facts-batch.test.ts",
+          "test": "a dragged thread keeps its place as data: orderAt is the caller's, kept by later marks, cleared by null"
+        }
+      ]
     }
   ]
 }

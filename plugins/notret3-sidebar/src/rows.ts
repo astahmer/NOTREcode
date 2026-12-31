@@ -24,6 +24,8 @@ export const RowFacts = Schema.Struct({
   settled: Schema.Boolean,
   host: Schema.String,
   model: Schema.String,
+  /** Where the reader dragged it (`threads.mark { orderAt }`): it sorts as if last written then. Absent when never dragged. */
+  orderAt: Schema.optionalKey(Schema.Number),
 })
 export type RowFacts = typeof RowFacts.Type
 
@@ -48,6 +50,8 @@ export interface SidebarRow {
   readonly model: string
   readonly unread: boolean
   readonly shelf: Shelf
+  /** Where it sorts, newest first: where the reader dragged it, else its last write. */
+  readonly rank: number
 }
 
 const folderName = (project: string | null) => (project === null ? '' : (project.replace(/\/+$/u, '').split('/').pop() ?? ''))
@@ -68,17 +72,20 @@ const shelfOf = (facts: RowFacts | undefined, now: number): Shelf => {
   return 'list'
 }
 
-/** The rows in the list's order (newest write first), each with its shelf. */
+/** The rows in the list's order (a dragged one where it was dropped, the others newest write first), each with its shelf. */
 const sidebarRows = (input: {
   readonly threads: ReadonlyArray<ListedThread>
   readonly facts: ReadonlyArray<RowFacts>
   readonly now: number
 }): ReadonlyArray<SidebarRow> => {
   const byThread = new Map(input.facts.map(facts => [facts.thread, facts]))
+  const rankOf = (thread: ListedThread) => byThread.get(thread.id)?.orderAt ?? thread.updatedAt
+
   return [...input.threads]
-    .sort((left, right) => right.updatedAt - left.updatedAt)
+    .sort((left, right) => rankOf(right) - rankOf(left))
     .map(thread => {
       const facts = byThread.get(thread.id)
+
       return {
         id: thread.id,
         title: thread.title === '' ? 'New thread' : thread.title,
@@ -88,13 +95,17 @@ const sidebarRows = (input: {
         model: facts?.model ?? '',
         unread: facts?.unread ?? false,
         shelf: shelfOf(facts, input.now),
+        rank: rankOf(thread),
       }
     })
 }
 
 /** The rows a search keeps: every word of the query in the title or the project, case folded. */
 const matching = (rows: ReadonlyArray<SidebarRow>, query: string): ReadonlyArray<SidebarRow> => {
-  const words = query.toLowerCase().split(/\s+/u).filter(word => word !== '')
+  const words = query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(word => word !== '')
   if (words.length === 0) return rows
   return rows.filter(row => {
     const text = `${row.title} ${row.project}`.toLowerCase()
@@ -105,9 +116,27 @@ const matching = (rows: ReadonlyArray<SidebarRow>, query: string): ReadonlyArray
 /** The rows the filter button keeps: those that want a look (unread, working, waiting or failed). */
 const wantingALook = (row: SidebarRow) => row.unread || (row.status._tag === 'state' && row.status.label !== 'Done')
 
+/**
+ * The `orderAt` that puts `dragged` where `order` (the shown rows, top first, `dragged` already moved) has it: halfway
+ * between its new neighbours' ranks, one millisecond past the only one at an end. `null` when it has no neighbour or is
+ * not in the order. t3code keeps the same thing as an order key per thread (`thread.active.reorder`).
+ */
+const rankBetween = (input: { readonly order: ReadonlyArray<SidebarRow>; readonly dragged: string }): number | null => {
+  const at = input.order.findIndex(row => row.id === input.dragged)
+  if (at === -1) return null
+  const above = input.order[at - 1]
+  const below = input.order[at + 1]
+  if (above !== undefined && below !== undefined) return (above.rank + below.rank) / 2
+  if (above !== undefined) return above.rank - 1
+  if (below !== undefined) return below.rank + 1
+
+  return null
+}
+
 /** The sidebar's rows: built from the list and its facts, narrowed by the search, and the ones that want a look. */
 export class SidebarRows {
   static readonly of = sidebarRows
   static readonly matching = matching
   static readonly wantingALook = wantingALook
+  static readonly rankBetween = rankBetween
 }

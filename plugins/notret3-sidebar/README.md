@@ -10,18 +10,23 @@ copied), as one panel kind the NOTREt3 pack's layout preset puts in the left doc
 - **Snoozed** and **Settled** rows at the foot, each with its count, that open the threads they hold under the list.
   A thread marked done stays in the list with its green Done; one that is only settled (quiet past the settle delay)
   folds into Settled.
+- **manual order**, as t3code's drag ordering: drag a row onto another (the upper half lands in front of it, the lower
+  half behind it), press Alt+ArrowUp or Alt+ArrowDown on a row, or on a phone press **Arrange threads** and use each
+  row's 44 px Move up and Move down buttons. The place is the reader's own `orderAt` mark (`threads.mark`), kept on the
+  server: the row sorts as if last written then, halfway between its new neighbours, so a later write still brings a
+  thread back to the top, as in t3code.
 
-It reads `threads.list` (root threads) and `threads.facts`, again on each `threads.watch` change. It adds no operation
-and stores nothing. The dock's own foot (settings, links) stays under it.
+It reads `threads.list` (root threads) and `threads.facts`, again on each `threads.watch` change, and writes only the
+`orderAt` mark. It adds no operation. The dock's own foot (settings, links) stays under it.
 
 ## What it provides
 
-| Entry                                     | Exports                                                       |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `@notrecode/notret3-sidebar`              | `sidebarPlugin`                                               |
-| `@notrecode/notret3-sidebar/ui-metadata`  | the panel kind (`notret3-sidebar.threads`)                    |
-| `@notrecode/notret3-sidebar/rows`         | `sidebarRows`, `matching`, `wantingALook`: where a row sits   |
-| `@notrecode/notret3-sidebar/ui/sidebar`   | the sidebar island                                            |
+| Entry                                    | Exports                                                    |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| `@notrecode/notret3-sidebar`             | `sidebarPlugin`                                            |
+| `@notrecode/notret3-sidebar/ui-metadata` | the panel kind (`notret3-sidebar.threads`)                 |
+| `@notrecode/notret3-sidebar/rows`        | `SidebarRows`: where a row sits and where a drop places it |
+| `@notrecode/notret3-sidebar/ui/sidebar`  | the sidebar island                                         |
 
 ## Settings
 

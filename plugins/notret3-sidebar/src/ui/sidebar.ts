@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
+import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -16,8 +17,12 @@ import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, Thread
  * t3code's thread sidebar (`apps/web/src/components/Sidebar.tsx` at `4ecc20bc`, MIT; reimplemented, no code copied): a
  * search row with a filter and a new-thread button, two-line rows (project and status on top, the title under them,
  * where it runs below) and the Snoozed and Settled folds at its foot. The panel's own foot (settings, links) is the
- * dock's, under it. Reads only; every press is a page command.
+ * dock's, under it. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
+ * does: the place is the reader's `orderAt` mark (`threads.mark`), kept on the server. Every other press is a page command.
  */
+
+/** What a dragged row carries. */
+const dragType = 'application/x-notrecode-sidebar-thread'
 
 /** How many root threads one read asks for: what a sidebar shows before a person searches. */
 const pageSize = 100
@@ -32,6 +37,13 @@ export const SidebarMessage = UiSchema.TaggedEnum({
   NewPressed: {},
   Opened: { thread: Schema.String },
   FoldPressed: { fold: Schema.Literals(['snoozed', 'settled']) },
+  DragStarted: { thread: Schema.String },
+  DraggedOver: { thread: Schema.String, edge: DropEdge },
+  DragLeft: { thread: Schema.String },
+  DragEnded: {},
+  Dropped: { dragged: Schema.String, target: Schema.String, edge: DropEdge },
+  Stepped: { thread: Schema.String, direction: Schema.Literals(['up', 'down']) },
+  ArrangePressed: {},
 })
 
 const decodeList = Schema.decodeUnknownEffect(ThreadList)
@@ -52,13 +64,29 @@ export class LoadSidebar extends Command.Service<LoadSidebar>()('notret3-sidebar
           const listed = yield* client.invokeById('threads.list', { roots: true, limit: pageSize }, { readOnly: true }).pipe(Effect.flatMap(decodeList))
           const ids = listed.threads.slice(0, 100).map(thread => thread.id)
           const facts =
-            ids.length === 0
-              ? { facts: [] }
-              : yield* client.invokeById('threads.facts', { threads: ids }, { readOnly: true }).pipe(Effect.flatMap(decodeFacts))
+            ids.length === 0 ? { facts: [] } : yield* client.invokeById('threads.facts', { threads: ids }, { readOnly: true }).pipe(Effect.flatMap(decodeFacts))
           const now = yield* Clock.currentTimeMillis
 
           return SidebarMessage.Loaded({ threads: listed.threads, facts: facts.facts, now })
         }).pipe(Effect.catch(error => Effect.succeed(SidebarMessage.Failed({ message: `The threads could not be read (${describeError(error)}).` }))))
+    }),
+  )
+}
+
+/** `threads.mark { thread, orderAt }`: the reader's place for one thread, then a fresh read. */
+export class PlaceThread extends Command.Service<PlaceThread>()('notret3-sidebar/PlaceThread', {
+  args: { thread: Schema.String, orderAt: Schema.Number },
+  success: SidebarMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, orderAt }) =>
+        client.invokeById('threads.mark', { thread, orderAt }).pipe(
+          Effect.as(SidebarMessage.Changed()),
+          Effect.catch(error => Effect.succeed(SidebarMessage.Failed({ message: `The thread could not be moved (${describeError(error)}).` }))),
+        )
     }),
   )
 }
@@ -75,8 +103,18 @@ const SidebarModel = Schema.Struct({
   filtered: Schema.Boolean,
   /** The fold open at the foot, `''` for none. */
   fold: Schema.Literals(['', 'snoozed', 'settled']),
+  /** The row a drag carries and where it would land. */
+  drag: DragPreview,
+  /** The phone's Arrange mode: each row shows Move up and Move down. */
+  arranging: Schema.Boolean,
 })
 type SidebarModel = typeof SidebarModel.Type
+
+/** The rows the list shows, top first: what a drag reorders. */
+const shownRows = (model: SidebarModel) =>
+  SidebarRows.matching(SidebarRows.of({ threads: model.threads, facts: model.facts, now: model.now }), model.query).filter(
+    row => row.shelf === 'list' && (!model.filtered || SidebarRows.wantingALook(row)),
+  )
 
 const styles = {
   root: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, color: 'fg' }),
@@ -95,10 +133,13 @@ const styles = {
   small: css.class({ width: '12px', height: '12px', flex: 'none' }),
   list: css.class({ listStyle: 'none', margin: 0, padding: 0, paddingInline: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }),
   scroll: css.class({ flex: 1, minHeight: 0, overflowY: 'auto' }),
+  item: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.25, borderRadius: 'sm' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 0.25,
+    flex: 1,
+    minWidth: 0,
     width: '100%',
     textAlign: 'left',
     paddingInline: 1,
@@ -113,7 +154,15 @@ const styles = {
   }),
   selected: css.class({ backgroundColor: 'bg-active', _hover: { backgroundColor: 'bg-active' } }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
-  project: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  project: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
   status: css.class({ marginLeft: 'auto', flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.25 }),
   title: css.class({ fontSize: 'sm', color: 'fg', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   unread: css.class({ fontWeight: 'semibold' }),
@@ -135,6 +184,23 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   }),
   foldCount: css.class({ marginLeft: 'auto' }),
+  // The Arrange button only on a phone, where a row cannot be dragged; its Move buttons are 44 px touch targets.
+  arrange: css.class({ display: 'none', phoneLayout: { display: 'inline-flex' } }),
+  move: css.class({
+    flex: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '44px',
+    minHeight: '44px',
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _disabled: { opacity: 0.4, cursor: 'default' },
+  }),
   note: css.class({ paddingInline: 1.5, paddingBlock: 1, fontSize: 'xs', color: 'fg-muted' }),
 }
 
@@ -153,35 +219,109 @@ const glyph = SidebarDef.fragment((h, _model: SidebarModel, name: keyof typeof i
   h.span.class(classes(iconMasks[name], size)).attr('aria-hidden', 'true'),
 )
 
-const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow) =>
-  h.li.key(row.id).children(
-    h.button
-      .attr('type', 'button')
-      .class(row.id === model.focused ? classes(styles.row, styles.selected) : styles.row)
-      .attr('data-sidebar-row', row.id)
-      .attr('aria-current', row.id === model.focused ? 'page' : undefined)
-      .on('click', SidebarMessage.Opened({ thread: row.id }))
-      .children(
-        h.span.class(styles.line).children(
-          h.span
-            .class(styles.project)
-            .attr('data-sidebar-project', '')
-            .children(glyph(h, model, 'folder', styles.small), row.project === '' ? 'No project' : row.project),
-          row.status._tag === 'state'
-            ? h.span
-                .class(classes(styles.status, tones[row.status.tone]))
-                .attr('data-sidebar-status', row.status.label)
-                .children(glyph(h, model, toneIcons[row.status.tone], styles.small), row.status.label)
-            : h.span.class(styles.status).attr('data-sidebar-age', '').children(row.status.label),
-        ),
-        h.span.class(row.unread ? classes(styles.title, styles.unread) : styles.title).children(row.title),
+/** One row; `place` is its index in the shown list and how many it holds, `null` in a fold, where nothing moves. */
+const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow, place: { readonly at: number; readonly of: number } | null) => {
+  const moving = place !== null
+  const button = h.button
+    .attr('type', 'button')
+    .class(row.id === model.focused ? classes(styles.row, styles.selected) : styles.row)
+    .attr('data-sidebar-row', row.id)
+    .attr('aria-current', row.id === model.focused ? 'page' : undefined)
+    .attr('aria-keyshortcuts', moving ? 'Alt+ArrowUp Alt+ArrowDown' : undefined)
+    .on('click', SidebarMessage.Opened({ thread: row.id }))
+    .on(
+      'keydown',
+      ({ key, alt }) => {
+        if (place === null || !alt) return undefined
+        if (key === 'ArrowUp' && place.at > 0) return SidebarMessage.Stepped({ thread: row.id, direction: 'up' })
+        if (key === 'ArrowDown' && place.at < place.of - 1) return SidebarMessage.Stepped({ thread: row.id, direction: 'down' })
+
+        return undefined
+      },
+      { preventDefault: true },
+    )
+    .children(
+      h.span.class(styles.line).children(
         h.span
-          .class(styles.line)
-          .attr('data-sidebar-meta', '')
-          .children(glyph(h, model, 'monitor', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
+          .class(styles.project)
+          .attr('data-sidebar-project', '')
+          .children(glyph(h, model, 'folder', styles.small), row.project === '' ? 'No project' : row.project),
+        row.status._tag === 'state'
+          ? h.span
+              .class(classes(styles.status, tones[row.status.tone]))
+              .attr('data-sidebar-status', row.status.label)
+              .children(glyph(h, model, toneIcons[row.status.tone], styles.small), row.status.label)
+          : h.span.class(styles.status).attr('data-sidebar-age', '').children(row.status.label),
       ),
-  ),
-)
+      h.span.class(row.unread ? classes(styles.title, styles.unread) : styles.title).children(row.title),
+      h.span
+        .class(styles.line)
+        .attr('data-sidebar-meta', '')
+        .children(glyph(h, model, 'monitor', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
+    )
+  if (place === null) return h.li.key(row.id).class(styles.item).children(button)
+  const moves = model.arranging
+    ? [
+        h.button
+          .attr('type', 'button')
+          .class(styles.move)
+          .attr('aria-label', `Move ${row.title} up`)
+          .attr('data-sidebar-move', 'up')
+          .attr('disabled', place.at === 0 ? '' : undefined)
+          .on('click', SidebarMessage.Stepped({ thread: row.id, direction: 'up' }))
+          .children(glyph(h, model, 'arrowUp', styles.glyph)),
+        h.button
+          .attr('type', 'button')
+          .class(styles.move)
+          .attr('aria-label', `Move ${row.title} down`)
+          .attr('data-sidebar-move', 'down')
+          .attr('disabled', place.at === place.of - 1 ? '' : undefined)
+          .on('click', SidebarMessage.Stepped({ thread: row.id, direction: 'down' }))
+          .children(glyph(h, model, 'arrowDown', styles.glyph)),
+      ]
+    : []
+
+  return h.li
+    .key(row.id)
+    .class(styles.item, dragPreviewRow)
+    .attr('data-sidebar-item', row.id)
+    .attr('data-dragging', DragPreviews.draggingAttr(model.drag, row.id))
+    .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, row.id))
+    .draggable({ [dragType]: row.id }, { effectAllowed: 'move' })
+    .on('dragstart', () => SidebarMessage.DragStarted({ thread: row.id }))
+    .on('dragend', () => SidebarMessage.DragEnded())
+    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('dragover', ({ y, height }) => SidebarMessage.DraggedOver({ thread: row.id, edge: DragPreviews.edgeAt({ y, height }) }))
+    .on('dragleave', () => SidebarMessage.DragLeft({ thread: row.id }))
+    .on('drop', ({ data, y, height }) => {
+      const dragged = data[dragType] ?? ''
+
+      return dragged === '' ? SidebarMessage.DragEnded() : SidebarMessage.Dropped({ dragged, target: row.id, edge: DragPreviews.edgeAt({ y, height }) })
+    })
+    .children(button, ...moves)
+})
+
+/**
+ * The model once `dragged` lands on `edge` of `target`: its new rank in the facts at once (so the row stays where it
+ * was dropped while the write runs), and the `orderAt` to write; `null` when nothing moves.
+ */
+const placedAt = (model: SidebarModel, input: { readonly dragged: string; readonly target: string; readonly edge: DropEdge }) => {
+  const shown = shownRows(model)
+  const before = shown.map(row => row.id)
+  const ids = DragPreviews.placed({ order: before, ...input })
+  const byId = new Map(shown.map(row => [row.id, row]))
+  const order = ids.flatMap(id => {
+    const found = byId.get(id)
+
+    return found === undefined ? [] : [found]
+  })
+  // Dropped where it already was: nothing to write.
+  const orderAt = ids.join('\n') === before.join('\n') ? null : SidebarRows.rankBetween({ order, dragged: input.dragged })
+  if (orderAt === null) return null
+  const facts = model.facts.map(fact => (fact.thread === input.dragged ? { ...fact, orderAt } : fact))
+
+  return { facts, orderAt }
+}
 
 const foldView = SidebarDef.fragment((h, model: SidebarModel, fold: 'snoozed' | 'settled', count: number) =>
   h.button
@@ -199,9 +339,19 @@ const foldView = SidebarDef.fragment((h, model: SidebarModel, fold: 'snoozed' | 
 
 export const SidebarNoDeps = SidebarDef.make({
   init: $ =>
-    $.set({ threads: [], facts: [], now: 0, loaded: false, error: '', focused: focusedThread.current(), query: '', filtered: false, fold: '' }).run(
-      LoadSidebar.make({}),
-    ),
+    $.set({
+      threads: [],
+      facts: [],
+      now: 0,
+      loaded: false,
+      error: '',
+      focused: focusedThread.current(),
+      query: '',
+      filtered: false,
+      fold: '',
+      drag: DragPreviews.idle,
+      arranging: false,
+    }).run(LoadSidebar.make({})),
   update: {
     Loaded: ($, { threads, facts, now }) => $.evolve({ threads, facts, now, loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
@@ -212,6 +362,26 @@ export const SidebarNoDeps = SidebarDef.make({
     NewPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'thread.new', input: {} })),
     Opened: ($, { thread }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread } })),
     FoldPressed: ($, { fold }) => $.evolve({ fold: $.model.fold === fold ? '' : fold }),
+    DragStarted: ($, { thread }) => $.evolve({ drag: DragPreviews.started(thread) }),
+    DraggedOver: ($, { thread, edge }) => $.evolve({ drag: DragPreviews.pointed($.model.drag, { id: thread, edge }) }),
+    DragLeft: ($, { thread }) => $.evolve({ drag: DragPreviews.left($.model.drag, thread) }),
+    DragEnded: $ => $.evolve({ drag: DragPreviews.idle }),
+    Dropped: ($, input) => {
+      const placed = placedAt($.model, input)
+      if (placed === null) return $.evolve({ drag: DragPreviews.idle })
+
+      return $.evolve({ drag: DragPreviews.idle, facts: placed.facts }).run(PlaceThread.make({ thread: input.dragged, orderAt: placed.orderAt }))
+    },
+    Stepped: ($, { thread, direction }) => {
+      const ids = shownRows($.model).map(row => row.id)
+      const at = ids.indexOf(thread)
+      const target = ids[direction === 'up' ? at - 1 : at + 1]
+      if (at === -1 || target === undefined) return $
+      const placed = placedAt($.model, { dragged: thread, target, edge: direction === 'up' ? 'before' : 'after' })
+
+      return placed === null ? $ : $.evolve({ facts: placed.facts }).run(PlaceThread.make({ thread, orderAt: placed.orderAt }))
+    },
+    ArrangePressed: $ => $.evolve({ arranging: !$.model.arranging }),
   },
   subscriptions: () => [
     Subscription.make('notret3-sidebar-changes', changeSignals({ watch: ['threads.watch'], reloads: true }).pipe(Stream.map(() => SidebarMessage.Changed()))),
@@ -219,7 +389,7 @@ export const SidebarNoDeps = SidebarDef.make({
   ],
   view: (h, model) => {
     const rows = SidebarRows.matching(SidebarRows.of({ threads: model.threads, facts: model.facts, now: model.now }), model.query)
-    const shown = rows.filter(row => row.shelf === 'list' && (!model.filtered || SidebarRows.wantingALook(row)))
+    const shown = shownRows(model)
     const snoozed = rows.filter(row => row.shelf === 'snoozed')
     const settled = rows.filter(row => row.shelf === 'settled')
     const folded = model.fold === 'snoozed' ? snoozed : model.fold === 'settled' ? settled : []
@@ -233,7 +403,10 @@ export const SidebarNoDeps = SidebarDef.make({
           .class(styles.note)
           .attr('data-sidebar-empty', '')
           .children(model.query !== '' || model.filtered ? 'No thread matches.' : 'No threads yet.')
-      return h.ul.class(styles.list).attr('aria-label', 'Threads').children(...shown.map(row => rowView(h, model, row)))
+      return h.ul
+        .class(styles.list)
+        .attr('aria-label', 'Threads')
+        .children(...shown.map((row, at) => rowView(h, model, row, { at, of: shown.length })))
     }
     return h.section
       .attr('data-panel-page', '')
@@ -260,6 +433,14 @@ export const SidebarNoDeps = SidebarDef.make({
             .children(glyph(h, model, 'filter', styles.glyph)),
           h.button
             .attr('type', 'button')
+            .class(classes(buttonClasses.iconHeader, styles.arrange))
+            .attr('aria-label', model.arranging ? 'Done arranging threads' : 'Arrange threads')
+            .attr('aria-pressed', String(model.arranging))
+            .attr('data-sidebar-arrange', '')
+            .on('click', SidebarMessage.ArrangePressed())
+            .children(glyph(h, model, 'rows', styles.glyph)),
+          h.button
+            .attr('type', 'button')
             .class(buttonClasses.iconHeader)
             .attr('aria-label', 'New thread')
             .attr('data-sidebar-new', '')
@@ -274,13 +455,13 @@ export const SidebarNoDeps = SidebarDef.make({
                 .class(styles.list)
                 .attr('aria-label', model.fold === 'snoozed' ? 'Snoozed' : 'Settled')
                 .attr('data-sidebar-folded', model.fold)
-                .children(...folded.map(row => rowView(h, model, row))),
+                .children(...folded.map(row => rowView(h, model, row, null))),
         ),
         h.div.class(styles.foot).children(foldView(h, model, 'snoozed', snoozed.length), foldView(h, model, 'settled', settled.length)),
       )
   },
 })
 
-export const Sidebar = SidebarNoDeps.pipe(Component.provide([LoadSidebar.layer]))
+export const Sidebar = SidebarNoDeps.pipe(Component.provide([LoadSidebar.layer, PlaceThread.layer]))
 
 export default { component: Sidebar, events: IslandEvents } satisfies IslandModule
