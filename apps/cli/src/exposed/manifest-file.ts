@@ -26,7 +26,13 @@ export const ExposedOperation = Schema.Struct({
   /** Input field → the exposed list whose rows complete it, as the exposure declares it (or a list tool's `completes`). */
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   /** The plugin that serves it (`plugins.list`); only built-in plugins may name commands outside their own group. */
-  origin: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) })),
+  origin: Schema.optionalKey(
+    Schema.Struct({
+      plugin: Schema.String,
+      kind: Schema.Literals(['builtin', 'installed', 'hot']),
+      cliGroupAliases: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    }),
+  ),
   /**
    * The built-in entries a one-shot call boots (`./narrow.ts`): those of every plugin in its plan and its formatter's,
    * and the core. Absent: every enabled entry. Only a current manifest's list carries it (`load`).
@@ -46,6 +52,7 @@ export type BootSet = Pick<ExposedOperation, 'operation' | 'builtins'>
 export const Contributors = Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.String)))
 export type Contributors = typeof Contributors.Type
 
+const format = Schema.Literal(13)
 const Manifest = Schema.Struct({
   /**
    * Bumped when a built-in's exposure changes shape in a dev checkout (its own source is not in the signature): every
@@ -53,8 +60,9 @@ const Manifest = Schema.Struct({
    * built-in entries a query boots. 7: the web-app access-request family. 8: an exposure claims one-letter aliases
    * (`cli.aliases` strings) and `inbox.list` claims `i`. 9: an exposure's `brief` render (`--brief`). 10: `skills.history` and `skills.diff` declare
    * positionals. 11: the queue mutations declare their server route (`cli.server`). 12: who contributes to each operation.
+   * 13: installed plugins' group aliases travel with the operation origin.
    */
-  format: Schema.Literal(12),
+  format,
   project: Schema.optionalKey(Schema.String),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
@@ -67,7 +75,7 @@ export type Manifest = typeof Manifest.Type
 const ManifestJson = Schema.fromJsonString(Manifest)
 
 /** The two fields a refresh compares, decoded without the 271 operations' `Schema.Json` inputs. */
-const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(12), key: Schema.String, generation: Schema.String }))
+const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format, key: Schema.String, generation: Schema.String }))
 
 /**
  * What decides the exposed set, as `path:mtime:size` entries plus the build that wrote it: a changed config, trust
@@ -237,7 +245,7 @@ const currentBootSets = (bundled: boolean): Effect.Effect<ReadonlyArray<BootSet>
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /** The one field a narrowed boot needs beside its set, decoded without the operations' `Schema.Json` inputs. */
-const ManifestContributors = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(12), key: Schema.String, contributors: Contributors }))
+const ManifestContributors = Schema.fromJsonString(Schema.Struct({ format, key: Schema.String, contributors: Contributors }))
 
 /**
  * Who contributes to each operation of this installation; `None` when no table is current, and then nothing narrows.

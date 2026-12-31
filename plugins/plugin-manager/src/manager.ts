@@ -706,6 +706,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           : []
       const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
 
+      const groupAliases = (known.manifest.cliGroups ?? []).flatMap(group =>
+        known.kind === 'installed' && group.alias !== undefined ? [[group.path.join(' '), group.alias] as const] : [],
+      )
       const summary: PluginSummary = {
         id: known.id,
         name: known.manifest.name ?? known.id,
@@ -715,6 +718,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         version: known.lock?.version ?? known.manifest.version ?? versions[0] ?? null,
         source: known.source,
         exposes,
+        ...(groupAliases.length === 0 ? {} : { cliGroupAliases: Object.fromEntries(groupAliases) }),
         calls,
         permissions: known.manifest.capabilities?.permissions ?? [],
         missing,

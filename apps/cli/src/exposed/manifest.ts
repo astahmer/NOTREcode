@@ -25,7 +25,7 @@ const {
   currentBootSets,
 } = manifestFile
 
-type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
+type Origin = NonNullable<ExposedOperation['origin']>
 
 /**
  * A contribution id is `<plugin>/<name>`: the plugin id holds a slash only after an npm scope, while a name may hold any
@@ -55,16 +55,19 @@ const originsOf = (options: {
   Effect.gen(function* () {
     // Lazily: `--help` and completion read a cached manifest and must not load the plugin manager's contract.
     const { pluginsList } = yield* Effect.promise(() => import('@notrecode/plugin-manager/contracts'))
-    const kinds = new Map((yield* options.kernel.invoke(pluginsList, {})).map(plugin => [plugin.id, plugin.kind] as const))
+    const summaries = new Map((yield* options.kernel.invoke(pluginsList, {})).map(plugin => [plugin.id, plugin] as const))
 
     const origins = new Map<string, Origin>()
     for (const id of options.operations) {
       const plan = options.explained.get(id)
       if (plan === undefined) continue
       const plugins = [plan.impl.winner, ...plan.impl.shadowed.map(each => each.contribution)].map(pluginOf)
-      const builtIn = plugins.find(plugin => kinds.get(plugin) === 'builtin')
+      const builtIn = plugins.find(plugin => summaries.get(plugin)?.kind === 'builtin')
       const winner = plugins[0] ?? ''
-      origins.set(id, { plugin: builtIn ?? winner, kind: builtIn === undefined ? (kinds.get(winner) ?? 'builtin') : 'builtin' })
+      const plugin = builtIn ?? winner
+      const summary = summaries.get(plugin)
+      const aliases = summary?.kind === 'installed' ? summary.cliGroupAliases : undefined
+      origins.set(id, { plugin, kind: summary?.kind ?? 'builtin', ...(aliases === undefined ? {} : { cliGroupAliases: aliases }) })
     }
     return origins
   }).pipe(Effect.orElseSucceed(() => new Map<string, Origin>()))
@@ -255,7 +258,7 @@ const record = (kernel: KernelShape, compared: Effect.Effect<ReadonlySet<string>
       return builtins === undefined ? {} : { builtins }
     }
     const booted: Manifest = {
-      format: 12,
+      format: 13,
       project: where.project,
       key,
       generation: generation.identity,

@@ -59,6 +59,8 @@ export const PluginSummary = Schema.Struct({
   source: Schema.String,
   /** Operation ids the plugin serves in this generation (or declares, when it is not loaded). */
   exposes: Schema.Array(Schema.String),
+  /** Installed manifest group paths (space-separated) and their one-letter shorthands. */
+  cliGroupAliases: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /**
    * Operation ids it may call beyond the ones it serves: what its manifest declares under `capabilities.access.operations`
    * (in-process) plus the `operation:` grants the user recorded (isolated). A plugin's own sandboxed frame is granted them.

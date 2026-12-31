@@ -404,7 +404,7 @@ describe('a plugin declares the letters its commands answer to', () => {
   const nectar = claimed({ operation: 'nectar.list', path: ['nectar', 'list'], letters: ['n'], default: true, plugin: 'nectar' })
   const clashing = [notes, nectar]
 
-  live('an installed default claims its group through the cached manifest, until a second plugin claims the letter', () =>
+  live('an installed manifest claims its group without a default, until a second plugin claims the letter', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const fs = yield* FileSystem.FileSystem
@@ -415,11 +415,13 @@ describe('a plugin declares the letters its commands answer to', () => {
       assert.strictEqual(where.project, dirs.project)
       yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
       const key = yield* manifestFile.signature(where).pipe(Effect.provide(config))
-      const show = claimed({ operation: 'notes.show', path: ['notes', 'show'], letters: ['v'], plugin: 'notes' })
+      const origin = { plugin: 'notes', kind: 'installed', cliGroupAliases: { notes: 'n', unrelated: 'z' } } as const
+      const show = { ...claimed({ operation: 'notes.show', path: ['notes', 'show'], letters: ['v'] }), origin }
+      const edit = { ...exposed('notes.edit'), origin }
       const cached = (operations: ReadonlyArray<ExposedOperation>) =>
         Effect.gen(function* () {
           const text = Schema.encodeSync(manifestFile.ManifestJson)({
-            format: 12,
+            format: 13,
             project: dirs.project,
             key,
             generation: 'fixture',
@@ -436,19 +438,80 @@ describe('a plugin declares the letters its commands answer to', () => {
           return { aliases, help: helpTiers.render({ generated, aliases, clashes }), all: helpTiers.all({ entries: [], generated, gated: [] }) }
         })
 
-      const single = yield* cached([notes, show])
+      const single = yield* cached([show, edit])
       assert.deepStrictEqual(single.aliases.expand(['n']), ['notes'])
+      assert.strictEqual(single.aliases.of('unrelated'), undefined)
       assert.deepStrictEqual(single.aliases.expand(['n', 'v', 'n', '--label', 'v']), ['notes', 'show', 'n', '--label', 'v'])
       assert.include(single.help, 'notes (n)')
       assert.include(single.all, '  notes show\n')
       assert.notInclude(single.all, '  n v\n')
 
-      const both = yield* cached([notes, show, nectar])
+      const both = yield* cached([show, edit, nectar])
       assert.deepStrictEqual(both.aliases.expand(['n', 'v']), ['n', 'v'])
       assert.deepStrictEqual(both.aliases.expand(['notes', 'v', '--help']), ['notes', 'show', '--help'])
-      assert.include(both.help, '"n" is claimed by notes.list and nectar.list: neither runs it.')
+      assert.include(both.help, '"n" is claimed by notes.show and nectar.list: neither runs it.')
       assert.notInclude(both.help, 'notes (n)')
     }),
+  )
+
+  live(
+    'an installed plugin declares its group letter beside the group, independently of its child command',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The installed copy resolves the plugin API from this package's dependencies.
+        const directory = path.join(import.meta.dirname, '..', '.runtime')
+        yield* fs.makeDirectory(directory, { recursive: true })
+        const root = yield* fs.makeTempDirectoryScoped({ directory, prefix: 'alias-' })
+        const source = path.join(root, 'notes')
+        const project = path.join(root, 'project')
+        const home = path.join(root, 'home')
+        yield* fs.makeDirectory(source)
+        yield* fs.makeDirectory(project)
+        yield* fs.writeFileString(
+          path.join(source, 'notrecode.plugin.json'),
+          JSON.stringify({
+            id: 'notes',
+            version: '1.0.0',
+            entry: 'notes.ts',
+            capabilities: { operations: ['notes.show'] },
+            cliGroups: [{ path: ['notes'], summary: 'Read notes.', alias: 'n' }],
+          }),
+        )
+        yield* fs.writeFileString(
+          path.join(source, 'notes.ts'),
+          `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { Effect, Schema } from 'effect'
+const show = defineOperation({ id: 'notes.show', kind: 'query', description: 'Read a note.', input: Schema.Struct({ id: Schema.String }), output: Schema.String })
+export default definePlugin({
+  id: 'notes',
+  version: '1.0.0',
+  operations: [show],
+  setup: Effect.succeed([
+    contribute(show).impl({ name: 'show', run: input => Effect.succeed(input.id) }),
+    exposeTools({ name: 'notes', entries: [{ _tag: 'Tool', operation: show.id, cli: { aliases: ['v'], positional: ['id'] } }] }),
+  ]),
+})
+`,
+        )
+        const run = (...args: string[]) => runCliIn({ home, project, args })
+        const installed = yield* run('plugins', 'install', source, '--grant', 'trusted')
+        assert.isTrue(installed.success, installed.output)
+        const refreshed = yield* run('ops', 'exposed', '--refresh')
+        assert.isTrue(refreshed.success, refreshed.output)
+        const help = yield* run('n', '--help')
+        assert.isTrue(help.success, help.output)
+        assert.include(help.stdout, 'notes')
+        assert.include(help.stdout, 'show')
+        const result = yield* run('n', 'v', 'n', '--json')
+        assert.isTrue(result.success, result.output)
+        assert.strictEqual(result.stdout.trim(), '"n"')
+      }),
+    bootsRuntime,
   )
 
   it('`notre i` runs inbox.list: the letter is declared on the exposure, not guessed from its word', () => {

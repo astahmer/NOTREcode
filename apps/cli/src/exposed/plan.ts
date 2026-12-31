@@ -382,10 +382,29 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
    * A claim whose letter spells a sibling command's word is refused the same way, so a plugin never shadows one.
    */
   const claimsOf = (): ResolvedClaims => {
+    // A manifest group belongs to the installed plugin's placed descendants. Claim it once, even
+    // when several verbs share it. A default exposure already naming the group keeps its claim.
+    const named = new Set<string>()
+    for (const { operation, path } of placed) {
+      if (operation.origin?.kind !== 'installed' || declaredAliasLetters(operation.cli).length === 0) continue
+      const at = aliasWordPath({ path, default: operation.cli?.default === true })
+      named.add(`${operation.origin.plugin}:${at.join(' ')}`)
+    }
     const wanted = placed.flatMap(each => {
-      const at = aliasWordPath({ path: each.path, default: each.operation.cli?.default === true })
+      const target = aliasWordPath({ path: each.path, default: each.operation.cli?.default === true })
+      const requests = declaredAliasLetters(each.operation.cli).map(letter => ({ at: target, letter }))
+      const origin = each.operation.origin
+      if (origin?.kind === 'installed' && origin.cliGroupAliases !== undefined) {
+        for (const [group, letter] of Object.entries(origin.cliGroupAliases)) {
+          const key = `${origin.plugin}:${group}`
+          const at = group.split(' ')
+          if (named.has(key) || at.length >= each.path.length || !at.every((word, index) => each.path[index] === word)) continue
+          named.add(key)
+          requests.push({ at, letter })
+        }
+      }
       const fallback = `notre ${each.path.join(' ')}`
-      return declaredAliasLetters(each.operation.cli).flatMap(letter => {
+      return requests.flatMap(({ at, letter }) => {
         if (!isAliasLetter(letter)) {
           drop(each.operation, at, `\`${letter}\` is not one lower-case letter`, fallback)
           return []
@@ -451,10 +470,10 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
   const aliased = placed.map(command => {
     const own = claims.kept.find(claim => claim.operation === command.operation.operation && claim.at.join(' ') === command.path.join(' '))
     // A letter the exposure declared for this very command is its shorthand, whatever its word's first letter is.
-    if (own !== undefined) return { ...command, alias: own.letter, declared: [] }
     const declared = claims.kept
       .filter(claim => claim.operation === command.operation.operation && claim.at.join(' ') !== command.path.join(' '))
       .map(claim => ({ letter: claim.letter, at: claim.at }))
+    if (own !== undefined) return { ...command, alias: own.letter, declared }
     // Only a verb under a group: a top-level word is a group, whose alias its own declaration names (`commandGroupAliases`).
     if (command.path.length < 2) return { ...command, alias: undefined, declared }
     const word = command.path[command.path.length - 1] ?? ''
