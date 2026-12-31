@@ -205,7 +205,7 @@ describe('web: Settings › Members walked at desktop and phone widths', () => {
           const roles = Schema.decodeUnknownSync(Roles)(yield* call('ada', 'orgs.roles.list', { org: 'acme' }))
           assert.deepStrictEqual(
             roles
-              .filter(role => !['owner', 'admin', 'member', 'commenter', 'viewer'].includes(role.name))
+              .filter(role => !['owner', 'admin', 'member', 'commenter', 'viewer', 'friend'].includes(role.name))
               .map(role => [role.name, role.operations])
               .sort(([a], [b]) => String(a).localeCompare(String(b))),
             [

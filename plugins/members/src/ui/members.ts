@@ -5,10 +5,13 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import {
   builtinRoles,
   Invitation,
+  MemberJoin,
   Membership,
   membersAdd,
   membersInvitations,
   membersInvite,
+  membersJoinDecide,
+  membersJoins,
   membersRemove,
   membersUninvite,
   membersUpdate,
@@ -38,6 +41,10 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { copyText } from '@notrecode/web-plugin/clipboard'
+import { pageCode } from '@notrecode/web-plugin/page-part'
+import { QrCode, qrView } from '@notrecode/web-plugin/qr'
+import { searchField } from '@notrecode/web-plugin/search-field'
 
 /**
  * Settings › Members: who belongs to this installation's organizations, their role and where the member came from, the
@@ -71,6 +78,8 @@ export const MembersMessage = UiSchema.TaggedEnum({
      * expiry then is closed, since the server refuses it on accept. Sent with the invitations.
      */
     now: Schema.optionalKey(Schema.Number),
+    /** Browsers waiting at an invitation link, read with the invitations; a refused read (not the installation owner) is none. */
+    joins: Schema.optionalKey(Schema.Array(MemberJoin)),
   },
   /** Project rules (D70): every rule the caller may see, read on its own so the roster never waits on it. */
   RulesLoaded: { rules: Schema.Array(ProjectRule) },
@@ -92,11 +101,26 @@ export const MembersMessage = UiSchema.TaggedEnum({
   ClickedAdd: {},
   ClickedCreate: {},
   ClickedInvite: {},
+  /** The invitation form (plans/instance-invites S1): the projects a friend sees, how many people, how long the link and their access last. */
+  ToggledInviteProject: { project: Schema.String },
+  /** The filter over a long project list, as Linear's and Raycast's pickers narrow theirs while typing. */
+  TypedInviteProjectQuery: { value: Schema.String },
+  PickedInviteUses: { value: Schema.String },
+  PickedInviteTtl: { value: Schema.String },
+  PickedAccessTtl: { value: Schema.String },
+  ClickedCopyLink: {},
+  LinkCopied: { copied: Schema.Boolean },
+  ClickedShowQr: {},
+  QrReady: { qr: QrCode },
+  /** The browsers waiting on an invitation link, read when the roster loads and on Check again; empty for anyone but the installation owner. */
+  ClickedCheckJoins: {},
+  ClickedJoin: { code: Schema.String, decision: Schema.Literals(['approve', 'deny']) },
+  JoinDecided: { matchCode: Schema.String, decision: Schema.Literals(['approve', 'deny']) },
   ClickedRemove: { participant: Schema.String },
   RemoveConfirmed: { org: Schema.String, participant: Schema.String },
   Cancelled: {},
   UpdateRole: { org: Schema.String, participant: Schema.String, role: Schema.String },
-  Invited: { code: Schema.String },
+  Invited: { code: Schema.String, link: Schema.optionalKey(Schema.String) },
   Changed: {},
   ClickedCheckAgain: {},
   TypedRoleName: { value: Schema.String },
@@ -152,8 +176,9 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
             if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
             const team = listed.orgs.some(found => found.id === selected && found.team !== undefined)
             const invitations = team ? Effect.succeedNone : Effect.option(client.invoke(membersInvitations, { org: selected }))
-            return Effect.all([client.invoke(orgsGet, { org: selected }), invitations, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
-              Effect.map(([detail, open, now]) =>
+            const joins = team ? Effect.succeedNone : Effect.option(client.invoke(membersJoins, {}))
+            return Effect.all([client.invoke(orgsGet, { org: selected }), invitations, joins, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
+              Effect.map(([detail, open, waiting, now]) =>
                 loaded({
                   enforced: listed.enforced,
                   orgs: listed.orgs,
@@ -162,6 +187,7 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
                   roles: detail.roles,
                   projects: detail.projects,
                   ...(Option.isSome(open) ? { invitations: open.value, now } : {}),
+                  ...(Option.isSome(waiting) ? { joins: waiting.value } : {}),
                 }),
               ),
             )
@@ -264,23 +290,83 @@ export class RemoveMember extends Command.Service<RemoveMember>()('members-islan
   )
 }
 
-/** `members.invite`: a single-use code, shown once, stored hashed on the server. */
+const InviteArgs = {
+  org: Schema.String,
+  role: Schema.String,
+  projects: Schema.Array(Schema.String),
+  maxUses: Schema.Int,
+  ttlMs: Schema.Int,
+  accessTtlMs: Schema.NullOr(Schema.Literals([86_400_000, 604_800_000, 2_592_000_000])),
+}
+
+/**
+ * `members.invite`: a code shown once and stored hashed, and with web sign-in on a browser link to it (the same code's
+ * door), which a friend opens and waits at until the installation owner approves the two words it shows.
+ */
 export class InviteMember extends Command.Service<InviteMember>()('members-island/InviteMember', {
-  args: { org: Schema.String, role: Schema.String },
+  args: InviteArgs,
   success: MembersMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ org, role }: { readonly org: string; readonly role: string }) =>
-        client.invoke(membersInvite, { org, role }).pipe(
+      return (input: Schema.Struct.Type<typeof InviteArgs>) =>
+        client
+          .invoke(membersInvite, {
+            org: input.org,
+            role: input.role,
+            maxUses: input.maxUses,
+            ttlMs: input.ttlMs,
+            ...(input.projects.length === 0 ? {} : { projects: [...input.projects] }),
+            ...(input.accessTtlMs === null ? {} : { accessTtlMs: input.accessTtlMs }),
+          })
+          .pipe(
+            Effect.match({
+              onSuccess: invited => MembersMessage.Invited({ code: invited.code, ...(invited.link === undefined ? {} : { link: invited.link }) }),
+              onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
+            }),
+          )
+    }),
+  )
+}
+
+/** `members.joinDecide`: Approve or Deny is the person's own click, by the words the waiting page shows. */
+export class DecideMemberJoin extends Command.Service<DecideMemberJoin>()('members-island/DecideMemberJoin', {
+  args: { code: Schema.String, decision: Schema.Literals(['approve', 'deny']) },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ code, decision }: { readonly code: string; readonly decision: 'approve' | 'deny' }) =>
+        client.invoke(membersJoinDecide, { code, decision }).pipe(
           Effect.match({
-            onSuccess: invited => MembersMessage.Invited({ code: invited.code }),
+            onSuccess: decided => MembersMessage.JoinDecided({ matchCode: decided.join.matchCode, decision }),
             onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
           }),
         )
     }),
+  )
+}
+
+/** Copy link: says Copied only once the copy landed. */
+export class CopyInviteLink extends Command.Service<CopyInviteLink>()('members-island/CopyInviteLink', {
+  args: { link: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ link }: { readonly link: string }) => copyText(link).pipe(Effect.map(copied => MembersMessage.LinkCopied({ copied })))),
+  )
+}
+
+/** The link as the kit's QR code, its encoder loaded with the first one. */
+export class MakeInviteQr extends Command.Service<MakeInviteQr>()('members-island/MakeInviteQr', { args: { link: Schema.String }, success: MembersMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ link }: { readonly link: string }) =>
+      pageCode(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => MembersMessage.QrReady({ qr: qr.encodeQr(link) }))),
+    ),
   )
 }
 
@@ -519,7 +605,54 @@ const styles = {
     paneNarrow: { display: 'block', minWidth: 0, borderTopWidth: 0, paddingBlock: 0.5, overflowWrap: 'anywhere' },
   }),
   form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  /** The projects a friend sees: its name, then one checkbox a project, on one wrapping line. */
+  picks: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(9rem, 1fr))',
+    columnGap: 2,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    maxHeight: '12rem',
+    overflowY: 'auto',
+  }),
+  /** One project's row: checkbox and name, the whole row a target (44 px on a phone). */
+  pick: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '28px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    fontSize: 'sm',
+    color: 'fg',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-muted' },
+    phone: { minHeight: 'tap' },
+  }),
+  pickName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  filter: css.class({ maxWidth: '20rem' }),
+  /** The link just made: tight, one block under the form. */
+  result: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  /** The link, Copy and QR code on one line; the link gives up width first. */
+  linkRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, phone: { flexWrap: 'wrap' }, '& > button': { flexShrink: 0 } }),
+  /** On a phone the link takes its own line and the two buttons sit under it. */
+  linkBox: css.class({ flexGrow: 1, flexShrink: 1, minWidth: 0, margin: 0, paddingBlock: 1, phone: { flexBasis: '100%' } }),
+  /** What the link grants and that it is shown once, as one quiet line. */
+  meta: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 2, rowGap: 0.5, margin: 0, fontSize: 'sm', color: 'fg-muted' }),
+  qrRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, '& > p': { flex: '1 1 12rem', margin: 0 } }),
+  /** A heading with its one action at the end of the line. */
+  headRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  /** A labelled form control: its visible name above it, as a form field (not a filter bar) reads. */
+  labelled: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  /** The invite's four choices as equal columns, two a row on a phone. */
+  fields: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(7.5rem, 1fr))', gap: 1 }),
+  /** The one warning of the result: the link is not shown again. */
+  warn: css.class({ fontWeight: 'medium', color: 'warning-ink' }),
+  fieldName: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
+  /** A long link on one line: Copy and the QR code carry the whole value. */
+  oneLine: css.class({ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', overflowWrap: 'normal' }),
   /** A list a phone reads as wrapped words, not a table it would scroll sideways. */
   /** Room for a few patterns on a line; it grows to the width a phone gives it. */
   patterns: css.class({ flexGrow: 1, flexBasis: '16rem', minHeight: '44px', paddingBlock: 1, resize: 'vertical' }),
@@ -547,6 +680,49 @@ const styles = {
   }),
 } as const
 
+const hour = 3_600_000
+const day_ = 24 * hour
+const week = 7 * day_
+
+/** People: how many may join through one link (members.invite allows 1 to 10). */
+const usesOptions = [1, 2, 3, 5, 10].map(uses => ({ value: String(uses), label: uses === 1 ? '1 person' : `${uses} people` }))
+/** Link works for: the invitation's own life, 1 hour to 30 days (IF6). */
+const ttlOptions = [
+  { value: String(hour), label: '1 hour' },
+  { value: String(day_), label: '1 day' },
+  { value: String(week), label: '7 days' },
+  { value: String(30 * day_), label: '30 days' },
+]
+/** Their access: how long each membership lasts, never by default (IF7). */
+const accessOptions = [
+  { value: 'never', label: 'Never ends' },
+  { value: String(day_), label: 'Ends after 1 day' },
+  { value: String(week), label: 'Ends after 7 days' },
+  { value: String(30 * day_), label: 'Ends after 30 days' },
+]
+const labelOf = (options: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string) =>
+  options.find(option => option.value === value)?.label ?? value
+/** What a link grants, in one line, read when it is made: the form may change afterwards, the link does not. */
+const grantsOf = (role: string, projects: ReadonlyArray<string>, uses: number, ttl: number, access: string) =>
+  [
+    projects.length === 0 ? roleLabel(role) : `${roleLabel(role)} on ${projects.join(', ')}`,
+    labelOf(usesOptions, String(uses)),
+    `link works ${labelOf(ttlOptions, String(ttl))}`,
+    `access ${labelOf(accessOptions, access).toLowerCase()}`,
+  ].join(' · ')
+const accessTtlOf = (value: string): 86_400_000 | 604_800_000 | 2_592_000_000 | null => {
+  switch (value) {
+    case '86400000':
+      return 86_400_000
+    case '604800000':
+      return 604_800_000
+    case '2592000000':
+      return 2_592_000_000
+    default:
+      return null
+  }
+}
+
 const MembersModel = Schema.Struct({
   enforced: Schema.Boolean,
   orgs: Schema.Array(Org),
@@ -556,8 +732,22 @@ const MembersModel = Schema.Struct({
   participant: Schema.String,
   role: Schema.String,
   inviteRole: Schema.String,
+  inviteProjects: Schema.Array(Schema.String),
+  inviteProjectQuery: Schema.String,
+  inviteUses: Schema.Int,
+  inviteTtl: Schema.Int,
+  /** Their access: 'never' or a lifetime in ms the server accepts. */
+  accessTtl: Schema.String,
   newOrg: Schema.String,
   code: Schema.String,
+  /** The browser link of the invitation just made: shown once, like its code. */
+  link: Schema.String,
+  /** What the link just made grants (role, projects, people, expiry), shown above it. */
+  linkGrants: Schema.String,
+  linkCopied: Schema.Boolean,
+  qr: Schema.NullOr(QrCode),
+  qrOpen: Schema.Boolean,
+  joins: Schema.Array(MemberJoin),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -586,7 +776,10 @@ const cellLabel = (h: Html.H<MembersMessage>, label: string) => h.span.class(sty
 
 const roleNames = (roles: ReadonlyArray<Role>): ReadonlyArray<string> => roles.map(role => role.name)
 
-const roleOptions = (roles: ReadonlyArray<Role>) => roles.map(role => ({ value: role.name, label: role.name }))
+/** A role name as a label reads it: sentence case (`friend` → `Friend`); the name itself stays the identifier. */
+const roleLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+
+const roleOptions = (roles: ReadonlyArray<Role>) => roles.map(role => ({ value: role.name, label: roleLabel(role.name) }))
 
 /** The role a form picks when the model's own choice is no longer offered. */
 const chosenRole = (roles: ReadonlyArray<Role>, wanted: string): string =>
@@ -823,7 +1016,9 @@ const invitationsView = MembersDef.fragment((h, model: MembersModel, invitations
                   .children(
                     h.td
                       .class(styles.td)
-                      .children(invitation.projects.length === 0 ? invitation.role : `${invitation.role} · ${invitation.projects.join(', ')}`),
+                      .children(
+                        invitation.projects.length === 0 ? roleLabel(invitation.role) : `${roleLabel(invitation.role)} · ${invitation.projects.join(', ')}`,
+                      ),
                     h.td.class(styles.td).children(cellLabel(h, 'Made by'), invitation.createdBy),
                     h.td.class(styles.td).children(cellLabel(h, 'Expires'), day(invitation.expiresAt)),
                     h.td.class(styles.td).children(
@@ -1045,7 +1240,6 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
             .class(settingsNote)
             .children("A team: its members follow the team's signed roster. Invite, promote or remove them in the Team panel or with notre team.")
         : orgForms(h, model),
-      model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`),
       model.invitations === undefined ? [] : invitationsView(h, model, model.invitations),
       projectsView(h, model),
       rolesView(h, model),
@@ -1074,18 +1268,221 @@ const orgForms = MembersDef.fragment((h, model: MembersModel) => [
       .class(buttonClasses.primarySm)
       .children('Add'),
   ),
-  h.div.class(styles.form).children(
-    SelectField(h, {
-      key: 'invite-role',
-      props: { id: 'members-invite-role', label: 'Invited role', value: chosenRole(model.roles, model.inviteRole), options: roleOptions(model.roles) },
-      onEmit: ({ value }) => MembersMessage.TypedInviteRole({ value }),
-    }),
-    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedInvite() })
-      .attr('data-members-action', 'invite')
-      .class(buttonClasses.secondarySm)
-      .children('Create invitation'),
-  ),
+  inviteForm(h, model),
 ])
+
+/**
+ * Invite a friend (plans/instance-invites S1, IF4–IF7): the role, the projects they see, how many people, how long the link
+ * works and how long their access lasts; then the link shown once with Copy and its QR code, and the browsers waiting at
+ * it. Borrowed from Discord's invite dialog (expire after, max uses, copy), Tailscale's share (link with its QR code) and
+ * the Wi-Fi sharing sheet of iOS and Android (a code a phone scans).
+ */
+const inviteForm = MembersDef.fragment((h, model: MembersModel) => {
+  const role = chosenRole(model.roles, model.inviteRole)
+  const needsProject = role === 'friend' && model.inviteProjects.length === 0
+  return h.div
+    .attr('data-members-invite', '')
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.heading).children('Invite a friend'),
+      h.p
+        .class(settingsNote)
+        .children('They join as their own person and see only the projects you pick. You approve each one by the two words their page shows.'),
+      h.div.class(styles.fields).children(
+        h.div.class(styles.labelled).children(
+          h.span.class(styles.fieldName).children('Invited role'),
+          SelectField(h, {
+            key: 'invite-role',
+            props: { id: 'members-invite-role', label: 'Invited role', value: role, options: roleOptions(model.roles), wide: true },
+            onEmit: ({ value }) => MembersMessage.TypedInviteRole({ value }),
+          }),
+        ),
+        h.div.class(styles.labelled).children(
+          h.span.class(styles.fieldName).children('People'),
+          SelectField(h, {
+            key: 'invite-uses',
+            props: { id: 'members-invite-uses', label: 'People', value: String(model.inviteUses), options: usesOptions, wide: true },
+            onEmit: ({ value }) => MembersMessage.PickedInviteUses({ value }),
+          }),
+        ),
+        h.div.class(styles.labelled).children(
+          h.span.class(styles.fieldName).children('Link works for'),
+          SelectField(h, {
+            key: 'invite-ttl',
+            props: { id: 'members-invite-ttl', label: 'Link works for', value: String(model.inviteTtl), options: ttlOptions, wide: true },
+            onEmit: ({ value }) => MembersMessage.PickedInviteTtl({ value }),
+          }),
+        ),
+        h.div.class(styles.labelled).children(
+          h.span.class(styles.fieldName).children('Their access'),
+          SelectField(h, {
+            key: 'invite-access',
+            props: { id: 'members-invite-access', label: 'Their access', value: model.accessTtl, options: accessOptions, wide: true },
+            onEmit: ({ value }) => MembersMessage.PickedAccessTtl({ value }),
+          }),
+        ),
+      ),
+      projectPicks(h, model),
+      h.div.class(styles.form).children(
+        Button(h, { props: { type: 'button', disabled: model.busy || needsProject }, onPress: MembersMessage.ClickedInvite() })
+          .attr('data-members-action', 'invite')
+          .class(model.link === '' ? buttonClasses.primarySm : buttonClasses.secondarySm)
+          .children(model.link === '' ? 'Create invitation' : 'Create another'),
+        needsProject ? h.span.class(settingsNote).children('Pick at least one project for a friend.') : [],
+      ),
+      inviteResult(h, model),
+      joinsView(h, model),
+    )
+})
+
+/** A filter shows above the projects once there are more than fit a glance. */
+const projectFilterFrom = 7
+
+/**
+ * The projects a friend sees, as Linear's project picker and Raycast's list draw a multi-pick: one compact row a project
+ * (checkbox and name) in as many columns as fit, the picked count beside the name, and a filter once the list is long.
+ */
+const projectPicks = MembersDef.fragment((h, model: MembersModel) => {
+  const query = model.inviteProjectQuery.trim().toLowerCase()
+  const shown = query === '' ? model.projects : model.projects.filter(project => project.toLowerCase().includes(query))
+  return h.div
+    .attr('role', 'group')
+    .attr('aria-label', 'Projects they see')
+    .class(styles.labelled)
+    .children(
+      h.span
+        .class(styles.fieldName)
+        .children(model.inviteProjects.length === 0 ? 'Projects they see' : `Projects they see · ${model.inviteProjects.length} picked`),
+      model.projects.length === 0
+        ? h.span.class(settingsNote).children('None yet: add one under Projects.')
+        : [
+            ...(model.projects.length < projectFilterFrom
+              ? []
+              : [
+                  h.input
+                    .attr('type', 'search')
+                    .attr('aria-label', 'Filter projects')
+                    .attr('placeholder', 'Filter projects')
+                    .attr('data-members-invite-filter', '')
+                    .value(model.inviteProjectQuery)
+                    .on('input', ({ value }) => MembersMessage.TypedInviteProjectQuery({ value }))
+                    .class(classes(searchField, styles.filter)),
+                ]),
+            shown.length === 0
+              ? h.p.class(settingsNote).children(`No project matches “${model.inviteProjectQuery.trim()}”.`)
+              : h.ul.class(styles.picks).children(
+                  ...shown.map(project =>
+                    h.li.key(project).children(
+                      h.label.class(styles.pick).children(
+                        h.input
+                          .attr('type', 'checkbox')
+                          .attr('data-members-invite-project', project)
+                          .checked(model.inviteProjects.includes(project))
+                          .on('change', () => MembersMessage.ToggledInviteProject({ project })),
+                        h.span.class(styles.pickName).children(project),
+                      ),
+                    ),
+                  ),
+                ),
+          ],
+    )
+})
+
+/**
+ * The invitation just made, as compact as Discord's invite box: the link on one line with Copy and QR code beside it, then
+ * one line of what it grants and that it is shown once. The QR code opens next to how to join without a browser.
+ */
+const inviteResult = MembersDef.fragment((h, model: MembersModel) => {
+  if (model.link === '') return model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`)
+  return h.div
+    .attr('data-members-link', '')
+    .class(styles.result)
+    .children(
+      h.div.class(styles.linkRow).children(
+        h.p
+          .attr('data-members-code', model.code)
+          .attr('data-tip', model.link)
+          .class(classes(styles.code, styles.oneLine, styles.linkBox))
+          .children(model.link),
+        Button(h, { props: { type: 'button' }, onPress: MembersMessage.ClickedCopyLink() })
+          .attr('data-members-action', 'copy-link')
+          .class(buttonClasses.primarySm)
+          .children(model.linkCopied ? 'Copied' : 'Copy link'),
+        Button(h, { props: { type: 'button' }, onPress: MembersMessage.ClickedShowQr() })
+          .attr('data-members-action', 'show-qr')
+          .attr('aria-expanded', String(model.qrOpen))
+          .class(buttonClasses.secondarySm)
+          .children('QR code'),
+      ),
+      h.p
+        .class(styles.meta)
+        .children(
+          model.linkGrants === '' ? [] : h.span.attr('data-members-grants', '').children(model.linkGrants),
+          h.span.attr('data-members-once', '').class(styles.warn).children('Shown once: copy it now.'),
+        ),
+      model.qrOpen && model.qr !== null
+        ? h.div
+            .class(styles.qrRow)
+            .children(
+              qrView(h, { code: model.qr, label: 'QR code of the invitation link' }).attr('data-members-qr', ''),
+              h.p.class(settingsNote).children(`Your friend scans it with a phone camera. Without a browser: notre members accept ${model.code}`),
+            )
+        : [],
+    )
+})
+
+/** Browsers waiting at an invitation link: the words each page shows, and Approve or Deny. */
+const joinsView = MembersDef.fragment((h, model: MembersModel) => {
+  if (model.joins.length === 0 && model.link === '') return []
+  return h.div
+    .attr('data-members-joins', String(model.joins.length))
+    .class(styles.section)
+    .children(
+      h.div.class(styles.headRow).children(
+        h.h3.class(styles.heading).children('Waiting to join'),
+        Button(h, { props: { type: 'button' }, onPress: MembersMessage.ClickedCheckJoins() })
+          .attr('data-members-action', 'check-joins')
+          .class(buttonClasses.secondarySm)
+          .children('Check again'),
+      ),
+      model.joins.length === 0
+        ? h.p.class(settingsNote).children('Nobody yet. When your friend opens the link, their page shows two words: approve them here.')
+        : h.table.class(styles.table).children(
+            h.thead.children(h.tr.children(h.th.class(styles.th).children('Their words'), h.th.class(styles.th).children('Device'), h.th.children())),
+            h.tbody.children(
+              ...model.joins.map(join =>
+                h.tr
+                  .key(join.id)
+                  .attr('data-members-join', join.matchCode)
+                  .children(
+                    h.td.class(styles.td).children(h.strong.children(join.matchCode)),
+                    h.td.class(styles.td).children(join.device ?? 'unknown device'),
+                    h.td.class(styles.td).children(
+                      h.div.class(styles.form).children(
+                        Button(h, {
+                          props: { type: 'button', disabled: model.busy },
+                          onPress: MembersMessage.ClickedJoin({ code: join.matchCode, decision: 'approve' }),
+                        })
+                          .attr('data-members-action', 'approve-join')
+                          .attr('aria-label', `Approve the browser showing ${join.matchCode}`)
+                          .class(buttonClasses.primarySm)
+                          .children('Approve'),
+                        Button(h, {
+                          props: { type: 'button', disabled: model.busy },
+                          onPress: MembersMessage.ClickedJoin({ code: join.matchCode, decision: 'deny' }),
+                        })
+                          .attr('data-members-action', 'deny-join')
+                          .attr('aria-label', `Deny the browser showing ${join.matchCode}`)
+                          .class(buttonClasses.secondarySm)
+                          .children('Deny'),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+    )
+})
 
 export const MembersNoDeps = MembersDef.make({
   init: $ =>
@@ -1098,8 +1495,19 @@ export const MembersNoDeps = MembersDef.make({
       participant: '',
       role: '',
       inviteRole: '',
+      inviteProjects: [],
+      inviteProjectQuery: '',
+      inviteUses: 1,
+      inviteTtl: week,
+      accessTtl: 'never',
       newOrg: '',
       code: '',
+      link: '',
+      linkGrants: '',
+      linkCopied: false,
+      qr: null,
+      qrOpen: false,
+      joins: [],
       notice: '',
       error: '',
       busy: true,
@@ -1115,7 +1523,7 @@ export const MembersNoDeps = MembersDef.make({
       roleOperations: '',
     }).run(LoadMembers.make({ org: '' })),
   update: {
-    Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations, now }) =>
+    Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations, now, joins }) =>
       $.evolve({
         enforced,
         orgs,
@@ -1124,12 +1532,14 @@ export const MembersNoDeps = MembersDef.make({
         roles,
         projects: projects ?? [],
         invitations,
+        joins: joins ?? [],
         now: now ?? $.model.now,
         role: chosenRole(roles, $.model.role),
         inviteRole: chosenRole(roles, $.model.inviteRole),
         busy: false,
         error: '',
         loaded: true,
+        inviteProjects: $.model.inviteProjects.filter(project => (projects ?? []).includes(project)),
       }).run(...(orgs.length === 0 ? [] : [LoadRules.make()])),
     RulesLoaded: ($, { rules }) => $.evolve({ rules }),
     TypedRuleProject: ($, { value }) => $.evolve({ ruleProject: value }),
@@ -1144,7 +1554,19 @@ export const MembersNoDeps = MembersDef.make({
       $.evolve({ busy: false, ruleProject: '', notice: 'Project rules saved: they apply to new threads only.', error: '' }).run(LoadRules.make()),
     // The role form is the previous organization's draft: kept, one Save defined it in this one (M52 review).
     SelectedOrg: ($, { org }) =>
-      $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', roleName: '', roleOperations: '', error: '' }).run(LoadMembers.make({ org })),
+      $.evolve({
+        org,
+        members: [],
+        invitations: undefined,
+        busy: true,
+        code: '',
+        link: '',
+        qr: null,
+        qrOpen: false,
+        roleName: '',
+        roleOperations: '',
+        error: '',
+      }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
     TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
     TypedRole: ($, { value }) => $.evolve({ role: value }),
@@ -1159,17 +1581,69 @@ export const MembersNoDeps = MembersDef.make({
       ),
     ClickedCreate: $ => $.evolve({ busy: true, notice: '', error: '' }).run(CreateOrg.make({ id: $.model.newOrg.trim() })),
     ClickedInvite: $ =>
-      $.evolve({ busy: true, notice: '', error: '', code: '' }).run(
-        InviteMember.make({ org: $.model.org, role: chosenRole($.model.roles, $.model.inviteRole) }),
+      $.evolve({
+        busy: true,
+        notice: '',
+        error: '',
+        code: '',
+        link: '',
+        linkGrants: grantsOf(chosenRole($.model.roles, $.model.inviteRole), $.model.inviteProjects, $.model.inviteUses, $.model.inviteTtl, $.model.accessTtl),
+        linkCopied: false,
+        qr: null,
+        qrOpen: false,
+      }).run(
+        InviteMember.make({
+          org: $.model.org,
+          role: chosenRole($.model.roles, $.model.inviteRole),
+          projects: $.model.inviteProjects,
+          maxUses: $.model.inviteUses,
+          ttlMs: $.model.inviteTtl,
+          accessTtlMs: accessTtlOf($.model.accessTtl),
+        }),
       ),
+    ToggledInviteProject: ($, { project }) =>
+      $.evolve({
+        inviteProjects: $.model.inviteProjects.includes(project)
+          ? $.model.inviteProjects.filter(picked => picked !== project)
+          : [...$.model.inviteProjects, project],
+      }),
+    TypedInviteProjectQuery: ($, { value }) => $.evolve({ inviteProjectQuery: value }),
+    PickedInviteUses: ($, { value }) => $.evolve({ inviteUses: usesOptions.some(option => option.value === value) ? Number(value) : 1 }),
+    PickedInviteTtl: ($, { value }) => $.evolve({ inviteTtl: ttlOptions.some(option => option.value === value) ? Number(value) : week }),
+    PickedAccessTtl: ($, { value }) => $.evolve({ accessTtl: accessOptions.some(option => option.value === value) ? value : 'never' }),
+    ClickedCopyLink: $ => $.run(CopyInviteLink.make({ link: $.model.link })),
+    LinkCopied: ($, { copied }) =>
+      $.evolve({ linkCopied: copied, ...(copied ? {} : { error: 'The link could not be copied: select it and copy it by hand.' }) }),
+    ClickedShowQr: $ =>
+      $.model.qrOpen
+        ? $.evolve({ qrOpen: false })
+        : $.evolve({ qrOpen: true }).run(...($.model.qr === null ? [MakeInviteQr.make({ link: $.model.link })] : [])),
+    QrReady: ($, { qr }) => $.evolve({ qr }),
+    ClickedCheckJoins: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: $.model.org })),
+    ClickedJoin: ($, { code, decision }) => $.evolve({ busy: true, notice: '', error: '' }).run(DecideMemberJoin.make({ code, decision })),
+    JoinDecided: ($, { matchCode, decision }) =>
+      $.evolve({
+        busy: true,
+        notice: decision === 'approve' ? `Approved ${matchCode}: they join as soon as their page checks again.` : `Denied ${matchCode}: their page says so.`,
+        error: '',
+      }).run(LoadMembers.make({ org: $.model.org })),
     UpdateRole: ($, { org, participant, role }) => $.evolve({ busy: true, notice: '', error: '' }).run(SetMemberRole.make({ org, participant, role })),
     ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(AskRemoveMember.make({ org: $.model.org, participant })),
     RemoveConfirmed: ($, { org, participant }) => $.evolve({ busy: true }).run(RemoveMember.make({ org, participant })),
     Cancelled: $ => $.evolve({ busy: false }),
     // Read again so the new invitation joins the open list; the code stays on screen, since it is never shown again.
-    Invited: ($, { code }) =>
-      $.evolve({ busy: true, code, notice: 'Invitation created: share the code once.', error: '' }).run(LoadMembers.make({ org: $.model.org })),
-    Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '', newProject: '' }).run(LoadMembers.make({ org: $.model.org })),
+    Invited: ($, { code, link }) =>
+      $.evolve({
+        busy: true,
+        code,
+        link: link ?? '',
+        notice: link === undefined ? 'Invitation created: share the code once.' : 'Invitation created: send the link once.',
+        error: '',
+      }).run(LoadMembers.make({ org: $.model.org })),
+    Changed: $ =>
+      $.evolve({ busy: true, notice: '', error: '', code: '', link: '', qr: null, qrOpen: false, participant: '', newProject: '' }).run(
+        LoadMembers.make({ org: $.model.org }),
+      ),
     ClickedCheckAgain: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: '' })),
     TypedRoleName: ($, { value }) => $.evolve({ roleName: value }),
     TypedRoleOperations: ($, { value }) => $.evolve({ roleOperations: value }),
@@ -1219,6 +1693,9 @@ export const Members = MembersNoDeps.pipe(
     AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
     RemoveMember.layer,
     InviteMember.layer,
+    DecideMemberJoin.layer,
+    CopyInviteLink.layer,
+    MakeInviteQr.layer,
     LoadRules.layer,
     AddRule.layer,
     RemoveRule.layer,

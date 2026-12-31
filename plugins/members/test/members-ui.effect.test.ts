@@ -2,14 +2,18 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { encodeQr } from '@notrecode/web-plugin/qr-encode'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import {
   AddProject,
   AddRule,
+  CopyInviteLink,
   CreateOrg,
+  DecideMemberJoin,
   InviteMember,
   LoadMembers,
   LoadRules,
+  MakeInviteQr,
   MembersMessage,
   MembersNoDeps,
   MembersView,
@@ -336,7 +340,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
 
       // Only an invitation someone could still use is open: an accepted or revoked one is history, not a pending door.
       s.expect(Locator.attr('data-members-invitations', '1')).toHaveText(/Open invitations/)
-      s.expect(Locator.attr('data-members-invitation', 'inv_open')).toHaveText(/reviewer/)
+      s.expect(Locator.attr('data-members-invitation', 'inv_open')).toHaveText(/Reviewer/)
       s.expect(Locator.attr('data-members-invitation', 'inv_used')).toBeAbsent()
       s.expect(Locator.attr('data-members-invitation', 'inv_gone')).toBeAbsent()
 
@@ -393,6 +397,109 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-code', 'CODE-1')).toExist()
       s.expect(Locator.attr('data-members-invitation', 'inv_new')).toExist()
+    }),
+  )
+
+  /** A long project list gets a filter, as Linear's picker has: typing narrows the rows, a picked project stays picked. */
+  it.effect('scene: seven projects or more get a filter that narrows the picks and keeps what is picked', () =>
+    Effect.gen(function* () {
+      const projects = ['api', 'web', 'docs', 'infra', 'mobile', 'design', 'billing']
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(
+        LoadMembers,
+        MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [...roles], projects, invitations: [], now: 1_000, joins: [] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-invite-project')).toHaveCount(7)
+      s.fire(Locator.attr('data-members-invite-project', 'web'), 'change')
+      s.expect(Locator.text('Projects they see · 1 picked')).toExist()
+      s.fire(Locator.attr('data-members-invite-filter', ''), 'input', { value: 'in' })
+      s.expect(Locator.attr('data-members-invite-project')).toHaveCount(2)
+      s.expect(Locator.attr('data-members-invite-project', 'web')).toBeAbsent()
+      s.fire(Locator.attr('data-members-invite-filter', ''), 'input', { value: 'zzz' })
+      s.expect(Locator.text('No project matches “zzz”.')).toExist()
+      s.expect(Locator.text('Projects they see · 1 picked')).toExist()
+    }),
+  )
+
+  /**
+   * Invite a friend (plans/instance-invites S1 line 3, asks rjp0k459, gcrhdd5q, dm7j5sz5): the form sends the people, the
+   * link's life, their access and the projects a friend sees; the link is shown once with Copy and its QR code, and a
+   * browser waiting at it is approved by the words its page shows.
+   */
+  it.effect('scene: a friend invitation sends its limits, shows its link once with a QR code, and approves the waiting browser', () =>
+    Effect.gen(function* () {
+      const friend = { name: 'friend', builtin: true, operations: ['threads.get'] }
+      const loaded = (
+        joins: ReadonlyArray<{ id: string; invitation: string; matchCode: string; device: string | null; createdAt: number; expiresAt: number }>,
+      ) =>
+        MembersMessage.Loaded({
+          enforced: true,
+          orgs: [acme],
+          org: 'acme',
+          members: [],
+          roles: [...roles, friend],
+          projects: ['web', 'docs'],
+          invitations: [],
+          now: 1_000,
+          joins: [...joins],
+        })
+      const invite = Locator.attr('data-members-action', 'invite')
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loaded([]))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      // A friend sees only the projects picked: with none, Create invitation stays off and says why.
+      s.childEmit(SelectField, 'invite-role', SelectFieldEvents.Changed({ value: 'friend' }))
+      s.expect(invite).toBeDisabled()
+      s.expect(Locator.text('Pick at least one project for a friend.')).toExist()
+      s.fire(Locator.attr('data-members-invite-project', 'web'), 'change')
+      s.expect(invite).toBeDisabled(false)
+
+      s.childEmit(SelectField, 'invite-uses', SelectFieldEvents.Changed({ value: '3' }))
+      s.childEmit(SelectField, 'invite-ttl', SelectFieldEvents.Changed({ value: String(86_400_000) }))
+      s.childEmit(SelectField, 'invite-access', SelectFieldEvents.Changed({ value: String(604_800_000) }))
+      s.click(invite)
+      s.expectExact(InviteMember.make({ org: 'acme', role: 'friend', projects: ['web'], maxUses: 3, ttlMs: 86_400_000, accessTtlMs: 604_800_000 }))
+      const link = 'https://box.example/#login=member:ABC'
+      s.resolve(InviteMember, MembersMessage.Invited({ code: 'CODE-2', link }))
+      s.resolve(LoadMembers, loaded([]))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      // The link is shown once; Copy and the QR code are the two ways to hand it over.
+      s.expect(Locator.attr('data-members-link', '')).toExist()
+      s.expect(Locator.attr('data-members-code', 'CODE-2')).toHaveText(link)
+      // What the link grants, read when it was made, sits above it so the owner checks it before sending.
+      s.childEmit(SelectField, 'invite-uses', SelectFieldEvents.Changed({ value: '1' }))
+      s.expect(Locator.attr('data-members-grants', '')).toHaveText('Friend on web · 3 people · link works 1 day · access ends after 7 days')
+      // Copy is the next step now; a second invitation is the quieter choice.
+      s.expect(invite).toHaveText('Create another')
+      s.expect(Locator.attr('data-members-once', '')).toHaveText('Shown once: copy it now.')
+      s.click(Locator.attr('data-members-action', 'copy-link'))
+      s.expectExact(CopyInviteLink.make({ link }))
+      s.resolve(CopyInviteLink, MembersMessage.LinkCopied({ copied: true }))
+      s.expect(Locator.attr('data-members-action', 'copy-link')).toHaveText('Copied')
+      s.click(Locator.attr('data-members-action', 'show-qr'))
+      s.expectExact(MakeInviteQr.make({ link }))
+      s.resolve(MakeInviteQr, MembersMessage.QrReady({ qr: encodeQr(link) }))
+      s.expect(Locator.attr('data-members-qr', '')).toExist()
+      s.expect(Locator.text('Your friend scans it with a phone camera. Without a browser: notre members accept CODE-2')).toExist()
+      s.click(Locator.attr('data-members-action', 'show-qr'))
+      s.expect(Locator.attr('data-members-qr', '')).toBeAbsent()
+
+      // Nobody waits yet; Check again reads the list, and the browser it finds is approved by its words.
+      s.expect(Locator.attr('data-members-joins', '0')).toExist()
+      s.click(Locator.attr('data-members-action', 'check-joins'))
+      s.expectExact(LoadMembers.make({ org: 'acme' }))
+      s.resolve(LoadMembers, loaded([{ id: 'j1', invitation: 'inv_new', matchCode: 'amber-fox', device: 'Safari on iPhone', createdAt: 1, expiresAt: 2 }]))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-join', 'amber-fox')).toExist()
+      s.click(Locator.attr('aria-label', 'Approve the browser showing amber-fox'))
+      s.expectExact(DecideMemberJoin.make({ code: 'amber-fox', decision: 'approve' }))
+      s.resolve(DecideMemberJoin, MembersMessage.JoinDecided({ matchCode: 'amber-fox', decision: 'approve' }))
+      s.resolve(LoadMembers, loaded([]))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-join', 'amber-fox')).toBeAbsent()
     }),
   )
 })
@@ -461,7 +568,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       s.expect(Locator.inside(member, Locator.attr('data-members-action', 'remove'))).toHaveCount(1)
       s.expect(member).toHaveText(/alice.*Source.*local/)
       s.expect(Locator.attr('data-members-role', 'reviewer')).toHaveText(/reviewer.*Kind.*Custom.*May call.*reviews/)
-      s.expect(Locator.attr('data-members-invitation', 'pending')).toHaveText(/reviewer.*Made by.*root.*Expires.*Revoke/)
+      s.expect(Locator.attr('data-members-invitation', 'pending')).toHaveText(/Reviewer.*Made by.*root.*Expires.*Revoke/)
       s.expect(Locator.attr('data-members-rule', 'acme:api')).toHaveText(/api.*Shared with.*Acme.*As.*Can view.*Remove/)
     }),
   )

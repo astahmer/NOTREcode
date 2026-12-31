@@ -211,7 +211,7 @@ export const exposures = exposeTools({
           { label: 'role', value: '{role}' },
           { label: 'expires', value: '{expiresAt|time}' },
           { label: 'accepted by', value: '{acceptedBy|default:-}' },
-          { label: 'revoked', value: '{revokedAt|default:-}' },
+          { label: 'revoked', value: '{revokedAt|time|default:-}' },
         ],
         empty: 'no invitations',
       },

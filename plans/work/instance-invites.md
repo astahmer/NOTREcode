@@ -21,7 +21,7 @@ friend agents off and no owner account lent until Q1 and Q3 are answered (IF14).
 
 | Way in | Who the browser becomes | Reach | Limits |
 | --- | --- | --- | --- |
-| `web.login` link (`#login=`), Pair a phone, Request access | **the owner** (the participant who minted it) | everything | 10 min, single use (`loginTtlSeconds` 30–3600) |
+| `web.signIn` link (`#login=`), Pair a phone, Ask to edit | **the owner** (the participant who minted it) | everything | 10 min, single use (`loginTtlSeconds` 30–3600) |
 | `invites` (Share › Invite) | `guest:<invite>:<n>` | one thread | 1–10 uses, 5 min – 7 days, match-word approval, 6-char `/join` code (15 min) |
 | `members.invite` | the caller of `members.accept` | an organization | single use, 7 days, no browser flow |
 | `share-links` | nobody (public page) | one snapshot | passphrase, expiry |
@@ -40,7 +40,7 @@ account is signed in.
 | Claude Opus | 3 / 8.5 | 7 (8.5 with the fixes below) |
 | DeepSeek Flash | 2 / 8 | 6.5 |
 
-Verified on main: `web.login` signs in as the minter (`plugins/web-auth/README.md:12`); with no organization every
+Verified on main: `web.signIn` signs in as the minter (`plugins/web-auth/README.md:12`); with no organization every
 non-guest call is allowed (`plugins/members/src/policy.ts:614`); a member is allowed everything on a thread it created
 before its role is read (`policy.ts:621`) and is never asked for approval there (`policy.ts:670`); `members.accept` joins
 the caller (`plugins/members/src/plugin.ts:1111`); the shell sandbox is off by default
@@ -52,7 +52,7 @@ budgets already scope to a participant (`plugins/budgets/README.md:3`).
 
 | #   | Topic | Status | Direction |
 | --- | ----- | ------ | --------- |
-| IF1 | Owner of the feature | `PREFERRED` (council, both seats) | `members.invite` becomes the one installation invite; `web-auth` adds an internal `web.memberLogin` beside `web.guestLogin`; `invites` stays the one-thread guest invite. One Invite sheet whose first choice is "This thread" / "Whole installation", one operation behind CLI, MCP, palette and agent tool. No third invite system. |
+| IF1 | Owner of the feature | `PREFERRED` (council, both seats) | `members.invite` becomes the one installation invite; `web-auth` adds an internal `web.memberSignIn` beside `web.guestSignIn`; `invites` stays the one-thread guest invite. One Invite sheet whose first choice is "This thread" / "Whole installation", one operation behind CLI, MCP, palette and agent tool. No third invite system. |
 | IF2 | What the friend becomes | `PREFERRED` (council) | A real participant `person:<id>` minted by the join route itself (never the caller of `members.accept`), its own sessions, never `guest:` and never the owner. Use, membership and session commit together or not at all. |
 | IF3 | First invite turns membership on | `PREFERRED` (council) | It creates the installation organization with the owner as owner, after a preview of every `members.candidates` identity (tokens, paired devices, share grantees) that would lose access, with "add them" offered; nothing changes until confirmed. |
 | IF4 | Role `friend` | `PREFERRED` (council) | Member minus `approve`, minus admin, minus the creator powers (share, unshare, approval policy, share links, capabilities, chat bridge, export) even on threads it created: a ceiling checked before the creator rule. The sheet says in words what it allows ("reads N threads, starts agents, spends …"). |
@@ -64,20 +64,23 @@ budgets already scope to a participant (`plugins/budgets/README.md:3`).
 | IF10 | Passphrase safety | `PREFERRED` (council, both seats) | Off by default; server-generated, 5 words from a 7,776-word list (~64 bits), slow salted hash, looked up by the invite's public name. Typing it only **asks** to join: owner approval is always required. Per-invite, per-address and installation-wide throttles that never burn the invite; a `trustedProxies` setting so the address is the client's; rotating it cancels pending requests and keeps existing members. |
 | IF11 | Revoke | `PREFERRED` (council) | "Stop new joins" or "Also remove the people who joined": signs them out, revokes passkeys, and stops their runs, triggers and processes. |
 | IF12 | Machine access | `OPEN` (owner) | Friend threads never get full access and their agents stay in workspaces. Nothing confines a per-person shell today (sandbox off, full-access runtimes bypass permissions). See question Q3. |
-| IF13 | Subscriptions | `OPEN` (owner) | Per-person budgets exist; no per-person account allowlist does. Lending the owner's Claude or ChatGPT plan to another person may break the provider's terms (golden rule 7 wants a recorded source); unread. See question Q1. |
+| IF13 | Subscriptions | `DECIDED` (owner, 2026-12-31, question f2c6d472) | The owner lends picked accounts: a per-person account allowlist in S3. The owner's words: "option 2 "i lend picked accounts" tho the "friend" rly is just me from another network/device (like when im visiting my parents etc) so ofc its going to be my accs". So the usual friend is the owner on another device, using their own accounts. Lending to another person is still not checked against the providers' terms (golden rule 7), so S3 records that source before an account is lent to someone else. |
 | IF14 | S1 before Q1/Q3 | `DECIDED` (supervisor for the owner, 2026-12-30) | S1 ships with one setting, `members.friendAgents`, off by default: a friend reads and comments but cannot start runs, and no owner account is used on a friend's behalf. The owner's answers to Q1 and Q3 flip it in S3. |
 | IF15 | Passphrase timing | `DECIDED` (supervisor for the owner, 2026-12-30) | Passphrase and printable card come right after link + QR, in S2. Question Q2 withdrawn. |
 
 ## Waiting on the owner
 
-- Q1 Subscriptions (money, provider terms): friend brings their own accounts (recommended) vs owner lends picked
-  accounts with a budget.
+- ~~Q1 Subscriptions~~: decided, the owner lends picked accounts (IF13, f2c6d472).
 - ~~Q2 Passphrase and card in slice 1 vs slice 2~~: decided, S2 (IF15).
-- Q3 Machine wall for friend agents: "trusted friends only, no sandbox, owner approves every change" in slice 1 vs
+- Q3 (question 82e28774, skipped by the owner on 2026-12-31, so it stays open and `members.friendAgents` stays off) Machine wall for friend agents: "trusted friends only, no sandbox, owner approves every change" in slice 1 vs
   require `tools.sandbox: enforce` for friend threads before shipping.
 
 ## Slices
 
-- [ ] **S1** link + QR, uses/expiry, match-word approval, `friend` role ceiling before the creator rule, named projects, atomic org bootstrap with preview, `web.memberLogin`, both revokes, access expiry, `members.friendAgents` off (IF14); building. ^fs1kq7vd
+- [ ] **S1** link + QR, uses/expiry, match-word approval, `friend` role ceiling before the creator rule, named projects, atomic org bootstrap with preview, `web.memberSignIn`, both revokes, access expiry, `members.friendAgents` off (IF14); built on `keep/instance-invites-s1`, lands as pull request 208 from the rls606 fork (owner, fafcfa44); waits on the owner's merge (plans/17 MB2). ^fs1kq7vd
+  Lines 1–3 are scoped tests green. The owner answered a1bef01d and afd92890 "Good". On de673f21 the owner asked for a more compact link section, a better project picker and a calmer phone layout; the owner answered the round 5 rework (1b463cb8) "Good" (council 6.125, 6.5, 6.5, 6.625: plans/17 MB2).
+- [ ] Owner notification when a browser waits on a members invitation link: line 3 lists the waiting browsers under Settings › Members › Invite a friend with Check again, but nothing tells the owner to look; needs an inbox item or push from `web.memberSignIn`'s join request, starts with S2 or when the owner asks. Asked in rjp0k459. ^mj5wq8rt
+- [ ] Members link uses `#login=<code>` (the existing guest fragment) instead of IF9's `#join=`; S1 line 2 reused the login route to avoid a second redeem path. Decide in S2 when `/join` and the passphrase land: rename both or amend IF9. Asked in gcrhdd5q. ^mj7fr3kn
+- [ ] Share sheet entry "This thread / Whole installation" (IF1): line 3 puts the friend invitation in Settings › Members only; the share sheet still invites to one thread. Waits on S1 landing; starts with S2's invite surface. Asked in rjp0k459. ^sh8thw2k
 - [ ] **S2** passphrase, printable card, one-time-code choice, `trustedProxies`, installation-wide hash throttle; starts when S1 lands (IF15). ^fs2pw4mc
-- [ ] **S3** per-person account allowlist and the machine wall chosen in Q1/Q3; waits on the owner's answers. ^fs3ac9wz
+- [ ] **S3** per-person account allowlist (Q1 decided: the owner lends picked accounts, IF13) and the machine wall from Q3, which the owner skipped (82e28774); the allowlist can start after S1 lands, the wall waits on a new answer to Q3. ^fs3ac9wz
