@@ -69,6 +69,44 @@ describe('allow for this thread', () => {
   )
 })
 
+describe("don't ask again for commands that start with", () => {
+  live('a prefix answer lets a command that starts with the same words run unasked in that thread; another command still asks', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'careful', model, approvalMode: 'ask' }] },
+          turns: [
+            { toolCalls: [{ name: 'shell_run', params: { command: 'printf one > a.txt', description: 'Write a.txt' } }] },
+            { toolCalls: [{ name: 'shell_run', params: { command: 'printf one > a.txt && printf two > b.txt' } }] },
+            { toolCalls: [{ name: 'shell_run', params: { command: 'printf three > c.txt' } }] },
+            { text: ['done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write the files')
+          const parked = yield* kernel.invoke(agentRun, { threadId, agent: 'careful', wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          const asked = (yield* kernel.invoke(runsGet, { runId: parked.runId })).pendingApproval
+          const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId, approval: asked?.key ?? '', remember: 'prefix' })
+          // The second command starts with the first one's words, so it runs unasked; the third does not, so the run parks.
+          assert.strictEqual(approved.run.state, 'waitingApproval')
+          assert.strictEqual(yield* dirs.read('b.txt'), 'two', 'the command that starts with the kept one ran without asking')
+          const third = (yield* kernel.invoke(runsGet, { runId: parked.runId })).pendingApproval
+          assert.strictEqual(third?.request?.tool, 'shell.run')
+          assert.isFalse(yield* dirs.exists('c.txt'), 'a command that starts otherwise waits for its own answer')
+          const finished = yield* kernel.invoke(runsApprove, { runId: parked.runId, approval: third?.key ?? '' })
+          assert.strictEqual(finished.run.state, 'completed')
+          assert.strictEqual(yield* dirs.read('c.txt'), 'three')
+        }),
+      )
+    }),
+  )
+})
+
 describe('one card for the calls of one step', () => {
   const three = {
     toolCalls: [

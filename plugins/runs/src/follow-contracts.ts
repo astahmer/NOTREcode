@@ -276,7 +276,7 @@ export const runsApprove = defineOperation({
     remember: Schema.optionalKey(
       ApprovalRemember.annotate({
         description:
-          'thread: the same tool also runs unasked in this thread for the rest of the turns the same person starts ("Allow for this thread"). Absent: this call only.',
+          'thread: the same tool also runs unasked in this thread for the rest of the turns the same person starts ("Allow for this thread"). prefix: a call of the same tool whose `command` starts with the words of this call\'s command runs unasked there ("don\'t ask again for commands that start with"). Absent: this call only.',
       }),
     ),
     idempotencyKey: idempotencyKeyField,

@@ -1184,8 +1184,8 @@
       },
       "approvalRows": [
         {
-          "label": "Yes, and don't ask again for this tool in this thread (p)",
-          "remember": "thread",
+          "label": "Yes, and don't ask again for commands that start with `{prefix}` (p)",
+          "remember": "prefix",
           "key": "p"
         }
       ],
@@ -1242,6 +1242,7 @@
       "approvalRecord": {
         "once": "✔ You **approved** NOTREcodex to run {command} **this time**",
         "thread": "✔ You **approved** NOTREcodex to run {command} **every time in this thread**",
+        "prefix": "✔ You **approved** NOTREcodex to always run commands that start with {command} in this thread",
         "rejected": "✗ You **did not approve** NOTREcodex to run {command}"
       },
       "palette": {

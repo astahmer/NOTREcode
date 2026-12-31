@@ -184,11 +184,14 @@ export const TuiLook = Schema.Struct({
   durations: Schema.optionalKey(Schema.Literals(['rounded', 'exact'])),
   /**
    * After an approval is answered, one line in the transcript above its call saying what was decided, by answer: `once`
-   * (Yes), `thread` (a row that remembers the tool) and `rejected` (No). `{command}` is the call's argument, cut at 80
+   * (Yes), `thread` (a row that remembers the tool), `prefix` (a row that remembers the command's start) and `rejected`
+   * (No). `{command}` is the call's argument, cut at 80
    * columns, and `{tool}` its tool's name; a leading `✔` or `✗` takes the answer's colour and `**words**` read bold.
    * Unset draws no line.
    */
-  approvalRecord: Schema.optionalKey(Schema.Struct({ once: Schema.String, thread: Schema.String, rejected: Schema.String })),
+  approvalRecord: Schema.optionalKey(
+    Schema.Struct({ once: Schema.String, thread: Schema.String, prefix: Schema.optionalKey(Schema.String), rejected: Schema.String }),
+  ),
   /**
    * How `/raw` draws a call whose input names a `command` and whose result holds its `stdout` and `stderr`, as a terminal
    * shows it: `command` before the command (`$ `), the output as it was printed, then `ok` or `failed` (`{code}` is the
@@ -199,14 +202,15 @@ export const TuiLook = Schema.Struct({
   rawCommands: Schema.optionalKey(Schema.Struct({ command: Schema.String, ok: Schema.String, failed: Schema.String, took: Schema.String })),
   /**
    * The approval menu's rows between `Yes` and `No`: `remember: "thread"` also lets the same tool run unasked in this
-   * thread, `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
-   * a notice). `{tool}` in a label is the tool's name.
+   * thread, `remember: "prefix"` lets a command that starts with this call's command run unasked there (the row is left
+   * out for a call with no one-line command), `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
+   * a notice). `{tool}` in a label is the tool's name and `{prefix}` the call's command.
    */
   approvalRows: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
         label: Schema.String,
-        remember: Schema.optionalKey(Schema.Literal('thread')),
+        remember: Schema.optionalKey(Schema.Literals(['thread', 'prefix'])),
         mode: Schema.optionalKey(Schema.String),
         /** A letter that presses the row besides its digit, such as `p`. */
         key: Schema.optionalKey(Schema.String),

@@ -59,30 +59,32 @@ const toolWords = (look: TuiLook, tool: string) => {
 export interface MenuAnswer {
   readonly label: string
   readonly reject: boolean
-  readonly remember: 'thread' | undefined
+  readonly remember: 'thread' | 'prefix' | undefined
   readonly mode: string | undefined
   /** The letter that presses it besides its digit (`esc` for Esc), from the look. */
   readonly key: string | undefined
 }
 
-/**
- * The `menu` approval's answers in the order its digits press them: `Yes` (`approvalYes`), the look's `approvalRows`, `No`
- * (`approvalNo`). `{tool}` in a row's label is the tool's name.
- */
-const menuAnswers = (look: TuiLook, tool: string): ReadonlyArray<MenuAnswer> => [
-  { label: look.approvalYes?.label ?? 'Yes', reject: false, remember: undefined, mode: undefined, key: look.approvalYes?.key },
-  ...(look.approvalRows ?? []).map(row => ({
-    label: row.label.replaceAll('{tool}', tool),
-    reject: false,
-    remember: row.remember,
-    mode: row.mode,
-    key: row.key,
-  })),
-  { label: look.approvalNo?.label ?? 'No', reject: true, remember: undefined, mode: undefined, key: look.approvalNo?.key },
-]
-
 const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value)
 const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => value !== null && typeof value === 'object' && !isJsonArray(value)
+
+/**
+ * The `menu` approval's answers in the order its digits press them: `Yes` (`approvalYes`), the look's `approvalRows`, `No`
+ * (`approvalNo`). `{tool}` in a row's label is the tool's name and `{prefix}` the call's command; a `prefix` row is left out
+ * for a call with no one-line command, as the Codex CLI leaves it out (approval_overlay.rs).
+ */
+const menuAnswers = (look: TuiLook, tool: string, input?: Schema.Json): ReadonlyArray<MenuAnswer> => {
+  const command = input !== undefined && isJsonObject(input) && typeof input['command'] === 'string' ? input['command'].trim() : ''
+  return [
+    { label: look.approvalYes?.label ?? 'Yes', reject: false, remember: undefined, mode: undefined, key: look.approvalYes?.key },
+    ...(look.approvalRows ?? []).flatMap(row =>
+      row.remember === 'prefix' && (command === '' || /[\r\n]/u.test(command))
+        ? []
+        : [{ label: row.label.replaceAll('{tool}', tool).replaceAll('{prefix}', command), reject: false, remember: row.remember, mode: row.mode, key: row.key }],
+    ),
+    { label: look.approvalNo?.label ?? 'No', reject: true, remember: undefined, mode: undefined, key: look.approvalNo?.key },
+  ]
+}
 
 /** A call's own words for what it does: its `description` field, as shell calls carry; empty when it has none. */
 const described = (input: Schema.Json): string => {
@@ -150,7 +152,7 @@ const argument = (input: Schema.Json): string => {
 }
 
 /** What a person answered an approval with, as the transcript records it (`approvalRecord`). */
-export type Decision = 'once' | 'thread' | 'rejected'
+export type Decision = 'once' | 'thread' | 'prefix' | 'rejected'
 
 /** One run of a record line: its mark, plain words, words the template set in `**`, or the command. */
 export interface RecordPart {
@@ -164,7 +166,7 @@ export interface RecordPart {
  * draws no record.
  */
 const record = (look: TuiLook, decision: Decision, tool: string, input: Schema.Json): ReadonlyArray<RecordPart> | null => {
-  const template = look.approvalRecord?.[decision]
+  const template = decision === 'prefix' ? (look.approvalRecord?.prefix ?? look.approvalRecord?.thread) : look.approvalRecord?.[decision]
   if (template === undefined) return null
   const text = template.replaceAll('{tool}', toolWords(look, tool).name)
   const whole = argument(input)

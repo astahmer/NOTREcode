@@ -620,6 +620,9 @@ export const shellRun = defineOperation({
   description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is stopped, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background command and returns its \`jobId\` and output so far. In an agent's turn a command still running after 30 s (the \`shellDetachAfterMs\` setting) becomes such a background command by itself unless \`onTimeout: "kill"\`: go on with other work, its end is posted to this thread, so do not poll or start it again. With \`background: true\` it returns its \`jobId\` at once: read it with \`shell.output\`, stop it with \`shell.kill\`. ${mutates}`,
   input: Schema.Struct({
     command: Schema.String,
+    description: Schema.optionalKey(Schema.String).annotate({
+      description: 'One short sentence saying why the command runs, in the person\'s words: a permission request shows it as the reason.',
+    }),
     cwd: Schema.optionalKey(RelativePath),
     timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     background: Schema.optionalKey(Schema.Boolean),
@@ -807,7 +810,7 @@ export const approvalsSetPreset = defineOperation({
   personOnly: 'change the approval mode themselves: `notre approvals set-preset`',
   ownerOnly: true,
   description:
-    'Switches `thread` or `project` (default: the calling scope) to a permission preset from `approvals.listPresets`: sets the approval mode the preset maps to. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+    'Switches `thread` or `project` (default: the calling scope) to a permission preset from `approvals.listPresets`: sets the approval mode the preset maps to. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the person asked.',
   input: Schema.Struct({ preset: Schema.NonEmptyString, ...ModeScope.fields }),
   output: Schema.Struct({ preset: Schema.String, mode: ApprovalMode, scope: ModeScope }),
   error: Schema.Union([ApprovalModeNotSaved, ApprovalPresetNotFound]),
@@ -837,7 +840,7 @@ export const approvalsRetryDenied = defineOperation({
   id: 'approvals.retryDenied',
   kind: 'mutation',
   description:
-    'Allows exactly one retry of a recent auto-review denial, by `id` or the newest denial of the calling thread by default. The retried call runs once and is then reviewed again; the denial is not removed. Fails when no recent denial matches or its one retry was already granted. Runs only when the user asked.',
+    'Allows exactly one retry of a recent auto-review denial, by `id` or the newest denial of the calling thread by default. The retried call runs once and is then reviewed again; the denial is not removed. Fails when no recent denial matches or its one retry was already granted. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) }),
   output: ApprovalDenial,
   error: ApprovalRetryRefused,
@@ -855,7 +858,7 @@ export const approvalsCycleMode = defineOperation({
   personOnly: 'change the approval mode themselves: `notre approvals cycle-mode`',
   ownerOnly: true,
   description:
-    'Moves the approval mode (or a contributed step such as `plan`) one step along `approvals.cycle` for `thread` or `project` (default: the calling scope), and returns the mode now in effect. `auto-review` joins the cycle only while `approvals.autoReview.enabled` is true, `plan` only while a plugin contributes that step, and `full-access` per `approvals.cycleFullAccess`. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+    'Moves the approval mode (or a contributed step such as `plan`) one step along `approvals.cycle` for `thread` or `project` (default: the calling scope), and returns the mode now in effect. `auto-review` joins the cycle only while `approvals.autoReview.enabled` is true, `plan` only while a plugin contributes that step, and `full-access` per `approvals.cycleFullAccess`. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the person asked.',
   input: ModeScope,
   output: Schema.Struct({ mode: ApprovalCycleMode }),
   error: Schema.Union([ApprovalModeNotSaved, ApprovalCycleFailed]),

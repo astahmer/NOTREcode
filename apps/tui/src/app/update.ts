@@ -327,7 +327,7 @@ const approve = (model: Model, answer?: MenuAnswer): Next =>
   model.pending === null
     ? stay(model)
     : run(
-        { ...model, pending: null, focus: 'composer', notice: 'approved', decisions: decided(model, answer?.remember === 'thread' ? 'thread' : 'once') },
+        { ...model, pending: null, focus: 'composer', notice: 'approved', decisions: decided(model, answer?.remember ?? 'once') },
         {
           _tag: 'Approve',
           runId: model.pending.runId,
@@ -1532,7 +1532,12 @@ const updateCard = (model: Model, key: KeyPress): Next => {
     // The numbered menu: a digit answers its row, a row's letter (the look's `key`, else `y` and `n` for the first and
     // the last) answers it, ↑↓ move the mark, Enter answers the marked row, and Esc presses the row keyed `esc`, else
     // cancels the call as the menu's last line says.
-    const answers = Look.menuAnswers(model.look, Look.toolWords(model.look, model.pending.tool ?? 'tool').name)
+    const call = Timeline.items(model).findLast(item => item._tag === 'Tool' && item.status === 'approval')
+    const answers = Look.menuAnswers(
+      model.look,
+      Look.toolWords(model.look, model.pending.tool ?? 'tool').name,
+      call?._tag === 'Tool' ? call.input : undefined,
+    )
     const lettered = letter === '' ? -1 : answers.findIndex(each => each.key === letter)
     const escaped = key.id === 'escape' ? answers.findIndex(each => each.key === 'esc') : -1
     let picked = menuRow(letter, answers.length)

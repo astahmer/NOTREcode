@@ -671,7 +671,7 @@ const menuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
   const row = (text: string, style: Style): TimelineRow => ({ spans: [{ text, style }], card: 'body' })
   const wrapped = (text: string, style: Style, indent = ' ') =>
     Text.wrap(text, Math.max(1, width - Text.width(indent) - 1)).map(line => row(`${indent}${line}`, style))
-  const answers = Look.menuAnswers(model.look, words.name)
+  const answers = Look.menuAnswers(model.look, words.name, input)
   const pick = Math.min(model.menuPick, answers.length - 1)
   const hint = model.look.approvalHint ?? 'esc to cancel'
   const lines = Look.menuLines(model.look, { title: words.title, request, reason: pending.reason, description: described })

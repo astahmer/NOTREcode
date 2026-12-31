@@ -684,8 +684,8 @@ export type Command =
       readonly runId: string
       readonly key: string
       readonly request: string | null
-      /** `thread`: the same tool runs unasked in this thread from now on. */
-      readonly remember?: 'thread'
+      /** `thread`: the same tool runs unasked in this thread from now on; `prefix`: a command that starts with this one does. */
+      readonly remember?: 'thread' | 'prefix'
       /** The approval mode a thread switches to once the call is approved (`tui.look.approvalRows`). */
       readonly switchMode?: { readonly thread: string; readonly mode: string }
     }

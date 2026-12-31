@@ -329,4 +329,63 @@ describe('tui.look', () => {
       assert.strictEqual(tui.commands[0]?._tag, 'Reject')
     })
   })
+
+  describe('the reason line and the command-prefix answer', () => {
+    const rest: TuiLook = {
+      frame: 'column',
+      startPane: 'transcript',
+      prompt: '› ',
+      speakers: 'marks',
+      toolRows: 'verbs',
+      approval: 'menu',
+      status: 'lines',
+      approvalLines: ['Would you like to run the following command?', 'Reason: {description}', '$ {request}'],
+      approvalYes: { label: 'Yes, proceed (y)', key: 'y' },
+      approvalRows: [{ label: "Yes, and don't ask again for commands that start with `{prefix}` (p)", remember: 'prefix', key: 'p' }],
+      approvalNo: { label: 'No, and tell NOTREcodex what to do differently (esc)', key: 'esc' },
+      approvalHint: 'Press enter to confirm or esc to cancel',
+    }
+    const parkedWith = (part: Model['messages'][number]['parts'][number]) => (preset: TuiLook): Model => ({
+      ...waiting(preset),
+      messages: [
+        {
+          id: 'm1',
+          thread: 't1',
+          seq: 1,
+          parts: [part],
+          author: { kind: 'agent', id: 'default', installation: null },
+          onBehalfOf: null,
+          correlationId: 'c',
+          at: 0,
+        },
+      ],
+      toolStatus: { c1: 'approval' },
+    })
+    const call = (params: Readonly<Record<string, string>>): Model['messages'][number]['parts'][number] => ({
+      _tag: 'ToolCall',
+      callId: 'c1',
+      tool: 'shell.run',
+      input: params,
+    })
+
+    it('prints the call’s own description as the Reason line and the command in the prefix answer', () => {
+      const tui = drive(
+        parkedWith(call({ command: "printf 'hello\\n' > notes.txt", description: 'Write notes.txt in the project folder' }))(rest),
+      )
+      assert.include(tui.screen, 'Reason: Write notes.txt in the project folder', tui.screen)
+      const flat = tui.screen.replace(/\s+/gu, ' ')
+      assert.include(flat, "2. Yes, and don't ask again for commands that start with `printf 'hello\\n' > notes.txt` (p)")
+      tui.press('p')
+      assert.deepStrictEqual(tui.commands, [{ _tag: 'Approve', runId: 'r1', key: 'approval:shell:1', request: 'd-1', remember: 'prefix' }])
+    })
+
+    it('leaves out a Reason row for a call with no description, and the prefix row for a command with several lines', () => {
+      const plain = drive(parkedWith(call({ command: 'ls' }))(rest))
+      assert.notInclude(plain.screen, 'Reason:')
+      assert.include(plain.screen, "2. Yes, and don't ask again for commands that start with `ls` (p)")
+      const multiline = drive(parkedWith(call({ command: 'printf a\nprintf b' }))(rest))
+      assert.notInclude(multiline.screen, 'start with', multiline.screen)
+      assert.notInclude(multiline.screen, 'Reason:')
+    })
+  })
 })
