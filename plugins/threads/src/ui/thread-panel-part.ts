@@ -1146,7 +1146,8 @@ const subscriptions = <M>(
           `${panel}/edge-bands`,
           readHeads(heads => heads.edgeBands).pipe(Stream.map(bands => wrap(ThreadPanelMessage.LoadedEdgeBands({ bands })))),
         ),
-        ...(model.phoneHeader === 'project'
+        // The open thread's own folder: a phone header's project, and the breadcrumb a layout without tab strips draws.
+        ...(model.phoneHeader === 'project' || model.threadView.threadId !== ''
           ? [
               // Read again once the thread takes a folder.
               Subscription.make(
@@ -1593,7 +1594,27 @@ const styles = {
     },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
+    // No tab strip names the thread (a layout's `tabs: false`): the heading is drawn, as a breadcrumb after the project.
+    stripless: {
+      position: 'static',
+      width: 'auto',
+      height: 'auto',
+      overflow: 'hidden',
+      clipPath: 'none',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 2,
+      fontWeight: 'medium',
+    },
   }),
+  /** The project before the title in a stripless header: its mark, its name and a slash; hidden where a tab names the thread. */
+  crumb: css.class({
+    display: 'none',
+    stripless: { display: 'inline-flex', alignItems: 'center', gap: 2, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
+    '& > [data-project-mark]': { width: '16px', height: '16px', flex: 'none', borderRadius: 'sm', fontSize: 'xs' },
+  }),
+  crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1 }),
+  crumbTitle: css.class({ minWidth: 0 }),
   /** A phone header's Back button: a 44 px target at the bar's start. */
   phoneBack: css.class({
     display: 'inline-grid',
@@ -2501,7 +2522,24 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                     h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
                     inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
                   )
-              const heading = h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
+              // A layout with no tab strip (t3code's) names the thread in its header as a breadcrumb: the project, then the title.
+              const project = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+              const crumb =
+                !inputs.phone &&
+                threadView.threadId !== '' &&
+                project !== '' &&
+                h.span
+                  .class(styles.crumb)
+                  .attr('data-part', 'thread-crumb')
+                  .children(
+                    ProjectMark.draw(h, { name: project, icon: model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null }),
+                    h.span.class(truncate).children(project),
+                    h.span.class(styles.crumbSeparator).attr('aria-hidden', 'true').children('/'),
+                  )
+              const heading = h.h1
+                .attr('id', scopedId('thread-title'))
+                .class(styles.title)
+                .children(crumb, h.span.class(classes(truncate, styles.crumbTitle)).children(inputs.title))
               // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
               // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
               return inputs.phone && threadView.threadId !== ''
