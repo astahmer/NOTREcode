@@ -18578,7 +18578,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -18631,7 +18631,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": false,
               "error": "FleetFailure: no coordinator runs on this server"
@@ -18646,7 +18646,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -19272,7 +19272,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -19301,7 +19301,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "linux-tower"
             },
@@ -19332,7 +19332,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "mac-mini"
             },
@@ -19371,7 +19371,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -19537,7 +19537,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -19574,7 +19574,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -19740,7 +19740,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -19777,7 +19777,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -19812,7 +19812,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -19841,7 +19841,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "my-machine"
             },
@@ -19880,7 +19880,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -19915,7 +19915,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -19944,7 +19944,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "my-machine"
             },
@@ -19983,7 +19983,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -20651,7 +20651,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -20680,7 +20680,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "linux-tower"
             },
@@ -20711,7 +20711,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "mac-mini"
             },
@@ -20750,7 +20750,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "fleet.hosts",
+            "operation": "fleet.machines",
             "reply": {
               "ok": true,
               "output": {
@@ -21376,7 +21376,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -21405,7 +21405,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "linux-tower"
             },
@@ -21436,7 +21436,7 @@
             }
           },
           {
-            "operation": "host.status",
+            "operation": "machine.status",
             "input": {
               "worker": "mac-mini"
             },
@@ -22572,7 +22572,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.targets",
+            "operation": "machine.targets",
             "reply": {
               "ok": true,
               "output": {
@@ -22586,7 +22586,7 @@
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "machine.metrics",
             "reply": {
               "ok": true,
               "output": {
@@ -22684,7 +22684,7 @@
             }
           },
           {
-            "operation": "host.processes",
+            "operation": "machine.processes",
             "reply": {
               "ok": true,
               "output": {
@@ -22696,7 +22696,7 @@
             }
           },
           {
-            "operation": "host.limits",
+            "operation": "machine.limits",
             "reply": {
               "ok": true,
               "output": {
@@ -22720,7 +22720,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.targets",
+            "operation": "machine.targets",
             "reply": {
               "ok": true,
               "output": {
@@ -22734,14 +22734,14 @@
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "machine.metrics",
             "reply": {
               "ok": false,
               "error": "HostMonitorFailure: ps could not be started"
             }
           },
           {
-            "operation": "host.limits",
+            "operation": "machine.limits",
             "reply": {
               "ok": true,
               "output": {
@@ -22758,7 +22758,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.targets",
+            "operation": "machine.targets",
             "reply": {
               "ok": true,
               "output": {
@@ -22772,7 +22772,7 @@
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "machine.metrics",
             "reply": {
               "ok": true,
               "output": {
@@ -22943,7 +22943,7 @@
             }
           },
           {
-            "operation": "host.processes",
+            "operation": "machine.processes",
             "reply": {
               "ok": true,
               "output": {
@@ -23027,7 +23027,7 @@
             }
           },
           {
-            "operation": "host.limits",
+            "operation": "machine.limits",
             "reply": {
               "ok": true,
               "output": {
@@ -23106,7 +23106,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "host.targets",
+            "operation": "machine.targets",
             "reply": {
               "ok": true,
               "output": {
@@ -23120,7 +23120,7 @@
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "machine.metrics",
             "reply": {
               "ok": true,
               "output": {
@@ -23291,7 +23291,7 @@
             }
           },
           {
-            "operation": "host.processes",
+            "operation": "machine.processes",
             "reply": {
               "ok": true,
               "output": {
@@ -23375,7 +23375,7 @@
             }
           },
           {
-            "operation": "host.limits",
+            "operation": "machine.limits",
             "reply": {
               "ok": true,
               "output": {
@@ -23454,7 +23454,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.targets",
+            "operation": "machine.targets",
             "reply": {
               "ok": true,
               "output": {
@@ -23476,7 +23476,7 @@
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "machine.metrics",
             "reply": {
               "ok": true,
               "output": {
@@ -23647,7 +23647,7 @@
             }
           },
           {
-            "operation": "host.processes",
+            "operation": "machine.processes",
             "reply": {
               "ok": true,
               "output": {
@@ -23731,7 +23731,7 @@
             }
           },
           {
-            "operation": "host.limits",
+            "operation": "machine.limits",
             "reply": {
               "ok": true,
               "output": {
@@ -23754,7 +23754,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": true,
               "output": {
@@ -23780,10 +23780,10 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": false,
-              "error": "UnknownOperation: host.editors is not served to this page"
+              "error": "UnknownOperation: machine.editors is not served to this page"
             }
           }
         ],
@@ -23796,7 +23796,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": true,
               "output": {
@@ -23827,7 +23827,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": true,
               "output": {
@@ -48953,7 +48953,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": true,
               "output": {
@@ -49198,7 +49198,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "host.editors",
+            "operation": "machine.editors",
             "reply": {
               "ok": true,
               "output": {

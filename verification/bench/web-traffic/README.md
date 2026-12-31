@@ -64,7 +64,7 @@ Measured, before and after the repairs below:
 | five quiet minutes, one agent at work | 38 → 38   | 23 → 23          | 13,415 → 14,324         | 0 → 0   | 53,138 → 53,136   |
 
 The streamed answer did not get worse from the repairs: a group of about six reads around the turn (`runs.get`,
-`messages.list`, `host.processes`, `processes.list`…) comes in some recordings and not in others, on both sides. An earlier
+`messages.list`, `machine.processes`, `processes.list`…) comes in some recordings and not in others, on both sides. An earlier
 pair had it before and not after (52 → 43 calls). What the repair removes there is the row below, the same in both pairs.
 
 Repaired, largest first. Waiting is the sum the page waited for those answers in the recording before the repair, on a busy

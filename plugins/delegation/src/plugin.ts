@@ -477,7 +477,7 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeFacts = Schema.decodeUnknownEffect(Schema.Array(Facts))
 const decodeTasks = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ child_thread: Schema.String, task: Schema.String })))
 
-/** What `agent.delegate` reads of `host.metrics`: the 1-minute load, when the probe answered. */
+/** What `agent.delegate` reads of `machine.metrics`: the 1-minute load, when the probe answered. */
 const HostLoad = Schema.Struct({ load: Schema.NullOr(Schema.Struct({ one: Schema.Number })) })
 const decodeHostLoad = Schema.decodeUnknownOption(HostLoad)
 const hostLoadOf = (answer: Schema.Json) => Option.flatMap(decodeHostLoad(answer), decoded => Option.fromUndefinedOr(decoded.load?.one))
@@ -1172,7 +1172,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               hint: 'Their report posts them in this thread once their batch ends (wake: "each" posts each as it ends); agent.children reads one now without collecting it. Otherwise raise plugins.builtin.delegation.config.maxUncollected, or delegate fewer at once.',
             })
           if (loadBelow !== undefined) {
-            const metrics = yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option)
+            const metrics = yield* kernel.invokeEncoded('machine.metrics', {}).pipe(Effect.option)
             const load = Option.flatMap(metrics, hostLoadOf)
             if (Option.isSome(load) && load.value >= loadBelow)
               return yield* new DelegationRefused({
@@ -3713,7 +3713,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const occupied = turns.length
             // One machine read answers both guards: the load average a busy host crosses, and the free space a full one
             // leaves. A read nobody answered is no gate at all; the load gate still refuses its own unknown.
-            const metrics = Option.getOrNull(Option.flatMap(yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option), decodeFillLoad))
+            const metrics = Option.getOrNull(Option.flatMap(yield* kernel.invokeEncoded('machine.metrics', {}).pipe(Effect.option), decodeFillLoad))
             const load = metrics?.load?.one ?? null
             const diskFreeBytes = metrics?.disk?.availableBytes ?? null
             const items = yield* kernel.invokeEncoded('backlog.list', { ready: true, ...(input.tag === undefined ? {} : { tag: input.tag }) }).pipe(

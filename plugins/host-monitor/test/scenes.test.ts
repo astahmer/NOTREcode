@@ -24,7 +24,7 @@ describe('the Host panel scenes', () => {
     ])
   })
 
-  it.effect('the populated scene decodes as host.metrics and host.processes answers', () =>
+  it.effect('the populated scene decodes as machine.metrics and machine.processes answers', () =>
     Effect.gen(function* () {
       const kernel = kernelFor('host-monitor-populated')
       const metrics = yield* kernel.client.invoke(hostMetrics, {})

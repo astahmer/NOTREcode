@@ -126,7 +126,7 @@ describe("a launched Claude Code session's Bash hook", () => {
           assert.isUndefined(yield* hook(bash('PreToolUse', 'call-1', 'sleep 30')))
           const refused = reasonOf(yield* hook(bash('PreToolUse', 'call-2', 'sleep 30')))
           assert.include(refused, 'sleep is limited to 1 at a time')
-          assert.include(refused, 'notre host end-surplus')
+          assert.include(refused, 'notre machine end-surplus')
 
           assert.isUndefined(yield* hook(bash('PostToolUse', 'call-1', 'sleep 30')))
           assert.isUndefined(yield* hook(bash('PreToolUse', 'call-2', 'sleep 30')))

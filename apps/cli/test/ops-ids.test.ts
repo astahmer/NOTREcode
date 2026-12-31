@@ -214,7 +214,7 @@ fleet.hostConnect
 fleet.hostForget
 fleet.hostSet
 fleet.hostTools
-fleet.hosts
+fleet.machines
 fleet.run
 fleet.toolsUpdate
 fleet.toolsUpdateAll

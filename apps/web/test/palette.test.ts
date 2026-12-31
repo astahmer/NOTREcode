@@ -238,7 +238,7 @@ describe('command palette rows', () => {
   })
 
   it('ranks the row whose label names the query above one whose keywords do (dogfood 2026-12-05 evening #6)', () => {
-    const removeKind = pageRegistry.registerKind({ id: 'fleet.hosts', title: 'Fleet', plugin: 'fleet' })
+    const removeKind = pageRegistry.registerKind({ id: 'fleet.machines', title: 'Fleet', plugin: 'fleet' })
     const removeSection = pageRegistry.registerSettingsSection({
       plugin: 'ai-accounts',
       id: 'ai-accounts.harnesses',

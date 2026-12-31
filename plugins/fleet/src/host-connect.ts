@@ -68,7 +68,10 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
         })
       const host = (yield* hostList).find(candidate => candidate.id === input.host)
       if (host === undefined)
-        return yield* new FleetFailure({ message: `the fleet knows no machine ${input.host}`, hint: '`notre fleet hosts` lists the machines it knows, by id.' })
+        return yield* new FleetFailure({
+          message: `the fleet knows no machine ${input.host}`,
+          hint: '`notre fleet machines` lists the machines it knows, by id.',
+        })
       const closed = closedTo(host, true)
       if (closed !== undefined) return yield* closed
       const label = labelOf(host)

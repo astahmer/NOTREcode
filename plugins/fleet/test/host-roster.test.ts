@@ -21,7 +21,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 
 const hostOf = (hosts: { readonly hosts: ReadonlyArray<FleetHost> }, id: string): FleetHost => {
   const found = hosts.hosts.find(host => host.id === id)
-  assert.isDefined(found, `${id} is not in fleet.hosts`)
+  assert.isDefined(found, `${id} is not in fleet.machines`)
   return found
 }
 
@@ -301,7 +301,7 @@ describe('fleet host roster', () => {
           )
           const unknown = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box' }))
           assert.strictEqual(unknown._tag, 'FleetFailure')
-          assert.include(unknown.hint, 'notre fleet hosts')
+          assert.include(unknown.hint, 'notre fleet machines')
         }),
       ),
     20_000,

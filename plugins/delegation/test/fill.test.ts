@@ -40,7 +40,7 @@ interface FillState {
    */
   settings?: Readonly<Record<string, Schema.Json | null>>
   load: number | null
-  /** Free space on the home volume, as `host.metrics` reports it; left out, no disk is read. */
+  /** Free space on the home volume, as `machine.metrics` reports it; left out, no disk is read. */
   readonly diskFreeBytes?: number
   /** An item whose start fails with a fault that hit everything, rather than the item's own error. */
   failSharedOn?: string | undefined

@@ -40,7 +40,7 @@ import { HostFormat } from './format.ts'
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. While open, drawn
- * and not paused it follows `host.watch`, which pushes a reading every two seconds (every ten once the page went untouched
+ * and not paused it follows `machine.watch`, which pushes a reading every two seconds (every ten once the page went untouched
  * for 30 s); the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
@@ -75,7 +75,7 @@ const keyOf = (target: HostTarget): string => {
 /** The URL key a read carries: null for this machine. */
 const hostOf = (key: string): string | null => (key === '' ? null : key)
 
-/** What host.metrics and host.processes take for a key: nothing for this machine, a paired host's resource, a worker's id. */
+/** What machine.metrics and machine.processes take for a key: nothing for this machine, a paired host's resource, a worker's id. */
 const machineOf = (key: string | null) => (key === null ? {} : key.startsWith('worker:') ? { worker: key.slice('worker:'.length) } : { host: key })
 
 export const HostMessage = UiSchema.TaggedEnum({
@@ -167,7 +167,7 @@ export class LoadTargets extends Command.Service<LoadTargets>()('host-monitor/Lo
   )
 }
 
-/** `host.kill`: the server checks the owner again and refuses anything notrecode did not start. */
+/** `machine.kill`: the server checks the owner again and refuses anything notrecode did not start. */
 export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndProcess', {
   args: { pid: Schema.Int },
   success: HostMessage,
@@ -187,7 +187,7 @@ export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndP
   )
 }
 
-/** `host.endSurplus`: ends the surplus of one spawn limit; the server re-reads ownership and refuses what it does not own. */
+/** `machine.endSurplus`: ends the surplus of one spawn limit; the server re-reads ownership and refuses what it does not own. */
 export class EndSurplus extends Command.Service<EndSurplus>()('host-monitor/EndSurplus', {
   args: { command: Schema.String },
   success: HostMessage,
@@ -210,7 +210,7 @@ export class EndSurplus extends Command.Service<EndSurplus>()('host-monitor/EndS
 const HostModel = Schema.Struct({
   /** The machine read, as `hostUrl` keys it. */
   target: Schema.String,
-  /** What the header offers; null until `host.targets` answers. */
+  /** What the header offers; null until `machine.targets` answers. */
   targets: Schema.NullOr(Schema.Array(HostTarget)),
   metrics: Schema.NullOr(HostMetrics),
   processes: Schema.Array(HostProcess),
@@ -801,7 +801,7 @@ const openThread = HostDef.fragment((h, input: { readonly thread: string; readon
 
 const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
   const leftAlone = model.target === '' && model.limits.some(status => status.leftAlone.some(agent => agent.pid === row.pid))
-  // host.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
+  // machine.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
   const end =
     row.killable && model.target === ''
       ? h.button

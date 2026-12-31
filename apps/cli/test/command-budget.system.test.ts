@@ -311,7 +311,7 @@ const sweep = (dirs: { readonly home: string; readonly project: string }) =>
   })
 
 /**
- * `notre host queue` reads the machine-wide heavy queue from the process's own environment, and one `ps` more for each
+ * `notre machine queue` reads the machine-wide heavy queue from the process's own environment, and one `ps` more for each
  * kind of record it finds there: an empty queue of the fixture's own keeps this machine's running work out of the row.
  */
 const ownHeavyQueue = (home: string) =>

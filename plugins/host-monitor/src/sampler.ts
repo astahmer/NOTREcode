@@ -17,7 +17,7 @@ export interface ProcessReading {
   readonly at: number
   readonly rows: ReadonlyArray<PsRow>
   readonly owners: ReadonlyMap<number, ProcessOwner>
-  /** The agents among them and what they run under: `host.endSurplus` leaves these alone. */
+  /** The agents among them and what they run under: `machine.endSurplus` leaves these alone. */
   readonly agents: ReadonlySet<number>
   /** Why the table is empty when it could not be read: unknown processes, never "no process". */
   readonly unread: ProbeFailure | undefined
@@ -125,7 +125,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
 
   /**
    * One `ps` and one attribution: what every process-shaped operation reads. The full reading below adds the machine's
-   * counters; `host.limits` and `host.endSurplus` answer from this alone, so a spawn-limit read costs one probe instead
+   * counters; `machine.limits` and `machine.endSurplus` answer from this alone, so a spawn-limit read costs one probe instead
    * of the five a full sample spends (and never the process table's bytes twice).
    */
   const processesOf = (input: { readonly table: ProcessTable; readonly probes: ReadonlySet<number> }) =>
@@ -285,7 +285,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
   /** A fresh reading regardless of the interval: what a kill checks ownership against. */
   const fresh = lock.withPermits(1)(take)
 
-  /** The process table alone, always fresh: the reads that answer about processes and nothing else (`host.limits`). */
+  /** The process table alone, always fresh: the reads that answer about processes and nothing else (`machine.limits`). */
   const processes = lock.withPermits(1)(
     Effect.gen(function* () {
       const probes = new Set<number>()
@@ -300,7 +300,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
 
 const commandLimit = 300
 
-/** The process rows a reading holds, as `host.processes` answers them. */
+/** The process rows a reading holds, as `machine.processes` answers them. */
 export const processRows = (reading: ProcessReading): ReadonlyArray<HostProcess> =>
   reading.rows.map(row => {
     const owner = reading.owners.get(row.pid)

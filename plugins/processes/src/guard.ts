@@ -23,7 +23,7 @@ const messageOf = (input: { readonly limit: ResolvedCommandLimit; readonly runni
     : `${input.limit.command} is limited to ${input.limit.max} at a time and ${input.running} already run`
 
 const hintOf = (limit: ResolvedCommandLimit) =>
-  `Wait for one to finish, stop one (notre host end-surplus), or raise the \`${limit.command}\` limit in the processes plugin config.`
+  `Wait for one to finish, stop one (notre machine end-surplus), or raise the \`${limit.command}\` limit in the processes plugin config.`
 
 /**
  * The in-process spawn guard: one semaphore per configured limit, tickets for whoever holds a slot, and a reconcile

@@ -7,7 +7,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Host panel on the real app (owner round 28 item 6): opened from the palette, it reads this machine through
- * `host.metrics` and `host.processes`, draws the five tiles over their history, what notrecode runs (the dev server and a
+ * `machine.metrics` and `machine.processes`, draws the five tiles over their history, what notrecode runs (the dev server and a
  * supervised process started through the CLI), and the process table with End on what notrecode owns. Screenshots under
  * `apps/web/artifacts/` (desktop 1280, phone 390) with `NOTRECODE_SCREENSHOTS=1`.
  */

@@ -66,7 +66,7 @@ export interface RemoteProcessesOptions {
 /** The last record of a process whose machine does not answer: what was running there may still run. */
 const unanswered = (workerId: string, record: Process): Process =>
   record.status === 'running' || record.status === 'orphaned'
-    ? { ...record, status: 'unknown', note: `${workerId} does not answer; it was ${record.status} when last read. \`notre fleet hosts\` shows the machine.` }
+    ? { ...record, status: 'unknown', note: `${workerId} does not answer; it was ${record.status} when last read. \`notre fleet machines\` shows the machine.` }
     : record
 
 /** A record held from an earlier read, while the machine takes its time over this one. */
@@ -350,7 +350,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
           name: start.name,
           command: start.command,
           message: `${named.length === 1 ? `worker ${held} is` : `workers ${named.join(', ')} are`} paused, or limited to allowed hours, and a placed process has no end`,
-          hint: `\`notre fleet hosts\` shows which; let ${held} take it with \`notre fleet resume ${held}\` or \`notre fleet hours ${held} --always\`, or change \`placement\`.`,
+          hint: `\`notre fleet machines\` shows which; let ${held} take it with \`notre fleet resume ${held}\` or \`notre fleet hours ${held} --always\`, or change \`placement\`.`,
         })
       const asked = placement.workerId === undefined ? `a worker with labels ${(placement.labels ?? []).join(', ')}` : `worker ${placement.workerId}`
       return yield* new ProcessStartFailed({

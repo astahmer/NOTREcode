@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { HostMetrics, HostProcess, HostSample } from '../src/contracts.ts'
 import { HostWatchFeed, type WholeReading } from '../src/watch-feed.ts'
 
-/** The two ends of `host.watch`: what the machine leaves out of a reading is exactly what the panel puts back. */
+/** The two ends of `machine.watch`: what the machine leaves out of a reading is exactly what the panel puts back. */
 
 const point = (at: number): HostSample => ({
   at,

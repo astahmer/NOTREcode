@@ -30,10 +30,17 @@ const peers = {
   main: peer('landing.main'),
   queue: peer('landing.queue'),
   history: peer('landing.history'),
-  targets: peer('host.targets'),
-  metrics: peer('host.metrics'),
+  targets: peer('machine.targets'),
+  metrics: peer('machine.metrics'),
   accounts: peer('accounts.list'),
-  status: defineOperation({ id: 'host.status', kind: 'stream', description: 'A peer the check reads.', input: Schema.Json, output: Schema.Json, error: Down }),
+  status: defineOperation({
+    id: 'machine.status',
+    kind: 'stream',
+    description: 'A peer the check reads.',
+    input: Schema.Json,
+    output: Schema.Json,
+    error: Down,
+  }),
   asks: peer('workstream.asks.list'),
 }
 

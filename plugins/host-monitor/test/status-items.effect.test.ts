@@ -9,7 +9,7 @@ import { HostStatus } from '../src/ui/status.ts'
 
 /**
  * This machine in the status bar (owner round 35, r35-img7): CPU %, memory used and free disk, one declared item each,
- * offered hidden because each keeps a `host.status` feed open while it is shown; a press opens the Host panel.
+ * offered hidden because each keeps a `machine.status` feed open while it is shown; a press opens the Host panel.
  */
 
 const gib = 1024 ** 3

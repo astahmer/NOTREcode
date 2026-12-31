@@ -38,7 +38,7 @@ interface PoolState {
   /** What `config.resolve` answers, by key: the band, and the guard object a decision reads. */
   readonly settings: Record<string, Schema.Json | null>
   load: number | null
-  /** Free space on the home volume, as `host.metrics` reports it; left out, no disk is read. */
+  /** Free space on the home volume, as `machine.metrics` reports it; left out, no disk is read. */
   readonly diskFreeBytes?: number
   ready: Array<{ readonly id: string }>
   /** The items a start worked on, in order: what the loop started, and how often it tried. */

@@ -12,11 +12,11 @@ import { EditorId } from '../editors.ts'
 
 /**
  * The thread header's Open split button (`thread.header.actions`, before the diff stat): pressing it opens the thread's
- * workspace folder in the editor the last open used; the chevron lists only the editors `host.editors` found on this
+ * workspace folder in the editor the last open used; the chevron lists only the editors `machine.editors` found on this
  * machine, plus the file manager. Split button and menu order follow t3code's `OpenInPicker` and the Codex app's toolbar.
  *
  * It draws nothing on a page served by another machine (a window would open on a screen the reader is not at, and
- * `host.open` refuses such a caller), and nothing when no editor was found: no dead end. A menu open re-reads the list
+ * `machine.open` refuses such a caller), and nothing when no editor was found: no dead end. A menu open re-reads the list
  * (cheap: the server caches it for a minute), never on a timer.
  */
 
@@ -34,7 +34,7 @@ export const Message = UiSchema.TaggedEnum({
   Refused: { message: Schema.String },
 })
 
-/** `host.editors`: what this machine has, and which one the button presses. */
+/** `machine.editors`: what this machine has, and which one the button presses. */
 export class Load extends Command.Service<Load>()('host-open-picker/Load', { args: {}, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -53,7 +53,7 @@ export class Load extends Command.Service<Load>()('host-open-picker/Load', { arg
   )
 }
 
-/** `host.open`: one editor on the thread's own workspace folder, resolved server-side. */
+/** `machine.open`: one editor on the thread's own workspace folder, resolved server-side. */
 export class Open extends Command.Service<Open>()('host-open-picker/Open', { args: { editor: EditorId }, success: Message }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -115,7 +115,7 @@ export const OpenInEditorPickerNoDeps = Def.make({
   view: (h, model) => {
     // No page on a phone: a window opens on the server's screen, and a mismatch between page and screen is not an offer.
     if (!model.here) return h.span.attr('data-host-open', 'remote').attr('hidden', '')
-    // While `host.editors` answers, the button holds its place, disabled: the thread's ⋯ shows its chips only once one
+    // While `machine.editors` answers, the button holds its place, disabled: the thread's ⋯ shows its chips only once one
     // draws, so a button that appeared seconds later pushed every entry down (owner 2026-12-11).
     if (!model.loaded)
       return h.span

@@ -101,7 +101,7 @@ export const makeThreadContent = (options: ThreadGuardsOptions): ReadonlyArray<E
       }),
     ),
 
-    ...['host.processes', 'host.watch'].map(id =>
+    ...['machine.processes', 'machine.watch'].map(id =>
       guarded(id, Schema.Unknown, (_input, who) => Effect.succeed(options.administers(who) ? Verdict.allow : ofTheMachine)),
     ),
 

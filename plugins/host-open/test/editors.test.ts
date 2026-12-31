@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { detectEditors } from '../src/detect.ts'
 
 /**
- * `host.editors`: the editors installed on the machine notrecode runs on. Detection is server-side and reads the filesystem
+ * `machine.editors`: the editors installed on the machine notrecode runs on. Detection is server-side and reads the filesystem
  * only (no spawn, no `which`): a scratch `PATH` of stub programs is the whole search space, so the answer is exactly
  * what the test wrote and no editor installed on this Mac leaks in.
  */
@@ -30,7 +30,7 @@ const scratchPath = (programs: ReadonlyArray<{ readonly name: string; readonly e
 
 const onLinux = (env: Readonly<Record<string, string | undefined>>) => detectEditors({ platform: 'linux', env })
 
-describe('host.editors detection', () => {
+describe('machine.editors detection', () => {
   it.live('lists only the editors whose CLI is on PATH, in table order', () =>
     Effect.gen(function* () {
       const path = yield* scratchPath([stub('zed'), stub('code')])

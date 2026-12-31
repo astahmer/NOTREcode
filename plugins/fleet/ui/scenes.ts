@@ -140,7 +140,7 @@ const offlineRoster: ReadonlyArray<FleetHost> = [
   away({ id: 'build-box', name: 'Build box', cpus: 8, lastSeenAt: at - 3 * 24 * 60 * minute }, 'signed-out'),
 ]
 
-const hosts = (list: ReadonlyArray<FleetHost>) => ({ operation: 'fleet.hosts', reply: { ok: true as const, output: { hosts: list } } })
+const hosts = (list: ReadonlyArray<FleetHost>) => ({ operation: 'fleet.machines', reply: { ok: true as const, output: { hosts: list } } })
 
 const installed = (versions: Readonly<Record<string, string | null>>): ReadonlyArray<ToolReading> =>
   Object.entries(versions).map(([tool, version]) => ({ tool, state: 'installed', version }))
@@ -264,11 +264,11 @@ const machineOf = (machine: Reading) => ({
 })
 
 // Every machine answers the status bar's light reading; no input is this one.
-const hereReading = (machine: Reading) => ({ operation: 'host.status', input: {}, reply: { ok: true as const, output: machineOf(machine) } })
+const hereReading = (machine: Reading) => ({ operation: 'machine.status', input: {}, reply: { ok: true as const, output: machineOf(machine) } })
 
 // One answer per worker: the input picks it, so every row shows its own reading.
 const reading = (input: { readonly worker: string }, machine: Reading) => ({
-  operation: 'host.status',
+  operation: 'machine.status',
   input,
   reply: {
     ok: true as const,
@@ -293,7 +293,7 @@ const missingRoster: ReadonlyArray<FleetHost> = [
   host({ id: 'my-machine', name: 'my-machine', platform: 'darwin', arch: 'arm64', cpus: 10, slots: 2, freeDiskBytes: null, freeMemoryBytes: null }),
 ]
 const missingReading = {
-  operation: 'host.status',
+  operation: 'machine.status',
   input: { worker: 'my-machine' },
   reply: {
     ok: true as const,
@@ -348,7 +348,7 @@ export default defineScenes({
       label: 'This server has no fleet coordinator',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'fleet.hosts', reply: { ok: false, error: 'FleetFailure: no coordinator runs on this server' } }],
+      fixtures: [{ operation: 'fleet.machines', reply: { ok: false, error: 'FleetFailure: no coordinator runs on this server' } }],
     },
     {
       id: 'fleet-hosts-populated',

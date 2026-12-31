@@ -244,7 +244,7 @@ export const loadHostChoices = (client: typeof KernelClient.Service) =>
         Effect.map(answer => answer.servers),
         Effect.orElseSucceed((): ReadonlyArray<{ readonly name: string; readonly status: string }> => []),
       ),
-      client.invokeById('fleet.hosts', {}).pipe(
+      client.invokeById('fleet.machines', {}).pipe(
         Effect.flatMap(decodeFleetHosts),
         Effect.map(answer => answer.hosts),
         Effect.orElseSucceed((): ReadonlyArray<FleetHost> => []),

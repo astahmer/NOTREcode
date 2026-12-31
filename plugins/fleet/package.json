@@ -105,18 +105,18 @@
       {
         "path": [
           "fleet",
-          "hosts"
+          "machines"
         ],
         "summary": "Every machine the coordinator knows, connected or not, with its state, slots, weight, pause and note.",
         "module": "./cli/fleet",
         "export": "fleetHostsCommand",
         "operations": [
-          "fleet.hosts"
+          "fleet.machines"
         ],
         "capabilities": [],
         "json": "Hosts",
         "replaces": [
-          "fleet.hosts"
+          "fleet.machines"
         ],
         "remote": {
           "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"

@@ -13,7 +13,7 @@ import { HostFormat } from './format.ts'
  * This machine in the status bar (owner round 35, r35-img7), as Stats and iStat Menus put it in the macOS menu bar: one
  * item per reading — CPU %, memory used and free disk — each a short label and the value, the account chips' 20 px line.
  * The thin meter beside the value is opt-in (`host-monitor.statusMeters`, owner 2026-12-07): the words carry the reading. A press opens the Host panel. Each item is offered hidden (`hiddenByDefault`): while
- * its page is shown it follows `host.status`, which samples the machine every few seconds on the server (its CPU
+ * its page is shown it follows `machine.status`, which samples the machine every few seconds on the server (its CPU
  * counters, `vm_stat`, `df` once a minute) and pushes a reading only when the words it shows change; a hidden tab follows nothing. A person adds it
  * from the status bar's items popover.
  */

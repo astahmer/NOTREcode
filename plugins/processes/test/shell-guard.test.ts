@@ -32,7 +32,7 @@ describe('shell spawn limits', () => {
             assert.strictEqual(refused._tag, 'CommandLimitReached')
             if (refused._tag !== 'CommandLimitReached') return
             assert.include(refused.message, 'sleep is limited to 1 at a time')
-            assert.include(refused.hint, 'notre host end-surplus')
+            assert.include(refused.hint, 'notre machine end-surplus')
 
             const killed = yield* kernel.invoke(shellKill, { jobId: started.jobId })
             assert.strictEqual(killed.status, 'killed')

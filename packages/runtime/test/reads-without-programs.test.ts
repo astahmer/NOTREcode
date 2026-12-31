@@ -52,9 +52,9 @@ const couldAnswerAtOnce = [
   'branchMap.read',
   'fork.preview',
   'fork.status',
-  'host.limits',
-  'host.metrics',
-  'host.processes',
+  'machine.limits',
+  'machine.metrics',
+  'machine.processes',
   'landing.place',
   'leftovers.list',
   'peers.host.metrics',
@@ -74,7 +74,7 @@ const couldAnswerAtOnce = [
 ]
 
 /** They start a program on one machine and none on another: the Mac's keychain and `sysctl`, a set-up land queue. */
-const dependsOnTheMachine = ['host.queue', 'landing.scripts', 'secrets.backends', 'secrets.list']
+const dependsOnTheMachine = ['machine.queue', 'landing.scripts', 'secrets.backends', 'secrets.list']
 
 /** Held on purpose until there is something to say, so the caller never polls. No program is behind them. */
 const heldUntilThereIsNews = ['runs.handedOver']

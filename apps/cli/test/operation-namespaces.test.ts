@@ -45,12 +45,12 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['ai-accounts', 'host-monitor'],
     reason: 'the harness CLIs: accounts installs and updates them, the host monitor lists their processes',
   },
-  { namespace: 'host', entries: ['host-monitor', 'host-open'], reason: 'this machine: what it runs (`host.metrics`) and what it opens (`host.open`)' },
   {
     namespace: 'installation',
     entries: ['backup', 'doctor', 'plugin-manager'],
     reason: 'the installation as a whole: backup and restore, the health report, versions and updates',
   },
+  { namespace: 'machine', entries: ['host-monitor', 'host-open'], reason: 'this machine: what it runs (`machine.metrics`) and what it opens (`machine.open`)' },
   { namespace: 'notifications', entries: ['inbox', 'notification-routing'], reason: 'one notification center: the inbox delivers, routing decides where' },
   { namespace: 'notify', entries: ['inbox', 'notification-routing'], reason: 'the publish seam the inbox owns and routing extends with `notify.route`' },
   { namespace: 'operations', entries: ['compositions', 'runtime'], reason: 'the runtime describes the registry; compositions configures one operation of it' },

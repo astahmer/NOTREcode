@@ -24,8 +24,8 @@ export const openInEditorPicker = {
 
 /**
  * `page.hostopen.open { editor }`: open the focused thread's workspace in one editor. A person decides it (`human`): a
- * window opens on the machine notrecode runs on, and `host.open` refuses every caller that is not this machine's own user.
- * The palette's rows come from `host.editors`, one per editor this machine actually has.
+ * window opens on the machine notrecode runs on, and `machine.open` refuses every caller that is not this machine's own user.
+ * The palette's rows come from `machine.editors`, one per editor this machine actually has.
  */
 export const openInEditorCommand = {
   _tag: 'PageCommand',
@@ -33,7 +33,7 @@ export const openInEditorCommand = {
   id: 'page.hostopen.open',
   title: 'Open in editor',
   description:
-    "Open the focused thread's workspace folder in an editor installed on the machine notrecode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the person asked.",
+    "Open the focused thread's workspace folder in an editor installed on the machine notrecode runs on (`machine.open`), optionally on a file and line. Only on that machine; runs only when the person asked.",
   input: PageCommands.input(
     Schema.Struct({
       editor: Schema.optionalKey(EditorId),
@@ -42,9 +42,9 @@ export const openInEditorCommand = {
     }),
   ),
   authority: 'human',
-  run: { _tag: 'Operation', operation: 'host.open', input: { thread: '{threadId}', editor: '{input.editor}', path: '{input.path}', line: '{input.line}' } },
+  run: { _tag: 'Operation', operation: 'machine.open', input: { thread: '{threadId}', editor: '{input.editor}', path: '{input.path}', line: '{input.line}' } },
   rows: {
-    operation: 'host.editors',
+    operation: 'machine.editors',
     input: {},
     list: 'editors',
     keywords: 'open editor ide code cursor zed jetbrains idea sublime',
@@ -64,7 +64,7 @@ export const openPathCommand = {
   id: 'page.hostopen.path',
   title: 'Open file in editor',
   description:
-    "Open one file of a thread's workspace in the preferred editor on the machine notrecode runs on (`host.open`), on a line when given. Only on that machine; runs only when the person asked.",
+    "Open one file of a thread's workspace in the preferred editor on the machine notrecode runs on (`machine.open`), on a line when given. Only on that machine; runs only when the person asked.",
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.NonEmptyString,
@@ -73,7 +73,7 @@ export const openPathCommand = {
     }),
   ),
   authority: 'human',
-  run: { _tag: 'Operation', operation: 'host.open', input: { thread: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
+  run: { _tag: 'Operation', operation: 'machine.open', input: { thread: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
 } satisfies UiContribution
 
 /** Links pressed in the installed app open in the default browser (`ui/links.ts`); it draws nothing. */
@@ -84,7 +84,7 @@ export const linksInDefaultBrowser = {
   id: 'host-open.links',
   title: 'Links in the default browser',
   rank: 900,
-  requires: ['host.openUrl'],
+  requires: ['machine.openUrl'],
   source: { _tag: 'Island', module: '@notrecode/host-open/ui/links' },
 } satisfies UiContribution
 
@@ -123,7 +123,7 @@ export const whereCard = {
   title: 'Where',
   icon: 'folder',
   rank: 900,
-  query: { operation: 'host.where', input: { thread: '{threadId}' } },
+  query: { operation: 'machine.where', input: { thread: '{threadId}' } },
   has: { field: 'folder' },
   summary: ['{machine} · {name}', '{name}'],
   facts: [
@@ -135,17 +135,17 @@ export const whereCard = {
   actions: [{ id: 'open', title: 'Open in editor', command: 'page.hostopen.open', input: {}, when: { field: 'editor' }, beside: 'Folder' }],
 } satisfies UiContribution
 
-/** Copy path: the focused thread's folder, as `host.where` names it, onto the page's clipboard (the Where row's copy button). */
+/** Copy path: the focused thread's folder, as `machine.where` names it, onto the page's clipboard (the Where row's copy button). */
 export const copyFolderCommand = {
   _tag: 'PageCommand',
   plugin: 'host-open',
   id: 'page.hostopen.copyfolder',
   title: "Copy the thread's folder path",
-  description: "Puts the focused thread's folder (`host.where` folder: its own workspace, else its project) on the page's clipboard.",
+  description: "Puts the focused thread's folder (`machine.where` folder: its own workspace, else its project) on the page's clipboard.",
   input: { type: 'object', properties: {}, additionalProperties: false },
   authority: 'human',
   readOnly: true,
   needsThread: true,
-  run: { _tag: 'Copy', operation: 'host.where', input: { thread: '{threadId}' }, field: 'folder' },
+  run: { _tag: 'Copy', operation: 'machine.where', input: { thread: '{threadId}' }, field: 'folder' },
   palette: [{ label: "Copy the thread's folder path", icon: 'copy', keywords: 'path folder workspace folder copy', input: {} }],
 } satisfies UiContribution

@@ -6,7 +6,7 @@ import { LoadReadings } from '../src/ui/hosts-panel.ts'
 
 /**
  * What an open Fleet panel asks for every five seconds. Every machine's meters come from the status bar's light reading:
- * `host.metrics` lists every process of the machine, seconds of waiting on a busy one, and the panel draws none of them.
+ * `machine.metrics` lists every process of the machine, seconds of waiting on a busy one, and the panel draws none of them.
  */
 
 const reading = (name: string) => ({
@@ -53,8 +53,8 @@ describe('fleet: what the open Fleet panel reads', () => {
     Effect.gen(function* () {
       const { message, calls } = yield* readWith({ status: true })
       assert.sameDeepMembers(calls, [
-        { operation: 'host.status', input: {} },
-        { operation: 'host.status', input: { worker: 'linux-tower' } },
+        { operation: 'machine.status', input: {} },
+        { operation: 'machine.status', input: { worker: 'linux-tower' } },
       ])
       if (message._tag !== 'Read') return assert.fail(`the panel got ${message._tag}`)
       assert.strictEqual(message.local?.host.name, 'here')

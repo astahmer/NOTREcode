@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { LargestPrograms } from '../src/largest-programs.ts'
 
-const hostPrograms = defineOperation({ id: 'host.programs', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+const hostPrograms = defineOperation({ id: 'machine.programs', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
 
 const host = (answer: Schema.Json) =>
   definePlugin({

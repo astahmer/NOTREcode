@@ -7,7 +7,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 export const fleetHostsPanel = {
   _tag: 'PanelKind',
   plugin: 'fleet',
-  id: 'fleet.hosts',
+  id: 'fleet.machines',
   title: 'Fleet',
   category: 'system',
   description: 'The machines this server runs work on: status, resources, weight, pauses and notes.',
@@ -17,7 +17,7 @@ export const fleetHostsPanel = {
   source: { _tag: 'Island', module: '@notrecode/fleet/ui/hosts-panel' },
 } satisfies UiContribution
 
-/** The status bar's `2/3 hosts · 1 paused`, the way Tailscale's menu bar counts machines; a press opens the panel. */
+/** The status bar's `2/3 machines · 1 paused`, the way Tailscale's menu bar counts machines; a press opens the panel. */
 export const fleetChip = {
   _tag: 'SlotItem',
   plugin: 'fleet',

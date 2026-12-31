@@ -148,7 +148,7 @@ There is no client database and no second cache in a view: the store is the tran
    payload over 2 kB is read when its row is opened. A covered tab follows no `agent.events` and reads on from its cursor
    when it is shown (`plugins/threads/src/ui/resumed-events.ts`).
 7. **Gauges and counts are pushed**, only while a visible view shows them: `threads.countsWatch`, `keepAwake.watch`,
-   `budgets.watch` and `host.status`. A new poll needs a reason next to it.
+   `budgets.watch` and `machine.status`. A new poll needs a reason next to it.
 
 To see what a page holds: the Sync inspector panel (dev builds) or `notre sync status`, one row per live key. To see what
 it costs: [verification/bench/web-traffic](../../verification/bench/web-traffic/README.md), whose budgets a CI test

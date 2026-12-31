@@ -10,7 +10,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { hostOpenUrl } from '../src/contracts.ts'
 
 /**
- * `host.openUrl`: a link pressed in the installed app, opened in the machine's default browser. The browser is a stub
+ * `machine.openUrl`: a link pressed in the installed app, opened in the machine's default browser. The browser is a stub
  * `BROWSER` names, which records its argv, so no test opens a window.
  */
 
@@ -52,7 +52,7 @@ const page = definePlugin({
   setup: Effect.succeed([contribute(uiContributions).impl({ name: 'fixture', run: () => Effect.succeed([]) })]),
 })
 
-describe('host.openUrl', () => {
+describe('machine.openUrl', () => {
   it.effect("opens the address as one argument for the owner's own page", () =>
     Effect.gen(function* () {
       const { home, browser, opened } = yield* scratch()
@@ -71,7 +71,7 @@ describe('host.openUrl', () => {
       const kernel = yield* kernelWith({ home, browser })
       const as = (participant: { readonly id: string; readonly kind: 'human' | 'agent' }) =>
         withInvocation({ participant, scope: {}, correlationId: 'test' })(kernel.invoke(hostOpenUrl, { url: 'https://x.dev/' }))
-      const phone = yield* as({ id: 'phone', kind: 'human' }).pipe(Effect.provideService(CallerGrant, new Set(['host.openUrl'])), Effect.flip)
+      const phone = yield* as({ id: 'phone', kind: 'human' }).pipe(Effect.provideService(CallerGrant, new Set(['machine.openUrl'])), Effect.flip)
       assert.deepInclude(phone, { _tag: 'OpenRefused', reason: 'remote-caller' })
       const agent = yield* as({ id: 'default', kind: 'agent' }).pipe(Effect.flip)
       assert.deepInclude(agent, { _tag: 'OpenRefused', reason: 'not-a-person' })

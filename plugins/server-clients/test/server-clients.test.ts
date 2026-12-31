@@ -251,7 +251,7 @@ describe('server clients', () => {
         assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'a plain call sends nothing, a turn does')
         session.ended('r2')
         assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 0, 'the turn ending sends an answer')
-        session.started({ requestId: 'r3', operation: 'host.processes', kind: 'invoke', input: {} })
+        session.started({ requestId: 'r3', operation: 'machine.processes', kind: 'invoke', input: {} })
         session.ended('r3')
         session.started({ requestId: 'r4', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
         assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'the call before the turn sent nothing')

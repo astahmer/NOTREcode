@@ -324,7 +324,7 @@ describe('analytics.operations', () => {
     }).pipe(Effect.provide(services())),
   )
 
-  // 2026-12-19: the Tools tab ranked threads.model, host.where and workspaces.changes at a 5.2 s p95: every one was a
+  // 2026-12-19: the Tools tab ranked threads.model, machine.where and workspaces.changes at a 5.2 s p95: every one was a
   // ui.contextCards child its 5 s card timeout interrupted, stored at full length as a success. And runs.drive, agent.events
   // and the other streams sat on top of the ranking by lasting as long as what they follow.
   it.effect('an interrupted call is counted but adds no duration, and an open-ended operation says so', () =>

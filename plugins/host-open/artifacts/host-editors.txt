@@ -1,11 +1,11 @@
-$ notre host editors
+$ notre machine editors
 vscode          VS Code
 cursor          Cursor
 zed             Zed
 file-manager    File manager
-next: notre host open <thread> <editor> [--path <file>] [--line <n>]
+next: notre machine open <thread> <editor> [--path <file>] [--line <n>]
 
-$ notre host editors --json
+$ notre machine editors --json
 {
   "editors": [
     {

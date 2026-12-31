@@ -8,7 +8,7 @@ import { openFileMenuItem, openPathCommand, openPathOpener } from '../src/ui-met
 
 /**
  * host-open is the first `PathOpener` (a file an answer links to) and fills the file menu (additions A1, A2): both run
- * `page.hostopen.path`, whose run is a `host.open` with no editor named, so the preferred one opens.
+ * `page.hostopen.path`, whose run is a `machine.open` with no editor named, so the preferred one opens.
  */
 describe("host-open opens a file an answer links to, and a changed file's", () => {
   it('declares the opener, the menu entry and the page command they run', () => {
@@ -18,7 +18,7 @@ describe("host-open opens a file an answer links to, and a changed file's", () =
     assert.strictEqual(openPathCommand.authority, 'human', 'a window opens on the server’s screen: a person decides it')
   })
 
-  it('fills an input host.open takes, with no editor named', () => {
+  it('fills an input machine.open takes, with no editor named', () => {
     const linked = pathOpening({ openers: [openPathOpener], facts: { path: 'src/a.ts', line: 42, threadId: 't1' } })
     assert.deepStrictEqual(linked?.input, { thread: 't1', path: 'src/a.ts', line: 42 })
     assert.isTrue(Schema.is(hostOpen.input)(linked?.input))

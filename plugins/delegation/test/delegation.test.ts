@@ -249,7 +249,7 @@ class HostLoadFailure extends Schema.TaggedError<HostLoadFailure>()('HostLoadFai
 }) {}
 
 const hostMetrics = defineOperation({
-  id: 'host.metrics',
+  id: 'machine.metrics',
   kind: 'query',
   description: 'test: the host load average',
   input: Schema.Struct({}),
@@ -262,7 +262,7 @@ interface HostReading {
   error: boolean
 }
 
-/** Stands in for host-monitor's `host.metrics`: one mutable reading and the number of reads made. */
+/** Stands in for host-monitor's `machine.metrics`: one mutable reading and the number of reads made. */
 const hostLoadFixture = (input: { readonly reads: Ref.Ref<number>; readonly reading: HostReading }) =>
   definePlugin({
     id: 'fixture-host-load',
@@ -962,7 +962,7 @@ describe.concurrent('coordinator and subagents', () => {
     caseLimit,
   )
   it.live(
-    'agent.delegate never reads host.metrics when loadBelow is unset',
+    'agent.delegate never reads machine.metrics when loadBelow is unset',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

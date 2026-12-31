@@ -311,7 +311,7 @@ const hours = Effect.fn('fleet hours')(function* (options: { readonly host: stri
   )
 })
 
-const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists.' }) })
+const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The machine id `notre fleet machines` lists.' }) })
 
 export const fleetHostsCommand = defineCliCommand({
   args: noFields,
@@ -403,27 +403,27 @@ const toolsUpdateStop = Effect.fn('fleet tools update stop')(function* (options:
 })
 
 export const fleetToolsCommand = defineCliCommand({
-  args: optionalHost('The machine id `notre fleet hosts` lists; omitted reads every machine.'),
+  args: optionalHost('The machine id `notre fleet machines` lists; omitted reads every machine.'),
   flags: Schema.Struct({
     check: Schema.optionalKey(
       Schema.Literals(['stale', 'now']).annotate({
         description: '`now` reads the tools again and waits for the answer; `stale` answers at once and reads when the last answer is over ten minutes old.',
       }),
     ),
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists; omitted reads every machine.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet machines` lists; omitted reads every machine.' })),
   }),
   run: ({ args, flags }) => tools({ host: args.host ?? flags.host, check: flags.check }),
 })
 
 export const fleetToolsUpdateCommand = defineCliCommand({
-  args: optionalHost('The machine id `notre fleet hosts` lists.'),
+  args: optionalHost('The machine id `notre fleet machines` lists.'),
   flags: Schema.Struct({
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet machines` lists.' })),
     approve: approveFlag,
   }),
   run: ({ args, flags }) => {
     const host = args.host ?? flags.host
-    if (host === undefined) return failure('no machine is named', 'Pass --host <machine>; `notre fleet hosts` lists the machines it knows.')
+    if (host === undefined) return failure('no machine is named', 'Pass --host <machine>; `notre fleet machines` lists the machines it knows.')
     return toolsUpdate({ host, approve: flags.approve })
   },
 })
@@ -437,7 +437,7 @@ export const fleetToolsUpdateAllCommand = defineCliCommand({
 export const fleetToolsUpdateStopCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists; omitted ends every update.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet machines` lists; omitted ends every update.' })),
   }),
   run: ({ flags }) => toolsUpdateStop({ host: flags.host }),
 })

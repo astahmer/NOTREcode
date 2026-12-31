@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 import { EditorId } from './editors.ts'
 
 /**
- * `host.editors` and `host.open`: the thread header's Open split button (owner r19 item 3). Detection and launching both
+ * `machine.editors` and `machine.open`: the thread header's Open split button (owner r19 item 3). Detection and launching both
  * happen on the server, because the window opens on the server's screen; the page only says which editor and which
  * thread. Ported from t3code's editor picker and `externalLauncher.ts` (MIT), on NOTREcode's owner-only and
  * workspace-confined rules.
@@ -29,20 +29,20 @@ export class OpenRefused extends Schema.TaggedError<OpenRefused>()('OpenRefused'
 const FoundEditor = Schema.Struct({ id: EditorId, label: Schema.String })
 
 export const hostEditors = defineOperation({
-  id: 'host.editors',
+  id: 'machine.editors',
   kind: 'query',
   description:
     "The editors installed on the machine notrecode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime and the platform's file manager), by their command-line tools on PATH and the macOS app bundles; cached for a minute. With the editor the last open used, so the page can label its button. Read-only: it starts nothing.",
   input: Schema.Struct({}),
   output: Schema.Struct({
     editors: Schema.Array(FoundEditor),
-    /** The editor the last `host.open` used (or the configured one), when this machine still has it; null otherwise. */
+    /** The editor the last `machine.open` used (or the configured one), when this machine still has it; null otherwise. */
     preferred: Schema.NullOr(EditorId),
   }),
 })
 
 export const hostOpen = defineOperation({
-  id: 'host.open',
+  id: 'machine.open',
   kind: 'mutation',
   description:
     "Opens a thread's workspace folder in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the machine's screen, so only a person on the installation may open it. Runs only when the person asked.",
@@ -50,7 +50,7 @@ export const hostOpen = defineOperation({
     thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
     editor: Schema.optionalKey(
       EditorId.annotate({
-        description: 'The editor to open it in, one `notre host editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
+        description: 'The editor to open it in, one `notre machine editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
       }),
     ),
     path: Schema.optionalKey(Schema.String.annotate({ description: 'A file or folder inside the workspace, relative to its root; defaults to the root.' })),
@@ -65,7 +65,7 @@ export const hostOpen = defineOperation({
 })
 
 export const hostOpenUrl = defineOperation({
-  id: 'host.openUrl',
+  id: 'machine.openUrl',
   kind: 'mutation',
   description:
     "Opens one http(s) address in the default browser of the machine notrecode runs on, as a link pressed in the installed web app does. Only a person on this installation may run it, never an agent: the address opens in the browser the person is signed in with, on the machine's screen. Runs only when that person pressed a link.",
@@ -80,7 +80,7 @@ export const hostOpenUrl = defineOperation({
 })
 
 export const hostWhere = defineOperation({
-  id: 'host.where',
+  id: 'machine.where',
   kind: 'query',
   description:
     "Where a thread works: the machine notrecode runs on (its name as the OS reports it, null when unknown), the thread's folder (its JJ workspace, else its project) with the name a person reads it by (\"<project> own workspace\" for a thread's own workspace, else its last segment), and the editor Open in editor would use. What the context column's Where card shows. Read-only: it starts nothing.",

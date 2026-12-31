@@ -99,7 +99,7 @@ describe('two sessions in one warm server and one browser', () => {
           assert.isFalse(yield* fs.exists(path.join(second.home, 'pollution.txt')))
 
           // The page names its machine beside a thread. Every picture of it is published, however the test takes it.
-          assert.include(yield* call('host.targets', {}), 'my-machine')
+          assert.include(yield* call('machine.targets', {}), 'my-machine')
           yield* fill(page, '#message-draft', 'Where does this run?')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'The first session answered.')

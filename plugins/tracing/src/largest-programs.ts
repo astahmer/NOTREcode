@@ -4,7 +4,7 @@ import type { ProgramsRead } from './stops.ts'
 import { StopPrograms } from './stops-contracts.ts'
 
 /** The Host plugin's kept reading of the machine's programs, asked by id so tracing loads without that plugin. */
-const operation = 'host.programs'
+const operation = 'machine.programs'
 const decode = Schema.decodeUnknownOption(Schema.Struct({ from: Schema.Int, to: Schema.Int, programs: StopPrograms.fields.top, restPercent: Schema.Number }))
 
 /** `null` without the Host plugin, and before it has read the machine twice. */

@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 /**
  * The editors notrecode can open a thread's folder in, as data (ported from t3code's `packages/contracts/src/editor.ts`,
  * MIT: the table, the launch styles and their argument shapes; WSL/PowerShell paths, Kiro/Trae/Antigravity rows and the
- * remote URL schemes are left out). One table so `host.editors` lists what `host.open` can start, in one order.
+ * remote URL schemes are left out). One table so `machine.editors` lists what `machine.open` can start, in one order.
  *
  * `launchStyle` is how the CLI takes a file and a position: `goto` is VS Code's `-g path:line` (Cursor, Windsurf,
  * VSCodium, Sublime), `direct-path` is `path:line` (Zed), and `line-column` is JetBrains' `--line N path`. A folder target

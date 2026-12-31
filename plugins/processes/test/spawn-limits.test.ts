@@ -56,7 +56,7 @@ describe('spawn limits', () => {
           assert.strictEqual(refused.reason, 'limit')
           assert.strictEqual(refused.running, 1)
           assert.include(refused.message, 'tsrs is limited to 1 at a time and 1 already run')
-          assert.include(refused.hint, 'notre host end-surplus')
+          assert.include(refused.hint, 'notre machine end-surplus')
 
           assert.deepStrictEqual(yield* kernel.invoke(processesGuardRelease, { ticket: first.ticket }), { released: true })
           assert.deepStrictEqual(yield* kernel.invoke(processesGuardRelease, { ticket: first.ticket }), { released: false })
@@ -96,7 +96,7 @@ describe('spawn limits', () => {
           assert.strictEqual(refused._tag, 'ProcessLimitReached')
           if (refused._tag !== 'ProcessLimitReached') return
           assert.include(refused.message, 'tsrs is limited to 1 at a time')
-          assert.include(refused.hint, 'notre host end-surplus')
+          assert.include(refused.hint, 'notre machine end-surplus')
           assert.isFalse(yield* fs.exists(path.join(home, 'processes', 'supervisor.json')))
         }),
       ),

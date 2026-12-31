@@ -630,7 +630,7 @@ describe('the Working row', () => {
         ...kernel.client,
         invokeById: (operation, input, options) => {
           asked.push(operation)
-          return operation === 'host.processes'
+          return operation === 'machine.processes'
             ? Effect.fail(new OperationDenied({ operationId: operation, by: 'members', reason: 'only an owner or admin reads it' }))
             : kernel.client.invokeById(operation, input, options)
         },
@@ -640,7 +640,7 @@ describe('the Working row', () => {
         Stream.runCollect,
         Effect.provideService(KernelClient, KernelClient.of(client)),
       )
-      assert.includeMembers(asked, ['processes.list', 'host.processes'])
+      assert.includeMembers(asked, ['processes.list', 'machine.processes'])
       assert.deepStrictEqual(first?._tag === 'WorkLoaded' ? first.items.map(item => item.id) : [], ['run:tests-1'])
     }).pipe(Effect.scoped),
   )

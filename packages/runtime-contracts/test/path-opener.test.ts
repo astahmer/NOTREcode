@@ -26,7 +26,7 @@ describe('PathOpener', () => {
   })
 
   it('runs a page command, claims bare extensions and names only a path, a line and a thread', () => {
-    assert.isTrue(decode({ ...editor, command: 'host.open' })._tag === 'Failure', 'an opener runs a page.* command')
+    assert.isTrue(decode({ ...editor, command: 'machine.open' })._tag === 'Failure', 'an opener runs a page.* command')
     assert.isTrue(decode({ ...editor, extensions: ['.ts'] })._tag === 'Failure', 'an extension is written without its dot')
     assert.isTrue(decode({ ...editor, input: { path: '{text}' } })._tag === 'Failure', 'a path has no text to fill')
   })

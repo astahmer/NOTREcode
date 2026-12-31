@@ -45,10 +45,10 @@ const onThisPage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     }),
   )
 
-/** What `host.editors` answers in one scene, decoded through the operation's own output Schema. */
+/** What `machine.editors` answers in one scene, decoded through the operation's own output Schema. */
 const sceneEditors = (scene: string) => {
-  const reply = scenes.scenes.find(each => each.id === scene)?.fixtures.find(each => each.operation === 'host.editors')?.reply
-  assert.isTrue(reply?.ok === true, `host.editors succeeds in scene ${scene}`)
+  const reply = scenes.scenes.find(each => each.id === scene)?.fixtures.find(each => each.operation === 'machine.editors')?.reply
+  assert.isTrue(reply?.ok === true, `machine.editors succeeds in scene ${scene}`)
   return Schema.decodeUnknownSync(hostEditors.output)(reply?.ok === true ? reply.output : undefined)
 }
 

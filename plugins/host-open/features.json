@@ -23,7 +23,7 @@
         }
       },
       "evidenceVersion": 1,
-      "operations": ["host.editors", "host.open", "host.openUrl"],
+      "operations": ["machine.editors", "machine.open", "machine.openUrl"],
       "settings": [
         "host-open.editor",
         "host-open.applicationsDirs",

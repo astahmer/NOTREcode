@@ -25,9 +25,9 @@ import {
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
- * (PATH, plus macOS app bundles a Finder-launched server misses) and `host.open` starts one on the thread's own workspace
- * folder. A window opens on the server's screen, so `host.open` follows `fs.reveal`: only the installation's own user may
+ * `host-open`: the thread header's Open split button, server side. `machine.editors` lists the editors this machine has
+ * (PATH, plus macOS app bundles a Finder-launched server misses) and `machine.open` starts one on the thread's own workspace
+ * folder. A window opens on the server's screen, so `machine.open` follows `fs.reveal`: only the installation's own user may
  * run it, and the target comes from the thread, never from a path the browser names.
  */
 
@@ -98,7 +98,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
 
       const detectOptions = { platform, env, applicationsDirs: options.applicationsDirs }
       /**
-       * `host.editors`' list: the same array within a cache window, and after it while the searched folders are unchanged
+       * `machine.editors`' list: the same array within a cache window, and after it while the searched folders are unchanged
        * (the context column's Where card asks every 30 s; a cold detection took 1.66 s on the owner's server).
        */
       const detect = Effect.gen(function* () {
@@ -168,8 +168,8 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                   message: chosen === undefined ? 'No editor was found on this machine' : `${definition?.label ?? chosen} was not found on this machine`,
                   hint:
                     detected.length === 0
-                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start notrecode from a shell whose PATH has it), then run \`notre host editors\` to check.`
-                      : `Use one of the editors notrecode found: ${editorLabels(detected)}. \`notre host editors\` lists them.`,
+                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start notrecode from a shell whose PATH has it), then run \`notre machine editors\` to check.`
+                      : `Use one of the editors notrecode found: ${editorLabels(detected)}. \`notre machine editors\` lists them.`,
                 })
               }
               const invocation = yield* CurrentInvocation

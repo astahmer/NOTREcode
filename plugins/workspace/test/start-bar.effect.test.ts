@@ -63,7 +63,7 @@ const startHost = (
   memory: over.memory ?? null,
   noThreads: over.noThreads ?? false,
 })
-/** A machine as `fleet.hosts` lists it: connected, open to threads and last seen now. */
+/** A machine as `fleet.machines` lists it: connected, open to threads and last seen now. */
 const fleetHost = (id: string, over: Partial<Parameters<typeof hostChoices>[1][number]> = {}) => ({
   id,
   name: id,
@@ -243,7 +243,7 @@ describe('the new-thread start bar', () => {
     }),
   )
 
-  it.effect('reads web.servers and fleet.hosts, then lists every machine with its state', () =>
+  it.effect('reads web.servers and fleet.machines, then lists every machine with its state', () =>
     Effect.gen(function* () {
       const asked: Array<string> = []
       const client: KernelClient['Service'] = {
@@ -253,7 +253,7 @@ describe('the new-thread start bar', () => {
           asked.push(operation)
           if (operation === 'web.servers')
             return Effect.succeed({ servers: [{ name: 'studio', url: 'http://studio.test:7340', status: 'online', lastSeenAt: null }] })
-          if (operation === 'fleet.hosts')
+          if (operation === 'fleet.machines')
             return Effect.succeed({
               hosts: [fleetHost('studio', { name: 'Studio desk' }), fleetHost('attic', { connected: false, status: 'offline', lastSeenAt: 0 })],
             })
@@ -268,7 +268,7 @@ describe('the new-thread start bar', () => {
         backlog: Effect.succeed({ streams: 0, queued: 0 }),
       }
       const loaded = yield* loadHostChoices(client)
-      assert.deepStrictEqual(asked.toSorted(), ['fleet.hosts', 'web.servers'])
+      assert.deepStrictEqual(asked.toSorted(), ['fleet.machines', 'web.servers'])
       assert.deepStrictEqual(
         loaded,
         StartBarMessage.LoadedHosts({

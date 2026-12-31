@@ -73,7 +73,7 @@ describe('web: managing fleet machines', () => {
             yield* hostSet(page, { host: 'wsl-box', name: 'WSL Windows box', note: 'Windows; at most one suite', weight: 2 })
             yield* hostSet(page, { host: 'studio', note: 'eval box' })
             const tools = yield* pairedTools(page, viewport)
-            yield* openPanel(tools, page, 'fleet.hosts')
+            yield* openPanel(tools, page, 'fleet.machines')
             yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-name]', 'WSL Windows box')
             // The row reads by the name; the id it was made with is among the facts a press opens (`790361c9540`), so
             // two machines with close names still tell apart.

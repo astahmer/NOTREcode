@@ -277,7 +277,7 @@ describe('fleet execution admission', () => {
           assert.strictEqual(failure._tag, 'PlacementFailed')
           assert.include(
             failure._tag === 'PlacementFailed' ? failure.hint : '',
-            'notre fleet hosts',
+            'notre fleet machines',
             'the refusal names the command that shows who is not draining',
           )
           assert.deepStrictEqual((yield* received(worker.frames)).filter(tag => tag === 'Prepare').length, 1, 'a draining worker got no second sync')

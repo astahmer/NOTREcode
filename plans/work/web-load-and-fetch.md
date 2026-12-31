@@ -297,7 +297,7 @@ Reading ahead, small copies and addresses kept per page are in ([plans/09](../09
 
 ## The open Host panel
 
-- [ ] Make one reading of the open Host panel's feed (`host.watch`) smaller: it already leaves out the history points and process rows it sent before, but a row that changed goes whole and the machine's own numbers go every time, about 3 kB a reading (51,659 bytes in the 30 s cold recording of 2026-12-24). Send only the fields that changed, then lower the budget row (ask n31anv3z) ^h6wtchsz
+- [ ] Make one reading of the open Host panel's feed (`machine.watch`) smaller: it already leaves out the history points and process rows it sent before, but a row that changed goes whole and the machine's own numbers go every time, about 3 kB a reading (51,659 bytes in the 30 s cold recording of 2026-12-24). Send only the fields that changed, then lower the budget row (ask n31anv3z) ^h6wtchsz
 
 ## Not slices
 

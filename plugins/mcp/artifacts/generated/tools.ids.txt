@@ -199,13 +199,6 @@ harness.updatePlan
 harness.versions
 health.dismiss
 health.list
-host.editors
-host.kill
-host.metrics
-host.open
-host.processes
-host.targets
-host.where
 improve.apply
 improve.dismiss
 improve.patterns
@@ -251,6 +244,13 @@ leftovers.land
 leftovers.list
 leftovers.preview
 leftovers.remove
+machine.editors
+machine.kill
+machine.metrics
+machine.open
+machine.processes
+machine.targets
+machine.where
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke

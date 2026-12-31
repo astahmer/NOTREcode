@@ -46,11 +46,11 @@ const metrics = {
 }
 
 /** This machine only: the panel offers no picker, as on an installation with neither paired hosts nor a fleet. */
-const targets = { operation: 'host.targets', reply: { ok: true as const, output: { targets: [{ _tag: 'Local', name: 'This machine' }] } } }
+const targets = { operation: 'machine.targets', reply: { ok: true as const, output: { targets: [{ _tag: 'Local', name: 'This machine' }] } } }
 
 /** This machine and a connected fleet worker: the picker offers both, and the worker is read through the coordinator. */
 const fleetTargets = {
-  operation: 'host.targets',
+  operation: 'machine.targets',
   reply: {
     ok: true as const,
     output: {
@@ -99,9 +99,9 @@ const processes = {
   },
 }
 
-const noLimits = { operation: 'host.limits', reply: { ok: true as const, output: { limits: [] } } }
+const noLimits = { operation: 'machine.limits', reply: { ok: true as const, output: { limits: [] } } }
 const surplusLimits = {
-  operation: 'host.limits',
+  operation: 'machine.limits',
   reply: {
     ok: true as const,
     output: {
@@ -138,8 +138,8 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [
         targets,
-        { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, notrecode: [], threads: [] } } },
-        { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'notrecode', matched: 0, processes: [] } } },
+        { operation: 'machine.metrics', reply: { ok: true, output: { ...metrics.output, notrecode: [], threads: [] } } },
+        { operation: 'machine.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'notrecode', matched: 0, processes: [] } } },
         noLimits,
       ],
     },
@@ -149,28 +149,28 @@ export default defineScenes({
       label: 'The machine could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [targets, { operation: 'host.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }, noLimits],
+      fixtures: [targets, { operation: 'machine.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }, noLimits],
     },
     {
       id: 'host-monitor-populated',
       label: 'A busy Mac: a claude turn, the server, a test run and a supervised dev server',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }, surplusLimits],
+      fixtures: [targets, { operation: 'machine.metrics', reply: metrics }, { operation: 'machine.processes', reply: processes }, surplusLimits],
     },
     {
       id: 'host-monitor-phone',
       label: 'The machine on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }, surplusLimits],
+      fixtures: [targets, { operation: 'machine.metrics', reply: metrics }, { operation: 'machine.processes', reply: processes }, surplusLimits],
     },
     {
       id: 'host-monitor-worker',
       label: 'A fleet worker picked from the header, read through the coordinator',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [fleetTargets, { operation: 'host.metrics', reply: workerMetrics }, { operation: 'host.processes', reply: processes }, noLimits],
+      fixtures: [fleetTargets, { operation: 'machine.metrics', reply: workerMetrics }, { operation: 'machine.processes', reply: processes }, noLimits],
     },
   ],
 })

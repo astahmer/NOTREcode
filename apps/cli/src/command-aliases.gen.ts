@@ -22,7 +22,7 @@ export const declaredLevels: ReadonlyArray<AliasLevel> = [
   { prefix: "drop", words: [["accept", "a"], ["decline", undefined], ["list", "l"], ["open", "o"], ["revoke", "r"], ["send", "s"], ["targets", "t"], ["watch", "w"]] },
   { prefix: "envelopes", words: [["list", undefined]] },
   { prefix: "federation", words: [["id", undefined]] },
-  { prefix: "fleet", words: [["drain", undefined], ["enroll", undefined], ["hosts", undefined], ["hours", undefined], ["pause", undefined], ["resume", undefined], ["run", undefined], ["tools", undefined], ["tools-update", undefined], ["tools-update-all", undefined], ["tools-update-stop", undefined], ["workers", undefined]] },
+  { prefix: "fleet", words: [["drain", undefined], ["enroll", undefined], ["hours", undefined], ["machines", undefined], ["pause", undefined], ["resume", undefined], ["run", undefined], ["tools", undefined], ["tools-update", undefined], ["tools-update-all", undefined], ["tools-update-stop", undefined], ["workers", undefined]] },
   { prefix: "lkg", words: [["config", undefined], ["install-shim", undefined], ["list", undefined], ["promote", undefined], ["rollback", undefined], ["status", undefined]] },
   { prefix: "mcp", words: [["add", undefined], ["serve", undefined], ["sign-in", undefined]] },
   { prefix: "memory", words: [["note", undefined]] },

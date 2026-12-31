@@ -80,7 +80,7 @@ describe('code-intel spawn limits', () => {
         const second = yield* diagnose(secondRoot)
         assert.deepStrictEqual(second.checked, [])
         assert.include(second.unchecked[0]?.reason ?? '', 'lsp-server is limited to 1 at a time')
-        assert.include(second.unchecked[0]?.reason ?? '', 'notre host end-surplus')
+        assert.include(second.unchecked[0]?.reason ?? '', 'notre machine end-surplus')
       }),
     ),
   )

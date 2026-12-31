@@ -15,7 +15,7 @@ import { appeared } from '@notrecode/web-testing/appeared'
 /**
  * 2026-12-19, cold load of :7340: the owner's tab paired WebMCP itself at 9.35 s and its folded strip took the status
  * bar's first place. The statusbar region behind it was redrawn, so every status item mounted again: 15 cancels and about
- * 40 reads and streams reopened (host.metrics, watchtower, accounts, budgets, fleet, server.activity…). A region keeps
+ * 40 reads and streams reopened (machine.metrics, watchtower, accounts, budgets, fleet, server.activity…). A region keeps
  * its nodes, and so its items, when a sibling comes or goes before it.
  */
 const registry = createRegistry<ShellBodyRequirements>()

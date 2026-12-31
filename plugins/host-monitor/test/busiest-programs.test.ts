@@ -74,7 +74,7 @@ describe('busiest programs', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('is answered by host.programs, which has nothing before two readings', () =>
+  it.effect('is answered by machine.programs, which has nothing before two readings', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeHostMonitorPlugin()], {})
       assert.isNull(yield* kernel.invoke(hostPrograms, {}))

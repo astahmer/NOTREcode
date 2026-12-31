@@ -40,7 +40,7 @@ export const exceptions = {
     'drop.keys.get',
     'drop.send',
     'drop.targets',
-    'host.open',
+    'machine.open',
     'invites.askLink',
     'invites.audit',
     'invites.create',

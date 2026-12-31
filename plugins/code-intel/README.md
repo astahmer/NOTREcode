@@ -139,7 +139,7 @@ Snapshot servers run in a second pool, separate from the live one the diagnostic
 review never stops the server a thread is editing with. A `live` snapshot reuses the live pool. The snapshot pool keeps
 at most `navigation.maxServers` (2) servers whose resident memory, children included, stays under
 `navigation.maxMemoryMb` (4096): before a start it stops servers while either cap is reached, the base sides (cold)
-first, then the least recently used head sides (warm). Memory is read through host-monitor's `host.processes`; without
+first, then the least recently used head sides (warm). Memory is read through host-monitor's `machine.processes`; without
 host-monitor only the count is capped. A server idle for `navigation.idleTimeoutMs` (10 min) stops, and the idle sweep
 also stops the servers of a snapshot folder that vanished.
 

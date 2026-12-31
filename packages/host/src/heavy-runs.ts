@@ -103,7 +103,7 @@ type Admission =
 export interface HeavyMachine {
   readonly cores: number
   readonly pressure: boolean
-  /** How the verdict was reached, for `notre host` and for a person reading a log: never an invented number. */
+  /** How the verdict was reached, for `notre machine` and for a person reading a log: never an invented number. */
   readonly outcome: string
   readonly limit: number
 }
@@ -548,7 +548,7 @@ const admit = Effect.fn('heavy run admit')(function* (input: AdmitInput) {
   return admitted
 })
 
-/** One reader for `notre host` and for every entry point: who holds a slot, and who waits, from the same files. */
+/** One reader for `notre machine` and for every entry point: who holds a slot, and who waits, from the same files. */
 const read = Effect.fn('heavy runs read')(function* (input: { readonly env: Readonly<Record<string, string | undefined>> }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
