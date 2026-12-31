@@ -26,6 +26,12 @@ export const contextColumnDefault: ContextColumnState = { open: null, cards: {},
 
 const store = deviceStore(contextColumnKey, ContextColumnState, contextColumnDefault)
 
+/**
+ * The last `web.contextColumnStartsFolded` this browser read, so the first paint already places the column the way the
+ * setting says instead of moving it when the settings answer.
+ */
+const startsFoldedStore = deviceStore('notrecode.context-column.starts-folded', Schema.Boolean, false)
+
 /** What this browser kept; the default when nothing is kept, the storage is refused or the value is not ours. */
 const readContextColumn = (): ContextColumnState => store.read()
 
@@ -51,6 +57,7 @@ const resizedColumn = (state: ContextColumnState, width: number | null): Context
 /** The column's kept state on this device: read once at boot, then folded and resized cards' next state. */
 export class ContextColumnStore {
   static readonly read = readContextColumn
+  static readonly startsFolded = (): boolean => startsFoldedStore.read()
   static readonly foldedCard = foldedCard
   static readonly resized = resizedColumn
 }
@@ -66,4 +73,8 @@ export type { ContextColumnPlace } from '@notrecode/web-plugin/context-column'
 
 export const RememberContextColumn = Command.make('RememberContextColumn', { args: { state: ContextColumnState } }, ({ state }) =>
   Effect.sync(() => store.write(state)).pipe(Effect.as(Component.noop)),
+)
+
+export const RememberContextColumnStartsFolded = Command.make('RememberContextColumnStartsFolded', { args: { folded: Schema.Boolean } }, ({ folded }) =>
+  Effect.sync(() => startsFoldedStore.write(folded)).pipe(Effect.as(Component.noop)),
 )

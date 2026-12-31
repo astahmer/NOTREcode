@@ -61,6 +61,10 @@ describe('the NOTREclaude themes', () => {
     ])
   })
 
+  it('every theme is quiet, like Claude Code: grey identity tones and one focus line', () => {
+    expect(themeCatalog.filter(theme => theme.quiet !== true).map(theme => theme.id)).toEqual([])
+  })
+
   it('every theme is a UI contribution any client decodes, with provenance, under an id no built-in or plugins/themes takes', () => {
     for (const { provenance, ...theme } of themeCatalog) {
       expect(Schema.decodeUnknownSync(UiContribution)(theme)).toEqual(theme)

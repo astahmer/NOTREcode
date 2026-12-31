@@ -24,6 +24,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Dark',
     description: 'Near-black ground, quiet greys and a warm terracotta accent, with green additions and red removals.',
     provenance,
+    quiet: true,
     dark: {
       colors: {
         bg: '#171614',
@@ -53,6 +54,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Light',
     description: 'Off-white ground, quiet greys and a warm terracotta accent, with green additions and red removals.',
     provenance,
+    quiet: true,
     light: {
       colors: {
         bg: '#faf8f4',
@@ -82,6 +84,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Dark, colour-blind friendly',
     description: 'The dark ground, with blue additions and orange removals instead of green and red.',
     provenance,
+    quiet: true,
     dark: {
       colors: {
         bg: '#171614',
@@ -111,6 +114,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Light, colour-blind friendly',
     description: 'The light ground, with blue additions and orange removals instead of green and red.',
     provenance,
+    quiet: true,
     light: {
       colors: {
         bg: '#faf8f4',
@@ -140,6 +144,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Dark, terminal colours',
     description: 'On black, with the standard 16 ANSI colours for text, accents and diffs.',
     provenance,
+    quiet: true,
     dark: {
       colors: {
         bg: '#000000',
@@ -169,6 +174,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     title: 'Light, terminal colours',
     description: 'On white, with the standard 16 ANSI colours for text, accents and diffs.',
     provenance,
+    quiet: true,
     light: {
       colors: {
         bg: '#ffffff',

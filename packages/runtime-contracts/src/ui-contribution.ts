@@ -448,6 +448,12 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   light: Schema.optionalKey(ThemeSchemeColors),
   dark: Schema.optionalKey(ThemeSchemeColors),
+  /**
+   * Quiet chrome, for a theme that copies a calm single-accent tool: the plugin and agent identity tones (view tiles,
+   * agent marks) take the theme's neutral greys and a focused composer draws one line in the focus colour instead of a
+   * ring around its border. Left out, the identity tones and the ring stay.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
 /**

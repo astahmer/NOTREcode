@@ -1888,6 +1888,18 @@ const styles = {
   }),
   /** DSH's composer card (its chrome is `PluginComposer.card`, shared with the question form): this card's states only. */
   card: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'xl',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+    _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    // A quiet theme (`Theme.quiet`) draws focus as one line: the card's own border takes the focus colour, no ring around it.
+    quietTheme: { _focusWithin: { borderColor: 'focus', outlineStyle: 'none' } },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },

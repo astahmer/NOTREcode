@@ -36,6 +36,11 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
 /** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
 const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
 
+/** Whether a device that kept no open or fold starts the context column folded (`web.contextColumnStartsFolded`), followed live. */
+const contextColumnStartsFolded = followWebSettings(['web.contextColumnStartsFolded']).pipe(
+  Stream.map(([folded]) => ShellMessage.ReceivedContextColumnStartsFolded({ folded: folded === true })),
+)
+
 /**
  * `web.floatingPhoneLook`, followed live. The look's chunk loads before the shell draws its dock, so the bar never shows
  * without its rules; a load that failed keeps today's look. A browser that wore the look last loads it at once.
@@ -123,6 +128,7 @@ const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
 const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [
   settingsPlacement,
   reloadOnUpdate,
+  contextColumnStartsFolded,
   phoneLook,
   density,
   clockStyle,
