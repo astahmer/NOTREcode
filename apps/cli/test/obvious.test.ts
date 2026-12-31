@@ -13,6 +13,8 @@ import { type Scratch, scratch, sharingScratch } from '@notrecode/cli-testing/sc
  * The obvious-or-guided rule (AGENTS.md 11) for the `notre` command line: every command group answers when run bare, a
  * command that needs an argument shows what to pass, and a typo of a subcommand, a global flag or an operation id names
  * the command that was meant instead of a dead end.
+ *
+ * The cases of a block run side by side, so each one's time holds the others': up to 3 s each, 3 s for the whole file (M1, 2026-12-31).
  */
 
 /** The eight commands a fuzz run must not execute: stdin servers, the REPL and the full-screen UI, and pairing helpers. */

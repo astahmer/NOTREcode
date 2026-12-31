@@ -646,7 +646,8 @@ const assertInWorkspace = (input: { readonly workspace: string; readonly project
   }).pipe(Effect.provide(NodeServices.layer))
 
 const jjLive = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
-  // Real `jj` processes (init, workspace add) and a full agent turn: a few seconds, not the 2 s unit default.
+  // What these cases claim is where files land in a real workspace and on `main`, so they run the real `jj`: 16 programs
+  // for a start (0.6 s), 45 for a start that is then integrated (1.3 s), nearly all of it waiting for them (M1, 2026-12-31).
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000)
 
 describe('attempt workspace', () => {

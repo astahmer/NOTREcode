@@ -71,6 +71,7 @@ const ReconcileReport = Schema.fromJsonString(
   }),
 )
 
+// About 0.5 s a case. The first takes 1.2 s: it loads the command line and the plugins' code, once for the file (M1, 2026-12-31).
 describe('notre backlog: generated commands with the exposure render specs', () => {
   it.live(
     'bare `notre backlog` lists the board by column; get, move (column ids complete), comment and sync read as text',

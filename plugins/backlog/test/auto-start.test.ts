@@ -7,6 +7,7 @@ import { backlogGet, backlogList, backlogSync } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { initRepo, scratch, session, untilItem } from './harness.ts'
 
+/** About 0.6 s a started issue, waiting for the real `jj`. The first case also loads the plugins' code, once for the file (M1, 2026-12-31). */
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000) // boots the local runtime, a real jj repo and agent turns
 
