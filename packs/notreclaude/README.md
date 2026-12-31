@@ -8,7 +8,78 @@ NOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work an
 
 ## What it changes
 
-- Enables the plugins Claude Code has an equivalent of: `cli-repl`, `cli-headless`, `agent-loop`, `agent-runtimes`, `instructions`, `memory`, `skills`, `external-hooks`, `agent-presets`, `delegation`, `mcp`, `checkpoints`, `agent-plan`, `models`, `usage`, `policies`, `approved-command`, `sessions` and `workspace`, together with the core plugins they require (`threads`, `runs`, `tools`, `triggers`).
+Every built-in plugin is named once: on, because Claude Code has the feature, or off.
+
+It enables the 35 plugins Claude Code has an equivalent of. Each row names the feature and the Claude Code page that describes it (read 2026-12-31):
+
+| Plugin | Claude Code feature | Source |
+| --- | --- | --- |
+| `threads` | Conversations you resume, name and branch | [sessions.md](https://code.claude.com/docs/en/sessions.md) |
+| `runs` | Permission prompts that hold a tool call until you answer | [permissions.md](https://code.claude.com/docs/en/permissions.md) |
+| `tools` | Read, Edit, Write, Bash, Glob and Grep tools | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |
+| `web-tools` | WebFetch and WebSearch tools | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |
+| `triggers` | `/loop` and scheduled tasks | [scheduled-tasks.md](https://code.claude.com/docs/en/scheduled-tasks.md) |
+| `models` | `/model` and model aliases | [model-config.md](https://code.claude.com/docs/en/model-config.md) |
+| `agent-loop` | The agentic loop: read, act, check | [how-claude-code-works.md](https://code.claude.com/docs/en/how-claude-code-works.md) |
+| `agent-runtimes` | Turns through the official `claude` CLI | [cli-reference.md](https://code.claude.com/docs/en/cli-reference.md) |
+| `ai-accounts` | `/login`, `/logout`, one account per profile | [authentication.md](https://code.claude.com/docs/en/authentication.md) |
+| `secret-stores` | An Anthropic API key kept on the machine | [authentication.md](https://code.claude.com/docs/en/authentication.md) |
+| `cli-repl` | The interactive REPL and its slash commands | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |
+| `cli-headless` | `claude -p` headless turns | [headless.md](https://code.claude.com/docs/en/headless.md) |
+| `instructions` | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules` | [memory.md](https://code.claude.com/docs/en/memory.md) |
+| `memory` | Auto memory and `/memory` | [memory.md](https://code.claude.com/docs/en/memory.md) |
+| `skills` | Skills and `.claude/commands` as `/name` | [skills.md](https://code.claude.com/docs/en/skills.md) |
+| `external-hooks` | Hooks from `settings.json` | [hooks.md](https://code.claude.com/docs/en/hooks.md) |
+| `agent-presets` | `.claude/agents` subagents | [sub-agents.md](https://code.claude.com/docs/en/sub-agents.md) |
+| `delegation` | The Task tool that runs subagents | [sub-agents.md](https://code.claude.com/docs/en/sub-agents.md) |
+| `mcp` | MCP servers, `.mcp.json`, `/mcp` | [mcp.md](https://code.claude.com/docs/en/mcp.md) |
+| `checkpoints` | Checkpoints and `/rewind` | [checkpointing.md](https://code.claude.com/docs/en/checkpointing.md) |
+| `agent-plan` | The TodoWrite task list | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |
+| `usage` | `/usage` (`/cost`) | [costs.md](https://code.claude.com/docs/en/costs.md) |
+| `policies` | Allow, ask and deny rules, `/permissions` | [permissions.md](https://code.claude.com/docs/en/permissions.md) |
+| `sessions` | `--continue`, `--resume`, `/resume` | [sessions.md](https://code.claude.com/docs/en/sessions.md) |
+| `workspace` | Git worktrees per session (`--worktree`) | [worktrees.md](https://code.claude.com/docs/en/worktrees.md) |
+| `output-styles` | `/output-style` | [output-styles.md](https://code.claude.com/docs/en/output-styles.md) |
+| `notreclaude-themes` | `/theme` | [terminal-config.md](https://code.claude.com/docs/en/terminal-config.md) |
+| `side-chat` | `/btw` side questions | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |
+| `goals` | `/goal` | [goal.md](https://code.claude.com/docs/en/goal.md) |
+| `processes` | Background Bash commands and `/tasks` | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |
+| `reviews` | `/code-review` | [code-review-local.md](https://code.claude.com/docs/en/code-review-local.md) |
+| `code-viewer` | `/diff` | [commands.md](https://code.claude.com/docs/en/commands.md) |
+| `thread-titles` | `/rename` with a generated name | [commands.md](https://code.claude.com/docs/en/commands.md) |
+| `artifacts` | Pasted images and files in a prompt | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |
+| `doctor` | `/doctor` | [troubleshooting.md](https://code.claude.com/docs/en/troubleshooting.md) |
+
+These 8 stay as they are: NOTREcode needs them to boot and to serve the web UI, which stands for Claude Code's desktop and web apps:
+
+| Plugin | Claude Code feature | Source |
+| --- | --- | --- |
+| `config` | Settings and `/config` | [settings.md](https://code.claude.com/docs/en/settings.md) |
+| `plugin-manager` | `/plugin`: install, enable and disable plugins | [plugins/overview.md](https://code.claude.com/docs/en/plugins/overview.md) |
+| `participants` | Names on messages in the desktop and web apps | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
+| `ui-host` | The desktop and web app surface | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
+| `docklayout` | The desktop app panes | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
+| `web-app` | The desktop and web app | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
+| `web-auth` | Signing in to the web app | [claude-code-on-the-web.md](https://code.claude.com/docs/en/claude-code-on-the-web.md) |
+| `web` | Preferences of the desktop and web app | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
+
+It disables the other 116 built-ins, which Claude Code has no equivalent of or leaves off by default (Code Mode is experimental and off upstream; code intelligence is an add-on plugin there):
+
+- `acp`, `activity`, `advisor`, `agent-browser`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`
+- `backlog`, `backup`, `best-of`, `branch-map`, `browser-use`, `bubblify`, `budgets`, `carrier-iroh`, `carrier-lan`, `catch-up`
+- `chat-bridge`, `chat-discord`, `chat-slack`, `cli-chat`, `cloud-sessions`, `code-intel`, `codemode`, `codex-resets`, `comments`, `compositions`
+- `compute`, `compute-hetzner`, `compute-local`, `compute-microvm`, `compute-ssh`, `decide`, `decisions`, `device-cockpit`, `diagrams`, `disk`
+- `draft-names`, `drafts`, `drop`, `evals`, `fabric`, `federation`, `federation-discovery`, `fleet`, `fork-sync`, `guards`
+- `handoff`, `health`, `host-monitor`, `host-open`, `inbox`, `inspect`, `integration-queue`, `invites`, `keep-awake`, `launcher`
+- `leftovers`, `members`, `multiplayer`, `notification-os`, `notification-routing`, `notreui`, `paired-servers`, `pairing`, `plans`, `pools`
+- `portals`, `pr-cockpit`, `pr-cockpit-github`, `pr-steward`, `presence`, `processes-supervisor`, `project-checks`, `project-scripts`, `projects`, `prompt-stash`
+- `pull-requests-github`, `references`, `relay`, `replay`, `secret-sharing`, `secret-vaults`, `secrets`, `self-improve`, `server-clients`, `share-links`
+- `shared-panels`, `shared-work`, `skill-bench`, `spaces`, `starters`, `swarm`, `tailscale`, `task-collab`, `team`, `terminal`
+- `themes`, `thread-notify`, `timestamps`, `toolchain`, `tracing`, `tui-mcp`, `tunnel`, `tweet-context`, `ui-kit`, `vision`
+- `watchtower`, `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`
+
+It also:
+
 - Turns on Claude Code hook and skill sources where a setting exists: `external-hooks` reads `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` beside NOTREcode's own hooks, including the `PreCompact`, `SubagentStop` and `Notification` events (`sources: ["notrecode", "claude"]`); `skills` reads `.claude/skills` before `.agents/skills`. `instructions` already reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules`.
 - Turns on the Claude Code readers that are off by default: `agent-presets` loads `.claude/agents/*.md` and `~/.claude/agents` as agent presets (`claudeAgents`), `skills` runs `.claude/commands` files as `/name` commands (`claudeCommands`), `policies` applies the allow, ask and deny rules and `defaultMode` of `~/.claude/settings.json` and a trusted project's `.claude/settings.json` (`claudeSettings`), and `mcp` loads a trusted project's `.mcp.json` (`projectMcpJson`) with environment and header values as `secret:ALIAS` references and unsupported SSE or WebSocket transports listed with their reason. Project files load only for a trusted project.
 - Draws the REPL as one column, as Claude Code does (`cli-repl.look: transcript`): a welcome block with the version, model and folder, a `>` prompt, each tool call on a `● tool(argument)` line with its result under it, the answer after a `●`, a `✻ Working…` line while the model thinks, and no thread ids (`/threads` still names them). The full-screen TUI (`notre tui`) keeps its own panes.
@@ -17,10 +88,10 @@ NOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work an
 - Enables `notreclaude-themes`, six web UI themes with our own colour values (dark, light, colour-blind friendly and ANSI variants).
 - Project hooks wait for your approval (`notre hooks approve`), as every hook outside `<home>/hooks.json` does.
 
-- Sets Claude Code's look: `web.theme` paints `notreclaude-dark`, whose themes are quiet (grey view tiles, one focus line around the composer), `web.tintOwnMessages` keeps your messages grey, `web.contextColumnStartsFolded` starts the context column folded until you open it, and `web.threadMarks` is `list`: no marks beside the thread, so the messages line up with the message box, and Your messages lists what you wrote, as Claude Code's double Escape does.
+- Sets Claude Code's look: `web.theme` paints `notreclaude-dark`, the counterpart of Claude Code's dark theme picked with `/theme` ([terminal-config.md](https://code.claude.com/docs/en/terminal-config.md)). The pack sets no other web setting: Claude Code documents no equivalent for them.
 - Sets Claude Code's defaults: `approvals.cycle` walks the permission modes in Claude Code's order (`ask`, `auto-edit`, `plan`, then `auto-review` while `approvals.autoReview.enabled` is on and `full-access` only in a thread that started with it). Step through them with `notre approvals cycle-mode --thread <id>` (the `plan` step belongs to a thread, so a call without `--thread` skips it). A `permissions.defaultMode` of `auto` maps onto `auto-review`.
 
-The pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (Shift+Tab as the key for the mode cycle, which waits on the key remap, and a status line command, which Claude Code also leaves empty by default) come in later phases.
+The pack only switches plugins on or off and sets their configuration; it is not a fork. Parts of Claude Code not covered yet (Shift+Tab as the key for the mode cycle, which waits on the key remap, and a status line command, which Claude Code also leaves empty by default) come in later phases.
 
 ## Install, preview and leave
 

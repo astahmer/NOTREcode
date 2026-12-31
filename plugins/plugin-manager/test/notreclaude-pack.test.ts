@@ -3,17 +3,21 @@ import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { PackDocument, packsInstall, packsList, packsPreview, packsRemove, pluginsInfo } from '../src/contracts.ts'
+import { PackDocument, packsInstall, packsList, packsPreview, packsRemove, pluginsInfo, pluginsList } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
 
-const pluginIds = [
+/** The built-ins Claude Code has an equivalent of; each one has a row in the README table that names its Claude Code page. */
+const enabledIds = [
   'threads',
   'runs',
   'tools',
+  'web-tools',
   'triggers',
   'models',
   'agent-loop',
   'agent-runtimes',
+  'ai-accounts',
+  'secret-stores',
   'cli-repl',
   'cli-headless',
   'instructions',
@@ -27,12 +31,25 @@ const pluginIds = [
   'agent-plan',
   'usage',
   'policies',
-  'approved-command',
   'sessions',
   'workspace',
   'output-styles',
   'notreclaude-themes',
+  'side-chat',
+  'goals',
+  'processes',
+  'reviews',
+  'code-viewer',
+  'thread-titles',
+  'artifacts',
+  'doctor',
 ]
+
+/** Built-ins the pack leaves as they are: the boot and the web UI, which stands for Claude Code's desktop and web apps. */
+const keptIds = ['config', 'plugin-manager', 'participants', 'ui-host', 'docklayout', 'web-app', 'web-auth', 'web']
+
+/** A README table row: the plugin and the Claude Code documentation page it matches. */
+const tableRow = /^\| `([a-z-]+)` \| [^|]+ \| \[[^\]]+\]\(https:\/\/code\.claude\.com\/docs\/en\/[a-z/-]+\.md\) \|$/gm
 
 describe('NOTREclaude pack', () => {
   it.live(
@@ -48,10 +65,16 @@ describe('NOTREclaude pack', () => {
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PackDocument))))
         assert.strictEqual(document.name, 'notreclaude')
         assert.strictEqual(document.version, '0.1.0')
-        assert.deepStrictEqual(
-          document.plugins?.map(plugin => plugin.id),
-          pluginIds,
-        )
+        const plugins = document.plugins ?? []
+        const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
+        const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
+        assert.deepStrictEqual(enabled, enabledIds)
+        assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
+        assert.deepStrictEqual(plugins.map(plugin => plugin.id), [...enabled, ...disabled])
+        assert.includeMembers(disabled, ['approved-command', 'codemode', 'code-intel', 'themes'], 'no Claude Code equivalent, or off by default there')
+        // Every plugin the pack leaves on names the Claude Code feature it matches: no row, no plugin.
+        const rows = [...(document.readme ?? '').matchAll(tableRow)].map(match => match[1])
+        assert.deepStrictEqual(rows, [...enabledIds, ...keptIds], 'one README row per enabled or kept plugin, in pack order')
         assert.include(document.readme ?? '', 'not affiliated')
         assert.include(document.readme ?? '', 'all rights reserved')
         assert.include(document.readme ?? '', 'official CLI or an API key')
@@ -73,11 +96,19 @@ describe('NOTREclaude pack', () => {
 
         yield* session({
           home: dirs.home,
+          // ai-accounts reads the user's CLI profiles under HOME: an empty scratch folder here.
+          env: { HOME: path.join(dirs.home, 'user') },
           // The settings registry (the config plugin) checks the pack's settings.
           profile: { builtins: () => withConfigBuiltin(managerBuiltins) },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).status, 'disabled')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'output-styles' })).status, 'disabled')
+
+            // Every built-in is named once: on in the table, kept for the boot, or off.
+            const builtins = (yield* kernel.invoke(pluginsList, {})).filter(plugin => plugin.kind === 'builtin').map(plugin => plugin.id)
+            const statuses = Effect.forEach(builtins, id => kernel.invoke(pluginsInfo, { id }).pipe(Effect.map(info => `${id} ${info.status}`)))
+            const before = yield* statuses
+            assert.deepStrictEqual([...enabledIds, ...keptIds, ...disabled].toSorted(), builtins.toSorted())
 
             const plan = yield* kernel.invoke(packsPreview, { source: folder })
             assert.strictEqual(plan.pack, 'notreclaude')
@@ -94,21 +125,23 @@ describe('NOTREclaude pack', () => {
                 .filter(item => item.kind === 'plugin')
                 .map(item => item.id)
                 .sort(),
-              pluginIds.toSorted(),
+              [...enabledIds, ...disabled].toSorted(),
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add web.tintOwnMessages', 'add web.contextColumnStartsFolded', 'add web.threadMarks', 'add approvals.cycle'],
+              ['add web.theme', 'add approvals.cycle'],
             )
             assert.strictEqual(plan.readme, document.readme)
-            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).status, 'disabled', 'preview changes nothing')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'output-styles' })).status, 'disabled', 'preview changes nothing')
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
             assert.deepStrictEqual(
               installed.items.filter(item => item.action === 'skip'),
               [],
             )
-            for (const id of pluginIds) assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'enabled', `${id} is enabled after install`)
+            // A built-in whose code this test boot does not load (web-tools) reads `settings-only`: switched on all the same.
+            for (const id of enabledIds)
+              assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on after install`)
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'external-hooks' })).settings.installation.config, {
               sources: ['notrecode', 'claude'],
             })
@@ -124,14 +157,11 @@ describe('NOTREclaude pack', () => {
             // The `web.*` settings belong to the web plugin, so it is stored in that plugin's config.
             assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, {
               theme: { mode: 'dark', name: 'notreclaude-dark' },
-              tintOwnMessages: false,
-              contextColumnStartsFolded: true,
-              threadMarks: 'list',
             })
             assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'auto-review', 'full-access'] })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
-            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'web.tintOwnMessages', 'web.contextColumnStartsFolded', 'web.threadMarks', 'approvals.cycle'])
+            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle'])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)
@@ -159,8 +189,7 @@ describe('NOTREclaude pack', () => {
             const skillsBack = yield* kernel.invoke(pluginsInfo, { id: 'skills' })
             assert.deepStrictEqual(skillsBack.settings.installation.config, { projectRoots: ['.agents/skills'] })
             assert.strictEqual(skillsBack.status, 'enabled')
-            for (const id of ['agent-loop', 'workspace', 'sessions', 'tools', 'output-styles', 'notreclaude-themes'])
-              assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled', `${id} is off again`)
+            assert.deepStrictEqual(yield* statuses, before, 'every built-in is on or off again as before the install')
             const configBack = JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'config.json')))
             assert.isUndefined(configBack.plugins?.builtin?.web?.config?.theme, 'the pack’s theme is removed')
             assert.isUndefined(configBack.approvals?.cycle, 'the pack’s permission mode cycle is removed')
