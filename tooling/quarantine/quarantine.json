@@ -1,14 +1,6 @@
 {
   "entries": [
     {
-      "file": "apps/cli/test/repl-first-operation-bench.test.ts",
-      "name": "the first-usable-REPL bench > reads the marker in both modes: behind a local boot, and attached to a daemon that was ready first",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 10.4 s and 16 s. It boots a daemon and a REPL and reads their boot markers, a wall-clock read the gate host cannot meet at two workers. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
       "file": "tooling/land/test/queue.test.ts",
       "name": "land lock > honours the queue: two waiters land one after the other, in ticket order",
       "owner": "main-green lead",
