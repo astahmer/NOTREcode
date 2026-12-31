@@ -556,6 +556,46 @@ describe('Viewed files in the Review panel', () => {
     }),
   )
 
+  // t3code's diff panel lists each file folded to its head; `reviews.filesStartCollapsed` does the same, and a click opens one.
+  it.effect('reviews.filesStartCollapsed draws every file folded until one is opened by hand', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }), startCollapsed: true }))
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expect(Locator.attr('data-review-file', 'a.ts'))
+        .toHaveAttribute('data-open', 'false')
+        .expect(Locator.attr('data-review-file', 'b.ts'))
+        .toHaveAttribute('data-open', 'false')
+    }),
+  )
+
+  // t3code's diff panel: a Diff tab over `Changes ▾ vs main` and the totals, no file count or progress.
+  it.effect('reviews.toolbar source draws a Diff tab over a Changes row naming the base, and its Changes opens the file list', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }), toolbar: 'source' }))
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expect(Locator.attr('data-review-tabs'))
+        .toHaveText('Diff')
+        .expect(Locator.attr('data-review-toolbar', 'source'))
+        .toExist()
+        .expect(Locator.attr('data-review-progress'))
+        .toBeAbsent()
+        // Each file is one row of fold, status, path and counts: Viewed stays on its key.
+        .expect(Locator.attr('data-review-viewed', 'a.ts'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-review-fold', 'a.ts'))
+        .toExist()
+        .expect(Locator.attr('data-review-source-toggle'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expectMount(codeOf('a.ts'))
+        .expectMount(codeOf('b.ts'))
+        .click(Locator.attr('data-review-source-toggle'))
+        .expect(Locator.attr('data-review-source-toggle'))
+        .toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
   it.effect('unchecking clears the mark, and a failed write puts the mark back and says why', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)

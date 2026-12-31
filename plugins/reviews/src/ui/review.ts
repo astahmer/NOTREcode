@@ -177,6 +177,10 @@ export const ReviewMessage = UiSchema.TaggedEnum({
     rights: Schema.optionalKey(ThreadRights),
     /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
     markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
+    /** `reviews.filesStartCollapsed`, read with the change set; absent reads as off. */
+    startCollapsed: Schema.optionalKey(Schema.Boolean),
+    /** `reviews.toolbar`, read with the change set; absent reads as `progress`. */
+    toolbar: Schema.optionalKey(Schema.Literals(['progress', 'source'])),
     /** The pinned base and head; null when the workspace cannot name them (the files are drawn from their hunks). */
     pinned: Schema.optionalKey(Schema.NullOr(Pinned)),
     /** The code viewer's `highlightMaxBytes` setting. */
@@ -292,8 +296,12 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                 // The panel's own setting; out of reach (no config plugin, a guest) reads as off.
                 client.invokeById('config.get', { plugin: 'reviews' }, { readOnly: true }).pipe(
                   Effect.flatMap(Schema.decodeUnknownEffect(ReviewsConfig)),
-                  Effect.map(read => read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true)),
-                  Effect.orElseSucceed(() => false),
+                  Effect.map(read => ({
+                    markViewedOnScroll: read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true),
+                    startCollapsed: read.settings.some(setting => setting.key === 'reviews.filesStartCollapsed' && setting.value === true),
+                    toolbar: read.settings.some(setting => setting.key === 'reviews.toolbar' && setting.value === 'source') ? ('source' as const) : ('progress' as const),
+                  })),
+                  Effect.orElseSucceed(() => ({ markViewedOnScroll: false, startCollapsed: false, toolbar: 'progress' as const })),
                 ),
                 // The revisions the texts are read at; without the workspace's `vcs.*` the files are drawn from their hunks.
                 client
@@ -310,8 +318,8 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, { rights, comments }, discussions, markViewedOnScroll, pinned, highlightMax]) =>
-                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }),
+                onSuccess: ([diff, { rights, comments }, discussions, { markViewedOnScroll, startCollapsed, toolbar }, pinned, highlightMax]) =>
+                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, startCollapsed, toolbar, pinned, highlightMax, discussions }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -577,6 +585,35 @@ const styles = {
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
   }),
+  // `reviews.toolbar: source`: t3code's diff panel names itself in one tab over the row that names what is compared.
+  sourceTabs: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: '40px', paddingInline: 1 }),
+  sourceTab: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+  }),
+  sourceToggle: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    _hover: { backgroundColor: 'bg-hover' },
+    color: 'fg',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+  }),
   summaryEnd: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginLeft: 'auto' }),
   count: css.class({ color: 'fg', fontWeight: 'medium', '@container review-pane (max-width: 720px)': { display: 'none' } }),
   // Flat like the bar it sits in: a ghost button, no frame of its own.
@@ -698,7 +735,7 @@ const styles = {
   statusDeleted: css.class({ color: 'danger-ink' }),
   statusRenamed: css.class({ color: 'accent-ink' }),
   check: css.class({ flex: 'none', width: '12px', height: '12px', color: 'success-ink' }),
-  files: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
+  files: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '[data-review-toolbar="source"] &': { gap: 0 } }),
   fileBox: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -707,6 +744,8 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
+    // The source toolbar's list (VS Code's Changes view): plain rows, no card around each file.
+    '[data-review-toolbar="source"] &': { borderWidth: 0 },
   }),
   fileHead: css.class(fileHeadBase, {
     borderBottomWidth: '1px',
@@ -744,6 +783,8 @@ const styles = {
   headPath: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap' }),
   headDir: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
   headName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', fontWeight: 'semibold' }),
+  /** The source toolbar's row: fold, status, path, then the counts at the end, on one line at every width. */
+  headCompact: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '32px', paddingInline: 1, phone: { minHeight: '44px' } }),
   headCounts: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -971,6 +1012,10 @@ const ReviewModel = Schema.Struct({
   highlightMax: Schema.Int,
   /** `reviews.markViewedOnScroll`: a file whose end scrolls past the top is marked viewed (GitHub's "viewed" by reading). */
   markViewedOnScroll: Schema.Boolean,
+  /** `reviews.filesStartCollapsed`: a file shows its head alone until it is opened by hand (t3code's collapsed diff files). */
+  startCollapsed: Schema.Boolean,
+  /** `reviews.toolbar`: GitHub's file count and progress, or t3code's tab and `Changes ▾ vs main` row. */
+  toolbar: Schema.Literals(['progress', 'source']),
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -1036,8 +1081,8 @@ const shownFiles = (diff: ThreadDiff, filter: string): ReadonlyArray<FileRow> =>
   return treeOrder(folderOf(query === '' ? diff.files : diff.files.filter(file => pathText(file).toLowerCase().includes(query))))
 }
 
-/** A file shows its lines unless it was folded by hand, or is viewed and was not opened by hand. */
-const isOpen = (model: ReviewModel, file: FileRow): boolean => model.fold[file.path] ?? !file.viewed
+/** A file shows its lines unless it was folded by hand, or is viewed (or every file starts folded) and was not opened by hand. */
+const isOpen = (model: ReviewModel, file: FileRow): boolean => model.fold[file.path] ?? (!file.viewed && !model.startCollapsed)
 
 /** The first unviewed file after `path` in tree order, wrapping; `path` itself when every other file is viewed. */
 const nextUnviewed = (files: ReadonlyArray<FileRow>, path: string): string => {
@@ -1502,6 +1547,7 @@ const fileMenu = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
 /** One file of the list: its sticky head (fold, status, path, counts, open, menu, Viewed) over its lines while it is open. */
 const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, file: FileRow) => {
   const open = isOpen(model, file)
+  if (model.toolbar === 'source') return compactFileView(h, model, file, open)
   return h.section
     .key(file.path)
     .attr('data-review-file', file.path)
@@ -1586,6 +1632,55 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
     )
 })
 
+/**
+ * One file under the source toolbar (VS Code's Changes view, the mirrored app's diff list): a single row of fold, status,
+ * path and counts over its lines while open. Viewed stays on its key (`v`); the full head keeps Open and the file menu.
+ */
+const compactFileView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, open: boolean) =>
+  h.section
+    .key(file.path)
+    .attr('data-review-file', file.path)
+    .attr('data-current', String(model.file === file.path))
+    .attr('data-viewed', String(file.viewed))
+    .attr('data-open', String(open))
+    .attr('aria-label', file.path)
+    .class(styles.fileBox)
+    .children(
+      h.div
+        .attr('data-review-file-head', file.path)
+        .class(styles.headCompact)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-review-fold', file.path)
+            .attr('aria-expanded', String(open))
+            .attr('aria-label', `${open ? 'Fold' : 'Open'} ${file.path}`)
+            .class(styles.fold)
+            .on('click', () => ReviewMessage.ToggledFold({ path: file.path }))
+            .children(h.span.class(classes(styles.foldIcon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
+          h.span
+            .attr('data-file-status', letter[file.status])
+            .attr('aria-label', file.status)
+            .class(classes(styles.status, statusStyle[file.status]))
+            .children(letter[file.status]),
+          h.span
+            .attr('data-head-path', '')
+            .attr('data-tip', pathText(file))
+            .attr('data-tip-when', 'cut')
+            .class(styles.headPath)
+            .children(h.span.class(styles.headDir).children(dirOf(file.path)), h.span.class(styles.headName).children(nameOf(file.path))),
+          h.span
+            .attr('data-head-counts', '')
+            .class(styles.headCounts)
+            .children(
+              h.span.class(classes(diffColors.added, styles.added)).children(`+${file.additions}`),
+              h.span.class(classes(diffColors.removed, styles.removed)).children(`−${file.deletions}`),
+            ),
+        ),
+      open && bodyView(h, model, file),
+    ),
+)
+
 /** One file in the tree: its name, its five squares and its status letter (a check once viewed); right-click opens its menu. */
 const treeRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
   h.li
@@ -1661,6 +1756,7 @@ const folderView = ReviewDef.fragment((h, model: ReviewModel, folder: Folder, pr
 const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff) => {
   const viewed = diff.files.filter(file => file.viewed).length
   const files = TextKit.plural({ count: diff.stats.files, one: 'file' })
+  if (model.toolbar === 'source') return sourceSummaryView(h, model, diff)
   return h.div
     .attr('id', 'review-header')
     .attr('data-review-stats', '')
@@ -1707,6 +1803,59 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
       ...(diff.repos.length === 0
         ? []
         : [h.span.class(styles.aside).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),
+      h.div.class(styles.summaryEnd).children(
+        Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledWrap() })
+          .attr('data-review-wrap', model.wrap ? 'true' : 'false')
+          .attr('aria-pressed', String(model.wrap))
+          .class(classes(model.wrap ? buttonClasses.secondarySm : buttonClasses.ghostSm, styles.wrap))
+          .children('Wrap'),
+        h.div
+          .attr('data-review-layout-toggle', '')
+          .class(styles.layouts)
+          .children(
+            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'unified' }) })
+              .attr('data-review-layout', 'unified')
+              .attr('aria-pressed', String(model.layout === 'unified'))
+              .class(model.layout === 'unified' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+              .children('Unified'),
+            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'split' }) })
+              .attr('data-review-layout', 'split')
+              .attr('aria-pressed', String(model.layout === 'split'))
+              .class(model.layout === 'split' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+              .children('Split'),
+          ),
+      ),
+    )
+})
+
+/** What the change set is compared against, as a person names it: `main`, a short revision, or nothing. */
+const baseName = (model: ReviewModel, diff: ThreadDiff): string =>
+  diff.revision !== undefined ? `${diff.revision.slice(0, 12)}^` : (model.pinned?.base?.label ?? (diff.base === '' ? '' : diff.base.slice(0, 12)))
+
+/** t3code's diff row (`reviews.toolbar: source`): `Changes ▾` opens the file list, `vs main`, the totals, then the switches. */
+const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff) => {
+  const base = baseName(model, diff)
+  return h.div
+    .attr('id', 'review-header')
+    .attr('data-review-stats', '')
+    .attr('data-review-toolbar', 'source')
+    .class(styles.summary)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-review-source-toggle', '')
+        .attr('aria-expanded', String(model.treeOpen))
+        .attr('aria-label', model.treeOpen ? 'Hide the changed files' : 'Show the changed files')
+        .class(styles.sourceToggle)
+        .on('click', () => ReviewMessage.ToggledTree())
+        .children(h.span.children('Changes'), h.span.class(classes(styles.foldIcon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
+      ...(base === '' ? [] : [h.span.attr('data-review-base', '').children(`vs ${base}`)]),
+      h.span
+        .class(styles.progress)
+        .children(
+          h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
+          h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
+        ),
       h.div.class(styles.summaryEnd).children(
         Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledWrap() })
           .attr('data-review-wrap', model.wrap ? 'true' : 'false')
@@ -1864,12 +2013,14 @@ export const ReviewNoDeps = ReviewDef.make({
       texts: {},
       highlightMax: defaultHighlightMax,
       markViewedOnScroll: false,
+      startCollapsed: false,
+      toolbar: 'progress',
     }).run(
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
       LoadThreadDiff.make(),
     ),
   update: {
-    Loaded: ($, { diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }) => {
+    Loaded: ($, { diff, comments, rights, markViewedOnScroll, startCollapsed, toolbar, pinned, highlightMax, discussions }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
@@ -1885,6 +2036,8 @@ export const ReviewNoDeps = ReviewDef.make({
         error: '',
         busy: false,
         markViewedOnScroll: markViewedOnScroll ?? $.model.markViewedOnScroll,
+        startCollapsed: startCollapsed ?? $.model.startCollapsed,
+        toolbar: toolbar ?? $.model.toolbar,
         highlightMax: highlightMax ?? $.model.highlightMax,
         pinned: pinned === undefined ? $.model.pinned : pinned,
       })
@@ -2049,6 +2202,7 @@ export const ReviewNoDeps = ReviewDef.make({
         .attrs(key)
         .attr('aria-busy', String(model.busy))
         .attr('data-review-current', model.file)
+        .attr('data-review-toolbar', model.toolbar)
         // The keys are the panel's, never the page's: the section takes the keydown of anything focused inside it.
         .on('keydown', ({ key, shift, editable }) => (editable ? undefined : panelKey({ key, shift, current: model.file })), { preventDefault: true })
         .class(classes(settingsPanel, styles.panel))
@@ -2056,6 +2210,22 @@ export const ReviewNoDeps = ReviewDef.make({
           model.error === ''
             ? h.p.attr('data-review-error', '')
             : h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          ...(model.toolbar === 'source'
+            ? [
+                h.div
+                  .attr('role', 'tablist')
+                  .attr('aria-label', 'Diff')
+                  .attr('data-review-tabs', '')
+                  .class(styles.sourceTabs)
+                  .children(
+                    h.span
+                      .attr('role', 'tab')
+                      .attr('aria-selected', 'true')
+                      .class(styles.sourceTab)
+                      .children(h.span.class(classes(styles.icon, iconMasks.diff)).attr('aria-hidden', 'true'), h.span.children('Diff')),
+                  ),
+              ]
+            : []),
           summaryView(h, model, diff),
           ...(diff.truncated ? [h.p.attr('data-review-truncated', '').class(styles.subtle).children('A large change: only its first files are listed.')] : []),
           h.div
