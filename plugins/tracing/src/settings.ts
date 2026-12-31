@@ -30,6 +30,11 @@ export const TracingSettings = Schema.Struct({
       writeIntervalMillis: Schema.optionalKey(Millis(60_000)).annotate({
         description: 'How long ended spans wait for a fuller batch before they are written; a read writes them first. Default 1000.',
       }),
+      /** How long the hourly totals of written spans wait in memory before they are saved. Default 60000. */
+      totalsIntervalMillis: Schema.optionalKey(Millis(3_600_000)).annotate({
+        description:
+          'How long the hourly call totals wait in memory before they are saved; a usage read saves them first, a killed server loses at most this wait of them. Default 60000.',
+      }),
     }),
   ).annotate({ description: 'The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is.' }),
   /** When the server's one thread was held, and by what, behind `traces.stops`. On whenever the store is. */

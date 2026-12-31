@@ -219,6 +219,11 @@ export interface TraceStoreOptions {
   readonly maxQueue?: number
   /** How long ended spans wait for a fuller batch; a read writes what waits first. Default 1000, 0 writes at once. */
   readonly writeIntervalMillis?: number
+  /**
+   * How long the hourly totals of written spans wait in memory before their upserts; an analytics read and the close
+   * write them first, and a killed process loses at most this wait of them. Default 60000, 0 writes them with each batch.
+   */
+  readonly totalsIntervalMillis?: number
   /** Told when a write fails, when spans were dropped, and when writes work again. */
   readonly onOutcome?: (outcome: TraceStoreOutcome) => Effect.Effect<void>
 }
@@ -286,8 +291,7 @@ interface HourlyTotal {
  * (a skill load an agent made shows up in a person's post), and `usage.subject` splits one operation's totals by the
  * one identity it names (the skill a load loaded); both are names, never payloads.
  */
-const hourlyTotals = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyTotal> => {
-  const totals = new Map<string, HourlyTotal>()
+const foldTotals = (totals: Map<string, HourlyTotal>, spans: ReadonlyArray<FinishedSpan>) => {
   for (const span of spans) {
     const operationId = attributeOf(span.attributes, 'operation.id')
     if (operationId === null) continue
@@ -310,7 +314,6 @@ const hourlyTotals = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyT
       lastUs: before === undefined ? startUs : Math.max(before.lastUs, startUs),
     })
   }
-  return [...totals.values()]
 }
 
 interface HourlyChannel {
@@ -321,8 +324,7 @@ interface HourlyChannel {
 }
 
 /** A batch's calls per channel. A call that came in through none is work a server does on its own: `background`. */
-const hourlyChannels = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyChannel> => {
-  const channels = new Map<string, HourlyChannel>()
+const foldChannels = (channels: Map<string, HourlyChannel>, spans: ReadonlyArray<FinishedSpan>) => {
   for (const span of spans) {
     const operationId = attributeOf(span.attributes, 'operation.id')
     if (operationId === null) continue
@@ -331,7 +333,6 @@ const hourlyChannels = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<Hourl
     const key = JSON.stringify([hour, operationId, channel])
     channels.set(key, { hour, operationId, channel, calls: (channels.get(key)?.calls ?? 0) + 1 })
   }
-  return [...channels.values()]
 }
 
 interface HourlyDurations {
@@ -341,8 +342,7 @@ interface HourlyDurations {
 }
 
 /** Each operation's timed calls of a batch, per hour, as bucket counts. A call cut short is counted, never timed. */
-const hourlyDurations = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyDurations> => {
-  const summaries = new Map<string, HourlyDurations>()
+const foldDurations = (summaries: Map<string, HourlyDurations>, spans: ReadonlyArray<FinishedSpan>) => {
   for (const span of spans) {
     const operationId = attributeOf(span.attributes, 'operation.id')
     if (operationId === null || span.attributes.has('exit.interrupted')) continue
@@ -354,7 +354,6 @@ const hourlyDurations = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<Hour
     summary.buckets[bucket] = (summary.buckets[bucket] ?? 0) + 1
     summaries.set(key, summary)
   }
-  return [...summaries.values()]
 }
 
 interface HourlyCaller {
@@ -391,8 +390,7 @@ const viaOfSpan = (span: FinishedSpan) => {
  * Each operation's calls of a batch per named caller: the participant, and the work the call was made from (`via`, `''`
  * when nothing is known of it). A call cut short is counted but adds no time, as in the duration summaries.
  */
-const hourlyCallers = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyCaller> => {
-  const callers = new Map<string, HourlyCaller>()
+const foldCallers = (callers: Map<string, HourlyCaller>, spans: ReadonlyArray<FinishedSpan>) => {
   for (const span of spans) {
     const operationId = attributeOf(span.attributes, 'operation.id')
     if (operationId === null) continue
@@ -418,8 +416,18 @@ const hourlyCallers = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<Hourly
       ...slowest,
     })
   }
-  return [...callers.values()]
 }
+
+/**
+ * The hourly rows of every span since the last write of the totals, folded in memory. Spans are written once a second,
+ * and each upsert rewrites a page of each totals table, so the totals wait for `totalsIntervalMillis` instead.
+ */
+const makeFolded = () => ({
+  totals: new Map<string, HourlyTotal>(),
+  channels: new Map<string, HourlyChannel>(),
+  durations: new Map<string, HourlyDurations>(),
+  callers: new Map<string, HourlyCaller>(),
+})
 
 const SpanRow = Schema.Struct({
   spanId: Schema.String,
@@ -574,6 +582,9 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
   const report = options.onOutcome ?? (() => Effect.void)
   const interval = Duration.millis(Math.max(0, options.writeIntervalMillis ?? 1_000))
+  const totalsInterval = Math.max(0, options.totalsIntervalMillis ?? 60_000)
+  let folded = makeFolded()
+  let totalsWrittenAt = yield* Clock.currentTimeMillis
   const wakeAt = Math.min(fullBatch, Math.max(1, Math.floor((options.maxQueue ?? 4_096) / 2)))
   const due = Latch.makeUnsafe(false)
   let failing = false
@@ -635,22 +646,38 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     yield* sql`DELETE FROM trace_callers WHERE hour < ${Math.floor((now - maxCallersAgeMillis) / hourMillis)}`
   })
 
-  const write = (spans: ReadonlyArray<FinishedSpan>) =>
-    Effect.all(
-      [
-        Effect.forEach(spans, insert, { discard: true }),
-        Effect.forEach(hourlyTotals(spans), total, { discard: true }),
-        Effect.forEach(hourlyChannels(spans), countChannel, { discard: true }),
-        Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
-        Effect.forEach(hourlyCallers(spans), countCaller, { discard: true }),
-        retain,
-      ],
-      { discard: true },
-    )
+  // The folded rows are taken before their upserts: a failed write loses them with its spans, never writes them twice.
+  const writeTotals = Effect.gen(function* () {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `folded` is replaced before the upserts
+    const taken = folded
+    folded = makeFolded()
+    totalsWrittenAt = yield* Clock.currentTimeMillis
+    yield* Effect.forEach(taken.totals.values(), total, { discard: true })
+    yield* Effect.forEach(taken.channels.values(), countChannel, { discard: true })
+    yield* Effect.forEach(taken.durations.values(), summarize, { discard: true })
+    yield* Effect.forEach(taken.callers.values(), countCaller, { discard: true })
+  })
+
+  const hasFolded = () => folded.totals.size + folded.channels.size + folded.durations.size + folded.callers.size > 0
+
+  const totalsDue = Effect.map(Clock.currentTimeMillis, now => hasFolded() && now - totalsWrittenAt >= totalsInterval)
+
+  const write = (spans: ReadonlyArray<FinishedSpan>, totalsNow: boolean) =>
+    Effect.gen(function* () {
+      if (spans.length > 0) {
+        yield* Effect.forEach(spans, insert, { discard: true })
+        foldTotals(folded.totals, spans)
+        foldChannels(folded.channels, spans)
+        foldDurations(folded.durations, spans)
+        foldCallers(folded.callers, spans)
+      }
+      if ((totalsNow && hasFolded()) || (yield* totalsDue)) yield* writeTotals
+      if (spans.length > 0) yield* retain
+    })
 
   // The queue empties inside the transaction, and transactions run one at a time: a read that finds nothing waiting
-  // has waited for the batch another fiber was writing.
-  const flush = Effect.gen(function* () {
+  // has waited for the batch another fiber was writing. `totalsNow` also writes the totals still folded in memory.
+  const flushWith = (totalsNow: boolean) => Effect.gen(function* () {
     if (dropped > 0) {
       const reported = report({ _tag: 'Dropped', spans: dropped })
       dropped = 0
@@ -660,7 +687,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
       .withTransaction(
         Effect.gen(function* () {
           const spans = yield* Queue.clear(pending)
-          if (spans.length > 0) yield* write(spans)
+          if (spans.length > 0 || hasFolded()) yield* write(spans, totalsNow)
 
           return spans.length
         }),
@@ -680,17 +707,25 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         }),
       )
   }).pipe(Effect.uninterruptible)
+  /** Writes every span and total still waiting: the close and the analytics reads. */
+  const flush = flushWith(true)
+  /** Writes the waiting spans; the totals only once their interval passed. */
+  const flushSpans = flushWith(false)
 
   // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
   yield* Effect.addFinalizer(() => flush)
   // A commit writes every page it touches, so a span alone costs about 54 KB and one in a batch of 500 about 2.5 KB.
   // The spans stay in the queue while the batch fills: a read or the finalizer can write them meanwhile. A process that
   // is killed loses at most this wait; a failed span ends it, so the span that explains a crash is written at once.
+  // With totals folded and no span coming, the loop still wakes when they are due, so a quiet server saves them too.
   const writeBatch = Effect.gen(function* () {
-    yield* Queue.peek(pending)
-    yield* Effect.raceFirst(Effect.sleep(interval), due.await)
+    if (hasFolded()) {
+      const left = totalsWrittenAt + totalsInterval - (yield* Clock.currentTimeMillis)
+      yield* Effect.raceFirst(Queue.peek(pending), Effect.sleep(Duration.millis(Math.max(0, left))))
+    } else yield* Queue.peek(pending)
+    if (Queue.sizeUnsafe(pending) > 0) yield* Effect.raceFirst(Effect.sleep(interval), due.await)
     due.closeUnsafe()
-    yield* flush
+    yield* flushSpans
   })
   yield* Effect.forkScoped(Effect.forever(writeBatch))
 
@@ -741,7 +776,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
 
   const list = (query: TraceListQuery) =>
     Effect.andThen(
-      flush,
+      flushSpans,
       summaries({
         runId: query.runId ?? null,
         thread: query.thread ?? null,
@@ -758,7 +793,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
 
   const get = (traceId: string): Effect.Effect<TraceDetail, TraceStoreError | TraceNotFound> =>
     Effect.gen(function* () {
-      yield* flush
+      yield* flushSpans
       const rows = yield* spansOf(traceId).pipe(Effect.mapError(toStoreError))
       if (!Array.isReadonlyArrayNonEmpty(rows)) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
 

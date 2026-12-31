@@ -49,6 +49,7 @@ export const tracingBuiltin = {
               ...(config.store?.maxAgeHours === undefined ? {} : { maxAgeMillis: config.store.maxAgeHours * 3_600_000 }),
               ...(config.store?.maxQueue === undefined ? {} : { maxQueue: config.store.maxQueue }),
               ...(config.store?.writeIntervalMillis === undefined ? {} : { writeIntervalMillis: config.store.writeIntervalMillis }),
+              ...(config.store?.totalsIntervalMillis === undefined ? {} : { totalsIntervalMillis: config.store.totalsIntervalMillis }),
             },
           }),
       ...(config.stops?.enabled === false

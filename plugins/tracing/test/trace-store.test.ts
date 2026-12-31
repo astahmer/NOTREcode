@@ -9,6 +9,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore } from '@notrecode/usage/store'
 import { usagePlugin } from '@notrecode/usage'
+import { analyticsOperations } from '../src/analytics.ts'
 import { tracesGet, tracesList } from '../src/traces-contracts.ts'
 import type { TraceStoreOptions } from '../src/trace-store.ts'
 import { makeTracingPlugin } from '../src/tracing-plugin.ts'
@@ -157,6 +158,49 @@ describe('local trace store', () => {
         assert.strictEqual(yield* storedSpans, 4)
       }),
     ).pipe(Effect.provide(services())),
+  )
+
+  const storedTotals = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const [row] = yield* sql<{ readonly rows: number; readonly calls: number | null }>`SELECT COUNT(*) AS rows, SUM(calls) AS calls FROM trace_hourly`
+    const [durations] = yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows FROM trace_durations`
+
+    return { rows: row?.rows ?? 0, calls: row?.calls ?? 0, durations: durations?.rows ?? 0 }
+  })
+
+  it.effect('the hourly totals of several batches wait in memory and are saved once per totals interval', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeTracingPlugin({ store: { writeIntervalMillis: 1_000, totalsIntervalMillis: 60_000 } }), usagePlugin, chatPlugin])
+        yield* ask(kernel)
+        yield* TestClock.adjust('1 second')
+        yield* ask(kernel)
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* storedSpans, 4)
+        assert.deepStrictEqual(yield* storedTotals, { rows: 0, calls: 0, durations: 0 })
+        yield* ask(kernel)
+        yield* TestClock.adjust('58 seconds')
+        assert.deepStrictEqual(yield* storedTotals, { rows: 2, calls: 6, durations: 2 })
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a usage read and the close save the totals still waiting in memory', () =>
+    Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([makeTracingPlugin({ store: { totalsIntervalMillis: 60_000 } }), usagePlugin, chatPlugin])
+          yield* ask(kernel)
+          yield* TestClock.adjust('1 second')
+          assert.deepStrictEqual(yield* storedTotals, { rows: 0, calls: 0, durations: 0 })
+          const { operations } = yield* kernel.invoke(analyticsOperations, {})
+          assert.strictEqual(operations.find(row => row.operationId === 'chat.invoke')?.calls, 1)
+          assert.deepStrictEqual(yield* storedTotals, { rows: 2, calls: 2, durations: 2 })
+          yield* ask(kernel)
+        }),
+      )
+      assert.deepStrictEqual(yield* storedTotals, { rows: 2, calls: 4, durations: 2 })
+    }).pipe(Effect.provide(services())),
   )
 
   it.effect('a read answers with the spans still waiting for their write', () =>
