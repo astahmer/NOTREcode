@@ -45,6 +45,11 @@ The page was empty for two reasons. The server probably stopped for seconds at a
 And the page made it worse: it drew nothing until two calls had both answered, and started both again at each account change. Which call waited at 14:14 is
 not known: the traces kept start at 14:26.
 
+## Installed server response times
+
+- [x] The first page of the installed server recovered after the message lookup by correlation ID began using its index. At one request per second, 483 of 2,464 responses took over a second on 24 December 2026. On 25 December, builds containing `3681ffe9d6fc` saw 2 of 1,779 over a second in a quiet half hour and 2 of 1,775 in a busy half hour. These observations do not isolate the effect of the lookup change. Orchestrator mail `a763ed1b` ^s1wpages
+- [x] Workspace removal now deletes the folder in a separate process so the server’s file reads can continue (`d6fb918148a5`). During deletion of 21,000 entries on an Apple M4, the longest file check in two runs fell from 874 and 1,801 ms to 2 and 9 ms. Orchestrator mail `bb606cbb` ^wsrmp00a
+
 ## Order
 
 Step 1 is built: the AI accounts page draws the accounts the tab already holds, reads the list alone, finishes a read before it starts the next, and offers
