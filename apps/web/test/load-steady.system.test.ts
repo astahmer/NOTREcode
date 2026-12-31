@@ -26,6 +26,7 @@ const repoRoot = `${import.meta.dirname}/../../..`
 
 /** What the init script keeps on `window` from the document's start; read once the page settled. */
 interface LoadRecord {
+  firstIslandHeight?: number
   readonly shifts: Array<{
     readonly value: number
     readonly at: number
@@ -165,6 +166,14 @@ const recorder = () => {
     if (record.stop) return
     const body = document.body
     if (body !== null) {
+      // Sample the first visible restored panel, including a frame before its body region mounts.
+      if (record.firstIslandHeight === undefined) {
+        const column = document.querySelector('[data-thread-panel]:not([data-thread-panel=""]) [data-reload-column]')
+        if (column && column.getBoundingClientRect().width > 0) {
+          const island = column.querySelector('[data-timeline-island]')
+          record.firstIslandHeight = island?.getBoundingClientRect().height ?? (Number.parseFloat(getComputedStyle(column, '::before').minHeight) || 0)
+        }
+      }
       // The first frame as the recorder found it: what the page was laid out as before anything it waits for arrived.
       if (first) {
         first = false
@@ -204,10 +213,11 @@ const settledRecord = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(async () => {
       for (let index = 0; index < 30; index += 1) await new Promise(resolve => requestAnimationFrame(resolve))
-      const record = window.__notreLoad ?? { shifts: [], frames: [], boot: undefined, stop: true }
+      const record: LoadRecord = window.__notreLoad ?? { shifts: [], frames: [], stop: true }
       record.stop = true
       // An absent `boot` stays absent: the record's type takes no explicit undefined.
       return {
+        firstIslandHeight: record.firstIslandHeight,
         shifts: record.shifts,
         frames: record.frames,
         ...(record.boot === undefined ? {} : { boot: record.boot }),
@@ -365,7 +375,7 @@ const switchTheme = (page: Page, viewport: (typeof viewports)[number], modes: Re
  * One refresh, warm (the browser's cache as the last load left it) or cold (cache cleared first), recorded until the
  * page is connected and `settle` is drawn. Returns its problems, labelled.
  */
-const reload = (options: { readonly page: Page; readonly label: string; readonly cold: boolean; readonly settle: string }) =>
+const reload = (options: { readonly page: Page; readonly label: string; readonly cold: boolean; readonly settle: string; readonly thread?: boolean }) =>
   Effect.gen(function* () {
     const page = options.page
     // The layout this reload restores is the one saved: a refresh inside the save's debounce restores the one before.
@@ -376,12 +386,21 @@ const reload = (options: { readonly page: Page; readonly label: string; readonly
         await session.send('Network.clearBrowserCache')
         await session.detach()
       })
+    const island = page.locator('[data-timeline-island]:has([data-message-id])').first()
+    const before = options.thread ? yield* Effect.promise(() => island.evaluate(node => node.getBoundingClientRect().height)) : undefined
     yield* Effect.promise(() => page.reload())
     yield* seen(page, '#connection[data-status="connected"]')
     yield* seen(page, options.settle)
     const record = yield* settledRecord(page)
 
-    return verdict(record).map(problem => `${options.label}${options.cold ? ' (cold)' : ' (warm)'}: ${problem}`)
+    const problems = verdict(record)
+    if (before !== undefined) {
+      if (record.firstIslandHeight === undefined || Math.abs(record.firstIslandHeight - before) > 1)
+        problems.push(`first panel frame held ${record.firstIslandHeight ?? 'no'} px of the previous ${before}px island`)
+      const released = yield* Effect.promise(() => island.evaluate(node => getComputedStyle(node).minHeight))
+      if (released === `${before}px`) problems.push('the loaded island still holds the reload height')
+    }
+    return problems.map(problem => `${options.label}${options.cold ? ' (cold)' : ' (warm)'}: ${problem}`)
   })
 
 describe('web: a refresh paints once and holds still', () => {
@@ -421,12 +440,12 @@ describe('web: a refresh paints once and holds still', () => {
             yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().click())
             const thread = '#thread-view [data-wb-root]:not([data-wb-loading]) [data-part="composer-card"]'
             yield* seen(page, thread)
-            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, system light`, cold, settle: thread })))
+            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, system light`, cold, settle: thread, thread: true })))
             yield* shoot(page, `${viewport.name}-01-thread-light.png`)
 
             // A stored dark theme over a light OS: the page must paint dark from the first frame, not after its script.
             yield* switchTheme(page, viewport, ['light', 'dark'])
-            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, stored dark`, cold, settle: thread })))
+            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, stored dark`, cold, settle: thread, thread: true })))
             yield* shoot(page, `${viewport.name}-02-thread-dark.png`)
             yield* switchTheme(page, viewport, ['system'])
 

@@ -49,6 +49,7 @@ import type { TurnsRead } from './message-rows.ts'
 import { YourMessages } from './your-messages-button.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
+import { ReloadIsland } from './reload-island.ts'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import {
   decodeRoutePick,
@@ -132,6 +133,7 @@ const readingPlace = (scroller: Element): ReadingPlace => {
  */
 const saveReloadPlace = () => {
   const panels = globalThis.document?.querySelectorAll('[data-thread-panel]') ?? []
+  ReloadIsland.save(panels, WallClock.currentTimeMillis())
   for (const panel of panels) {
     const threadId = panel.getAttribute('data-thread-panel') ?? ''
     const scroller = panel.querySelector('[data-part="thread-scroll"]')
@@ -197,6 +199,7 @@ export const ThreadPanelModel = Schema.Struct({
   outbox: Schema.NullOr(ThreadPanelOut),
   runControl: RunControlModel,
   threadView: ThreadViewModel,
+  reloadHeight: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   /** Where this panel's reader was in the thread; null lets a fresh thread land on its unread line. */
   reading: Schema.NullOr(ReadingPlace),
   /** The newest message there was when the reader left it, 0 when none was loaded: what came later is "2 new". */
@@ -1140,6 +1143,7 @@ export const showThread = (
   const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project, thread.draftKey, thread.listFolder)
   return {
     ...model,
+    reloadHeight: ReloadIsland.read(thread.threadId, WallClock.currentTimeMillis()),
     threadView:
       thread.addingProject && !thread.threadId
         ? { ...opened, project: '', start: { ...opened.start, host: '' }, addProject: 'machine', reopenHost: true }
@@ -1706,6 +1710,12 @@ const styles = {
     '&:has([data-part="message-lines"][aria-expanded="true"])': { scrollPaddingBottom: 0, $raw: { marginBottom: '0' } },
   }),
   /** The row's height after the last message, so the buttons cover no word of the newest one. */
+  // The region can mount after its panel, and the lazy child after the region. Reserve the same space
+  // through both draws, even when the snapshot has arrived before the child can render its rows.
+  restoringIsland: css.class({
+    '&:not(:has([data-timeline-island]))::before': { content: '""', minHeight: 'var(--reload-height)' },
+    '& [data-timeline-island]:not(:has([data-message-id]))': { minHeight: 'var(--reload-height)' },
+  }),
   clearOfJumps: css.class({
     '&::after': { content: '""', display: 'block', height: '32px' },
     paneNarrow: { '&::after': { height: '52px' } },
@@ -2554,6 +2564,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const newPageProject = model.threadView.threadId === '' ? projectLabelOf(model.threadView.project) : ''
   const tinted = model.threadView.threadId === '' && model.newPageTint && newPageProject !== ''
   // A phone's New page with the heading on: two centred choosers under the composer, the project first and the machine after.
+  const height = model.reloadHeight
+  const restoring = height != null && model.threadView.watch.reason === '' && (!model.threadView.snapshotted || model.threadView.messages.length > 0)
   const newPageChoosers = model.threadView.threadId === '' && model.newPageHeading && inputs.phone
   return (
     h.div
@@ -2967,8 +2979,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         ),
                       h.div
                         .key('timeline-column')
-                        .class(classes(styles.timelineColumn, scrub === null && styles.clearOfJumps))
-                        .style(columnStyle(model))
+                        .class(classes(styles.timelineColumn, scrub === null && styles.clearOfJumps, restoring && styles.restoringIsland))
+                        .attr('data-reload-column', '')
+                        .style({ ...columnStyle(model), ...(restoring ? { '--reload-height': `${height}px` } : {}) })
                         .children(
                           inputs.region(ThreadRegions.body, {
                             'core:landing': () => inputs.landing(),
