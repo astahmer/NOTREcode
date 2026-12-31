@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path } from 'effect'
-import { packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, pluginsDisable, pluginsInfo } from '../src/contracts.ts'
+import { packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, pluginsDisable, pluginsInfo, pluginsList } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
 import { decodePack, packFolder } from './pack-skeleton.ts'
 
@@ -36,7 +36,31 @@ const enabledIds = [
   'usage',
 ]
 
-const profile = { builtins: () => withConfigBuiltin(managerBuiltins), onlyBuiltins: ['config', 'plugin-manager'], pluginLoad: 'off' as const }
+/** The core and TUI surface plugins the pack must never disable (audit §3). */
+const neverDisabled = [
+  'cli-repl',
+  'participants',
+  'config',
+  'storage-libsql',
+  'threads',
+  'runs',
+  'models',
+  'agent-loop',
+  'tools-core',
+  'plugin-manager',
+  'web-app',
+  'web-auth',
+  'docklayout',
+  'tui',
+]
+
+const builtinsOf = (onlyBuiltins: ReadonlyArray<string>) => ({
+  builtins: () => withConfigBuiltin(managerBuiltins),
+  onlyBuiltins,
+  pluginLoad: 'off' as const,
+})
+
+const profile = builtinsOf(['config', 'plugin-manager'])
 
 describe('the NOTREcodex pack', () => {
   it.live('decodes as a schema 2 pack document whose readme is its README.md, with its list of built-in plugins', () =>
@@ -62,19 +86,28 @@ describe('the NOTREcodex pack', () => {
       assert.include(document.readme ?? '', 'notre packs remove notrecodex')
       assert.isTrue(yield* fs.exists(path.join(folder, 'README.md')))
 
-      const ids = (document.plugins ?? []).map(plugin => plugin.id)
+      const plugins = document.plugins ?? []
+      const ids = plugins.map(plugin => plugin.id)
       assert.deepStrictEqual(ids, [...new Set(ids)], 'no plugin is named twice')
-      assert.deepStrictEqual(ids, enabledIds, 'every plugin Codex has an equivalent of, and only real built-ins')
+      const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
+      const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
+      assert.deepStrictEqual(enabled, enabledIds, 'the Codex-equivalent built-ins stay on')
+      assert.strictEqual(disabled.length, 99, 'every Phase 0 audit §3 disable candidate is turned off')
+      assert.deepStrictEqual(disabled, [...new Set(disabled)])
+      assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
+      assert.deepStrictEqual(ids, [...enabled, ...disabled])
+      assert.includeMembers(disabled, ['acp', 'activity', 'cli-chat', 'multiplayer', 'notreui', 'plans', 'projects', 'terminal', 'tui-mcp', 'watchtower'])
+      for (const id of neverDisabled) assert.notInclude(disabled, id, `${id} stays on: the TUI and boot need it`)
+      assert.notInclude(disabled, 'storage-libsql', 'a core storage driver is never disabled')
       assert.deepStrictEqual(document.settings, { 'cli.defaultInterface': 'tui' })
-      for (const plugin of document.plugins ?? []) {
-        assert.notStrictEqual(plugin.enabled, false, `${plugin.id}: the skeleton disables no plugin yet`)
+      for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live(
-    'plans on a scratch home with no skip items, and installing then removing it restores the previous settings',
+    'plans on a scratch home with no skip items, installing then removing it restores the previous settings, and the disabled set still boots',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -83,21 +116,23 @@ describe('the NOTREcodex pack', () => {
         const folder = packFolder(path, 'notrecodex')
         const { document } = yield* decodePack(folder)
         const ids = (document.plugins ?? []).map(plugin => plugin.id)
+        const disabledIds = (document.plugins ?? []).filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
         const configFile = path.join(dirs.home, 'config.json')
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(configFile, JSON.stringify({ cli: { defaultInterface: 'repl' } }))
+        let before: unknown
 
         yield* session({
           home: dirs.home,
           profile,
-          // The scratch home is the user's home too, so a plugin that reads HOME (`ai-accounts`, `sessions`, `instructions`) stays out of the real one.
+          // The scratch home is the user's home too, so a plugin that reads HOME stays out of the real one.
           env: { HOME: dirs.home },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             // Previous settings: one of the pack's plugins switched off on purpose, and one configured.
             yield* kernel.invoke(pluginsDisable, { id: 'reviews' })
             yield* kernel.invoke(pluginsConfigure, { id: 'checkpoints', config: { eachTurn: true } })
-            const before: unknown = JSON.parse(yield* fs.readFileString(configFile))
+            before = JSON.parse(yield* fs.readFileString(configFile))
 
             const plan = yield* kernel.invoke(packsPreview, { source: folder })
             assert.isFalse(plan.installed)
@@ -129,19 +164,28 @@ describe('the NOTREcodex pack', () => {
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
             assert.deepStrictEqual(installed.installed, [], 'every plugin is a built-in')
-            assert.deepStrictEqual(installed.enabled, ids)
+            assert.deepStrictEqual(installed.enabled, enabledIds)
             assert.deepStrictEqual(
               installed.items.filter(item => item.action === 'skip'),
               [],
             )
             assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'notrecodex.json')))
-            for (const id of ids) {
-              const info = yield* kernel.invoke(pluginsInfo, { id })
-              assert.notStrictEqual(info.status, 'disabled', `${id} is enabled by the pack`)
-            }
+            const statuses = new Map((yield* kernel.invoke(pluginsList, { onboarding: false })).map(plugin => [plugin.id, plugin.status]))
+            for (const id of enabledIds) assert.notStrictEqual(statuses.get(id), 'disabled', `${id} is enabled by the pack`)
+            for (const id of disabledIds) assert.strictEqual(statuses.get(id), 'disabled', `${id} is turned off by the pack`)
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
             assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(configFile)).cli, { defaultInterface: 'tui' })
+          }),
+        })
 
+        // A fresh process boots the home with the disabled set and the core TUI/agent built-ins loaded.
+        yield* session({
+          home: dirs.home,
+          profile: builtinsOf(['config', 'plugin-manager', 'threads', 'runs', 'models', 'tools', 'agent-loop', 'cli-repl']),
+          env: { HOME: dirs.home },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.isDefined(yield* kernel.invokeEncoded('threads.list', {}), 'the core thread server serves after the disabled set boots')
             const removed = yield* kernel.invoke(packsRemove, { name: 'notrecodex', confirm: true })
             assert.strictEqual(removed.pack, 'notrecodex')
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).status, 'disabled', 'reviews is back off')

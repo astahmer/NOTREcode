@@ -20,11 +20,26 @@ It enables these built-in plugins:
 - `processes`, `delegation`, `side-chat`, `agent-plan`, `goals`
 - `instructions`, `skills`, `external-hooks`, `mcp`, `memory`, `usage`
 
+It disables the 99 NOTREcode-only built-ins the Phase 0 audit flags off:
+
+- `acp`, `activity`, `advisor`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`, `backlog`
+- `backup`, `best-of`, `branch-map`, `browser-use`, `bubblify`, `budgets`, `cache`, `carrier-iroh`, `carrier-lan`, `catch-up`
+- `chat-bridge`, `chat-discord`, `chat-slack`, `cli-chat`, `code-intel`, `codex-resets`, `comments`, `compositions`, `compute`, `compute-hetzner`
+- `compute-local`, `compute-microvm`, `compute-ssh`, `decisions`, `device-cockpit`, `disk`, `draft-names`, `drafts`, `drop`, `dsh-compat`
+- `evals`, `fabric`, `federation`, `federation-discovery`, `fleet`, `fork-sync`, `guards`, `handoff`, `host-monitor`, `host-open`
+- `inspect`, `integration-queue`, `invites`, `keep-awake`, `launcher`, `leftovers`, `members`, `multiplayer`, `notreui`, `plans`
+- `pools`, `portals`, `pr-cockpit`, `pr-steward`, `presence`, `project-checks`, `project-scripts`, `projects`, `references`, `relay`
+- `replay`, `secret-sharing`, `secret-vaults`, `self-improve`, `share-links`, `shared-panels`, `shared-work`, `skill-bench`, `spaces`, `starters`
+- `swarm`, `tailscale`, `task-collab`, `team`, `terminal`, `thread-notify`, `timestamps`, `toolchain`, `tui-mcp`, `tunnel`
+- `tweet-context`, `ui-kit`, `vision`, `watchtower`, `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`
+
+`cli-repl`, `participants`, and the core and TUI surface plugins stay on
+(`config`, `storage-libsql`, `threads`, `runs`, `models`, `agent-loop`,
+`tools-core`, `plugin-manager`, `web-app`, `web-auth`, `docklayout`, `tui`).
 It sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal
-chat on the current folder like `codex`. It disables no plugin yet; the
-NOTREcode-only plugins the pack turns off come from the gap audit. The Codex
-CLI is the intended default runtime through `agent-runtimes`; no setting names
-a default runtime yet, so the pack sets no model route.
+chat on the current folder like `codex`. The Codex CLI is the intended default
+runtime through `agent-runtimes`; no setting names a default runtime yet, so
+the pack sets no model route.
 
 ## Preview, install and leave
 

@@ -4,7 +4,7 @@
   "name": "notrecodex",
   "description": "A NOTREcode distribution that works and looks as close as possible to Codex: it enables the plugins Codex has an equivalent of.",
   "version": "0.1.0",
-  "readme": "# NOTREcodex\n\nNOTREcodex is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to Codex. It turns\non the plugins Codex has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREcodex is not affiliated with, sponsored by or endorsed\n> by OpenAI. Its behaviour is modelled on openai/codex under Apache-2.0; no OpenAI or Codex logos,\n> app icons or wordmarks are used. That licence covers the code, not its marks or trade dress.\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `cli-repl`, `cli-headless`\n- `threads`, `sessions`, `agent-loop`, `agent-runtimes`, `ai-accounts`\n- `models`, `policies`\n- `workspace`, `checkpoints`, `reviews`, `code-viewer`\n- `processes`, `delegation`, `side-chat`, `agent-plan`, `goals`\n- `instructions`, `skills`, `external-hooks`, `mcp`, `memory`, `usage`\n\nIt sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal\nchat on the current folder like `codex`. It disables no plugin yet; the\nNOTREcode-only plugins the pack turns off come from the gap audit. The Codex\nCLI is the intended default runtime through `agent-runtimes`; no setting names\na default runtime yet, so the pack sets no model route.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notrecodex\n    notre packs install packs/notrecodex\n    notre packs remove notrecodex\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "readme": "# NOTREcodex\n\nNOTREcodex is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to Codex. It turns\non the plugins Codex has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREcodex is not affiliated with, sponsored by or endorsed\n> by OpenAI. Its behaviour is modelled on openai/codex under Apache-2.0; no OpenAI or Codex logos,\n> app icons or wordmarks are used. That licence covers the code, not its marks or trade dress.\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `cli-repl`, `cli-headless`\n- `threads`, `sessions`, `agent-loop`, `agent-runtimes`, `ai-accounts`\n- `models`, `policies`\n- `workspace`, `checkpoints`, `reviews`, `code-viewer`\n- `processes`, `delegation`, `side-chat`, `agent-plan`, `goals`\n- `instructions`, `skills`, `external-hooks`, `mcp`, `memory`, `usage`\n\nIt disables the 99 NOTREcode-only built-ins the Phase 0 audit flags off:\n\n- `acp`, `activity`, `advisor`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`, `backlog`\n- `backup`, `best-of`, `branch-map`, `browser-use`, `bubblify`, `budgets`, `cache`, `carrier-iroh`, `carrier-lan`, `catch-up`\n- `chat-bridge`, `chat-discord`, `chat-slack`, `cli-chat`, `code-intel`, `codex-resets`, `comments`, `compositions`, `compute`, `compute-hetzner`\n- `compute-local`, `compute-microvm`, `compute-ssh`, `decisions`, `device-cockpit`, `disk`, `draft-names`, `drafts`, `drop`, `dsh-compat`\n- `evals`, `fabric`, `federation`, `federation-discovery`, `fleet`, `fork-sync`, `guards`, `handoff`, `host-monitor`, `host-open`\n- `inspect`, `integration-queue`, `invites`, `keep-awake`, `launcher`, `leftovers`, `members`, `multiplayer`, `notreui`, `plans`\n- `pools`, `portals`, `pr-cockpit`, `pr-steward`, `presence`, `project-checks`, `project-scripts`, `projects`, `references`, `relay`\n- `replay`, `secret-sharing`, `secret-vaults`, `self-improve`, `share-links`, `shared-panels`, `shared-work`, `skill-bench`, `spaces`, `starters`\n- `swarm`, `tailscale`, `task-collab`, `team`, `terminal`, `thread-notify`, `timestamps`, `toolchain`, `tui-mcp`, `tunnel`\n- `tweet-context`, `ui-kit`, `vision`, `watchtower`, `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`\n\n`cli-repl`, `participants`, and the core and TUI surface plugins stay on\n(`config`, `storage-libsql`, `threads`, `runs`, `models`, `agent-loop`,\n`tools-core`, `plugin-manager`, `web-app`, `web-auth`, `docklayout`, `tui`).\nIt sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal\nchat on the current folder like `codex`. The Codex CLI is the intended default\nruntime through `agent-runtimes`; no setting names a default runtime yet, so\nthe pack sets no model route.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notrecodex\n    notre packs install packs/notrecodex\n    notre packs remove notrecodex\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
   "plugins": [
     {
       "id": "cli-repl"
@@ -80,6 +80,402 @@
     },
     {
       "id": "usage"
+    },
+    {
+      "id": "acp",
+      "enabled": false
+    },
+    {
+      "id": "activity",
+      "enabled": false
+    },
+    {
+      "id": "advisor",
+      "enabled": false
+    },
+    {
+      "id": "agent-mail",
+      "enabled": false
+    },
+    {
+      "id": "agent-toolkit",
+      "enabled": false
+    },
+    {
+      "id": "agents",
+      "enabled": false
+    },
+    {
+      "id": "annotations",
+      "enabled": false
+    },
+    {
+      "id": "approved-command",
+      "enabled": false
+    },
+    {
+      "id": "assist",
+      "enabled": false
+    },
+    {
+      "id": "backlog",
+      "enabled": false
+    },
+    {
+      "id": "backup",
+      "enabled": false
+    },
+    {
+      "id": "best-of",
+      "enabled": false
+    },
+    {
+      "id": "branch-map",
+      "enabled": false
+    },
+    {
+      "id": "browser-use",
+      "enabled": false
+    },
+    {
+      "id": "bubblify",
+      "enabled": false
+    },
+    {
+      "id": "budgets",
+      "enabled": false
+    },
+    {
+      "id": "cache",
+      "enabled": false
+    },
+    {
+      "id": "carrier-iroh",
+      "enabled": false
+    },
+    {
+      "id": "carrier-lan",
+      "enabled": false
+    },
+    {
+      "id": "catch-up",
+      "enabled": false
+    },
+    {
+      "id": "chat-bridge",
+      "enabled": false
+    },
+    {
+      "id": "chat-discord",
+      "enabled": false
+    },
+    {
+      "id": "chat-slack",
+      "enabled": false
+    },
+    {
+      "id": "cli-chat",
+      "enabled": false
+    },
+    {
+      "id": "code-intel",
+      "enabled": false
+    },
+    {
+      "id": "codex-resets",
+      "enabled": false
+    },
+    {
+      "id": "comments",
+      "enabled": false
+    },
+    {
+      "id": "compositions",
+      "enabled": false
+    },
+    {
+      "id": "compute",
+      "enabled": false
+    },
+    {
+      "id": "compute-hetzner",
+      "enabled": false
+    },
+    {
+      "id": "compute-local",
+      "enabled": false
+    },
+    {
+      "id": "compute-microvm",
+      "enabled": false
+    },
+    {
+      "id": "compute-ssh",
+      "enabled": false
+    },
+    {
+      "id": "decisions",
+      "enabled": false
+    },
+    {
+      "id": "device-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "disk",
+      "enabled": false
+    },
+    {
+      "id": "draft-names",
+      "enabled": false
+    },
+    {
+      "id": "drafts",
+      "enabled": false
+    },
+    {
+      "id": "drop",
+      "enabled": false
+    },
+    {
+      "id": "dsh-compat",
+      "enabled": false
+    },
+    {
+      "id": "evals",
+      "enabled": false
+    },
+    {
+      "id": "fabric",
+      "enabled": false
+    },
+    {
+      "id": "federation",
+      "enabled": false
+    },
+    {
+      "id": "federation-discovery",
+      "enabled": false
+    },
+    {
+      "id": "fleet",
+      "enabled": false
+    },
+    {
+      "id": "fork-sync",
+      "enabled": false
+    },
+    {
+      "id": "guards",
+      "enabled": false
+    },
+    {
+      "id": "handoff",
+      "enabled": false
+    },
+    {
+      "id": "host-monitor",
+      "enabled": false
+    },
+    {
+      "id": "host-open",
+      "enabled": false
+    },
+    {
+      "id": "inspect",
+      "enabled": false
+    },
+    {
+      "id": "integration-queue",
+      "enabled": false
+    },
+    {
+      "id": "invites",
+      "enabled": false
+    },
+    {
+      "id": "keep-awake",
+      "enabled": false
+    },
+    {
+      "id": "launcher",
+      "enabled": false
+    },
+    {
+      "id": "leftovers",
+      "enabled": false
+    },
+    {
+      "id": "members",
+      "enabled": false
+    },
+    {
+      "id": "multiplayer",
+      "enabled": false
+    },
+    {
+      "id": "notreui",
+      "enabled": false
+    },
+    {
+      "id": "plans",
+      "enabled": false
+    },
+    {
+      "id": "pools",
+      "enabled": false
+    },
+    {
+      "id": "portals",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "pr-steward",
+      "enabled": false
+    },
+    {
+      "id": "presence",
+      "enabled": false
+    },
+    {
+      "id": "project-checks",
+      "enabled": false
+    },
+    {
+      "id": "project-scripts",
+      "enabled": false
+    },
+    {
+      "id": "projects",
+      "enabled": false
+    },
+    {
+      "id": "references",
+      "enabled": false
+    },
+    {
+      "id": "relay",
+      "enabled": false
+    },
+    {
+      "id": "replay",
+      "enabled": false
+    },
+    {
+      "id": "secret-sharing",
+      "enabled": false
+    },
+    {
+      "id": "secret-vaults",
+      "enabled": false
+    },
+    {
+      "id": "self-improve",
+      "enabled": false
+    },
+    {
+      "id": "share-links",
+      "enabled": false
+    },
+    {
+      "id": "shared-panels",
+      "enabled": false
+    },
+    {
+      "id": "shared-work",
+      "enabled": false
+    },
+    {
+      "id": "skill-bench",
+      "enabled": false
+    },
+    {
+      "id": "spaces",
+      "enabled": false
+    },
+    {
+      "id": "starters",
+      "enabled": false
+    },
+    {
+      "id": "swarm",
+      "enabled": false
+    },
+    {
+      "id": "tailscale",
+      "enabled": false
+    },
+    {
+      "id": "task-collab",
+      "enabled": false
+    },
+    {
+      "id": "team",
+      "enabled": false
+    },
+    {
+      "id": "terminal",
+      "enabled": false
+    },
+    {
+      "id": "thread-notify",
+      "enabled": false
+    },
+    {
+      "id": "timestamps",
+      "enabled": false
+    },
+    {
+      "id": "toolchain",
+      "enabled": false
+    },
+    {
+      "id": "tui-mcp",
+      "enabled": false
+    },
+    {
+      "id": "tunnel",
+      "enabled": false
+    },
+    {
+      "id": "tweet-context",
+      "enabled": false
+    },
+    {
+      "id": "ui-kit",
+      "enabled": false
+    },
+    {
+      "id": "vision",
+      "enabled": false
+    },
+    {
+      "id": "watchtower",
+      "enabled": false
+    },
+    {
+      "id": "webmcp",
+      "enabled": false
+    },
+    {
+      "id": "whiteboard",
+      "enabled": false
+    },
+    {
+      "id": "workflows",
+      "enabled": false
+    },
+    {
+      "id": "workstream",
+      "enabled": false
+    },
+    {
+      "id": "workstream-github",
+      "enabled": false
     }
   ],
   "settings": {
