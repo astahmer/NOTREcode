@@ -132,6 +132,7 @@ export const pluginIslands = {
   '@notrecode/notret3-header/ui/toggles': () => import('@notrecode/notret3-header/ui/toggles'),
   '@notrecode/notret3-prompt-links/ui/draft': () => import('@notrecode/notret3-prompt-links/ui/draft'),
   '@notrecode/notret3-prompt-links/ui/landing': () => import('@notrecode/notret3-prompt-links/ui/landing'),
+  '@notrecode/notret3-sidebar/ui/sidebar': () => import('@notrecode/notret3-sidebar/ui/sidebar'),
   '@notrecode/notret3-stash/ui/stash': () => import('@notrecode/notret3-stash/ui/stash'),
   '@notrecode/notreui/ui/card': () => import('@notrecode/notreui/ui/card'),
   '@notrecode/notreui/ui/saved': () => import('@notrecode/notreui/ui/saved'),

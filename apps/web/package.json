@@ -78,6 +78,7 @@
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/notret3-header": "workspace:*",
     "@notrecode/notret3-prompt-links": "workspace:*",
+    "@notrecode/notret3-sidebar": "workspace:*",
     "@notrecode/notret3-stash": "workspace:*",
     "@notrecode/notreui": "workspace:*",
     "@notrecode/paired-servers": "workspace:*",
