@@ -1,14 +1,6 @@
 {
   "entries": [
     {
-      "file": "tooling/land/test/queue.test.ts",
-      "name": "land lock > honours the queue: two waiters land one after the other, in ticket order",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 1.1 s and 2 s. It drives the land lock on the real filesystem with 150 ms probes, so a gate host at two workers makes the probes race. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
       "file": "packages/language-host/test/call-as.test.ts",
       "name": "whose call a foreign-language plugin’s callback is (M73) > runs one the host marks as the plugin’s as its service on behalf of the caller, refuses one it refuses, and leaves the rest as they were",
       "owner": "landing lead",

@@ -7,6 +7,8 @@ import { withLock } from '../queue.ts'
  * The land lock against a real filesystem and the live clock: a held lock keeps the next land out, the queue hands the
  * lock over in ticket order, a holder that stopped is reclaimed after its lease, and a lock nobody can read is never
  * deleted. Waits are bounded probes (a 150 ms `timeoutOption`) and every handover is awaited on a Deferred, never slept.
+ * The waiter tickets are taken in order: each waits for its ticket before the next one is forked, and both exist before
+ * the holder releases, because a waiter that has not written its ticket cannot be ahead of one that has.
  */
 const lockOptions = (
   directory: string,
@@ -119,16 +121,17 @@ describe('land lock', () => {
           { startImmediately: true },
         )
         yield* Deferred.await(started)
-        const waiters = yield* Effect.forEach(
-          ['bbb', 'ccc'],
-          token => Effect.forkChild(Effect.scoped(withLock(lockOptions(directory, token), () => record(token))), { startImmediately: true }),
-          { concurrency: 1 },
-        )
-        // Both waiters hold a ticket before the holder releases: their order is decided from here on.
+        const bbb = yield* Effect.forkChild(Effect.scoped(withLock(lockOptions(directory, 'bbb'), () => record('bbb'))), { startImmediately: true })
+        // The holder's own ticket is still in the queue, so two tickets are the holder and bbb. Start ccc only once bbb's
+        // ticket exists, so bbb's ticket is ordered before ccc's and ccc cannot claim the lock while bbb has no ticket.
         yield* waitForQueue({ fs, directory, count: 2 })
+        const ccc = yield* Effect.forkChild(Effect.scoped(withLock(lockOptions(directory, 'ccc'), () => record('ccc'))), { startImmediately: true })
+        // Both waiters hold a ticket before the holder releases: their order is decided from here on.
+        yield* waitForQueue({ fs, directory, count: 3 })
         yield* Deferred.succeed(released, undefined)
         yield* Fiber.join(holder)
-        yield* Effect.forEach(waiters, waiter => Fiber.join(waiter))
+        yield* Fiber.join(bbb)
+        yield* Fiber.join(ccc)
         assert.deepStrictEqual(yield* Ref.get(events), ['holder', 'bbb', 'ccc'])
         yield* fs.remove(root, { recursive: true, force: true })
       }).pipe(Effect.provide(NodeServices.layer)),
