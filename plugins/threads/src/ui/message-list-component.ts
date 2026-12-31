@@ -205,9 +205,9 @@ const shownOf = (
 }
 
 /**
- * What the list hangs from: the Your messages button, wherever `web.threadMarksPlace` put it (the message box's row, the
+ * What the list hangs from: the Your messages button, wherever `web.threadMarksPlace` put it (the composer's row, the
  * margin beside it, or the row above the box); without one the rail's filter button, which opens it too; without the rail (a
- * narrow pane draws no filter) the row above the message box. The button is read from the page rather than from a prop: the
+ * narrow pane draws no filter) the row above the composer. The button is read from the page rather than from a prop: the
  * same press opens the list with G then M, from the palette, or from ⋯ where a full phone row folded the button there.
  */
 const placeOf = ({ panel }: { readonly panel: string }) => {

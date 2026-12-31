@@ -915,12 +915,12 @@ describe('the phone’s filter row', () => {
         s
           .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: rows, next: null, append: false, empty: [] }))
           .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      s.expect(row).toHaveText('AllNeeds youRunningUnreadSettledALalphaBEbeta')
+      s.expect(row).toHaveText('AllNeeds youRunningUnreadDone automaticallyALalphaBEbeta')
       s.click(chip('project:/srv/beta'))
       answer([threads[1]!])
       s.expect(chip('project:/srv/beta')).toHaveAttribute('aria-pressed', 'true')
       s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
-      s.expect(row).toHaveText('AllNeeds youRunningUnreadSettledALalphaBEbeta')
+      s.expect(row).toHaveText('AllNeeds youRunningUnreadDone automaticallyALalphaBEbeta')
       s.click(chip('project:/srv/beta'))
       answer(threads)
       s.expect(chip('project:/srv/beta')).toHaveAttribute('aria-pressed', 'false')
@@ -3312,7 +3312,7 @@ describe('the thread list rows', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'background')
       const badge = Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-background-jobs'))
       s.expect(badge).toHaveText('2')
-      s.expect(badge).toHaveAttribute('aria-label', 'Waiting · 2 background jobs')
+      s.expect(badge).toHaveAttribute('aria-label', 'Waiting · 2 background commands')
     }),
   )
 
@@ -3746,7 +3746,7 @@ describe('the thread list archives a selection', () => {
             }),
           )
         s.expect(Locator.attr('id', 'selection-error')).toHaveText(
-          'busy is working. waiting is waiting. Could not check status for missing. Left selected. Try again later.',
+          'busy is working. waiting is waiting. Could not check status for missing. Left selected. Retry later.',
         )
         if (action === 'archive') {
           s.expectExact(ArchiveSelected.make({ threadIds: ['quiet'] })).resolve(
@@ -4814,7 +4814,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
       s.expect(picked).toHaveText('1 selected')
       s.click(Locator.attr('id', 'done-selected')).expectNone()
-      s.expect(Locator.attr('id', 'selection-error')).toHaveText('alone is working. Left selected. Try again later.')
+      s.expect(Locator.attr('id', 'selection-error')).toHaveText('alone is working. Left selected. Retry later.')
     }),
   )
 
@@ -6465,7 +6465,7 @@ describe('the thread list first paint and subagent toggles', () => {
       s.subscription(Subscription.keyOf('children:lead', ['lead', 8]), ThreadListMessage.ChildrenFailed({ parent: 'lead', message: 'the server is down' }))
       s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
       s.expect(Locator.inside(Locator.attr('data-row-children-failed', 'lead'), Locator.text('Could not read the subagents: the server is down'))).toExist()
-      s.expect(Locator.attr('data-row-children-retry', 'lead')).toHaveText('Try again')
+      s.expect(Locator.attr('data-row-children-retry', 'lead')).toHaveText('Retry')
       s.click(Locator.attr('data-row-children-retry', 'lead'))
       s.expect(Locator.attr('data-row-children-failed', 'lead')).toBeAbsent()
       s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(3)

@@ -146,7 +146,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                 // asked for on the coordinator thread: the trigger it armed is disabled before any child can settle.
                 yield* kernel
                   .invoke(triggersDisable, { id: delegated.value.triggerId })
-                  .pipe(Effect.ignore({ log: 'Warn', message: 'could not disable the delegation trigger, so a child may still wake the coordinator thread' }))
+                  .pipe(Effect.ignore({ log: 'Warn', message: 'could not disable the delegation trigger, so a subagent may still wake the coordinator thread' }))
                 yield* Effect.forEach(
                   delegated.value.children,
                   (child, index) =>
@@ -172,7 +172,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                     reason: done
                       ? null
                       : status === undefined
-                        ? 'its subagent left no record: list the coordinator thread’s children with agent.children and inspect it.'
+                        ? 'its subagent left no record: list the coordinator thread’s subagents with agent.children and inspect it.'
                         : `its run ended ${status.state}: read its thread ${child?.threadId ?? ''} for why, then run the step again.`,
                   })
                   if (done) answers.set(step.id, answer ?? '')

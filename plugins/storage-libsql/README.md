@@ -37,7 +37,7 @@ Compare both drivers with `node plugins/storage-libsql/bench/drivers.ts`.
 
 `storage.libsql` holds the driver's own options. Unset, it opens the installation's database file as above. With `url`
 (`libsql://`, `https://`, `wss://`; `http://`/`ws://` for a local sqld), it opens that database instead, signed in with
-`authToken`, a `secret:ALIAS` the runtime's Secrets resolve at boot (the environment or the home's `secrets` directory):
+`authToken`, a `secret:ALIAS` the runtime's Secrets resolve at boot (the environment or the home's `secrets` folder):
 
 ```json
 { "storage": { "driver": "libsql", "libsql": { "url": "libsql://notes-acme.turso.io", "authToken": "secret:TURSO_TOKEN" } } }

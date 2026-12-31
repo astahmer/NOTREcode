@@ -212,7 +212,7 @@ const isHinted = Schema.is(Hinted)
 /** The way back out of a failed read, in its own words when it has some. */
 const reasonOf = (source: WorkSource, cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause)
-  return `Could not read ${source.title}. ${isHinted(error) ? error.hint : 'Try again.'}`
+  return `Could not read ${source.title}. ${isHinted(error) ? error.hint : 'Retry.'}`
 }
 
 /**
@@ -246,7 +246,7 @@ const defineWorkSource = (definition: {
           ),
           Effect.timeoutOrElse({
             duration: waitMs,
-            orElse: () => Effect.succeed(failedSource(source, `${source.title} took longer than ${String(Math.ceil(waitMs / 1000))} s to answer. Try again.`)),
+            orElse: () => Effect.succeed(failedSource(source, `${source.title} took longer than ${String(Math.ceil(waitMs / 1000))} s to answer. Retry.`)),
           }),
           Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(failedSource(source, reasonOf(source, cause))))),
           Effect.withSpan('workstream source read', { attributes: { source: source.id } }),

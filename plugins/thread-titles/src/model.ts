@@ -204,7 +204,7 @@ const invokeCli = (kernel: KernelShape, agent: string, route: TitleRoute, reques
       if (Option.isNone(fs) || Option.isNone(path))
         return yield* new ThreadTitleUnavailable({
           message: missingModel(route.model),
-          hint: 'Run the title turn on a host with a filesystem, or pick another title model in Settings › Plugins › Generated titles.',
+          hint: 'Run the title turn on a machine with a filesystem, or pick another title model in Settings › Plugins › Generated titles.',
         })
       const account = yield* titleAccount(kernel, agent, route)
       const folder = yield* throwawayFolder({ fs: fs.value, path: path.value, scratchRoot: undefined, prefix: 'thread-title-' })

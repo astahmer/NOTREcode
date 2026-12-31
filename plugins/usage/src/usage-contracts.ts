@@ -78,7 +78,7 @@ export const usageThreadTiming = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Where one thread’s time went: the model’s own time without its tools, the tool calls’ wall time (from the run journal), the agent turns’ wall time and their active time excluding approval, question and timer waits, the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
+    'Where one thread’s time went: the model’s own time without its tools, the tool calls’ wall time (from the run journal), the agent turns’ wall time and their active time excluding permission request, question and timer waits, the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
   input: ThreadInput,
   output: ThreadTiming,
   error: UsageStoreError,
@@ -356,7 +356,7 @@ export const usageQuotaRises = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "One account's quota readings over a window, and each rise of a quota window between two readings with the calls NOTREcode recorded on that account meanwhile: a rise with no recorded call was spent outside NOTREcode (the same login used by another program). `readings` is null when no accounts plugin answers. Read-only.",
+    "One account's quota readings over a window, and each rise of a quota window between two readings with the calls NOTREcode recorded on that account meanwhile: a rise with no recorded call was spent outside NOTREcode (the same sign-in used by another program). `readings` is null when no accounts plugin answers. Read-only.",
   input: Schema.Struct({
     account: Schema.String.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     from: Count.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
@@ -372,13 +372,13 @@ export class UsageImportFailure extends Schema.TaggedError<UsageImportFailure>()
   hint: Schema.String,
 }) {}
 
-/** One import against another harness’s usage database: what it read, what it stored, and the totals of what it read. */
+/** One import against another agent CLI’s usage database: what it read, what it stored, and the totals of what it read. */
 export const usageImport = defineOperation({
   id: 'usage.import',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Import model-call history from another harness’s usage database. `dsh` reads the DSH usage database (default <DSH_HOME>/plugins/usage/usage.db, read only) and stores each request with its route, project, purpose, tokens and list-price cost; a rerun only adds requests never imported, and `dryRun` reports what it would add without writing. Runs only when the user asked.',
+    'Import model-call history from another agent CLI’s usage database. `dsh` reads the DSH usage database (default <DSH_HOME>/plugins/usage/usage.db, read only) and stores each request with its route, project, purpose, tokens and list-price cost; a rerun only adds requests never imported, and `dryRun` reports what it would add without writing. Runs only when the person asked.',
   input: Schema.Struct({
     source: Schema.Literals(['dsh']),
     path: Schema.optionalKey(Schema.String.annotate({ description: 'The usage database to read; default <DSH_HOME>/plugins/usage/usage.db.' })),
@@ -423,7 +423,7 @@ export const usageArchive = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the sums of each hour, by thread and participant too, while the request log, latency percentiles and reports by run cover only the calls still stored. `usage.restore` puts an archived month back. Runs only when the user asked.',
+    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the sums of each hour, by thread and participant too, while the request log, latency percentiles and reports by run cover only the calls still stored. `usage.restore` restores an archived month. Runs only when the person asked.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(ArchiveWindow.annotate({ description: 'Calls from UTC days older than this many days are archived.' })),
     apply: Schema.optionalKey(
@@ -452,10 +452,10 @@ export const usageRestore = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Put one archived month of model calls back from its zstd segments, under their own ids; calls still present are left as they are, and a segment that does not verify stops the restore. Runs only when the user asked.',
+    'Restore one archived month of model calls from its zstd segments, under their own ids; calls still present are left as they are, and a segment that does not verify stops the restore. Runs only when the person asked.',
   input: Schema.Struct({
     month: Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'expected a month such as "2026-10"' })).annotate({
-      description: 'The archived UTC month to restore, as "2026-10": a directory under archive/usage/.',
+      description: 'The archived UTC month to restore, as "2026-10": a folder under archive/usage/.',
     }),
   }),
   output: Schema.Struct({ month: Schema.String, segments: Count, rows: Count, restored: Count }),
@@ -468,11 +468,11 @@ export const usagePutBack = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Put the old sums of a day or month back, exactly as they were before the setting `archive.refill` of `usage` replaced them. Those days lose their threads and participants again, and are not filled a second time; `usage.restore` still counts them from their calls. A day that counts other calls by now stays as it is, and `left` says why. Runs only when the user asked.',
+    'Restore the old sums of a day or month, exactly as they were before the setting `archive.refill` of `usage` replaced them. Those days lose their threads and participants again, and are not filled a second time; `usage.restore` still counts them from their calls. A day that counts other calls by now stays as it is, and `left` says why. Runs only when the person asked.',
   input: Schema.Struct({
     days: Schema.String.check(
       Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/, { message: 'expected a day such as "2026-10-05" or a month such as "2026-10"' }),
-    ).annotate({ description: 'The UTC day to put back, as "2026-10-05", or a whole month, as "2026-10".' }),
+    ).annotate({ description: 'The UTC day to restore, as "2026-10-05", or a whole month, as "2026-10".' }),
   }),
   output: Schema.Struct({
     /** The days that have their old sums again. */
@@ -541,7 +541,7 @@ export const usageCorrect = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Correct the stored Claude Code calls of a day or month that provably count spending a second time (the `proven` ones of `usage.check`), with the sums, budgets and backlog receipts made from them. Without `apply` it only lists them. The old amounts are kept: `putBack` gives them back. It changes one call at a time while the server has nothing else to do, and stops when one step takes longer than 200 ms; stopped, the next run goes on. A call that cannot be corrected whole stays as it is, and `left` says why. Runs only when the user asked.',
+    'Correct the stored Claude Code calls of a day or month that provably count spending a second time (the `proven` ones of `usage.check`), with the sums, budgets and backlog receipts made from them. Without `apply` it only lists them. The old amounts are kept: `putBack` restores them. It changes one call at a time while the server has nothing else to do, and stops when one step takes longer than 200 ms; stopped, the next run goes on. A call that cannot be corrected whole stays as it is, and `left` says why. Runs only when the person asked.',
   input: Schema.Struct({
     days: Schema.String.check(
       Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/, { message: 'expected a day such as "2026-12-24" or a month such as "2026-12"' }),

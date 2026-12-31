@@ -8,7 +8,7 @@ import type { SkillDetail, SkillSummary } from '../src/contracts.ts'
  * brought. A scene answers `skills.list` with the rows it shows and `skills.get` with the first row's instructions, so the
  * browser showcase, the screenshot runner and the scene test all render the same rows through the real section.
  *
- * Importing another harness's skills is a write (and a read of folders on this machine), so no scene fakes it: the
+ * Importing another agent CLI's skills is a write (and a read of folders on this machine), so no scene fakes it: the
  * importable rows are proven by the section's own test. `skills-loading` declares no fixture on purpose — its read never
  * settles, which is what the loading scene shows. `skills-phone` draws the populated scene at 390 px.
  */

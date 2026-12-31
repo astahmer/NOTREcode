@@ -101,7 +101,7 @@ describe('Triggers on Effect UI', () => {
         .expect(Locator.attr('data-trigger-when', 't-wait'))
         .toHaveText('in 17m')
         .expect(Locator.attr('data-trigger-summary', 't-nightly'))
-        .toHaveText('Runs project-check · every day at 03:00 · 4 fires')
+        .toHaveText('Runs project-check · every day at 03:00 · 4 runs')
         // The switch sits in the opened row, and asks a person in the page dialog first: a no changes nothing.
         .click(Locator.attr('data-trigger-history', 't-nightly'))
         .resolve(triggersUrl.writing, undefined)
@@ -210,7 +210,7 @@ describe('Triggers on Effect UI', () => {
         .toBeAbsent()
         .click(Locator.attr('data-spent-fold', 't1'))
         .expect(Locator.attr('data-trigger-when', 's1'))
-        .toHaveText('fired 1h ago')
+        .toHaveText('ran 1h ago')
       assert.deepStrictEqual(
         s.all(Locator.attr('data-spent-group')).map(node => node.attrs?.['data-spent-group']),
         ['t2', 't1'],
@@ -342,7 +342,7 @@ describe('Triggers on Effect UI', () => {
         .expectExact(LoadHistory.make({ id: 't-wait' }))
         .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
         .expect(Locator.attr('data-fire-empty'))
-        .toHaveText('Nothing has fired yet.')
+        .toHaveText('Nothing has run yet.')
     }),
   )
 })
@@ -418,8 +418,8 @@ describe('what the thread’s one line says of its automations', () => {
     ThreadBands.view(triggersUi.threadAutomationsBand, rows)?.text ?? null
 
   it('counts what is on, else what archiving the thread turned off, and nothing of what a person turned off', () => {
-    assert.strictEqual(said({ enabled: true }, { enabled: false, offBy: 'archive' }), '1 automation')
-    assert.strictEqual(said({ enabled: false, offBy: 'archive' }, { enabled: false, offBy: 'archive' }), '2 automations off')
+    assert.strictEqual(said({ enabled: true }, { enabled: false, offBy: 'archive' }), '1 trigger')
+    assert.strictEqual(said({ enabled: false, offBy: 'archive' }, { enabled: false, offBy: 'archive' }), '2 triggers disabled')
     assert.isNull(said({ enabled: false }))
   })
 })

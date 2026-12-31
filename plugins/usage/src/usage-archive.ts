@@ -9,7 +9,7 @@ import { UsageThreadSums } from './usage-thread-sums.ts'
 import { UsageTurns } from './usage-turns.ts'
 
 /**
- * Growth control for `usage_entries`: old calls are written to verified zstd segments under the archive directory and
+ * Growth control for `usage_entries`: old calls are written to verified zstd segments under the archive folder and
  * recorded in `usage_archive_segments`, so `restoreUsage` can put any month back. `pruneArchivedUsage` then deletes the
  * calls a verified segment holds; every report still counts them, from the sums `usage_hours` keeps of each hour.
  * `usage_hourly` holds the hours archived before the sums kept thread and participant; nothing is added to it any more.

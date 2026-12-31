@@ -153,7 +153,7 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
             })
               .attr('data-access-action', 'approve-viewer')
               .class(buttonClasses.secondarySm)
-              .children('View only')
+              .children('Can view')
           : [],
         Button(h, { props: { type: 'button', disabled: model.busy === request.id }, onPress: AccessMessage.ClickedDeny({ id: request.id }) })
           .attr('data-access-action', 'deny')
@@ -165,7 +165,7 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
 
 /** The list it is on: reading, refused (the alert alone), the rows, or the only empty answer that claims nobody waits. */
 const listArea = AccessDef.fragment((h, model: Model) => {
-  if (model.read === 'reading') return PanelParts.loading(h, { label: 'Reading sign-in requests…', marker: 'data-access-reading', rows: 2 })
+  if (model.read === 'reading') return PanelParts.loading(h, { label: 'Reading access requests…', marker: 'data-access-reading', rows: 2 })
   if (model.read === 'failed') return []
   if (model.requests.length === 0)
     return PanelParts.empty(h, {

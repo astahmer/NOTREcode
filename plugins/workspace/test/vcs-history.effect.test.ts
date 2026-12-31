@@ -449,7 +449,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened('jj', { ...logOf('jj'), landedHidden: 3 })
       s.expect(Locator.attr('data-vcs-landed-hidden', '3')).toExist()
-      s.expect(Locator.attr('data-vcs-action', 'landed-count')).toHaveText('3 hidden')
+      s.expect(Locator.attr('data-vcs-action', 'landed-count')).toHaveText('3 not shown')
       // Its Show is the toolbar's Show landed.
       s.click(Locator.attr('data-vcs-action', 'show-landed'))
       s.expectExact(vcsUrl.save({ landed: 'show' }), LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: false, limit: 200 }))
@@ -467,7 +467,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened('jj', { ...logOf('jj'), landedHidden: 201 })
       s.expect(Locator.attr('data-vcs-landed-hidden', '200+')).toExist()
-      s.expect(Locator.attr('data-vcs-action', 'landed-count')).toHaveText('200+ hidden')
+      s.expect(Locator.attr('data-vcs-action', 'landed-count')).toHaveText('200+ not shown')
     }),
   )
 
@@ -852,7 +852,7 @@ describe('VCS graph on Effect UI', () => {
         assert.deepStrictEqual(
           entries.map(entry => [entry.value, entry.label, entry.disabled]),
           [
-            ['full-diff', 'Show full diff', false],
+            ['full-diff', 'Show all changes', false],
             ['focus', 'Focus history leading here', false],
             ['bookmark', 'Set branch…', false],
             ['tag', 'Set tag…', false],

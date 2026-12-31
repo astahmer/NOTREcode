@@ -152,7 +152,7 @@ describe('the joined work list', () => {
           const garden = yield* kernel.invoke(workstreamRows, { source: 'garden', waitMs: 5000 })
           assert.strictEqual(garden.rows.length, 1)
           const slow = yield* kernel.invoke(workstreamRows, { source: 'slow', waitMs: 10 })
-          assert.deepStrictEqual([slow.sources[0]?.state, slow.sources[0]?.reason], ['failed', 'Slow took longer than 1 s to answer. Try again.'])
+          assert.deepStrictEqual([slow.sources[0]?.state, slow.sources[0]?.reason], ['failed', 'Slow took longer than 1 s to answer. Retry.'])
           const broken = yield* kernel.invoke(workstreamRows, { source: 'broken' })
           assert.deepStrictEqual([broken.sources[0]?.state, broken.sources[0]?.reason], ['failed', 'Could not read Broken. Sign in again.'])
         }),

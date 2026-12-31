@@ -63,7 +63,7 @@ const prompted = <A>(ask: () => Promise<A | null>) =>
   Effect.tryPromise({
     try: ask,
     catch: error =>
-      new PasskeyFailed({ message: `the passkey prompt ended: ${reasonOf(error)}`, hint: 'Try again, and confirm with Face ID, Touch ID or the screen lock.' }),
+      new PasskeyFailed({ message: `the passkey prompt ended: ${reasonOf(error)}`, hint: 'Retry, and confirm with Face ID, Touch ID or the screen lock.' }),
   }).pipe(
     Effect.flatMap(answer =>
       answer === null ? Effect.fail(new PasskeyFailed({ message: 'no passkey was chosen', hint: pairAgainHint })) : Effect.succeed(answer),

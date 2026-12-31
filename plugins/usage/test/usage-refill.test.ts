@@ -410,7 +410,7 @@ describe('the days archived without their threads', () => {
         const kernel = yield* makeKernel([makeUsagePlugin({ archiveDaily: false })])
         const putBack = (named: string) => kernel.invoke(usagePutBack, { days: named }).pipe(withInvocation(human('local')))
         const nothing = yield* Effect.flip(putBack('2026-10'))
-        assert.include(nothing, { message: 'no day of 2026-10 has old sums to put back' })
+        assert.include(nothing, { message: 'no day of 2026-10 has old sums to restore' })
         yield* refill(into)
         assert.deepStrictEqual(yield* putBack('2026-10'), { days, left: [] })
         assert.deepStrictEqual(yield* everySum, before)

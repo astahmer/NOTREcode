@@ -126,7 +126,7 @@ a caller opens it before acting. Nothing about a change is replayable: a watcher
    is older than `checkpointSeconds` or was written by another author. The decision comes from an in-memory map (one
    storage read per page per process), because it runs on every keystroke.
 3. `maxRevisionsPerPage` drops the oldest revisions; a restore of a dropped revision fails `RevisionNotFound`.
-4. A restore goes **forward**: it diffs the current text to the old revision and applies that as a new edit, so a live
+4. A restore goes **forward**: it compares the current text to the old revision and applies that as a new edit, so a live
    editor never desyncs and the history keeps every revision either way.
 5. A failed checkpoint logs a warning and never fails the person's edit: the edit is already in the draft.
 

@@ -565,7 +565,7 @@ const failStorage = (cause: { readonly message: string }) => Effect.fail(storage
 const threadNotFound = (thread: string) =>
   new ThreadNotFound({ thread, hint: 'check the id; `notre threads list --all` lists every thread, archived ones included' })
 
-const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
+const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads only read; `threads.unarchive` restores them' })
 
 const invalidCursor = (cursor: string) =>
   new ThreadsInvalidCursor({

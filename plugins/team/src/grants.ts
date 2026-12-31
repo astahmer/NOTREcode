@@ -72,7 +72,7 @@ const asShareFailure =
         failure(
           'storage',
           `${operation} failed: ${String(failed.error)}`,
-          failed.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
+          failed.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data folder is writable.',
         ),
       ),
       // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
@@ -83,7 +83,7 @@ const asShareFailure =
           `${operation} failed: ${other._tag}`,
           'hint' in other && other.hint !== undefined
             ? other.hint
-            : 'Retry; if it keeps failing, check that the NOTREcode data directory is writable and that both installations run the same federation contract.',
+            : 'Retry; if it keeps failing, check that the NOTREcode data folder is writable and that both installations run the same federation contract.',
         ),
       ),
     )

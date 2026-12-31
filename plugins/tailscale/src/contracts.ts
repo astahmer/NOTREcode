@@ -92,7 +92,7 @@ export const tailscaleServeStart = defineOperation({
   asksAs: 'makes the server reachable on the tailnet',
   exposure: ['admin'],
   description:
-    'Serve this installation’s `notre serve` over HTTPS on the tailnet, on the HTTPS port given (or `tailscale.serveHttpsPort`). Refuses a port that already proxies another target, and already serving ours is success. Never runs funnel and never touches another person’s entry. Runs only when the user asked.',
+    'Serve this installation’s `notre serve` over HTTPS on the tailnet, on the HTTPS port given (or `tailscale.serveHttpsPort`). Refuses a port that already proxies another target, and already serving ours is success. Never runs funnel and never touches another person’s entry. Runs only when the person asked.',
   input: Schema.Struct({
     httpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
   }),
@@ -104,7 +104,7 @@ export const tailscaleServeStop = defineOperation({
   id: 'tailscale.serve.stop',
   kind: 'mutation',
   description:
-    'Stop serving this installation’s `notre serve` over HTTPS on the tailnet, removing only the entry whose `/` proxies this port. An entry that proxies another target is refused with the command to remove it by hand; no entry is not an error. Runs only when the user asked.',
+    'Stop serving this installation’s `notre serve` over HTTPS on the tailnet, removing only the entry whose `/` proxies this port. An entry that proxies another target is refused with the command to remove it by hand; no entry is not an error. Runs only when the person asked.',
   input: Schema.Struct({
     httpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
   }),

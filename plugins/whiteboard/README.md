@@ -32,7 +32,7 @@ plugin loads.
 ## The panel
 
 **Whiteboards** in the new-tab launcher: the boards with their scope (thread, project or all threads), shape count and
-last edit; **New board** creates one in the focused thread; **Delete** asks first. Opening a board loads Excalidraw
+last edit; **New board** creates one in the focused thread; **Remove** asks first. Opening a board loads Excalidraw
 0.18.0-6917251 and React 18.3.1 as one lazy chunk with its own stylesheet, so the page carries neither;
 the drawing is fitted to the pane. A board is drawn together: its shapes, pictures, background and grid are the values
 of one shared panel (kind `whiteboard`, a key per shape). A shape is sent when it is let go, from the revision it was

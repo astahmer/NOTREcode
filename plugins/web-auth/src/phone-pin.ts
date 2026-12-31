@@ -20,7 +20,7 @@ interface Device {
   readonly host: string
 }
 
-const forgotHint = 'Forgot it? On a computer signed in as you, open Settings › Phone lock, or run `notre web pin remove` on the server.'
+const forgotHint = 'Forgot it? On a desktop browser signed in as you, open Settings › Phone lock, or run `notre web pin remove` on the server.'
 
 const waitWords = (millis: number): string => {
   const minutes = Math.max(1, Math.ceil(millis / 60_000))
@@ -88,13 +88,13 @@ export const makePhonePins = Effect.fn('phone pins')(function* (deps: {
       if (pin === null) {
         const current = yield* pins.find(participant)
         const wait = Math.max(0, (current?.retryAt ?? at) - at)
-        return yield* new PhonePinRefused({ message: `too many wrong PINs: try again in ${waitWords(wait)}`, hint: forgotHint, retryInMillis: wait })
+        return yield* new PhonePinRefused({ message: `too many wrong PINs: retry in ${waitWords(wait)}`, hint: forgotHint, retryInMillis: wait })
       }
       const right = yield* passwords.verify(value, pin.hash).pipe(Effect.catch(() => Effect.succeed(false)))
       if (right) return yield* pins.forgetTries(participant)
       const wait = pin.retryAt === null ? 0 : Math.max(0, pin.retryAt - at)
       return yield* new PhonePinRefused({
-        message: wait === 0 ? 'that PIN is not right' : `that PIN is not right: try again in ${waitWords(wait)}`,
+        message: wait === 0 ? 'that PIN is not right' : `that PIN is not right: retry in ${waitWords(wait)}`,
         hint: forgotHint,
         retryInMillis: wait,
       })
@@ -141,7 +141,7 @@ export const makePhonePins = Effect.fn('phone pins')(function* (deps: {
               ),
             )
       if (hash === undefined)
-        return yield* new PhonePinRefused({ message: 'choose a four-digit PIN first', hint: 'Type four digits, then turn the lock on.', retryInMillis: 0 })
+        return yield* new PhonePinRefused({ message: 'choose a four-digit PIN first', hint: 'Type four digits, then enable the lock.', retryInMillis: 0 })
       const at = yield* now
       yield* pins.save({ participant: session.participant.id, hash, afterMinutes: input.afterMinutes ?? pin?.afterMinutes ?? defaultAfterMinutes, at })
       if (session.phone) yield* pins.setActive({ id: session.id, at })

@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
-/** One tool this installation drives on its host, held to the floor that applies here. */
+/** One tool this installation drives on its machine, held to the floor that applies here. */
 const ToolchainRequirement = Schema.Struct({
   tool: Schema.String,
   minimum: Schema.String,
@@ -147,7 +147,7 @@ export const toolchainPackageManagers = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The package managers a setup step can install a command-line tool with on this host (npm, pnpm, bun), each with the version it printed, the folder its global programs land in and whether this server’s PATH reaches that folder, which decides whether a tool it installs is found without a restart. A manager that is not installed is left out. Runs `--version` and one global-folder query per manager, nothing else. Reads only.',
+    'The package managers a setup step can install a command-line tool with on this machine (npm, pnpm, bun), each with the version it printed, the folder its global programs land in and whether this server’s PATH reaches that folder, which decides whether a tool it installs is found without a restart. A manager that is not installed is left out. Runs `--version` and one global-folder query per manager, nothing else. Reads only.',
   input: Schema.Struct({
     bins: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(Schema.isMaxLength(16))).annotate({
       description: 'The executables a setup step installs, as their manager names them: each answers which manager put it there.',
@@ -161,7 +161,7 @@ export const toolchainRequirements = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "The developer tools this installation drives on its host (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to upgrade it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `notre doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
+    "The developer tools this installation drives on its machine (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to update it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `notre doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
   input: Schema.Struct({}),
   output: ToolchainRequirements,
 })
@@ -171,7 +171,7 @@ export const toolchainPlan = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "Reads each developer tool's version on this host (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to raise it: argv only, never a shell or a downloaded script, with the steps that need root marked. Each plan names the manager toolchain.upgrade would pick and why: the one that installed the tool on PATH (read from the executable's real path, or the system manager's owner query), else the first in a fixed order. Runs version and owner probes only. Reads only.",
+    "Reads each developer tool's version on this machine (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to update it: argv only, never a shell or a downloaded script, with the steps that need root marked. Each plan names the manager `toolchain.upgrade` would pick and why: the one that installed the tool on PATH (read from the executable's real path, or the system manager's owner query), else the first in a fixed order. Runs version and owner probes only. Reads only.",
   input: Schema.Struct({}),
   output: ToolchainPlan,
 })
@@ -181,12 +181,12 @@ export const toolchainUpgrade = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `toolchain.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
+    'Updates one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this machine already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once this installation enables `toolchain.toolchainUpgrade`, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the person asked.',
   input: Schema.Struct({
-    tool: Schema.NonEmptyString.annotate({ description: 'The tool to raise, as `notre toolchain requirements` lists it: node, pnpm, git or jj.' }),
+    tool: Schema.NonEmptyString.annotate({ description: 'The tool to update, as `notre toolchain requirements` lists it: node, pnpm, git or jj.' }),
     manager: Schema.optionalKey(PackageManagerName).annotate({
       description:
-        'The package manager to raise it with; default the one toolchain.plan chose: the one that installed the tool, else the first that needs no root.',
+        'The package manager to update it with; default the one toolchain.plan chose: the one that installed the tool, else the first that needs no root.',
     }),
     apply: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Run the step; without it this is a preview that changes nothing.' }),
   }),

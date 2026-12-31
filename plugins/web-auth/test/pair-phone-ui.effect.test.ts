@@ -186,7 +186,7 @@ describe('Pair a phone', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-pair-phone', 'unreachable'))
         .toExist()
-        .click(HtmlLocator.role('button', { name: 'Turn on Tailscale' }))
+        .click(HtmlLocator.role('button', { name: 'Enable Tailscale' }))
         .expectExact(EnablePairing.make({ operation: 'tailscale.serve.start', reach: 'tailnet' }))
         .resolve(EnablePairing, PairPhoneMessage.Minted({ pairing: pairing(), now }))
         .expect(Locator.attr('data-pair-phone', 'qr'))

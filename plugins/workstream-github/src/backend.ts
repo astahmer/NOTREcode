@@ -96,7 +96,7 @@ export const GithubWorkBackend = Effect.fn('workstream github backend')(function
         error =>
           new WorkstreamFailure({
             message: `gh api printed unexpected JSON: ${error.message}`,
-            hint: 'Update the GitHub CLI and check that the login can read milestones.',
+            hint: 'Update the GitHub CLI and check that the sign-in can read milestones.',
           }),
       ),
     )

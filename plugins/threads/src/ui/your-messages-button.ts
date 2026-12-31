@@ -7,7 +7,7 @@ import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
- * The Your messages button once it has left the row above the message box (owner, 2026-12-27: "it taking a whole row kinda
+ * The Your messages button once it has left the row above the composer (owner, 2026-12-27: "it taking a whole row kinda
  * annoys me"): the list icon and how many messages it lists, in the message box's own row after its last item, or in the
  * free margin left of the box while that margin is wide enough. It is the box's own control (`buttonClasses`, the row's 32 px
  * and a finger's 44 px), never a second look, and the name it says to a screen reader and in its tip is the whole sentence.

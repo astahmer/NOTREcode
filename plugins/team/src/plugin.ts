@@ -127,7 +127,7 @@ const decodeRoster = (value: Schema.Json) =>
     ),
   )
 
-/** A peer call's failure, mapped at the call site: the owner's own refusal keeps its reason and hint. */
+/** A call from another installation's failure, mapped at the call site: the owner's own refusal keeps its reason and hint. */
 const asTeamFailure =
   (operation: string) =>
   (error: PeerError | InvokeError): TeamFailure => {
@@ -195,7 +195,7 @@ export const teamPlugin = definePlugin({
       if (Option.isNone(peer)) return
       return yield* failure(
         'forbidden',
-        'a team roster changes only on the installation that owns it; a peer call cannot edit one',
+        'a team roster changes only on the installation that owns it; a call from another installation cannot edit one',
         'Run the command there, or ask the team owner to change its roster.',
       )
     })
@@ -228,7 +228,7 @@ export const teamPlugin = definePlugin({
         if (claimed === participant.id) return participant.id
         return yield* failure(
           'forbidden',
-          `this peer call is signed by ${participant.id} but claims to act for ${claimed}`,
+          `this call from another installation is signed by ${participant.id} but claims to act for ${claimed}`,
           'A team call is signed by the installation key it names: run the team command on that installation (`notre team feed` there).',
         )
       })
@@ -954,7 +954,7 @@ export const teamPlugin = definePlugin({
           : failure(
               'storage',
               `the thread ${thread} could not be read: ${error.message ?? error._tag}`,
-              error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
+              error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data folder is writable.',
             )
 
     /** Every local thread of one project, page by page: the team's visibility applies to all of them, not to one page. */
@@ -1574,22 +1574,22 @@ export const teamPlugin = definePlugin({
             {
               _tag: 'Internal',
               operation: teamPeerJoin.id,
-              reason: 'served to peers over the signed federation channel; people join with team.join',
+              reason: 'served to member installations over the signed federation channel; people join with team.join',
             },
             {
               _tag: 'Internal',
               operation: teamPeerRoster.id,
-              reason: 'served to peers over the signed federation channel; members read their team with team.list',
+              reason: 'served to member installations over the signed federation channel; members read their team with team.list',
             },
             {
               _tag: 'Internal',
               operation: teamPeerAdmin.id,
-              reason: 'served to peers over the signed federation channel; an admin of a joined team calls team.invite and friends, which forward here',
+              reason: 'served to member installations over the signed federation channel; an admin of a joined team calls team.invite and friends, which forward here',
             },
             {
               _tag: 'Internal',
               operation: teamPeerFeed.id,
-              reason: 'served to peers over the signed federation channel; people read the activity with team.feed',
+              reason: 'served to member installations over the signed federation channel; people read the activity with team.feed',
             },
           ],
         }),

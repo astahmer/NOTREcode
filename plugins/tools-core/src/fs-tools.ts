@@ -187,7 +187,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     })
 
   const notAFile = (target: Resolved) =>
-    new NotAFile({ path: target.relative, hint: `${target.relative} is a directory: list it with fs.glob (path "${target.relative}", pattern "*").` })
+    new NotAFile({ path: target.relative, hint: `${target.relative} is a folder: list it with fs.glob (path "${target.relative}", pattern "*").` })
 
   /** Stat, size and type checks shared by every tool that reads a whole existing file. */
   const existingFile = (target: Resolved, verb: string) =>
@@ -673,7 +673,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
                 return yield* new PatchFailed({
                   path: target.relative,
                   message: 'the patch deletes a file',
-                  hint: 'Deleting needs allowDelete: true. Confirm the user wants the file gone, then retry with it.',
+                  hint: 'Deleting needs allowDelete: true. Confirm the person wants the file gone, then retry with it.',
                 })
               yield* existingFile(target, 'before deleting it')
               return plan([removeStep(target)], { path: target.relative, action: 'delete', movedTo: null })
@@ -708,7 +708,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       }),
   })
 
-  /** The directory a search covers, as a root-relative base for the walker. */
+  /** The folder a search covers, as a root-relative base for the walker. */
   const searchBase = (input: string | undefined, thread?: string) =>
     Effect.gen(function* () {
       const target = yield* resolveIn(input ?? '.', thread)

@@ -35,7 +35,7 @@ export const threadsCreate = defineOperation({
   id: 'threads.create',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Create a thread with caller as creator. Runs only when the user asked.',
+  description: 'Create a thread with caller as creator. Runs only when the person asked.',
   input: Schema.Struct({
     title: Title.annotate({ description: 'The thread title shown in lists and tabs.' }),
     /**

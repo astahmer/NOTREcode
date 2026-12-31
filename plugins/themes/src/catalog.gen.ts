@@ -219,7 +219,7 @@ export const themeCatalog = [
     plugin: 'themes',
     id: 'dracula',
     title: 'Dracula',
-    description: 'Official Dracula Classic in dark, with a night sky behind the conversation, and Alucard Classic in light.',
+    description: 'Official Dracula Classic in dark, with a night sky behind the thread, and Alucard Classic in light.',
     provenance: {
       source: 'https://draculatheme.com/spec (Dracula Classic, Alucard Classic) via dshfiles plugin-ui theme/dracula.ts @ 637e0b47',
       license: 'MIT',

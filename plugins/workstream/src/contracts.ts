@@ -202,7 +202,7 @@ export const workstreamLink = defineOperation({
   id: 'workstream.link',
   kind: 'mutation',
   description:
-    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. An id missing from the files of the project is looked up on `main`; `sources` says where each was found. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
+    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. An id missing from the files of the project is looked up on `main`; `sources` says where each was found. It changes nothing but these links. Runs only when the person asked, or when the agent starts work it was given on these nodes.',
   input: Schema.Struct({ threadId: ThreadId, nodes: Nodes, root: Root }),
   output: LinkedWork,
   error: WorkstreamFailure,
@@ -212,7 +212,7 @@ export const workstreamStart = defineOperation({
   id: 'workstream.start',
   kind: 'mutation',
   description:
-    'Start a thread on work: create one thread in the project, titled after the first node, and link it to these workstreams, phases, plans, items or asks. Nothing is created when an id is unknown; when the link fails, the new thread is archived and named. The thread holds no message and no agent starts until somebody sends one, and nobody is invited to it. Runs only when the user asked.',
+    'Start a thread on work: create one thread in the project, titled after the first node, and link it to these workstreams, phases, plans, items or asks. Nothing is created when an id is unknown; when the link fails, the new thread is archived and named. The thread holds no message and no agent starts until somebody sends one, and nobody is invited to it. Runs only when the person asked.',
   input: Schema.Struct({
     nodes: Nodes,
     root: Root,
@@ -227,7 +227,7 @@ export const workstreamStart = defineOperation({
 export const workstreamUnlink = defineOperation({
   id: 'workstream.unlink',
   kind: 'mutation',
-  description: 'Remove links between a thread and work nodes; an id not linked is ignored. Runs only when the user asked.',
+  description: 'Remove links between a thread and work nodes; an id not linked is ignored. Runs only when the person asked.',
   input: Schema.Struct({ threadId: ThreadId, nodes: Nodes }),
   output: ThreadWork,
   error: WorkstreamFailure,
@@ -343,7 +343,7 @@ export const workstreamSync = defineOperation({
   id: 'workstream.sync',
   kind: 'mutation',
   description:
-    'Sync the work files onto the registered tracker backends: each backend gets one pass that reads the tracker, reconciles it against the work files with per-field ownership, and names the writes it would make (create a milestone for a phase and an issue for a plan, update the fields that moved, tombstone a node the files no longer hold). Previews by default: `dryRun` defaults to true, reads only and writes nothing; pass `dryRun: false` to run the pass for real, which runs it as a durable run fenced on its claim. The work files stay the source of truth: a tracker edit to a repository-owned field becomes a proposed work-file change rather than an overwrite, and the sync runs from the main line, never from an agent. Runs only when the user asked.',
+    'Sync the work files onto the registered tracker backends: each backend gets one pass that reads the tracker, reconciles it against the work files with per-field ownership, and names the writes it would make (create a milestone for a phase and an issue for a plan, update the fields that moved, tombstone a node the files no longer hold). Previews by default: `dryRun` defaults to true, reads only and writes nothing; pass `dryRun: false` to run the pass for real, which runs it as a durable run fenced on its claim. The work files stay the source of truth: a tracker edit to a repository-owned field becomes a proposed work-file change rather than an overwrite, and the sync runs from the main line, never from an agent. Runs only when the person asked.',
   input: Schema.Struct({
     root: Root,
     from: OlderTip,
@@ -469,7 +469,7 @@ export const workstreamAsksStale = defineOperation({
   id: 'workstream.asks.stale',
   kind: 'query',
   description:
-    'The asks going stale, from the times their evidence names: answered or decided and not built for 12 h, built and not landed for 24 h, landed and not closed for 48 h (one nudge, then weekly, at most 3 a day), and 14 days without movement proposed as declined with the reason in words. `agentLines` holds at most 5 flags changed since the caller last looked, oldest first; `medianCloseMs` is the owner ask metric. A `dupe:` row never counts: its canonical ask does. Read-only.',
+    'The asks left waiting too long, from the times their evidence names: answered or decided and not built for 12 h, built and not landed for 24 h, landed and not closed for 48 h (one nudge, then weekly, at most 3 a day), and 14 days without movement proposed as declined with the reason in words. `agentLines` holds at most 5 flags changed since the caller last looked, oldest first; `medianCloseMs` is the owner ask metric. A `dupe:` row never counts: its canonical ask does. Read-only.',
   input: Schema.Struct({
     root: Root,
     messages: Schema.optionalKey(StaleMessages.annotate({ description: 'The thread messages with their times (`at` in ms), so `answer:` has an age.' })),
@@ -528,7 +528,7 @@ export const workstreamAsksClose = defineOperation({
   id: 'workstream.asks.close',
   kind: 'mutation',
   description:
-    "The person's close or decline of one ask: moves it to `closed-by-owner` or `declined` and records their words as `reason:`, with an optional `answer:` message reference. Requires `by: owner`, refuses an agent caller, refuses an ask that is already closed or declined, and previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing). Runs only when the user asked.",
+    "The person's close or decline of one ask: moves it to `closed-by-owner` or `declined` and records their words as `reason:`, with an optional `answer:` message reference. Requires `by: owner`, refuses an agent caller, refuses an ask that is already closed or declined, and previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing). Runs only when the person asked.",
   input: Schema.Struct({
     root: Root,
     id: WorkId.annotate({ description: 'The ask id: the `^id` at the end of its line in a work file.' }),
@@ -556,7 +556,7 @@ export const workstreamItemsMove = defineOperation({
   id: 'workstream.items.move',
   kind: 'mutation',
   description:
-    "Reorders a plan's queue, as dragging a queued row in Work does: moves item `id`, with its indented description, right before or after item `target` of the same work file; every other line stays. Runs only when the user asked.",
+    "Reorders a plan's queue, as dragging a queued row in Work does: moves item `id`, with its indented description, right before or after item `target` of the same work file; every other line stays. Runs only when the person asked.",
   input: Schema.Struct({
     root: Root,
     id: WorkId.annotate({ description: 'The item to move: the `^id` at the end of its line.' }),
@@ -571,7 +571,7 @@ export const workstreamAsksMerge = defineOperation({
   id: 'workstream.asks.merge',
   kind: 'mutation',
   description:
-    'Merge a duplicate ask into its canonical ask: writes `dupe:^<into>` on the duplicate and moves its `answer:` and `rev:` onto the canonical ask when the canonical lacks them, so the digest counts one ask. Refuses a self-merge or a canonical that is itself a duplicate; previews unless `apply: true`. Runs only when the user asked.',
+    'Merge a duplicate ask into its canonical ask: writes `dupe:^<into>` on the duplicate and moves its `answer:` and `rev:` onto the canonical ask when the canonical lacks them, so the digest counts one ask. Refuses a self-merge or a canonical that is itself a duplicate; previews unless `apply: true`. Runs only when the person asked.',
   input: Schema.Struct({
     root: Root,
     id: WorkId.annotate({ description: 'The duplicate ask: the line that gets the dupe: pointer.' }),
@@ -589,7 +589,7 @@ export const workstreamAsksSubject = defineOperation({
   id: 'workstream.asks.subject',
   kind: 'mutation',
   description:
-    'Say in a few words what a vague ask is about ("is this fixed now?" → the save button): writes only its `subject:`, which every list shows after the person\'s own words and apart from them; their words, the state, the message and the links never change. An empty subject takes it off again. `workstream.history` records it and `workstream.restore` undoes it. Previews unless `apply: true`. Runs only when the user asked.',
+    'Say in a few words what a vague ask is about ("is this fixed now?" → the save button): writes only its `subject:`, which every list shows after the person\'s own words and apart from them; their words, the state, the message and the links never change. An empty subject takes it off again. `workstream.history` records it and `workstream.restore` undoes it. Previews unless `apply: true`. Runs only when the person asked.',
   input: Schema.Struct({
     root: Root,
     id: WorkId.annotate({ description: 'The ask: the `^id` on its line.' }),
@@ -606,7 +606,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first. An answer to a question card is no ask: only words the person typed beside a choice can be one, and an open ask the question is linked to moves to `decided`. A proposal that paraphrases a live ask keeps that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first. An answer to a question card is no ask: only words the person typed beside a choice can be one, and an open ask the question is linked to moves to `decided`. A proposal that paraphrases a live ask keeps that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data folder (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the person asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.optionalKey(
@@ -629,7 +629,7 @@ export const workstreamAsksCapture = defineOperation({
     path: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1)).annotate({
         description:
-          "The work file to append to, relative to the repository; default the captured asks file in the installation's data directory (plans/work/asks.md under the first work root when notrecode runs without one).",
+          "The work file to append to, relative to the repository; default the captured asks file in the installation's data folder (plans/work/asks.md under the first work root when notrecode runs without one).",
       }),
     ),
   }),
@@ -641,7 +641,7 @@ export const workstreamAsksExport = defineOperation({
   id: 'workstream.asks.export',
   kind: 'mutation',
   description:
-    "Move captured asks from the installation's data directory into a work file of the repository (`plans/work/asks.md` under the first work root by default), so they can be reviewed and committed with the plans. A preview writes nothing; with `apply: true` it appends each ask's lines to the work file and drops them from the captured file. It never commits. An ask the work files already hold stays captured and is reported as skipped. Runs only when the user asked.",
+    "Move captured asks from the installation's data folder into a work file of the repository (`plans/work/asks.md` under the first work root by default), so they can be reviewed and committed with the plans. A preview writes nothing; with `apply: true` it appends each ask's lines to the work file and drops them from the captured file. It never commits. An ask the work files already hold stays captured and is reported as skipped. Runs only when the person asked.",
   input: Schema.Struct({
     root: Root,
     ids: Schema.optionalKey(
@@ -927,13 +927,13 @@ export const workstreamAsksList = defineOperation({
  * ask line and moves the ask to `decided`; an ask with no question takes their own words as `reason:` instead. The option
  * must be one the question carries; a question is chosen by its 1-based place (`question`, default 1). Requires
  * `by: owner`, refuses an agent caller, keeps a built or landed ask's stage, and previews unless `apply: true`. Runs only
- * when the user asked.
+ * when the person asked.
  */
 export const workstreamAsksDecide = defineOperation({
   id: 'workstream.asks.decide',
   kind: 'mutation',
   description:
-    "The person's decision on an ask: on one of its questions it records `decision: <option> by <who> on <date>` under the ask line and moves the ask to `decided`; an ask with no question takes their own words as `reason:` instead, so an agent knows what to build. The option must be one the question carries, and a question is chosen by its 1-based place (`question`, default 1). Requires `by: owner`, refuses an agent caller, keeps a built or landed ask's stage, and previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing). Runs only when the user asked.",
+    "The person's decision on an ask: on one of its questions it records `decision: <option> by <who> on <date>` under the ask line and moves the ask to `decided`; an ask with no question takes their own words as `reason:` instead, so an agent knows what to build. The option must be one the question carries, and a question is chosen by its 1-based place (`question`, default 1). Requires `by: owner`, refuses an agent caller, keeps a built or landed ask's stage, and previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing). Runs only when the person asked.",
   input: Schema.Struct({
     root: Root,
     id: WorkId.annotate({ description: 'The ask id: the `^id` at the end of its line in a work file.' }),
@@ -1049,7 +1049,7 @@ export const workstreamRestore = defineOperation({
   id: 'workstream.restore',
   kind: 'mutation',
   description:
-    "Put one changed field of a work item or ask back to its value before a change `workstream.history` lists (its `id`): an ask's state, words, answer, reason, subject, duplicate or revisions, or an item's status word or box. The old value is written into the work file as a new edit, never by rewriting history, and the restore is itself recorded. Previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing), refuses a field that changed again since, and refuses an agent caller. Runs only when the user asked.",
+    "Revert one changed field of a work item or ask to its value before a change `workstream.history` lists (its `id`): an ask's state, words, answer, reason, subject, duplicate or revisions, or an item's status word or box. The old value is written into the work file as a new edit, never by rewriting history, and the restore is itself recorded. Previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing), refuses a field that changed again since, and refuses an agent caller. Runs only when the person asked.",
   input: Schema.Struct({
     root: Root,
     change: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -1142,7 +1142,7 @@ export const workstreamIntake = defineOperation({
   id: 'workstream.intake',
   kind: 'mutation',
   description:
-    'Write the tracker edits waiting on a person into their work files as a `proposals:` front-matter block, in ONE revision authored `notre-sync` per window (ten minutes by default): a repeat of the same tracker version writes the same lines, an open window amends its own revision, and a working copy with changes of its own is refused. The field itself is never overwritten. Runs only when the user asked (a sync they started or scheduled).',
+    'Write the tracker edits waiting on a person into their work files as a `proposals:` front-matter block, in ONE revision authored `notre-sync` per window (ten minutes by default): a repeat of the same tracker version writes the same lines, an open window amends its own revision, and a working copy with changes of its own is refused. The field itself is never overwritten. Runs only when the person asked (a sync they started or scheduled).',
   input: Schema.Struct({
     root: Root,
     backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),

@@ -23,8 +23,8 @@ const spawnerOf = (spawner: Option.Option<ProcessSpawner>) =>
     onNone: () =>
       Effect.fail(
         refused(
-          'this host cannot spawn a process, so it has no toolchain to raise',
-          'Raise the tool in the image this host runs, then run `notre doctor` there.',
+          'this machine cannot spawn a process, so it has no toolchain to raise',
+          'Raise the tool in the image this machine runs, then run `notre doctor` there.',
         ),
       ),
     onSome: Effect.succeed,
@@ -68,7 +68,7 @@ const readHost = Effect.fn('toolchain read host')(function* (deps: { readonly sp
   return { rows, managers, installers }
 })
 
-/** Why a row has no plan, in the user's words: met, unreadable, or no manager on this host that raises it. */
+/** Why a row has no plan, in the user's words: met, unreadable, or no manager on this machine that raises it. */
 const noPlan = (row: ToolRow) => {
   const status = Toolchain.statusOf(row)
   if (status === 'met')
@@ -81,7 +81,7 @@ const noPlan = (row: ToolRow) => {
       `${row.tool} printed no version, so nothing can tell whether a step raised it`,
       `Run \`${row.tool} ${(row.versionArgs ?? ['--version']).join(' ')}\` by hand: it must exit 0 and print a version.`,
     )
-  return refused(`no package manager on this host raises ${row.tool}`, row.upgrade)
+  return refused(`no package manager on this machine raises ${row.tool}`, row.upgrade)
 }
 
 const tailOf = (text: string) => (text.length <= outputTailCharacters ? text : text.slice(-outputTailCharacters)).trim()
@@ -136,8 +136,8 @@ export class ToolchainOperations {
     const why = deps.input.manager === undefined ? plan.value.choice.why : `you named --manager ${deps.input.manager}`
     if (step === undefined)
       return yield* refused(
-        `${deps.input.manager ?? 'no manager'} cannot raise ${row.tool} on this host`,
-        `Pick one this host has: ${offered.map(each => `--manager ${each.manager}`).join(', ')}.`,
+        `${deps.input.manager ?? 'no manager'} cannot raise ${row.tool} on this machine`,
+        `Pick one this machine has: ${offered.map(each => `--manager ${each.manager}`).join(', ')}.`,
       )
     if (step.needsRoot)
       return yield* refused(

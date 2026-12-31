@@ -137,7 +137,7 @@ const actionsOf = (props: SideThreadBarProps): ReadonlyArray<Entry> => [
     icon: iconMasks.clock,
     command: run('thread.side.history', { threadId: props.main, shown: !props.shared }),
   },
-  { value: 'discard', label: 'Discard', icon: iconMasks.archive, command: run('thread.side.discard', { threadId: props.main }) },
+  { value: 'discard', label: 'Archive', icon: iconMasks.archive, command: run('thread.side.discard', { threadId: props.main }) },
 ]
 
 const chatsOf = (props: SideThreadBarProps, chats: ReadonlyArray<typeof Listed.Type>): ReadonlyArray<Entry> =>

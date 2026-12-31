@@ -66,7 +66,7 @@ const ownerOf = (team: string): string => `did:key:${partsOf(team).owner}`
 /** The run state of a feed row, in one phrase: what the owner's installation is doing right now. */
 const runOf = (row: TeamFeedRow): string => (row.run === null ? 'idle' : `running · ${row.run.status}`)
 
-const levelOf = (level: string): string => (level === 'steerable' ? 'steerable' : 'read-only')
+const levelOf = (level: string): string => (level === 'steerable' ? 'steerable' : 'only reads')
 
 /**
  * A team link as `notre://<owner key>/team/<uuid>?at=<the owner's url>#code=<the invite code>`: where the owner answers and

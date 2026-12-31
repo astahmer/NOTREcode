@@ -44,10 +44,10 @@ export const visionLook = defineOperation({
   input: Schema.Struct({
     image: Schema.NonEmptyString.annotate({
       description:
-        'The image: an artifact id or `artifact:` URI (as an attachment notice or `notre artifacts list` names it), or a file path on the server (agents: inside the workspace).',
+        'The image: an artifact id or `artifact:` URI (as an attachment notification or `notre artifacts list` names it), or a file path on the server (agents: inside the workspace).',
     }),
     question: Schema.optionalKey(Schema.String).annotate({
-      description: 'What to find out about the image. Omitted: a full description a text-only reviewer can judge the screen from.',
+      description: 'What to find out about the image. Omitted: a full description a text-only reviewer can judge the image from.',
     }),
     model: Schema.optionalKey(ModelId).annotate({
       description: 'The model that looks; defaults to `vision.model`, else the cheapest available model with vision.',

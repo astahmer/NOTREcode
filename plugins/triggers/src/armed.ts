@@ -64,7 +64,7 @@ const ofInvoke = (operation: string, input: Json, thread: string | null): Readon
   if (Option.isSome(forwarded)) return ofInvoke(forwarded.value.operation, forwarded.value.input ?? {}, thread)
   const text = JSON.stringify(input)
   const own = {
-    note: `this trigger runs ${operation} each time the trigger fires, without asking again: ${text}`,
+    note: `this trigger runs ${operation} each time the trigger runs, without asking again: ${text}`,
     key: JSON.stringify([operation, input, thread]),
     asksAs: operation,
     atFire: true,

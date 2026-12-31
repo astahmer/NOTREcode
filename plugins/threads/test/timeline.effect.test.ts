@@ -843,7 +843,7 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
       s.expect(Locator.attr('data-part', 'image-preview-frame')).toHaveAttribute('role', 'alert')
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
-      s.click(HtmlLocator.role('button', { name: 'Try again' })).emitted(TimelineEvents.RetriedImage({ uri: '/etc/shot.png' }))
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).emitted(TimelineEvents.RetriedImage({ uri: '/etc/shot.png' }))
     }),
   )
 
@@ -996,12 +996,12 @@ describe('a picture an answer shows in place', () => {
       const reason = '/root/x.png is outside this thread’s workspace.'
       const item = shown({ text: '![](/root/x.png)', unshown: { '/root/x.png': reason } })
       const refused = yield* opened('t-embed-refused', { items: [item] })
-      refused.expect(Locator.attr('data-part', 'embed-problem')).toHaveText(`/root/x.png${reason}Try again`)
+      refused.expect(Locator.attr('data-part', 'embed-problem')).toHaveText(`/root/x.png${reason}Retry`)
       refused.expect(Locator.tag('img')).toBeAbsent()
-      refused.click(HtmlLocator.role('button', { name: 'Try again' })).emitted(TimelineEvents.RetriedImage({ uri: '/root/x.png' }))
+      refused.click(HtmlLocator.role('button', { name: 'Retry' })).emitted(TimelineEvents.RetriedImage({ uri: '/root/x.png' }))
       // It is tried again as the thread opens: the newer reason wins, and once it loads it is drawn.
       const still = yield* opened('t-embed-still', { items: [item], unreadable: { '/root/x.png': 'The file is gone.' } })
-      still.expect(Locator.attr('data-part', 'embed-problem')).toHaveText('/root/x.pngThe file is gone.Try again')
+      still.expect(Locator.attr('data-part', 'embed-problem')).toHaveText('/root/x.pngThe file is gone.Retry')
       const now = yield* opened('t-embed-now', { items: [item], thumbs: { '/root/x.png': served } })
       now.expect(Locator.attr('data-part', 'embed-problem')).toBeAbsent()
       now.expect(Locator.tag('img')).toHaveAttribute('src', served)

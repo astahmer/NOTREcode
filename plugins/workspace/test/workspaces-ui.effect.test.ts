@@ -221,7 +221,7 @@ describe('Workspaces landing board on Effect UI', () => {
         .expect(Locator.attr('data-project'))
         .toHaveCount(2)
         .expect(inProject('/p/notrecode', Locator.attr('data-project-counts')))
-        .toHaveText(/1 needs you\s*2 ready\s*1 blocked\s*1 stale/)
+        .toHaveText(/1 needs you\s*2 ready\s*1 blocked\s*1 quiet/)
         // A zero is not drawn: notrecode has nothing done, dshfiles nothing blocked.
         .expect(inProject('/p/notrecode', Locator.attr('data-count', 'clean')))
         .toBeAbsent()

@@ -84,7 +84,7 @@ const joinColumns =
 
 const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
   new WebFailure({
-    message: `the guest sign-in requests could not be read or written: ${cause.message ?? cause._tag ?? 'unknown error'}`,
+    message: `the guest access requests could not be read or written: ${cause.message ?? cause._tag ?? 'unknown error'}`,
     hint: 'Check that the SQLite database file is writable and not locked by another process, then retry.',
   })
 

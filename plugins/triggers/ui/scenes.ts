@@ -90,7 +90,7 @@ const listed = [
     id: 'trg-pr',
     name: 'pr review',
     type: 'github.pr',
-    summary: 'PR astahmer/notrecode#12',
+    summary: 'Pull request astahmer/notrecode#12',
     enabled: false,
     fires: 0,
     lastFiredAt: null,
@@ -187,7 +187,7 @@ export default defineScenes({
     },
     {
       id: 'triggers-populated',
-      label: 'One enabled trigger that fired, and one disabled trigger a config file declares',
+      label: 'One enabled trigger that ran, and one disabled trigger a config file declares',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [
@@ -197,14 +197,14 @@ export default defineScenes({
     },
     {
       id: 'triggers-reminders-populated',
-      label: "The thread's automations above its composer: a reminder in 30 minutes and an hourly one that fired three times",
+      label: "The thread's triggers above its composer: a reminder in 30 minutes and an hourly one that ran three times",
       state: 'populated',
       viewport: 'desktop',
       fixtures: [{ operation: 'triggers.list', reply: { ok: true, output: armed } }],
     },
     {
       id: 'triggers-reminders-error',
-      label: "The thread's automations could not be read: nothing is shown above the composer",
+      label: "The thread's triggers could not be read: nothing is shown above the composer",
       state: 'error',
       viewport: 'desktop',
       drawsNothing: 'with no automation read yet there is no row to call out of date',
@@ -212,14 +212,14 @@ export default defineScenes({
     },
     {
       id: 'triggers-reminders-phone',
-      label: "The thread's automations on a phone",
+      label: "The thread's triggers on a phone",
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'triggers.list', reply: { ok: true, output: armed } }],
     },
     {
       id: 'triggers-reminders-restored',
-      label: 'A restored thread offers back the automations that archiving turned off',
+      label: 'A restored thread offers back the triggers that archiving disabled',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [
@@ -229,7 +229,7 @@ export default defineScenes({
     },
     {
       id: 'triggers-reminders-restored-phone',
-      label: 'A restored thread offers its automations back on a phone',
+      label: 'A restored thread offers its triggers back on a phone',
       state: 'phone',
       viewport: 'phone',
       fixtures: [

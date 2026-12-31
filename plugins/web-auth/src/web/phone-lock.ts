@@ -19,7 +19,7 @@ export class PhoneLockFailed extends Schema.TaggedError<PhoneLockFailed>()('Phon
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(Schema.String) })
 const decodeRefusal = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))
 const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(PhonePinStatus))
-const reloadHint = 'Reload the page and try again.'
+const reloadHint = 'Reload the page and retry.'
 
 /** What a person typed, kept to its first digits. */
 const digitsOf = (value: string, length: number): string => value.replace(/[^0-9]/gu, '').slice(0, length)
@@ -45,14 +45,14 @@ const phoneLockStep = Effect.fn('phone lock step')(function* (input: {
     catch: cause =>
       new PhoneLockFailed({
         message: `could not reach this server: ${cause instanceof Error ? cause.message : 'the server did not answer'}`,
-        hint: 'Check the connection, then try again.',
+        hint: 'Check the connection, then retry.',
         status: 0,
       }),
   }).pipe(
     Effect.timeoutOrElse({
       duration: '8 seconds',
       orElse: () =>
-        Effect.fail(new PhoneLockFailed({ message: 'this server did not answer in time', hint: 'Check the connection, then try again.', status: 0 })),
+        Effect.fail(new PhoneLockFailed({ message: 'this server did not answer in time', hint: 'Check the connection, then retry.', status: 0 })),
     }),
   )
   if (!answered.ok) {
@@ -102,7 +102,7 @@ const lockAtBoot = (input: { readonly token: string; readonly strict: boolean })
     Effect.map((status): BootLock => {
       if (!status.locked) return { _tag: 'open' }
       const minutes = Math.ceil(status.retryInMillis / 60_000)
-      return { _tag: 'locked', error: minutes === 0 ? '' : `Too many wrong PINs. Try again in ${minutes === 1 ? '1 minute' : `${String(minutes)} minutes`}.` }
+      return { _tag: 'locked', error: minutes === 0 ? '' : `Too many wrong PINs. Retry in ${minutes === 1 ? '1 minute' : `${String(minutes)} minutes`}.` }
     }),
     // An ended session is the sign-in screen's to explain; a silent server leaves a phone with a PIN locked.
     Effect.catch(failure =>

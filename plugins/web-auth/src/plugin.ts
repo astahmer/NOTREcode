@@ -184,7 +184,7 @@ const namedInsecureOrigin = (url: URL, allow: ReadonlyArray<string>): boolean =>
 
 const plainHttpRefusal = (url: URL) =>
   failure(
-    `${url.origin} is plain HTTP outside loopback and the tailnet, so the login code and then the session token would travel in the clear`,
+    `${url.origin} is plain HTTP outside loopback and the tailnet, so the sign-in code and then the session token would travel in the clear`,
     'Serve https, or name this origin in plugins.builtin.web-auth.config.allowInsecureOrigins (a LAN address, on a network you trust).',
   )
 
@@ -316,7 +316,7 @@ const removedFromLink = (sharer: string | null) =>
   )
 
 const invalidCode = () =>
-  failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
+  failure('this sign-in link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
 
 const exposures = exposeTools({
   name: 'web-auth',
@@ -939,12 +939,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const login = input.login.toLowerCase()
           if (!settings.tailnetLogins.includes(login))
             return yield* failure(
-              `the tailnet login ${login} does not sign in here`,
+              `the Tailscale sign-in ${login} does not sign in here`,
               'Add it to the web-auth `tailnetLogins` setting, or sign in with a link from `notre web login`.',
             )
           const owner = options.ownerParticipant
           if (owner === undefined)
-            return yield* failure('this server names no owner to sign the tailnet login in as', 'Sign in with a link from `notre web login`.')
+            return yield* failure('this server names no owner for the tailnet sign-in', 'Sign in with a link from `notre web login`.')
           const at = yield* now
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
@@ -1224,7 +1224,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.gen(function* () {
           const owner = options.ownerParticipant
           if (owner === undefined) {
-            yield* Effect.logDebug('web-auth: no owner participant configured, so the sign-in request is not notified', { host: input.host })
+            yield* Effect.logDebug('web-auth: no owner participant configured, so the access request is not notified', { host: input.host })
             return
           }
           // The thread's title as the owner reads it, so the row says what is asked for; never sent back to the browser.
@@ -1249,7 +1249,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             }),
           )
           if (receipt._tag === 'Failed')
-            yield* Effect.logWarning('web-auth: the sign-in request notification was not recorded; the request still waits in `notre web requests`', {
+            yield* Effect.logWarning('web-auth: the access request notification was not recorded; the request still waits in `notre web requests`', {
               message: receipt.message,
             })
         })
@@ -1261,7 +1261,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         ).pipe(
           Effect.flatMap(receipt =>
             receipt._tag === 'Failed'
-              ? Effect.logWarning('web-auth: the decided sign-in request stays in the inbox until it expires', { message: receipt.message })
+              ? Effect.logWarning('web-auth: the decided access request stays in the inbox until it expires', { message: receipt.message })
               : Effect.void,
           ),
         )
@@ -1314,8 +1314,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             return yield* new WebRateLimited({
               message:
                 inserted === 'address'
-                  ? `too many pending sign-in requests from ${address}: at most ${String(limit)}`
-                  : `too many pending sign-in requests on this installation: at most ${String(limit)}`,
+                  ? `too many pending access requests from ${address}: at most ${String(limit)}`
+                  : `too many pending access requests on this installation: at most ${String(limit)}`,
               hint: 'Approve or deny one with `notre web requests`, or wait five minutes for them to expire, then ask again.',
             })
           }
@@ -1336,7 +1336,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           }
           if (found === null)
             return yield* failure(
-              'this sign-in request is not known',
+              'this access request is not known',
               'Ask again from the sign-in page: a request expires after five minutes, and its id stays in that browser only.',
             )
           if (found.status === 'pending')
@@ -1380,7 +1380,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               Effect.catchTag('SqlError', cause =>
                 Effect.fail(
                   failure(
-                    `the sign-in request could not be completed: ${cause.message}`,
+                    `the access request could not be completed: ${cause.message}`,
                     'Ask again from the sign-in page; the owner approves the new request in one step.',
                   ),
                 ),
@@ -1459,19 +1459,19 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const decisionHints = {
         missing: (id: string) =>
           failure(
-            `no pending sign-in request ${id}`,
+            `no pending access request ${id}`,
             'List them with `notre web requests`, then pass the id or the two-word match code the waiting page shows; a request expires five minutes after it is made.',
           ),
         ambiguous: (id: string) =>
-          failure(`two pending sign-in requests show the match code ${id}`, 'List them with `notre web requests` and approve the one you mean by its id.'),
-        denied: () => failure('that sign-in request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
-        expired: () => failure('that sign-in request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
+          failure(`two pending access requests show the match code ${id}`, 'List them with `notre web requests` and approve the one you mean by its id.'),
+        denied: () => failure('that access request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
+        expired: () => failure('that access request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
         approved: () =>
           failure(
-            'that sign-in request was already approved',
+            'that access request was already approved',
             'Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.',
           ),
-        used: () => failure('that sign-in request already signed a browser in', 'Ask the browser to request access again for another session.'),
+        used: () => failure('that access request already signed a browser in', 'Ask the browser to request access again for another session.'),
       } as const
 
       /** The request the owner named by id or by match code; the decision itself stays one conditional UPDATE on that id. */

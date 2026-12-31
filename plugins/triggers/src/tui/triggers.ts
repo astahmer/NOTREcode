@@ -48,8 +48,8 @@ const rowOf = (row: ScreenRow) => {
 
 const firesText = (fires: number, lastFiredAt: number | null, now: number): string =>
   fires === 0 || lastFiredAt === null
-    ? 'never fired'
-    : `${TextKit.plural({ count: fires, one: 'fire' })} · last ${TextKit.age({ now, at: lastFiredAt, style: 'detail' })}`
+    ? 'never ran'
+    : `${TextKit.plural({ count: fires, one: 'run' })} · last ${TextKit.age({ now, at: lastFiredAt, style: 'detail' })}`
 
 const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Schema.Array(Listed), output)
@@ -84,7 +84,7 @@ const activeSource = (trigger: Schema.Schema.Type<typeof Listed>): string =>
 /** The fires, newest first, each with why it happened and what event it came from. */
 const historyText = (output: Schema.Json): string => {
   const fires = ScreenSpecs.decode(Schema.Array(Fired), output)
-  if (fires.length === 0) return 'nothing fired yet: press f to fire it now — left alone, it fires when its source emits an event that the where filter admits'
+  if (fires.length === 0) return 'nothing has run yet: press f to run it now — left alone, it runs when its source emits an event that the where filter admits'
   return fires
     .map(
       fire =>
@@ -151,7 +151,7 @@ const triggersScreen: ScreenSpec = {
     },
     {
       key: 'f',
-      label: 'Fire',
+      label: 'Run now',
       operation: 'triggers.fire',
       input: row => ({ id: rowOf(row).id }),
       confirm: true,

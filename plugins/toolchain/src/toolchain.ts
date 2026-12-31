@@ -186,7 +186,7 @@ const readProjectFloors = Effect.fn('toolchain read project floors')(function* (
 })
 
 /**
- * The floors the project this runtime acts on raises: the boot hands its project directory to the plugin and the doctor,
+ * The floors the project this runtime acts on raises: the boot hands its project folder to the plugin and the doctor,
  * so neither asks the caller for a path. No project, or a host without a file service (a Worker, a browser), answers no
  * project floors, and the manifest decides alone.
  */
@@ -303,7 +303,7 @@ const globalBinArgs = {
   bun: ['pm', 'bin', '-g'],
 } as const satisfies Record<SetupManager, ReadonlyArray<string>>
 
-/** One of those managers on this host: its version, the folder its programs land in, and whether a shell would find them. */
+/** One of those managers on this machine: its version, the folder its programs land in, and whether a shell would find them. */
 export interface PackageManagerRow {
   readonly id: SetupManager
   /** What it printed for `--version`; null when it printed none, which offers no command. */
@@ -413,7 +413,7 @@ export class Toolchain {
   static readonly projectFloors = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => floorsIn(deps)
 
   /**
-   * The rows this host is held to: the manifest, relaxed off a checkout, with the floors the project this runtime acts on
+   * The rows this machine is held to: the manifest, relaxed off a checkout, with the floors the project this runtime acts on
    * raises. Reads one `package.json` and spawns nothing, so `toolchain.requirements` and the `tools` check read the same
    * table.
    */
@@ -449,7 +449,7 @@ export class Toolchain {
     )
 
   /**
-   * Each setup package manager this host has, in `setupManagers` order, with the folder its global programs land in and
+   * Each setup package manager this machine has, in `setupManagers` order, with the folder its global programs land in and
    * whether this server's `PATH` reaches it. A manager that is absent is left out; one whose programs this server cannot
    * find is kept, marked `onPath: false`, so a card can say why it offers no command instead of hiding the reason.
    */
@@ -591,7 +591,7 @@ export class Toolchain {
         Effect.succeed({
           check: 'tools',
           status: 'skipped' as const,
-          summary: 'this host cannot spawn a process, so installed tool versions are not read',
+          summary: 'this machine cannot spawn a process, so installed tool versions are not read',
           hint: null,
         }),
       onSome: spawner =>

@@ -9,7 +9,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 
 | Operation                    | Kind     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspaces.create`          | mutation | `jj workspace add <dir> --name thread-<id> -r <base>` for a thread and records it. Default directory `<project>/../<project name>-threads/thread-<id>`, default base `main`. A thread gets one workspace.                                                                                                                                                                                                                                                                                                                                                                                |
+| `workspaces.create`          | mutation | `jj workspace add <dir> --name thread-<id> -r <base>` for a thread and records it. Default folder `<project>/../<project name>-threads/thread-<id>`, default base `main`. A thread gets one workspace.                                                                                                                                                                                                                                                                                                                                                                                |
 | `workspaces.get`             | query    | The thread's recorded workspace, or `WorkspaceNotFound`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `workspaces.list`            | query    | Every recorded workspace, oldest first, optionally only one project's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `workspaces.status`          | query    | `jj status` in the workspace plus the revisions above its base (newest first, empty working-copy changes included).                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -86,7 +86,7 @@ new-thread page has picked, which is not always the pull request's repository.
 It reads `vcs.pullRequest.list` when it opens, when the person comes back to it, every two minutes while it is looked at,
 and on Refresh. The operation gives an answer younger than 30 seconds again, whoever asks. A failed refresh keeps the rows
 and says why; with the GitHub pull requests plugin off the page shows the one step that enables it. With `gh` signed out it names the
-repository and the command to run on the server's computer, with Copy command and Retry (`command` on
+repository and the command to run on the server's machine, with Copy command and Retry (`command` on
 `PullRequestForgeFailed`), and draws no filter over a list that is not there.
 
 The read is `ui` only because it uses the login of this machine's `gh`, which may see private repositories: no agent
@@ -134,7 +134,7 @@ request is, `src/pull-request-fetch.ts` fetches it, the same for every forge):
 4. The fetched head must equal the one the forge names; after one more try the answer is `PullRequestUnfetchable`.
 
 Every fetch is recorded in `<home>/vcs/pull-request-refs.json`. The leftover kind `pull-request-ref` lists the refs of a
-closed, merged or stale pull request, and removing one runs `git update-ref -d` on them.
+closed, merged or outdated pull request, and removing one runs `git update-ref -d` on them.
 
 Every refusal names one next step:
 
@@ -181,7 +181,7 @@ with a jj workspace.
   shell's environment turns it off for that shell whatever the setting says. Same rule, same two switches as a snapshot.
 - The installation key comes from `federation.installation.info` by operation id, so this plugin needs no dependency on
   `plugins/federation`; without that operation (federation not loaded) the trailer stays off.
-- The files live in one temporary directory per plugin generation, outside every workspace so no commit snapshots them,
+- The files live in one temporary folder per plugin generation, outside every workspace so no commit snapshots them,
   and are removed with the generation.
 
 ## Landing commands in an agent shell
@@ -223,12 +223,12 @@ The reading is textual and deliberately small — no shell parser and no depende
 `sudo`/`command`/`exec`/`env` wrappers dropped, then git's global options (`-C <arg>`, `-c <arg>`, `--git-dir=…`, …
 `--no-pager`, `-P`, `--literal-pathspecs`) skipped before the subcommand. So the limits are:
 
-- A segment that reaches another directory through `cd other && git reset --hard`, or names one with `git -C other`,
-  is judged by where the segment itself runs: the guard resolves the call's directory (`workspace.root` joined with
+- A segment that reaches another folder through `cd other && git reset --hard`, or names one with `git -C other`,
+  is judged by where the segment itself runs: the guard resolves the call's folder (`workspace.root` joined with
   `input.cwd`) and never follows a `cd` earlier in the line.
 - Quoting is not parsed: `echo "git reset --hard"` is not guarded because its program is `echo`, and
   `bash -c "git reset --hard"` is not guarded either.
-- A guard that cannot read the directory or the workspace root denies instead of allowing, with the reason that
+- A guard that cannot read the folder or the workspace root denies instead of allowing, with the reason that
   nothing ran and the same jj equivalents.
 
 ## A jj fetch that drops commits
@@ -250,7 +250,7 @@ read-only, and finds, in order:
    a git worktree has);
 4. otherwise one repository, or the repository the given path is inside.
 
-A project with several members gets one worktree per member under the thread workspace directory, which stays the one
+A project with several members gets one worktree per member under the thread workspace folder, which stays the one
 `workspace.root`:
 
 ```
@@ -294,7 +294,7 @@ deliberately jj-only: a git base has no scratch bookmark to stack on, so the que
 
 A stack meets exactly the conflicts the regen table predicts, and both have one right answer: a generated file is never
 merged by hand, and an append-only ledger only grows. `NOTRECODE_STACK_REPAIR_ROOT` opts in — it names one absolute,
-canonical checkout, it must be the repository the stack lands in, and the runtime must report that directory
+canonical checkout, it must be the repository the stack lands in, and the runtime must report that folder
 `trust.status: trusted`; unset, missing, unreadable or untrusted all leave the stack exactly as it was. Off by default,
 because a repair runs that checkout's own generator.
 
@@ -495,17 +495,17 @@ program.pipe(
 ## Design decisions
 
 1. **The record is bookkeeping, JJ owns the content.** One `jj_workspaces` row per thread (`thread_id` primary key,
-   directory unique) says which workspace belongs to which thread and which base it started from. Status, conflicts
-   and diffs are always read from JJ, never cached, so a hand-run `jj` command and the operations never disagree.
+   folder unique) says which workspace belongs to which thread and which base it started from. Status, conflicts
+   and changes are always read from JJ, never cached, so a hand-run `jj` command and the operations never disagree.
 2. **`workspace.root` matches the thread per call.** A contribution's static `scope` must name a thread id when the
    plugin is set up, but threads appear at runtime; so the implementation runs at strength `normal` (above tools-core's
-   `default`), reads `CurrentInvocation.scope.thread`, and serves that thread's recorded directory. A thread with no
+   `default`), reads `CurrentInvocation.scope.thread`, and serves that thread's recorded folder. A thread with no
    record delegates to the previous (installation) implementation, which keeps a plain kernel working. A recorded
    workspace whose folder is gone stays the root, so the file and shell tools refuse with a recovery hint
    (`workspaces.remove` with `force`, then `workspaces.create`), and a storage failure is a defect: either fallback would
    silently write this thread's files into the project checkout. Callers that act for a thread outside its own turn (the
    agent loop's prompt assembly, `agent.context`) set `scope.thread` themselves.
-3. **Reserve the directory before checkout.** Only the attempt that created the folder can clean it up. JJ may
+3. **Reserve the folder before checkout.** Only the attempt that created the folder can clean it up. JJ may
    register `thread-<id>` before it writes the last file. On failure or cancellation, the plugin checks the registered
    path, forgets the matching workspace without snapshotting the project and removes the unfinished folder.
    `workspaces.startThread` returns the repository error and keeps the new thread open. Fix the issue and retry
@@ -564,7 +564,7 @@ program.pipe(
 
 1. **One section per project** (DSH's repository headers), counts in the header with a zero not drawn, one Land all on
    the group behind a confirm that lists every item, and one state per row in fixed precedence: folder gone → nothing
-   to land → question or approval → conflict → working → missing description → stale → ready, in plain words. Projects
+   to land → question or approval → conflict → working → missing description → quiet → ready, in plain words. Projects
    that wait on the person sort first. Auto-land per project is off by default and goes through
    `workspaces.integrate`, never on failed or absent checks.
 2. **The VCS graph reads like DSH's JJ view**: two flat bars (scope and actions), lanes with compact ref chips (drawing

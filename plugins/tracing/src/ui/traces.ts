@@ -691,7 +691,7 @@ const filterBar = TracesDef.fragment(
           marker: 'data-traces-status',
         }),
         PanelParts.segmented(h, {
-          label: 'View',
+          label: 'Show as',
           value: options.group,
           options: [
             { value: 'traces', label: 'Traces' },

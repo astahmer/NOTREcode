@@ -322,13 +322,13 @@ const ownerOf = (model: TriggersModel, trigger: ListedTrigger): string => {
 
 /** The row's right side: when it fires next, how long it has waited, or when it last fired. */
 const whenOf = (model: TriggersModel, trigger: ListedTrigger): string => {
-  if (trigger.enabled && trigger.problem !== null) return 'cannot fire'
+  if (trigger.enabled && trigger.problem !== null) return 'cannot run'
   const slot = slotOf(trigger)
   if (slot === 'scheduled') return trigger.nextText ?? ''
   if (slot === 'waiting') return `waiting ${TextKit.age({ now: model.now, at: trigger.createdAt, style: 'row' })}`
   if (trigger.offBy === 'archive') return 'off since archived'
   if (trigger.lastFiredAt === null) return 'off'
-  return `fired ${TextKit.age({ now: model.now, at: trigger.lastFiredAt, style: 'detail' })}`
+  return `ran ${TextKit.age({ now: model.now, at: trigger.lastFiredAt, style: 'detail' })}`
 }
 
 const matches = (model: TriggersModel, trigger: ListedTrigger): boolean => {
@@ -363,8 +363,8 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Liste
   const meta = [
     options.owner ? ownerOf(model, trigger) : '',
     trigger.summary,
-    trigger.once ? '' : TextKit.plural({ count: trigger.fires, one: 'fire' }),
-    trigger.problem === null ? '' : `Cannot fire: ${trigger.problem}`,
+    trigger.once ? '' : TextKit.plural({ count: trigger.fires, one: 'run' }),
+    trigger.problem === null ? '' : `Cannot run: ${trigger.problem}`,
   ].filter(part => part !== '')
 
   return h.li
@@ -408,7 +408,7 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Liste
               model.pending === trigger.id || model.firesFor !== trigger.id
                 ? []
                 : model.fires.length === 0
-                  ? h.p.attr('data-fire-empty', '').class(panelClasses.note).children('Nothing has fired yet.')
+                  ? h.p.attr('data-fire-empty', '').class(panelClasses.note).children('Nothing has run yet.')
                   : h.ul
                       .attr('data-fire-list', '')
                       .class(styles.history)
@@ -530,7 +530,7 @@ export const TriggersNoDeps = TriggersDef.make({
                 confirmLabel: 'Disable',
                 danger: false,
               }
-            : { title: `Enable ${trigger.name}?`, body: 'It fires on its source again from now on.', confirmLabel: 'Enable', danger: false },
+            : { title: `Enable ${trigger.name}?`, body: 'It runs on its source again from now on.', confirmLabel: 'Enable', danger: false },
         ),
       )
     },
@@ -653,7 +653,7 @@ export const TriggersNoDeps = TriggersDef.make({
                 : spent.length === 0
                   ? PanelParts.empty(h, {
                       icon: searching ? panelIcons.search : panelIcons.check,
-                      title: searching ? 'No spent trigger matches' : 'Nothing has fired and finished yet',
+                      title: searching ? 'No spent trigger matches' : 'Nothing has run and finished yet',
                       marker: 'data-triggers-empty-spent',
                     })
                   : h.ul

@@ -188,7 +188,7 @@ describe('a side chat is a thread beside its thread', () => {
 
         yield* pressName(page, 'Side chat actions')
         yield* shoot('06-actions')
-        yield* Effect.promise(() => page.locator('[data-side-chat-menu="more"] [role="menuitem"]', { hasText: 'Discard' }).click())
+        yield* Effect.promise(() => page.locator('[data-side-chat-menu="more"] [role="menuitem"]', { hasText: 'Archive' }).click())
         yield* seeGone(page, side)
         // Undo opens it again, with what was said in it.
         yield* Effect.promise(() => page.getByRole('button', { name: 'Undo', exact: true }).click())

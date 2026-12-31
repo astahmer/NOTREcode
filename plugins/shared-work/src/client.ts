@@ -69,7 +69,7 @@ export const sharedClient = (directory: string, resolve: (alias: string) => Effe
         yield* show(Redacted.make(connection.address + '/workspaces/' + connection.workspace + '#' + answer.invitation))
 
         return { name, endsAt: answer.endsAt }
-      }).pipe(Effect.mapError(() => new SharedWorkFailure({ message: 'Invitation unavailable.', hint: 'Check the login and your maintainer connection.' }))),
+      }).pipe(Effect.mapError(() => new SharedWorkFailure({ message: 'Invitation unavailable.', hint: 'Check the sign-in and your maintainer connection.' }))),
     join: <R>(link: Redacted.Redacted<string>, store: (value: Redacted.Redacted<string>) => Effect.Effect<string, unknown, R>, show: Show) =>
       Effect.gen(function* () {
         const url = URL.parse(Redacted.value(link))

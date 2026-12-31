@@ -17,7 +17,7 @@ export const makeReportWriter = Effect.gen(function* () {
           new ReportWriteFailed({
             path: writeTo,
             message: error.message,
-            hint: 'check that the directory exists and is writable, or call watchtower.report without writeTo and save the returned markdown',
+            hint: 'check that the folder exists and is writable, or call watchtower.report without writeTo and save the returned markdown',
           }),
       ),
     )

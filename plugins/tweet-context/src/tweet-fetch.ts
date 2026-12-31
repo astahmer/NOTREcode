@@ -88,7 +88,7 @@ const videoProblem = (reason: 'unsupported-url' | 'unreachable' | 'not-mp4' | 't
             'not-mp4': 'The X video response was not an MP4 file.',
             'too-large': 'The X video exceeds the 25 MB download limit.',
             empty: 'The X video response was empty.',
-            'temp-directory': 'Could not prepare a private temporary directory for the X video.',
+            'temp-directory': 'Could not prepare a private temporary folder for the X video.',
           }[reason],
     hint: {
       'unsupported-url': `${openInBrowser}; only videos on video.twimg.com are downloaded.`,

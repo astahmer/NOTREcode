@@ -81,7 +81,7 @@ const workspacesScreen: ScreenSpec = {
     },
     {
       key: 'd',
-      label: 'Diff',
+      label: 'Changes',
       operation: 'workspaces.diff',
       input: row => ({ thread: threadOf(row) }),
       confirm: false,

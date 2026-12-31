@@ -45,7 +45,7 @@ export const projectsClone = defineOperation({
   asksAs: 'clones a repository',
   exposure: ['admin'],
   description:
-    'Clone a repository into a new folder on the server and add it to the known projects (`projects.add`), so a new thread can start in it. `source` is a clone URL or a GitHub `owner/repo`; `vcs: "jj"` clones with `jj git clone` (colocated), `"git"` with `git clone`. Refuses a destination that exists; a failed clone leaves no folder behind. `projects.cloneProgress` follows it. Runs only when the user asked.',
+    'Clone a repository into a new folder on the server and add it to the known projects (`projects.add`), so a new thread can start in it. `source` is a clone URL or a GitHub `owner/repo`; `vcs: "jj"` clones with `jj git clone` (colocated), `"git"` with `git clone`. Refuses a destination that exists; a failed clone leaves no folder behind. `projects.cloneProgress` follows it. Runs only when the person asked.',
   input: Schema.Struct({
     source: Source,
     destination: Destination,

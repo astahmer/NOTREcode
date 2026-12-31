@@ -9,7 +9,7 @@ import { SwarmOptions } from './contracts.ts'
 export const swarmBuiltin = {
   id: 'swarm',
   description:
-    'Plan, start, accept and land a DAG of cheap tasks over one shared prompt prefix, each owning exact files on its own workspace, under one review gate.',
+    'Plan, start, accept and land a DAG of cheap tasks over one shared prompt prefix, each owning exact files on its own workspace, under one review.',
   enabledByDefault: false,
   config: SwarmOptions,
   manifest: {

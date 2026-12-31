@@ -99,10 +99,10 @@ const asksFor = (waitingOn: string, views: Views): string => {
 /** `Waits for 2 runs to finish`, `Until PR acme/app#12 merged`: the event alone would read as if it had come. */
 const wakesOn = (words: string): string => (words.endsWith(' to finish') ? `Waits for ${words}` : `Until ${words}`)
 
-/** `Waits for 2 background jobs`, or `Waits for: Run the unit tests` when the job has a name, which alone would read as work. */
+/** `Waits for 2 background commands`, or `Waits for: Run the unit tests` when the job has a name, which alone would read as work. */
 const jobsOf = ({ backgroundJobs, waitReason }: ThreadFacts): string => {
-  if (waitReason !== '' && !/^\d+ background job/u.test(waitReason)) return `Waits for: ${waitReason}`
-  return backgroundJobs === 1 ? 'Waits for a background job' : `Waits for ${String(backgroundJobs)} background jobs`
+  if (waitReason !== '' && !/^\d+ background command/u.test(waitReason)) return `Waits for: ${waitReason}`
+  return backgroundJobs === 1 ? 'Waits for a background command' : `Waits for ${String(backgroundJobs)} background commands`
 }
 
 /** What a waiting thread waits for; any other wait's own words are a sentence (`Waiting for sign-in`) and stand as they are. */
@@ -162,7 +162,7 @@ const looseWords = (run: RunSummary): readonly [RowState, string] => {
   }
 }
 
-/** A run no thread owns (an automation, a schedule), by what it is; the Runs panel opens on it. */
+/** A run no thread owns (an trigger, a schedule), by what it is; the Runs panel opens on it. */
 const looseRow = (run: RunSummary): StatusRow => {
   const [state, words] = looseWords(run)
   return {

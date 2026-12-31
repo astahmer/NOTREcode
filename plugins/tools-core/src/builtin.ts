@@ -12,11 +12,11 @@ export const ToolsConfig = Schema.Struct({
   }),
   riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide', 'gate'])).annotate({
     description:
-      'A second opinion on each parked approval, from `decide.ask`: `off` (default) parks the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per park, so it stays off until asked for. `gate` also asks it about each call the approval mode would let run and parks the ones it finds risky; it never lets through a call the mode parks.',
+      'A second opinion on each waiting permission request, from `decide.ask`: `off` (default) holds the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per held call, so it stays off until asked for. `gate` also asks it about each call the approval mode would let run and holds the ones it finds risky; it never lets through a call the mode holds.',
   }),
   shellTimedOutToBackground: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'A foreground `shell.run` past its timeout keeps running as a background job instead of being killed, returning its job id and output so far (read it with shell.output, stop it with shell.kill). A call can choose either with `onTimeout`. Default false.',
+      'A foreground `shell.run` past its timeout keeps running as a background command instead of being stopped, returning its `jobId` and output so far (read it with `shell.output`, stop it with `shell.kill`). A call can choose either with `onTimeout`. Default false.',
   }),
   shellWarningMs: Schema.optionalKey(
     Schema.Struct({
@@ -27,7 +27,7 @@ export const ToolsConfig = Schema.Struct({
   ).annotate({ description: 'Warn once after this many milliseconds without stopping the command. General 60000, jj status 10000, jj workspace add 60000.' }),
   shellDetachAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'How long a foreground `shell.run` of an agent holds its turn, in milliseconds. Past it the command goes on as a background job, the agent continues with the job id and the output so far, and the end is posted to the thread. A person’s message moves it after 2 seconds. A command you run yourself, one called with `onTimeout: "kill"` and one whose own `timeoutMs` is shorter stay in the foreground. 0 never moves one. Default 30000.',
+      'How long a foreground `shell.run` of an agent holds its turn, in milliseconds. Past it the command goes on as a background command, the agent continues with its `jobId` and the output so far, and the end is posted to the thread. A person’s message moves it after 2 seconds. A command you run yourself, one called with `onTimeout: "kill"` and one whose own `timeoutMs` is shorter stay in the foreground. 0 never moves one. Default 30000.',
   }),
   shellMaxBackgroundJobs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
     description: 'Background shell jobs allowed to run at once. Another `shell.run` past it fails with JobLimitReached, naming how many run. Default 16.',

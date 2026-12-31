@@ -253,7 +253,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
     error._tag === 'WorkspaceNotFound'
       ? refused(`Thread ${thread} has no workspace to publish.`, 'Create one (`notre workspaces create <project>`), then retry.')
       : error._tag === 'WorkspaceMissingDirectory'
-        ? refused(`The workspace directory of thread ${thread} is gone.`, 'Recreate it (`notre workspaces create <project>`), then retry.')
+        ? refused(`The workspace folder of thread ${thread} is gone.`, 'Recreate it (`notre workspaces create <project>`), then retry.')
         : refused('The workspace could not be read.', 'Run `notre workspaces status` in the thread to see why, then retry.')
 
   const remoteOf = (thread: string, workspace: Workspace) =>

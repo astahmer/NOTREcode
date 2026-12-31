@@ -154,7 +154,7 @@ export const teamCreate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. `joinPolicy` says how teammates get in: `invite` mints single-use codes, `request` (the default) files a request an admin answers, `open` lets anyone holding the team link join. A project without a remote cannot join a team. Runs only when the user asked.',
+    'Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. `joinPolicy` says how teammates get in: `invite` mints single-use codes, `request` (the default) files a request an admin answers, `open` lets anyone holding the team link join. A project without a remote cannot join a team. Runs only when the person asked.',
   input: Schema.Struct({
     project: Schema.NonEmptyString,
     name: Schema.optionalKey(Name),
@@ -179,7 +179,7 @@ export const teamInvite = defineOperation({
   asksAs: 'invites someone to a team',
   exposure: ['admin'],
   description:
-    'Mints a single-use invite code for a team the caller’s installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the user asked.',
+    'Mints a single-use invite code for a team the caller’s installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the person asked.',
   input: Schema.Struct({ team, ttlMs: Schema.optionalKey(ttl) }),
   output: TeamInviteCode,
   error: TeamFailure,
@@ -199,7 +199,7 @@ export const teamJoin = defineOperation({
   asksAs: 'joins a team',
   exposure: ['admin'],
   description:
-    'Joins the team a link names (`notre team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the user asked.',
+    'Joins the team a link names (`notre team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the person asked.',
   input: Schema.Struct({
     link: Schema.optionalKey(
       Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
@@ -249,7 +249,7 @@ export const teamPick = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Remembers the team the caller works in, for the Team panel and `/team`: a team id, its name, or its number in `team.list` order (1 is the first). Changes nothing other people see. Runs only when the user picks a team or joins one.',
+    'Remembers the team the caller works in, for the Team panel and `/team`: a team id, its name, or its number in `team.list` order (1 is the first). Changes nothing other people see. Runs only when the person picks a team or joins one.',
   input: Schema.Struct({
     team: Schema.NonEmptyString.annotate({ description: 'A team id, a team name, or its 1-based number in `team.list` order.' }),
   }),
@@ -262,7 +262,7 @@ export const teamLeave = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Leaves a team on this installation: forgets the joined team and its roster. Only the installation that created a team may end it, and only once it is the only member left. Runs only when the user asked.',
+    'Leaves a team on this installation: removes the joined team and its roster. Only the installation that created a team may end it, and only once it is the only member left. Runs only when the person asked.',
   input: Schema.Struct({ team }),
   output: Schema.Struct({ team: ResourceId, left: Schema.Boolean }),
   error: TeamFailure,
@@ -273,7 +273,7 @@ export const teamRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Removes one member from a team this installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined: it bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the user asked.',
+    'Removes one member from a team this installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined: it bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the person asked.',
   input: Schema.Struct({ team, member, confirm: Schema.Literal(true) }),
   output: SignedRoster,
   error: TeamFailure,
@@ -285,7 +285,7 @@ export const teamPromote = defineOperation({
   asksAs: 'makes a member of a team an admin',
   exposure: ['admin'],
   description:
-    'Makes one member of a team this installation owns an admin, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the user asked.',
+    'Makes one member of a team this installation owns an admin, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the person asked.',
   input: Schema.Struct({ team, member }),
   output: SignedRoster,
   error: TeamFailure,
@@ -296,7 +296,7 @@ export const teamDemote = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Makes one admin of a team this installation owns a plain member, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the user asked.',
+    'Makes one admin of a team this installation owns a plain member, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the person asked.',
   input: Schema.Struct({ team, member }),
   output: SignedRoster,
   error: TeamFailure,
@@ -326,7 +326,7 @@ export const teamRepos = defineOperation({
   asksAs: 'changes the repositories of a team',
   exposure: ['admin'],
   description:
-    'Adds or removes one shared repository on a team this installation owns, bumps the roster version and re-signs it. `add` takes a project path (its remote is normalised) or a repository key; `remove` takes either too, and the last repository cannot be removed. Once a repository is shared, a clone of it can be set visible with `team.visibility`. Name exactly one of `add` or `remove`. Runs only when the user asked.',
+    'Adds or removes one shared repository on a team this installation owns, bumps the roster version and re-signs it. `add` takes a project path (its remote is normalised) or a repository key; `remove` takes either too, and the last repository cannot be removed. Once a repository is shared, a clone of it can be set visible with `team.visibility`. Name exactly one of `add` or `remove`. Runs only when the person asked.',
   input: Schema.Struct({ team, add: Schema.optionalKey(repoRef), remove: Schema.optionalKey(repoRef) }).check(repoChange),
   output: SignedRoster,
   error: TeamFailure,
@@ -342,7 +342,7 @@ export const teamPolicy = defineOperation({
   asksAs: 'changes who may join a team',
   exposure: ['admin'],
   description:
-    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). `team.join` takes a link alone on an `open` team and a minted code on any other. Bumps the roster version and re-signs it. Runs only when the user asked.',
+    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). `team.join` takes a link alone on an `open` team and a minted code on any other. Bumps the roster version and re-signs it. Runs only when the person asked.',
   input: Schema.Struct({ team, joinPolicy: TeamJoinPolicy.annotate({ description: '`invite`, `request` or `open`.' }) }),
   output: SignedRoster,
   error: TeamFailure,
@@ -367,7 +367,7 @@ export const teamVisibility = defineOperation({
   asksAs: 'changes what a team sees',
   exposure: ['admin'],
   description:
-    'Sets how much a team sees of one of this installation’s projects or threads: `private` (the default: hidden), `team` (teammates see it, read it and comment on it) or `steerable` (they may also prompt in it, gated by the host’s member roles; approving runs stays the owner’s). Grants are reconciled at once — a raise issues the capability, a downgrade or a private revokes it. Name exactly one of `project` or `thread`. Runs only when the user asked.',
+    'Sets how much a team sees of one of this installation’s projects or threads: `private` (the default: hidden), `team` (teammates see it, read it and comment on it) or `steerable` (they may also prompt in it, gated by this installation’s member roles; approving runs stays the owner’s). Grants are reconciled at once — a raise issues the capability, a downgrade or a private revokes it. Name exactly one of `project` or `thread`. Runs only when the person asked.',
   input: Schema.Struct({
     team,
     project: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -376,7 +376,7 @@ export const teamVisibility = defineOperation({
     thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'A thread this installation hosts: its id, or its `notre://<this installation>/thread/<id>` link.',
     }),
-    level: TeamVisibilityLevel.annotate({ description: '`private` hides it, `team` shows it read-only, `steerable` also lets teammates prompt in it.' }),
+    level: TeamVisibilityLevel.annotate({ description: '`private` hides it, `team` lets them read and comment on it, `steerable` also lets teammates prompt in it.' }),
   }).check(visibilityTarget),
   output: TeamVisibilityRow,
   error: TeamFailure,
@@ -468,7 +468,7 @@ export const teamSync = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Refreshes this installation’s teams from their members: re-reads the roster of a team it joined from its owner, asks every teammate for the rows it may see (four at a time, `team.feedTimeoutMs` each), accepts what they share and records the rows in the federation cache. A member that does not answer is a problem, never a slower feed. Runs only when the user asked; `team.feed` runs it before reading.',
+    'Refreshes this installation’s teams from their members: re-reads the roster of a team it joined from its owner, asks every teammate for the rows it may see (four at a time, `team.feedTimeoutMs` each), accepts what they share and records the rows in the federation cache. A member that does not answer is a problem, never a slower feed. Runs only when the person asked; `team.feed` runs it before reading.',
   input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
   output: TeamFeed,
   error: TeamFailure,
@@ -515,7 +515,7 @@ export const teamComment = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Leaves a comment on one of this installation’s threads, or on a teammate’s thread this installation holds a team grant for. The comment is stored on the thread’s owner and never becomes a thread message, so the agent never reads it. Runs only when the user asked.',
+    'Leaves a comment on one of this installation’s threads, or on a teammate’s thread this installation holds a team grant for. The comment is stored on the thread’s owner and never becomes a thread message, so the agent never reads it. Runs only when the person asked.',
   input: Schema.Struct({ thread: threadRef, text: commentText }),
   output: TeamComment,
   error: TeamFailure,
@@ -541,7 +541,7 @@ export const teamPeerFeed = defineOperation({
   id: 'team.peer.feed',
   kind: 'query',
   description:
-    'Answers a member installation with the threads of this installation’s that the member may see, and the signed invitations it needs to read them. Internal: peers call it through the signed federation channel; a caller that is not in the roster gets `forbidden`, and private threads are never listed.',
+    'Answers a member installation with the threads of this installation’s that the member may see, and the signed invitations it needs to read them. Internal: member installations call it through the signed federation channel; a caller that is not in the roster gets `forbidden`, and private threads are never listed.',
   input: Schema.Struct({ team }),
   output: Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Invitation) }),
   error: TeamFailure,
@@ -555,7 +555,7 @@ export const teamPeerFeed = defineOperation({
   id: 'team.peer.join',
   kind: 'mutation',
   description:
-    'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use) or, without one, that the named team is open, then adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this, so it runs only when a person asked to join.',
+    'Answers a member installation joining a team this installation owns: checks the invite code (valid, unexpired, single use) or, without one, that the named team is open, then adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this, so it runs only when a person asked to join.',
   input: Schema.Struct({
     team: Schema.optionalKey(team).annotate({ description: 'The team a link named; required when no code is presented.' }),
     code: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The invite code the joiner presents; it also names the team.' }),
@@ -576,7 +576,7 @@ export const teamPeerRoster = defineOperation({
   id: 'team.peer.roster',
   kind: 'query',
   description:
-    'Answers a member installation with the signed roster of its team. Internal: peers call it through the signed federation channel; a caller that is not in the roster gets `forbidden`.',
+    'Answers a member installation with the signed roster of its team. Internal: member installations call it through the signed federation channel; a caller that is not in the roster gets `forbidden`.',
   input: Schema.Struct({ team }),
   output: SignedRoster,
   error: TeamFailure,
@@ -632,7 +632,7 @@ export const teamResolve = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Resolves a commit (`notre thread-of <commit>`) or a notrecode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Notrecode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
+    'Resolves a commit (`notre thread-of <commit>`) or a notrecode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Notrecode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, another installation does, or nothing matches, with the next step. Read-only.',
   input: Schema.Struct({
     ref: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
       description: 'A revision (`HEAD`, a commit id, a bookmark) or a thread link (`notre://…/thread/…`, or the served UI URL that carries one).',

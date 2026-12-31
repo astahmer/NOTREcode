@@ -96,8 +96,8 @@ describe('the thread list saved views', () => {
   })
 
   it('saves a scope once under its name and removes it by its scope', () => {
-    const one = ListViews.saved([], scope('done|settled'), 'Done, Settled')
-    assert.deepStrictEqual(one, [{ name: 'Done, Settled', ...scope('done|settled') }])
+    const one = ListViews.saved([], scope('done|settled'), 'Done, Done automatically')
+    assert.deepStrictEqual(one, [{ name: 'Done, Done automatically', ...scope('done|settled') }])
     assert.strictEqual(ListViews.saved(one, scope('settled|done'), 'again'), one, 'the same scope is not kept twice')
     assert.deepStrictEqual(ListViews.removed(one, scope('settled|done')), [])
   })

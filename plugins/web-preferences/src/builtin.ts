@@ -85,26 +85,26 @@ const WebConfig = Schema.Struct({
   threadMarks: Schema.optionalKey(
     Schema.Literals(['rail', 'list', 'both']).annotate({
       description:
-        'How a thread shows its messages at a glance: the marks beside it, a Your messages button above the message box that lists what you wrote, or both. A wide page defaults to the marks. A phone always uses the list. G then M opens the list in each. Every open page follows a change.',
+        'How a thread shows its messages at a glance: the marks beside it, a Your messages button above the composer that lists what you wrote, or both. A wide page defaults to the marks. A phone always uses the list. G then M opens the list in each. Every open page follows a change.',
     }),
   ),
   threadMarksPlace: Schema.optionalKey(
     Schema.Literals(['in-the-row', 'left-of-the-box', 'above-the-box']).annotate({
       description:
-        "Where Your messages appears when shown: in the message box's row after its last item (the icon and how many messages it lists), in the free margin left of the box level with it, or in the row above the box. Where that margin is too narrow (a small pane, a side chat) the button goes in the box's own row. On phones it goes in More unless placed above the box.",
+        "Where Your messages appears when shown: in the composer's row after its last item (the icon and how many messages it lists), in the free margin left of the composer level with it, or in the row above the composer. Where that margin is too narrow (a small pane, a side chat) the button goes in the composer's own row. On phones it goes in More unless placed above the box.",
       default: 'in-the-row',
     }),
   ),
   busyEnter: Schema.optionalKey(
     Schema.Literals(['queue', 'steer']).annotate({
       description:
-        'What Enter does in a thread while a turn runs: queue the message for after the turn, or steer the turn at its next step. Alt+Enter does the other; Mod+Enter interrupts and sends now. Every open page follows a change.',
+        'What Enter does in a thread while a turn runs: queue the message for after the turn, or steer the turn at its next step. Alt+Enter does the other; Mod+Enter stops the turn and sends now. Every open page follows a change.',
       default: 'queue',
     }),
   ),
   tintOwnMessages: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: 'Use a light wash of the theme accent behind your messages. Turn off to keep them grey.',
+      description: 'Use a light wash of the theme accent behind your messages. Disable it to keep them grey.',
       default: true,
     }),
   ),
@@ -118,7 +118,7 @@ const WebConfig = Schema.Struct({
   forceStopAfter: Schema.optionalKey(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
       description:
-        'Seconds a turn may keep running after Stop before the composer offers Force stop, which takes the turn from its drive and cancels it now. Every open page follows a change.',
+        'Seconds a turn may keep running after Stop before the composer offers Force stop, which takes the turn from its drive and stops it now. Every open page follows a change.',
       default: 10,
     }),
   ),
@@ -165,12 +165,12 @@ const WebConfig = Schema.Struct({
   phoneBar: Schema.optionalKey(
     PhoneBar.annotate({
       description:
-        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or folds to a handle on scrolling a thread too. Every open page follows a change.",
+        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the Inbox), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or folds to a handle on scrolling a thread too. Every open page follows a change.",
     }),
   ),
   newestAtBottom: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: 'On phones, show the newest rows at the bottom of Threads, Inbox and Pull requests. Turn off to show them at the top.',
+      description: 'On phones, show the newest rows at the bottom of Threads, Inbox and Pull requests. Disable it to show them at the top.',
       default: true,
     }),
   ),
@@ -190,7 +190,7 @@ const WebConfig = Schema.Struct({
   searchOpensIn: Schema.optionalKey(
     Schema.Literals(['palette', 'screen']).annotate({
       description:
-        'Where Search opens on a phone: a full screen with every view as a tile by category (`screen`), or the plain list in a sheet (`palette`). A wide page always shows the list. Every open page follows a change.',
+        'Where Search opens on a phone: a full-page search with every entry as a tile by category (`screen`), or the plain list in a sheet (`palette`). A wide page always shows the list. Every open page follows a change.',
       default: 'screen',
     }),
   ),
@@ -227,7 +227,7 @@ const WebConfig = Schema.Struct({
       }),
     ).annotate({
       description:
-        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (a host reading) that you added, the core ones (`core:title`) and plugins' alike. The status bar's items popover and a drag between its items write it. Settings' Page regions shows one card per region with its items by name. Every open page follows a change.",
+        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (hidden by default) that you added, the core ones (`core:title`) and plugins' alike. The status bar's items popover and a drag between its items write it. Settings' Page regions shows one card per region with its items by name. Every open page follows a change.",
       default: {},
       // Every region the web page declares: its name, its slot, and the items that slot lists by name (`regions-page.ts`).
       'x-regions': pageRegions,
@@ -271,14 +271,14 @@ const WebConfig = Schema.Struct({
 })
 
 /**
- * Preferences of the web UI that belong to the installation rather than to one browser: the theme, and whether a finished
+ * Settings of the web UI that belong to the installation rather than to one browser: the theme, and whether a finished
  * turn's work starts folded. It contributes no
  * operation; the page reads `web.*` through `config.get` and follows `config.changes`, so the CLI, an agent or another
  * page changing it repaints every open page.
  */
 export const webBuiltin = {
   id: 'web',
-  description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
+  description: "Web UI settings shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
   enabledByDefault: true,
   manifest: { tags: ['ui'] as const, area: 'general' as const, hosts: ['web'] as const },
   config: WebConfig,

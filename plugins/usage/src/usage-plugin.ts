@@ -302,7 +302,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
               Effect.flatMap(([main]) =>
                 main === undefined || main.file === ''
                   ? Effect.fail(
-                      archiveFailure('an in-memory database has no directory to archive beside', 'Run it against an installation: notre usage archive.'),
+                      archiveFailure('an in-memory database has no folder to archive beside', 'Run it against an installation: notre usage archive.'),
                     )
                   : Effect.succeed(context.path.join(context.path.dirname(main.file), 'archive', 'usage')),
               ),
@@ -652,8 +652,8 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                   ({ days, left }) => days.length + left.length > 0,
                   () =>
                     archiveFailure(
-                      `no day of ${input.days} has old sums to put back`,
-                      'Only days that `usage.archive.refill` filled keep them, until they are put back. Try the month, such as 2026-10.',
+                      `no day of ${input.days} has old sums to restore`,
+                      'Only days that `usage.archive.refill` filled keep them, until they are restored. Try the month, such as 2026-10.',
                     ),
                 ),
               ),

@@ -66,7 +66,7 @@ export const threadsSuggestTitle = defineOperation({
   id: 'threads.suggestTitle',
   kind: 'mutation',
   description:
-    'Suggests a short title for a thread from its first message and the start of the first answer, or from the thread as it is now; it renames nothing. The default implementation spends a few tokens on the chosen title route unless `model` names one; a plugin may replace it. Runs only when the user asked, or when the thread-titles plugin titles a thread after its first exchange.',
+    'Suggests a short title for a thread from its first message and the start of the first answer, or from the thread as it is now; it renames nothing. The default implementation spends a few tokens on the chosen title route unless `model` names one; a plugin may replace it. Runs only when the person asked, or when the thread-titles plugin titles a thread after its first exchange.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     source: Schema.optionalKey(TitleSource).annotate({
@@ -111,7 +111,7 @@ export const threadsGenerateTitle = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Suggests and applies a new title for a thread from the thread’s messages as they are now, using the title model chosen in `thread-titles.model` (an API model or a CLI subscription). Leaves an archived thread alone and never sends a message or a turn to the thread. `outcome` says whether the title changed. Runs only when the user asked.',
+    'Suggests and applies a new title for a thread from the thread’s messages as they are now, using the title model chosen in `thread-titles.model` (an API model or a CLI subscription). Leaves an archived thread alone and never sends a message or a turn to the thread. `outcome` says whether the title changed. Runs only when the person asked.',
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
   output: ThreadTitleGeneration,
   error: Schema.Union([

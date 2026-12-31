@@ -13,7 +13,7 @@ export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 // The VCS graph's one read, for a plugin that validates a packet against the live tip (the swarm's base).
 export { trunkCommit, vcsLog } from './vcs-contracts.ts'
 
-const mutates = 'Mutates the project repository: runs only when the user asked for this change.'
+const mutates = 'Mutates the project repository: runs only when the person asked for this change.'
 
 const ThreadId = Schema.String.annotate({ description: 'The thread this workspace is isolated for.' })
 const RevisionName = Schema.Trimmed.check(Schema.isNonEmpty())
@@ -98,7 +98,7 @@ export const Workspace = Schema.Struct({
   /** The workspace name: `thread-<id>` (a JJ workspace name per repository in a multi-repo project). */
   name: Schema.String,
   /**
-   * Absolute path of the workspace directory, and the root every file and shell tool resolves against. A multi-repo
+   * Absolute path of the workspace folder, and the root every file and shell tool resolves against. A multi-repo
    * workspace holds one directory per member repository under it.
    */
   path: Schema.String,
@@ -322,7 +322,7 @@ export const workspacesCreate = defineOperation({
         'Revision the working copy starts on when it is not `base`: the workspace then shows everything from `base` to here as its change. Only for a project of one repository.',
     }),
     directory: Schema.optionalKey(Schema.String).annotate({
-      description: 'Explicit workspace directory. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
+      description: 'Explicit workspace folder. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
     }),
   }),
   output: WorkspaceCreated,
@@ -795,13 +795,13 @@ export const workspacesRemove = defineOperation({
   kind: 'mutation',
   asksAs: 'removes a workspace',
   exposure: ['admin'],
-  description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes or ignored files no commit carries. ${mutates}`,
+  description: `Removes a thread workspace in JJ and deletes its folder, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes or ignored files no commit carries. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
-    confirm: Schema.Literal(true).annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: removing a workspace and deleting its folder cannot be undone here.' }),
     force: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'Also remove a workspace still in use, and forget one whose directory is already gone; a folder that lost its checkout and still holds files is refused, whoever calls. Called by a person, it discards unintegrated changes and ignored files too; an agent or an automation is still refused then.',
+        'Also remove a workspace still in use, and one whose folder is already gone; a folder that lost its checkout and still holds files is refused, whoever calls. Called by a person, it deletes unintegrated changes and ignored files too; an agent or a trigger is still refused then.',
     }),
   }),
   output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String }),
@@ -812,7 +812,7 @@ export const workspacesRemove = defineOperation({
 const WorkspaceRecipeView = Schema.Struct({
   thread: Schema.String,
   project: Schema.String,
-  /** The workspace directory, when the thread already has one. */
+  /** The workspace folder, when the thread already has one. */
   workspace: Schema.NullOr(Schema.String),
   /** The project's per-workspace offset; the same slot is reused for as long as the workspace exists. */
   slot: Schema.Int,
@@ -948,7 +948,7 @@ export const workspacesStartDefault = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Remember where new threads in a project work: `folder` (the checkout itself) or `workspace` (a new workspace from `base`). The next new thread there starts with this choice. Runs only when the user asked.',
+    'Remember where new threads in a project work: `folder` (the checkout itself) or `workspace` (a new workspace from `base`). The next new thread there starts with this choice. Runs only when the person asked.',
   input: Schema.Struct({
     project: ProjectPath,
     mode: StartMode.annotate({ description: '`folder` works in the project checkout; `workspace` gives each new thread its own workspace.' }),
@@ -963,7 +963,7 @@ export const workspacesStartThread = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Create a thread in its own workspace from `base`. If checkout fails, the thread stays open and the error explains what to fix before retrying `workspaces.create`. Pass `parent` to nest a retry or follow-up under its original thread. Runs only when the user asked.',
+    'Create a thread in its own workspace from `base`. If checkout fails, the thread stays open and the error explains what to fix before retrying `workspaces.create`. Pass `parent` to nest a retry or follow-up under its original thread. Runs only when the person asked.',
   input: Schema.Struct({
     title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The thread title.' }),
     project: Schema.optionalKey(ProjectPath).annotate({
@@ -1067,11 +1067,11 @@ export const workspacesLanding = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every thread workspace, grouped by project, with what landing it needs: pending revisions (null when they could not be read), how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts and spare workspaces. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
+    'Every thread workspace, grouped by project, with what landing it needs: pending revisions (null when they could not be read), how far its base moved ahead, and one state (needs-you, ready, blocked, quiet, clean) with the reason, plus each project’s counts and spare workspaces. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `notre workspaces list` prints it).' }),
     staleAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 }))).annotate({
-      description: 'Days without a change after which work the base moved past is stale; 0 turns the rule off. Default 7.',
+      description: 'Days without a change after which work the base moved past is quiet; 0 turns this off. Default 7.',
     }),
   }),
   output: Schema.Struct({

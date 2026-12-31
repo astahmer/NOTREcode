@@ -696,8 +696,8 @@ describe('the Files panel', () => {
   )
 
   // VS Code's quick diff: the gutter marks each change (green added, blue changed, a red wedge where lines went); a press
-  // opens a peek under it with the removed and added lines, which of how many, ↑ ↓, Open diff and × / Esc. No revert.
-  it.effect('peeks at a change from its gutter mark: the lines it removed and added, the others with ↑ ↓, Open diff', () =>
+  // opens a peek under it with the removed and added lines, which of how many, ↑ ↓, Open changes and × / Esc. No revert.
+  it.effect('peeks at a change from its gutter mark: the lines it removed and added, the others with ↑ ↓, Open changes', () =>
     Effect.gen(function* () {
       const text = 'a\nB\nc\nd\nE\n'
       const change = {

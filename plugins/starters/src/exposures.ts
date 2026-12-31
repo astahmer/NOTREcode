@@ -38,7 +38,7 @@ export const startersExposureEntries = [
           lines: ['{title}', { status: '  {prompt}' }],
           empty: 'no starter tasks: this installation runs without a project',
         },
-        { when: '{tasks|count|map:0=1,*=}', lines: ['next: run notre chat from a project directory; the project is the directory notre runs in'] },
+        { when: '{tasks|count|map:0=1,*=}', lines: ['next: run notre chat from a project folder; the project is the directory notre runs in'] },
         { when: '{unreadable|map:0=,*=short}', lines: ['{unreadable} file(s) of this project could not be read, so the list may be short'] },
       ],
     },

@@ -352,7 +352,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first invalid wake ends the check
           for (const wake of wakes) {
             if (wake.queue && (wake.agent !== undefined || wake.model !== undefined))
-              return yield* new InvalidTrigger({ message: 'A queued wake uses the thread’s route.', hint: 'Omit agent and model, or turn off queue.' })
+              return yield* new InvalidTrigger({ message: 'A wake that waits behind the thread’s live turn uses the thread’s route.', hint: 'Omit agent and model, or set `queue` to false.' })
             if (wake.threadId.includes('{{')) continue
             yield* kernel.invoke(threadsGet, { thread: wake.threadId }).pipe(
               Effect.mapError(
@@ -382,7 +382,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const unserved = yield* kernel.invoke(modelsUnserved, { model: wake.model }).pipe(Effect.orElseSucceed(() => null))
               if (unserved !== null)
                 return yield* new InvalidTrigger({
-                  message: `${unserved.message}, so every fire of this wake would fail`,
+                  message: `${unserved.message}, so every run of this wake would fail`,
                   hint: runtime === undefined ? unserved.hint : `${unserved.hint} Or run it on the CLI serving the thread: \`${runtime}/${id}\`.`,
                 })
               continue
@@ -406,7 +406,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           return spec.action
         })
 
-      /** The whole ids of the runs a wake names; one that names no run is refused, because it could never fire. */
+      /** The whole ids of the runs a wake names; one that names no run is refused, because it could never run. */
       const wholeRunIds = (target: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -420,7 +420,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   error._tag === 'RunNotFound'
                     ? Effect.fail(
                         new InvalidTrigger({
-                          message: `run ${runId} does not exist, so this wake could never fire`,
+                          message: `run ${runId} does not exist, so this wake could never run`,
                           hint: 'Pass a run id from runs.list. For a fleet test run or a shell job, wake on `poll` with the command that prints its state.',
                         }),
                       )
@@ -444,7 +444,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             // A thread that cannot be read right now says nothing about this one: the wake keeps the id as it was given.
             Effect.catch(error =>
               error._tag === 'ThreadNotFound'
-                ? Effect.fail(new InvalidTrigger({ message: `no thread ${threadId} here, so this wake could never fire`, hint: error.hint }))
+                ? Effect.fail(new InvalidTrigger({ message: `no thread ${threadId} here, so this wake could never run`, hint: error.hint }))
                 : Effect.succeed(threadId),
             ),
           )
@@ -700,7 +700,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const alsoWakes = (thread: MovedThread, count: number, became: string): MovedThread =>
         count === 0
           ? thread
-          : { ...thread, also: [...(thread.also ?? []), { by: 'triggers', text: `${count === 1 ? '1 automation' : `${count} automations`} ${became}` }] }
+          : { ...thread, also: [...(thread.also ?? []), { by: 'triggers', text: `${count === 1 ? '1 trigger' : `${count} triggers`} ${became}` }] }
 
       // ── Sources that live in this plugin's process state ─────────────────────────────────────────────
       const operationEventsFor = (operation: string, outcome: string) =>
@@ -1168,11 +1168,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           // Before the answer, not observed after it: a wake armed once the thread reads as archived is not one of these.
           contribute(threadsArchive).finalize({
             name: 'wakes-off',
-            map: thread => Effect.map(wakesOffWithThread(thread.id), count => alsoWakes(thread, count, 'turned off')),
+            map: thread => Effect.map(wakesOffWithThread(thread.id), count => alsoWakes(thread, count, 'disabled')),
           }),
           contribute(threadsUnarchive).finalize({
             name: 'wakes-offered',
-            map: thread => Effect.map(offerWakesBack(thread.id), count => alsoWakes(thread, count, 'still off')),
+            map: thread => Effect.map(offerWakesBack(thread.id), count => alsoWakes(thread, count, 'still disabled')),
           }),
           contribute(threadsArchiveHolds).finalize({
             name: 'armed-wake',
@@ -1218,7 +1218,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const event: SourceEvent = { key: input.key ?? null, subject: null, summary: input.summary ?? 'test fire', data: input.data ?? {} }
               const fired = yield* pipeline.handle({ trigger, event, mode: input.dryRun === true ? 'dryRun' : 'test' })
               return yield* Option.match(fired, {
-                onNone: () => Effect.fail(new InvalidTrigger({ message: 'the test fire was not recorded', hint: 'Check the runtime log, then retry.' })),
+                onNone: () => Effect.fail(new InvalidTrigger({ message: 'the test run was not recorded', hint: 'Check the server log, then retry.' })),
                 onSome: Effect.succeed,
               })
             }),

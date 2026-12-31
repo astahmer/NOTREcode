@@ -1101,7 +1101,7 @@ export const SpacesNoDeps = SpacesDef.make({
         PanelParts.header(h, {
           title: 'Spaces',
           count: model.error === '' && model.spaces.length > 0 ? model.spaces.length : undefined,
-          subtitle: 'Shared pages a team keeps on the host, and the pages of each.',
+          subtitle: 'Shared pages a team keeps on the installation, and the pages of each.',
         }),
         model.error === ''
           ? h.p.attr('id', 'spaces-error').attr('data-spaces-error', '')

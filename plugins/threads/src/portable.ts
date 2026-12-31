@@ -1391,7 +1391,7 @@ export const makePortableThreadsPlugin = (
 
                   return purgedAt === null
                     ? { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
-                    : { state: 'gone' as const, reason: `thread ${owner.thread} was purged on ${new Date(purgedAt).toISOString()}`, since: purgedAt }
+                    : { state: 'gone' as const, reason: `thread ${owner.thread} was deleted on ${new Date(purgedAt).toISOString()}`, since: purgedAt }
                 }
                 const archivedAt = thread.value.archivedAt
 
@@ -1657,7 +1657,7 @@ export const makePortableThreadsPlugin = (
                     if (forked !== null && forked.threadId === source.id && forked.seq === forkedAt) return known.value
                     return yield* new ThreadsStorageFailure({
                       message: `thread ${id} already exists and is not the fork of ${source.id} at seq ${forkedAt}`,
-                      hint: 'retry the fork with a new requestId; a child is reused only for the exact same source cut',
+                      hint: 'retry the fork with a new requestId; a fork is reused only for the exact same source cut',
                     })
                   }
                 }

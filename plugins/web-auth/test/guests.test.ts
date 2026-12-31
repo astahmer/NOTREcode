@@ -142,7 +142,7 @@ describe('web guest logins', () => {
       assert.notStrictEqual(first.token, second.token)
 
       const third = yield* Effect.flip(redeem(kernel, codeOf(minted.link)))
-      assert.strictEqual(third.message, 'this login link is not valid', 'a spent link answers like an unknown one')
+      assert.strictEqual(third.message, 'this sign-in link is not valid', 'a spent link answers like an unknown one')
       assert.include(third._tag === 'WebFailure' ? third.hint : '', 'notre web login')
 
       const listed = yield* guestSessions(kernel, inviteA)
@@ -183,7 +183,7 @@ describe('web guest logins', () => {
 
       yield* TestClock.adjust('301 seconds')
       const expired = yield* Effect.flip(redeem(kernel, code))
-      assert.strictEqual(expired.message, 'this login link is not valid')
+      assert.strictEqual(expired.message, 'this sign-in link is not valid')
     }),
   )
 
@@ -206,7 +206,7 @@ describe('web guest logins', () => {
       assert.deepStrictEqual(others.sessions[0]?.participant, { id: `${inviteB}:1`, kind: 'human' })
 
       const replay = yield* Effect.flip(redeem(kernel, codeA))
-      assert.strictEqual(replay.message, 'this login link is not valid', 'the revoked link is spent')
+      assert.strictEqual(replay.message, 'this sign-in link is not valid', 'the revoked link is spent')
       assert.strictEqual((yield* redeem(kernel, codeB)).participant.id, `${inviteB}:2`, 'the other invitation still signs in')
 
       const unknown = yield* revokeGuests(kernel, 'guest:inv_missing')

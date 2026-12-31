@@ -115,13 +115,13 @@ describe('the Automations card body', () => {
       s.expect(Locator.attr('data-card-tab', 'past')).toHaveText('Past runs✗1')
       s.expect(Locator.attr('data-card-tab', 'active')).toHaveAttribute('aria-selected', 'true')
       assert.deepStrictEqual(rows(s.root, 'data-automation'), ['ci', 'digest'])
-      s.expect(Locator.attr('data-automation', 'ci')).toHaveText('CI watchin 30mRun nowCancel')
+      s.expect(Locator.attr('data-automation', 'ci')).toHaveText('CI watchin 30mRun nowDisable')
       s.click(Locator.attr('aria-label', 'Run now: CI watch'))
       s.expectHas(ActOnAutomation.make({ threadId: 'active', id: 'ci', act: 'run' })).resolve(
         ActOnAutomation,
         AutomationsCardMessage.Loaded({ triggers: [digest, old, ci], fires, now }),
       )
-      s.click(Locator.attr('aria-label', 'Cancel: Morning digest'))
+      s.click(Locator.attr('aria-label', 'Disable: Morning digest'))
       s.expectHas(ActOnAutomation.make({ threadId: 'active', id: 'digest', act: 'cancel' })).resolve(
         ActOnAutomation,
         AutomationsCardMessage.Loaded({ triggers: [digest, old, ci], fires, now }),
@@ -183,7 +183,7 @@ describe('the Automations card body', () => {
       s.expect(Locator.attr('data-automation-card', 'ci')).toExist()
       s.expect(Locator.attr('data-automation-line', 'next')).toHaveText('Next in 30m')
       s.expect(Locator.attr('data-automation-line', 'source')).toHaveText('every 30 minutes')
-      s.expect(Locator.attr('data-automation-line', 'fires')).toHaveText(/^Fired 2× · last \d{1,2}:\d\d(?: [AP]M)?$/u)
+      s.expect(Locator.attr('data-automation-line', 'fires')).toHaveText(/^Ran 2× · last \d{1,2}:\d\d(?: [AP]M)?$/u)
       s.expect(Locator.attr('data-automation-line', 'origin')).toHaveText('agent:lead · 2h ago')
       s.childEmit(PreviewCard, 'automation-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
       s.expect(Locator.attr('data-automation-card', 'ci')).toBeAbsent()
@@ -236,7 +236,7 @@ describe('the automation hover card lines', () => {
       )
       s.expect(Locator.attr('data-automation-when', 'soon')).toHaveText('in 42m')
       s.expect(Locator.attr('data-automation-when', 'far')).toHaveText('Jan 17, 2027')
-      s.expect(Locator.attr('data-automation-when', 'fired')).toHaveText('fired 1h ago')
+      s.expect(Locator.attr('data-automation-when', 'fired')).toHaveText('ran 1h ago')
       s.expect(Locator.attr('data-automation-when', 'fired')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now - 60 * minute }))
       s.expect(Locator.attr('data-automation-when', 'far')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now + 30 * 24 * 60 * minute }))
     }),
@@ -261,7 +261,7 @@ describe('the automation hover card lines', () => {
   it('names a far fire by its date, a file trigger by its file, a disabled one as Disabled, and a watcher by what it waits for', () => {
     assert.match(AutomationLines.of({ trigger: digest, fires: [], now })[0]?.value ?? '', /^Next in 1d · /u)
     const stuck = AutomationLines.of({ trigger: { ...ci, nextAt: null, nextText: null, problem: 'where.summary: why. What to write.' }, fires: [], now })
-    assert.deepInclude(stuck[0], { value: 'Cannot fire: where.summary: why. What to write.', tone: 'failed' })
+    assert.deepInclude(stuck[0], { value: 'Cannot run: where.summary: why. What to write.', tone: 'failed' })
     assert.deepStrictEqual(AutomationLines.of({ trigger: digest, fires: [], now }).at(-1), {
       part: 'origin',
       glyph: 'file',

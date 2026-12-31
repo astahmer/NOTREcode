@@ -144,7 +144,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               id: `workspace:${workspace.thread}`,
               kind: 'workspace',
               title: `thread workspace ${workspace.name}`,
-              detail: `its thread ${workspace.thread} no longer exists; removing forgets the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
+              detail: `its thread ${workspace.thread} no longer exists; removing removes the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
               since: null,
               owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
               ownerGone: true,
@@ -162,7 +162,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
             id: `workspace:${workspace.thread}`,
             kind: 'workspace',
             title: only === null ? `thread workspace ${workspace.name}` : 'This thread’s workspace',
-            detail: `${archivedAt === null ? 'its thread is still open' : `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}`}; removing forgets the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
+            detail: `${archivedAt === null ? 'its thread is still open' : `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}`}; removing removes the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
             since: archivedAt,
             owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
             ownerGone: archivedAt !== null,
@@ -193,7 +193,7 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
           return Participants.asPartOf('workspace')(kernel.invoke(workspacesRemove, { thread, confirm: true, force: true })).pipe(
             Effect.map((): Outcome => ({ id, removed: true, message: 'Record forgotten; its checkout was already gone.' })),
             Effect.catch((error): Effect.Effect<Outcome> =>
-              Effect.succeed({ id, removed: false, message: `Forgetting the workspace failed: ${leftoverFailure(error).message}` }),
+              Effect.succeed({ id, removed: false, message: `Removing the workspace failed: ${leftoverFailure(error).message}` }),
             ),
           )
         return Participants.asPartOf('workspace')(kernel.invoke(workspacesRemove, { thread, confirm: true })).pipe(

@@ -2,7 +2,7 @@ import { WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, Schema } from 'effect'
 
 /**
- * `plugins.builtin.web-auth.config`: how a browser signs in to the served web UI (login links, sessions, sign-in
+ * `plugins.builtin.web-auth.config`: how a browser signs in to the served web UI (sign-in links, sessions, sign-in
  * requests). Every field has a default, so `{}` works.
  */
 export const WebAuthOptions = Schema.Struct({
@@ -17,9 +17,9 @@ export const WebAuthOptions = Schema.Struct({
   localSignIn: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Ask for sign-in on this machine too. Default false: on a loopback bind the page at this machine opens straight into the app.',
   }),
-  /** How long a login link stays redeemable. Default 600. */
+  /** How long a sign-in link stays redeemable. Default 600. */
   loginTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))).annotate({
-    description: 'How long a login link stays redeemable. Default 600.',
+    description: 'How long a sign-in link stays redeemable. Default 600.',
   }),
   /** How long a browser session lives. Default 7, capped by the configured maximum. */
   sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
@@ -30,7 +30,7 @@ export const WebAuthOptions = Schema.Struct({
    * 7 days.
    */
   sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
-    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default 7 days.',
+    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person approving it. Default 7 days.',
   }),
   /**
    * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
@@ -52,15 +52,15 @@ export const WebAuthOptions = Schema.Struct({
   }),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
-    description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
+    description: 'How long an access request the served page creates stays open before it expires. Default 300 (five minutes).',
   }),
   /** How many pending sign-in requests one address may hold. Default 5. */
   requestLimitPerAddress: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
-    description: 'How many pending sign-in requests one address may hold at once. Default 5; more are refused with HTTP 429.',
+    description: 'How many pending access requests one address may hold at once. Default 5; more are refused with HTTP 429.',
   }),
   /** How many pending sign-in requests the installation may hold. Default 20. */
   requestLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
-    description: 'How many pending sign-in requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
+    description: 'How many pending access requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
   }),
   /**
    * Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no
@@ -68,7 +68,7 @@ export const WebAuthOptions = Schema.Struct({
    */
   tailnetLogins: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(200))).check(Schema.isMaxLength(20))).annotate({
     description:
-      'Tailscale logins (`you@github`) that open the page through `tailscale serve` as the installation owner, with no link. Only safe while tailscale serve is the one way in: a reverse proxy that passes Tailscale-User-Login through would sign anyone in. Default none.',
+      'Tailscale sign-ins (`you@github`) that open the page through `tailscale serve` as the installation owner, with no link. Only safe while tailscale serve is the one way in: a reverse proxy that passes Tailscale-User-Login through would sign anyone in. Default none.',
   }),
   allowInsecureOrigins: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(Schema.isMaxLength(32)),

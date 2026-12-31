@@ -26,7 +26,7 @@ import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
  */
 
 export const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
-const enableLabels = { tailnet: 'Turn on Tailscale', lan: 'Listen on Wi-Fi', internet: 'Turn on' } satisfies Record<OriginReach, string>
+const enableLabels = { tailnet: 'Enable Tailscale', lan: 'Listen on Wi-Fi', internet: 'Enable' } satisfies Record<OriginReach, string>
 /** Tailscale's choice while its plugin is off: the press turns the plugin on, then its serve. */
 const tailscalePlugin = 'plugins.enable'
 const publicUrlSetting = 'web-auth.publicUrl'
@@ -234,7 +234,7 @@ const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> =>
       picker,
       choices.some(choice => choice.operation === null)
         ? null
-        : h.p.class(bodyStyles.lead).attr('data-pair-phone', 'unreachable').children("A phone can't reach this computer yet."),
+        : h.p.class(bodyStyles.lead).attr('data-pair-phone', 'unreachable').children("A phone can't reach this machine yet."),
       operation === null
         ? h.p.class(bodyStyles.note).attr('aria-busy', 'true').attr('data-pair-phone', 'making').children('Making a code…')
         : h.div.class(bodyStyles.leadActions).children(

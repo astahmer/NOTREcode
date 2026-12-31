@@ -221,7 +221,7 @@ export const makePasskeys = (deps: {
       const address = input.address ?? 'unknown'
       const recent = (failures.get(address) ?? []).filter(time => at - time < 60_000)
       if (recent.length >= failuresPerMinute)
-        return yield* new WebRateLimited({ message: `too many failed passkey sign-ins from ${address}`, hint: 'Wait a minute and try again.' })
+        return yield* new WebRateLimited({ message: `too many failed passkey sign-ins from ${address}`, hint: 'Wait a minute and retry.' })
       const host = input.host.toLowerCase()
       const outcome = yield* verifyAndMint({ ...input, host, at })
       yield* recordRecovery({ host, outcome })

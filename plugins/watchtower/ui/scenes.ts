@@ -267,7 +267,7 @@ export default defineScenes({
     },
     {
       id: 'watchtower-phone',
-      label: 'The watch list as it reads after a week: seven changes in four projects, one stale scan, 21 projects never scanned',
+      label: 'The watch list as it reads after a week: seven changes in four projects, one outdated scan, 21 projects never scanned',
       state: 'phone',
       viewport: 'phone',
       fixtures: [

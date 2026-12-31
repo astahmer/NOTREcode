@@ -106,7 +106,7 @@ export const timerSource = triggerSource({
 
 export const cronSource = triggerSource({
   type: 'cron',
-  description: 'A cron schedule. After downtime only the latest missed occurrence fires.',
+  description: 'A cron schedule. After downtime only the latest missed occurrence runs.',
   config: TimeSchedule.CronConfig,
   eventData: TimeEventData,
   validate: config => Result.match(parseCron(config), { onFailure: error => `cannot parse "${config.expression}": ${error.message}`, onSuccess: () => null }),

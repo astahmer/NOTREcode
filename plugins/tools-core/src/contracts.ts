@@ -1,7 +1,7 @@
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Predicate, Schema } from 'effect'
 
-const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
+const mutates = 'Mutates the workspace: runs only when the person asked for this change.'
 
 const RelativePath = Schema.String.annotate({ description: 'Path relative to the workspace root (an absolute path inside the root is accepted).' })
 /** A client's thread: the page carries none of its own, so it names the thread whose workspace it shows. */
@@ -285,7 +285,7 @@ export const fsWrite = defineOperation({
   id: 'fs.write',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Creates or replaces a whole file, creating parent directories. Replacing an existing file requires reading it first with fs.read (or fs.readText) in this thread, and refuses a file changed since. \`thread\` writes in that thread’s workspace when the call carries no thread of its own (the web editor). ${mutates}`,
+  description: `Creates or replaces a whole file, creating parent folders. Replacing an existing file requires reading it first with fs.read (or fs.readText) in this thread, and refuses a file changed since. \`thread\` writes in that thread’s workspace when the call carries no thread of its own (the web editor). ${mutates}`,
   input: Schema.Struct({ path: RelativePath, content: Schema.String, thread: Schema.optionalKey(ClientThread) }),
   output: Schema.Struct({ path: Schema.String, bytes: Count, created: Schema.Boolean, ...MutationFeedback }),
   error: WriteError,
@@ -340,7 +340,7 @@ export const fsGlob = defineOperation({
     "Lists files whose workspace-relative path matches a glob (`**/*.ts`, `src/*.{ts,tsx}`); a pattern without `/` matches the file name at any depth. Skips .gitignore'd files and VCS directories. Sorted by path.",
   input: Schema.Struct({
     pattern: Schema.String,
-    path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory to search; defaults to the workspace root.' })),
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'Folder to search; defaults to the workspace root.' })),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }),
   output: Schema.Struct({ paths: Schema.Array(Schema.String), total: Count, truncated: Schema.Boolean }),
@@ -360,9 +360,9 @@ export const fsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "Lists one directory of the workspace, one level deep, as a file tree shows it: folders first, then files, by name. Entries a .gitignore matches (and dependency folders) are listed with `ignored: true`; VCS metadata folders (.git, .jj) are left out. `thread` lists in that thread's workspace when the call carries no thread of its own. Read-only.",
+    "Lists one folder of the workspace, one level deep, as a file tree shows it: folders first, then files, by name. Entries a .gitignore matches (and dependency folders) are listed with `ignored: true`; VCS metadata folders (.git, .jj) are left out. `thread` lists in that thread's workspace when the call carries no thread of its own. Read-only.",
   input: Schema.Struct({
-    path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory to list; defaults to the workspace root.' })),
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'Folder to list; defaults to the workspace root.' })),
     offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
       description: 'Entries to skip, for the next page of a folder whose answer was `truncated`. Default 0.',
     }),
@@ -554,7 +554,7 @@ export const fsReveal = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Show one workspace file or folder in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+    "Show one workspace file or folder in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the person asked.",
   input: Schema.Struct({ path: RelativePath, thread: Schema.optionalKey(ClientThread) }),
   output: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path the file manager shows.' }) }),
   error: Schema.Union([RevealRefused, PathOutsideWorkspace, FileNotFound, FsFailure]),
@@ -569,7 +569,7 @@ export const fsGrep = defineOperation({
     "Searches file contents with a JavaScript regular expression, line by line. `include` is one glob filter (`*.ts`, `src/**/*.tsx`). Skips .gitignore'd, binary and very large files. Matches are grouped by path in path order.",
   input: Schema.Struct({
     pattern: Schema.String,
-    path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory or file to search; defaults to the workspace root.' })),
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'Folder or file to search; defaults to the workspace root.' })),
     include: Schema.optionalKey(Schema.String),
     ignoreCase: Schema.optionalKey(Schema.Boolean),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
@@ -612,7 +612,7 @@ export const shellEnvironment = defineOperation({
 export const shellRun = defineOperation({
   id: 'shell.run',
   kind: 'mutation',
-  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background job and returns its job id and output so far. In an agent's turn a command still running after 30 s (the \`shellDetachAfterMs\` setting) becomes such a job by itself unless \`onTimeout: "kill"\`: go on with other work, its end is posted to this thread, so do not poll or start it again. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
+  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is stopped, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background command and returns its \`jobId\` and output so far. In an agent's turn a command still running after 30 s (the \`shellDetachAfterMs\` setting) becomes such a background command by itself unless \`onTimeout: "kill"\`: go on with other work, its end is posted to this thread, so do not poll or start it again. With \`background: true\` it returns its \`jobId\` at once: read it with \`shell.output\`, stop it with \`shell.kill\`. ${mutates}`,
   input: Schema.Struct({
     command: Schema.String,
     cwd: Schema.optionalKey(RelativePath),
@@ -620,7 +620,7 @@ export const shellRun = defineOperation({
     background: Schema.optionalKey(Schema.Boolean),
     onTimeout: Schema.optionalKey(Schema.Literals(['kill', 'background'])).annotate({
       description:
-        'What to do with a foreground command past `timeoutMs`: `kill` (default) ends it and returns timedOut; `background` leaves it running as a background job and returns Backgrounded with its job id and output so far.',
+        'What to do with a foreground command past `timeoutMs`: `kill` (default) ends it and returns timedOut; `background` leaves it running as a background command and returns Backgrounded with its `jobId` and output so far.',
     }),
   }),
   output: ShellRunResult,
@@ -631,7 +631,7 @@ export const shellOutput = defineOperation({
   id: 'shell.output',
   kind: 'query',
   description:
-    'Reads a background job started by shell.run: status, exit code and the tail of its output so far. `wait: true` blocks until the job ends or `timeoutMs` passes.',
+    'Reads a background command started by shell.run: status, exit code and the tail of its output so far. `wait: true` blocks until the command ends or `timeoutMs` passes.',
   input: Schema.Struct({
     jobId: Schema.String,
     wait: Schema.optionalKey(Schema.Boolean),
@@ -644,13 +644,13 @@ export const shellOutput = defineOperation({
 export const shellKill = defineOperation({
   id: 'shell.kill',
   kind: 'mutation',
-  description: `Stops a background job and its process group, then returns its final output. Stopping an ended job returns it unchanged. ${mutates}`,
+  description: `Stops a background command and its process group, then returns its final output. Stopping an ended command returns it unchanged. ${mutates}`,
   input: Schema.Struct({ jobId: Schema.String }),
   output: ShellJob,
   error: JobError,
 })
 
-/** A background job as a list names it: its command on one line. */
+/** A background command as a list names it: its command on one line. */
 const NamedJob = Schema.Struct({
   warning: Schema.optionalKey(Schema.String),
   jobId: Schema.String,
@@ -667,7 +667,7 @@ export const shellThreadJobs = defineOperation({
   id: 'shell.threadJobs',
   kind: 'query',
   description:
-    'The background jobs of `shell.run` that still run: `own`, those the agent of this thread started, and `unattributed`, those started outside any thread. `ended` has those of this thread that ended since the server started. Jobs of other threads are left out. Read-only.',
+    'The background commands of `shell.run` that still run: `own`, those the agent of this thread started, and `unattributed`, those started outside any thread. `ended` has those of this thread that ended since the server started. Commands of other threads are left out. Read-only.',
   input: Schema.Struct({ threadId: Schema.String, includeSessionCalls: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     own: Schema.Array(NamedJob),
@@ -680,7 +680,7 @@ export const shellThreadJobs = defineOperation({
 export const shellEndThreadJobs = defineOperation({
   id: 'shell.endThreadJobs',
   kind: 'mutation',
-  description: `Ends every background job the agent of this thread started, or only the one \`jobId\` names, with its process group, and names what it ended. A job another thread started, or nobody's, is left alone. Posts nothing on the thread: the caller says what ended. ${mutates}`,
+  description: `Ends every background command the agent of this thread started, or only the one \`jobId\` names, with its process group, and names what it ended. A command another thread started, or nobody's, is left alone. Posts nothing on the thread: the caller says what ended. ${mutates}`,
   input: Schema.Struct({
     threadId: Schema.String,
     jobId: Schema.optionalKey(Schema.String).annotate({ description: 'End only this job; every other one goes on.' }),
@@ -710,7 +710,7 @@ export const shellGuard = defineOperation({
   id: 'shell.guard',
   kind: 'mutation',
   description:
-    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Called only by the launched session's shell hook; runs only when the user asked that session to run the command.",
+    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Called only by the launched session's shell hook; runs only when the person asked that session to run the command.",
   input: ShellGuardInput,
   output: ShellGuardResult,
 })
@@ -763,7 +763,7 @@ export const approvalsSetMode = defineOperation({
   personOnly: 'change the approval mode themselves: `notre approvals set-mode`',
   ownerOnly: true,
   description:
-    'Sets or clears (`mode: null`) the approval mode of a thread or project. It holds until a person changes it, also after a restart. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+    'Sets or clears (`mode: null`) the approval mode of a thread or project. It holds until a person changes it, also after a restart. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the person asked.',
   input: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
   output: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
   error: ApprovalModeNotSaved,

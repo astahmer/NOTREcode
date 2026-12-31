@@ -239,7 +239,7 @@ export const readFacts = Effect.fn('facts read')(function* (input: { readonly fs
     return yield* Effect.fail(
       new StartersProjectNotFound({
         project: input.root,
-        hint: 'Start NOTREcode with an existing project directory (--project <dir>), or pass one to the command.',
+        hint: 'Start NOTREcode with an existing project folder (--project <dir>), or pass one to the command.',
       }),
     )
 

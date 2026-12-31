@@ -9,7 +9,7 @@ interface Tab {
 }
 
 /**
- * A login link's fragment is a one-use credential. Read it, take it out of the URL, and only then do anything that can
+ * A sign-in link's fragment is a one-use credential. Read it, take it out of the URL, and only then do anything that can
  * await: nothing this page logs, keeps in history or hands to a `Referer` may carry the code.
  */
 const take = (page: Tab): string => {

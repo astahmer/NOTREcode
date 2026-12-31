@@ -555,7 +555,7 @@ export default defineScenes({
     },
     {
       id: 'workspace-populated',
-      label: 'Two projects with what needs you, what is ready, blocked or stale',
+      label: 'Two projects with what needs you, what is ready, blocked or quiet',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [{ operation: 'workspaces.landing', reply: board(projects) }],

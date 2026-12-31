@@ -16,13 +16,13 @@ const checkProject = Effect.fn('project check')(function* (project: string | und
     return yield* new ThreadProjectUnavailable({
       project,
       message: `${project} does not exist on the machine that records this thread`,
-      hint: 'Pass --project with an existing directory on the server, or omit it to use the server’s own project.',
+      hint: 'Pass --project with an existing folder on the server, or omit it to use the server’s own project.',
     })
   if (info.value.type !== 'Directory')
     return yield* new ThreadProjectUnavailable({
       project,
-      message: `${project} is not a directory`,
-      hint: 'Pass --project with the directory a thread’s tools and workspace resolve against.',
+      message: `${project} is not a folder`,
+      hint: 'Pass --project with the folder a thread’s tools and workspace resolve against.',
     })
 
   return project

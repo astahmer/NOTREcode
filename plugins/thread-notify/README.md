@@ -82,7 +82,7 @@ thread in a tab. On each row:
 
 - **Mute** or **Resume** runs `threads.mute` through `page.threadnotify.mute`. Only a person may run that page command:
   a page names both ends, and an agent mutes only its own subscriptions, with `threads.mute`.
-- **Stop** runs `threads.unsubscribe` through `page.threadnotify.unsubscribe`.
+- **Unsubscribe** runs `threads.unsubscribe` through `page.threadnotify.unsubscribe`.
 
 Both cards follow `threads.subscriptionsWatch { thread }`, which speaks each time a pair of that thread changes in this
 server, so a mute made by an agent, the CLI or another tab shows at once. A thread the reader may not open is left out
@@ -137,7 +137,7 @@ the same way, drawn whole instead of clipped. A cut answer ends with `…` and, 
 each question and its choices as a quiet comma list; a goal shows its objective and detail.
 
 The title opens the thread (Cmd/Ctrl-click or middle-click opens it in a background tab, Shift-click beside it). The ⋯
-menu carries **Open thread** and **Stop these notices**, each with its icon; the second runs the existing
+menu carries **Open thread** and **Unsubscribe**, each with its icon; the second runs the existing
 `page.threadnotify.unsubscribe` page command. A part the view cannot decode keeps the message's text in a plain pre-wrap block.
 
 ## Configuration (`plugins.builtin.thread-notify.config`)
@@ -155,7 +155,7 @@ installation; `notifyCreator: false` and a prompt without `watch` keep an indivi
 ## Design: the Subscriptions panel
 
 The thread is a button that names it and opens a search over threads (Linear's subscriber picker); each row names the
-other thread, a wakes / muted chip, how the subscription began in words and its age, with Mute and a two-press Stop
+other thread, a wakes / muted chip, how the subscription began in words and its age, with Mute and a two-press Unsubscribe
 (GitHub's per-row unsubscribe). Slack's per-channel matrix was too heavy for one edge.
 
 ## Tests

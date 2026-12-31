@@ -22,7 +22,7 @@ const ListDisplaySetting = Schema.Struct({
   }),
   quietHead: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'On a phone, draw a quiet head: the title, the sort row and the toolbar’s slot items, with the search, Add project, Select and Archived in the view menu; state groups drop their headings, the needs-you rows sit on a tinted band and each row shows its state as a shape before its second line. A wide window is unchanged. Default false.',
+      'On a phone, draw a quiet head: the title, the sort row and the toolbar’s slot items, with the search, Add project, Select and Archived in the saved views menu; state groups drop their headings, the needs-you rows sit on a tinted band and each row shows its state as a shape before its second line. A wide window is unchanged. Default false.',
   }),
 })
 
@@ -34,12 +34,12 @@ export const ThreadsConfig = Schema.Struct({
   }),
   settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
     description:
-      'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
+      'Hours without a write before a thread counts as done: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
     default: 6,
   }),
   waitingAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
     description:
-      'Minutes a thread waits on something that comes by itself (its background jobs, a timer, its subagents) before the thread list moves it from Running to Waiting. A subagent keeps its place between turns for the same time. Its mark changes at once. Default 2.',
+      'Minutes a thread waits on something that comes by itself (its background commands, a timer, its subagents) before the thread list moves it from Running to Waiting. A subagent keeps its place between turns for the same time. Its mark changes at once. Default 2.',
     default: 2,
   }),
   archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
@@ -47,7 +47,7 @@ export const ThreadsConfig = Schema.Struct({
     default: 7,
   }),
   sweepEveryMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))).annotate({
-    description: 'How often the sweep looks for settled threads. Default 60.',
+    description: 'How often the sweep looks for done threads. Default 60.',
     default: 60,
   }),
   archiveEmptyAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 525_600 }))).annotate({
@@ -67,7 +67,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   detectProjectImages: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "Draw a project's own logo or favicon (logo.svg, icon.png, public/favicon.ico…) in its bubble until a picture is set. Read-only: the folder is never written. Default true.",
+      "Draw a project's own picture file (logo.svg, icon.png, public/favicon.ico…) in its bubble until a picture is set. Read-only: the folder is never written. Default true.",
     default: true,
   }),
   longReadRows: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 500, maximum: 10_000_000 }))).annotate({
@@ -113,7 +113,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
-      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon, the board and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project picture, Project name, the filter row, model logos, large project picture, the board and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type

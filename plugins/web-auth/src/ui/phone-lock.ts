@@ -207,7 +207,7 @@ const form = PhoneLockDef.fragment((h, model: Model, status: PhonePinStatus) =>
       h.p
         .attr('id', 'phone-lock-state')
         .class(styles.state)
-        .children(status.configured ? `On: your phones lock after ${minutesWords(status.afterMinutes)} unused.` : 'Off: your phones never ask for a PIN.'),
+        .children(status.configured ? `Enabled: your phones lock after ${minutesWords(status.afterMinutes)} unused.` : 'Disabled: your phones never ask for a PIN.'),
       status.configured && status.phone && pinField(h, model, { id: 'phone-lock-current', label: 'Current PIN', value: model.current, typed: 'TypedCurrent' }),
       pinField(h, model, {
         id: 'phone-lock-new',
@@ -232,7 +232,7 @@ const form = PhoneLockDef.fragment((h, model: Model, status: PhonePinStatus) =>
         Button(h, { props: { type: 'submit', disabled: model.busy } })
           .attr('id', 'phone-lock-save')
           .class(buttonClasses.primarySm)
-          .children(status.configured ? 'Save' : 'Turn on'),
+          .children(status.configured ? 'Save' : 'Enable'),
         status.configured &&
           status.phone &&
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PhoneLockSettingsMessage.PressedLock() })
@@ -243,7 +243,7 @@ const form = PhoneLockDef.fragment((h, model: Model, status: PhonePinStatus) =>
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PhoneLockSettingsMessage.PressedOff() })
             .attr('id', 'phone-lock-off')
             .class(buttonClasses.secondarySm)
-            .children('Turn off'),
+            .children('Disable'),
       ),
     ),
 )
@@ -305,7 +305,7 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .attr('id', 'phone-lock-note')
             .class(settingsNote)
             .children(
-              'One PIN covers every phone and tablet you are signed in on. Computers never lock. Forgot the PIN? Change it here from a computer signed in as you, or run notre web pin remove on the server.',
+              'One PIN covers every phone and tablet you are signed in on. Desktop browsers never lock. Forgot the PIN? Change it here from a desktop browser signed in as you, or run notre web pin remove on the server.',
             ),
         model.status !== null &&
           model.status.offered &&
@@ -313,7 +313,7 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .attr('id', 'phone-lock-limits')
             .class(settingsNote)
             .children(
-              'What it does not cover: a browser that presents itself as a computer is not locked, even on a phone, and a computer signed in as you can change or remove the PIN without typing it.',
+              'What it does not cover: a browser that presents itself as a desktop browser is not locked, even on a phone, and a desktop browser signed in as you can change or remove the PIN without typing it.',
             ),
       ),
 })

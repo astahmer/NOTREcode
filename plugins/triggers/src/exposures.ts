@@ -17,7 +17,7 @@ import {
  * One trigger as prose, for the commands that change exactly one (`notre triggers enable`, `disable`): the state word
  * first, because that is what the command did, then what the trigger watches.
  */
-const triggerLine = '{enabled|yes:on}{enabled|no:off} {id} · {source.type} · {summary} · {fires} fire{fires|map:1=,*=s} · {name}'
+const triggerLine = '{enabled|yes:on}{enabled|no:off} {id} · {source.type} · {summary} · {fires} run{fires|map:1=,*=s} · {name}'
 
 /** One fire: what happened, to which trigger, and why it happened (or did not). */
 const fireLine = '{outcome} · {triggerId} · {reason}'
@@ -43,8 +43,8 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
         { label: 'ID', value: '{id}' },
         { label: 'STATE', value: '{enabled|yes:on}{enabled|no:off}' },
         { label: 'SOURCE', value: '{source.type}' },
-        { label: 'FIRES', value: '{fires}' },
-        { label: 'WHAT FIRES IT', value: '{summary}' },
+        { label: 'RUNS', value: '{fires}' },
+        { label: 'WHAT RUNS IT', value: '{summary}' },
       ],
       empty: 'no triggers yet; next: notre wake <thread> on timer 30m',
     },
@@ -58,12 +58,12 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Table',
       columns: [
-        { label: 'FIRED', value: '{at|time}' },
+        { label: 'RAN', value: '{at|time}' },
         { label: 'OUTCOME', value: '{outcome}' },
         { label: 'TRIGGER', value: '{triggerId}' },
         { label: 'WHY', value: '{reason}' },
       ],
-      empty: 'nothing has fired yet; next: notre triggers fire {@input.id|default:<id>} --dry-run',
+      empty: 'nothing has run yet; next: notre triggers fire {@input.id|default:<id>} --dry-run',
     },
   },
   {
@@ -74,7 +74,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
       _tag: 'Table',
       columns: [
         { label: 'SOURCE', value: '{type}' },
-        { label: 'WHAT FIRES IT', value: '{description}' },
+        { label: 'WHAT RUNS IT', value: '{description}' },
       ],
     },
   },
@@ -107,7 +107,7 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
 
-  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
+  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger run here' },
 
   { _tag: 'Internal', operation: 'triggers.wakeWords', reason: 'wording seam: what a wake without a message shows in its thread' },
 

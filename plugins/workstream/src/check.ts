@@ -77,7 +77,7 @@ const linkIssues = (files: ReadonlyArray<WorkFile>): ReadonlyArray<CheckIssue> =
           severity: 'error',
           path: place.path,
           line: 1,
-          message: `${key} is linked by ${String(places.length)} plans: one issue belongs to one plan, so unlink the others`,
+          message: `${key} is linked by ${String(places.length)} plans: one issue belongs to one plan, so remove the others`,
         })
   return issues
 }
@@ -179,7 +179,7 @@ const run = (input: {
         severity: 'warning',
         path: `revision ${revision.commit}`,
         line: 1,
-        message: 'no Changelog: line; add `Changelog: <what a user can now do>` or `Changelog: none` to the description',
+        message: 'no Changelog: line; add `Changelog: <what a person can now do>` or `Changelog: none` to the description',
       })
     for (const id of [...new Set([...links.items, ...links.done, ...links.reverts])].sort())
       if (!seen.has(id))

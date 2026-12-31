@@ -17,7 +17,7 @@ export const remindCommand = {
   id: 'page.triggers.remind',
   title: 'Remind me about this thread',
   description:
-    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's automations above the composer and in its context card. Run only when the user asked.",
+    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's triggers above the composer and in its context card. Run only when the person asked.",
   input: PageCommands.input(Schema.Struct({ after: RemindAfter })),
   authority: 'human',
   needsThread: true,
@@ -39,9 +39,9 @@ export const runTriggerCommand = {
   _tag: 'PageCommand',
   plugin: 'triggers',
   id: 'page.triggers.run',
-  title: 'Run an automation now',
+  title: 'Run a trigger now',
   description:
-    'Fires the trigger `triggerId` now (`triggers.fire`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the user asked.',
+    'Runs the trigger `triggerId` now (`triggers.fire`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the person asked.',
   input: PageCommands.input(TriggerIdInput),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'triggers.fire', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
@@ -52,9 +52,9 @@ export const cancelTriggerCommand = {
   _tag: 'PageCommand',
   plugin: 'triggers',
   id: 'page.triggers.cancel',
-  title: 'Cancel an automation',
+  title: 'Disable a trigger',
   description:
-    'Disables the trigger `triggerId` (`triggers.disable`) without deleting it or its history; `triggers.enable` turns it back on. Run only when the user asked.',
+    'Disables the trigger `triggerId` (`triggers.disable`) without deleting it or its history; `triggers.enable` enables it again. Run only when the person asked.',
   input: PageCommands.input(TriggerIdInput),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'triggers.disable', input: { id: '{input.triggerId}' } },
@@ -71,7 +71,7 @@ export const threadRemindersItem = {
   id: 'triggers.reminders',
   rank: 300,
   folds: true,
-  title: 'Automations',
+  title: 'Triggers',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
 } satisfies UiContribution
 
@@ -83,12 +83,12 @@ export const threadAutomationsBand = {
   _tag: 'ThreadBand',
   plugin: 'triggers',
   id: 'automations',
-  title: 'Automations',
+  title: 'Triggers',
   rank: 200,
   query: { operation: 'triggers.list', input: { threadId: '{threadId}', spentLimit: 0 }, watch: 'triggers.watch' },
   counts: [
-    { where: { field: 'enabled', equals: true }, text: ['{count|plural:automation|automations}'] },
-    { where: { field: 'offBy', equals: 'archive' }, text: ['{count|plural:automation|automations} off'] },
+    { where: { field: 'enabled', equals: true }, text: ['{count|plural:trigger|triggers}'] },
+    { where: { field: 'offBy', equals: 'archive' }, text: ['{count|plural:trigger|triggers} disabled'] },
   ],
 } satisfies UiContribution
 
@@ -101,7 +101,7 @@ export const threadAutomationsCard = {
   _tag: 'ContextCard',
   plugin: 'triggers',
   id: 'automations',
-  title: 'Automations',
+  title: 'Triggers',
   icon: 'clock',
   rank: 320,
   query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true }, watch: 'triggers.watch' },
@@ -111,7 +111,7 @@ export const threadAutomationsCard = {
     detail: ['{nextText}', '{summary}', '{problem}'],
     actions: [
       { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
-      { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
+      { id: 'cancel', title: 'Disable', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
     ],
   },
 } satisfies UiContribution
@@ -125,7 +125,7 @@ export const threadAutomationsCardBody = {
   plugin: 'triggers',
   slot: 'context.card:triggers.automations',
   id: 'triggers.automations.body',
-  title: 'Automations',
+  title: 'Triggers',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/automations-card' },
 } satisfies UiContribution
 

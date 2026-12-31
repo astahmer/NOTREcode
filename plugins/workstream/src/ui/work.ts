@@ -2984,7 +2984,7 @@ const notesList = (h: Html.H<typeof WorkMessage.Type>, notes: ReadonlyArray<Work
                       .attr('data-work-note-action', note.action._tag)
                       .class(`${buttonClasses.ghostSm} ${phoneTargets}`)
                       .on('click', note.action._tag === 'Retry' ? WorkMessage.ClickedRefresh() : WorkMessage.Picked({ patch: { project: '', thread: '' } }))
-                      .children(note.action._tag === 'Retry' ? 'Try again' : 'Show every project'),
+                      .children(note.action._tag === 'Retry' ? 'Retry' : 'Show every project'),
               ),
           ),
         )
@@ -3389,7 +3389,7 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
     return PanelParts.empty(h, {
       marker: 'data-work-changelog-empty',
       icon: panelIcons.list,
-      title: 'Nothing landed for users in this window',
+      title: 'Nothing landed for people in this window',
       text: 'A landed revision names what changed in a Changelog: line.',
     })
   const linesOnly = model.revs !== 'yes'
@@ -4150,7 +4150,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
   // One control language (council round 12): the view is an icon switch with its names in tips, beside the quiet Filter.
   const viewSwitch = h.div
     .attr('role', 'group')
-    .attr('aria-label', 'View')
+    .attr('aria-label', 'How work is shown')
     .attr('data-work-views', '')
     .class(`${panelClasses.segmented} ${styles.views}`)
     .children(

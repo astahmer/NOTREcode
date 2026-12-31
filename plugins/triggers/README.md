@@ -22,7 +22,7 @@ coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenA
 | ---------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.                                                                                                                                             |
 | `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets. The list holds every trigger that is on or repeats and the newest 100 one-shots that are off (`spentLimit`, up to 1,000).                                                           |
-| `triggers.watch`                               | subscription | How many triggers the same filter finds, again on each one armed, changed, fired or disabled (web only: the thread's Automations row, card and count).                                                                                                                                                                 |
+| `triggers.watch`                               | subscription | How many triggers the same filter finds, again on each one armed, changed, ran or disabled (web only: the thread's Automations row, card and count).                                                                                                                                                                 |
 | `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                                                                                                                                                       |
 | `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                                                                                                                                                      |
 | `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                                                                                                                                                   |
@@ -77,7 +77,7 @@ first asks for all six types, including `com.github.pull_request.comment.created
 stream listens and ends at once, it falls back to the five documented types at once, and keeps to them while the stream
 works. A run that did not hold waits longer each time, up to an hour. Comments are heard at once where GitHub sends that
 event, otherwise at the next look; REST commit statuses still come only from the look, and one real try (gh 2.108.0, 28
-Dec 2026) saw the comment event for a conversation comment; the untried points are in
+Dec 2026) saw the comment event for a pull request comment; the untried points are in
 [plans/17 TR3](../../plans/17-verification-debt.md). The subscription gh leaves behind is not deleted because another machine on
 the account may share it; GitHub expires it after 24 h. The first look is always
 `gh pr view`; with `auto` and while listening a trigger without `every` looks every minute when its wait includes comments
@@ -97,13 +97,13 @@ wake and refuses `match` on a source without a text to test.
 A `run` with `runIds` answers at once for a state the run stands in, an ended run included. A state the run had left before
 the automation was made does not count.
 
-Every source watches as its automation, on behalf of whoever created it, the way the action runs. A `poll` on an
+Every source watches as its trigger, on behalf of whoever created it, the way the action runs. A `poll` on an
 `operation` takes only a read that is not kept for a person: anything else is refused when the trigger is saved, and
 again before each look, where the refusal stands in `triggers.history`.
 
 `guard` runs `guards.eval` (plan 32 G5) and fires when the guard flips between `met` and `unmet`, once `stable` reads in
 a row agree. An `unknown` read never fires and breaks the streak, so one failed or stray read cannot fire. The first
-settled status is a baseline that only moves the cursor: the trigger fires on a change it saw, not on the state it was
+finished status is a baseline that only moves the cursor: the trigger fires on a change it saw, not on the state it was
 created in. A guard that no longer exists or a guards plugin that is not loaded fails the source with that reason.
 
 ### Actions
@@ -218,10 +218,10 @@ includes comments and every 5 minutes otherwise), `webhooks: { enabled, path }` 
    trigger's own posts and hears humans only by default; rate limits (default 30/hour) are the last guard.
 6. **Webhooks are verified, not trusted.** GitHub `X-Hub-Signature-256`, Linear `Linear-Signature` + `webhookTimestamp`,
    generic `X-Notrecode-Signature` over `<timestamp>.<body>`; HMAC-SHA256 through WebCrypto (`effect/crypto` `Mac`),
-   constant-time compare, stale timestamps `409`, replayed delivery ids `deduped`. Secrets are `secret:ALIAS`, resolved
+   constant-time compare, outdated timestamps `409`, replayed delivery ids `deduped`. Secrets are `secret:ALIAS`, resolved
    server-side by the runtime's `Secrets`. Rejections are history rows with the reason.
 7. **Actions run as the trigger.** Participant `trigger:<id>` (kind `automation`) on behalf of the creator, correlation
-   `trigger:<id>:<fireId>`, so guards, approvals and provenance see an automation, not a person. The trigger stores that
+   `trigger:<id>:<fireId>`, so guards, approvals and provenance see a trigger, not a person. The trigger stores that
    creator as a participant (`creator`, the whole chain it acted for when it was created, not just its id), so the wake
    turn of a coordinator acts for the human at the root of the chain, and `members` keeps granting the person's rights
    through it; a trigger made before that column existed, or by a file source, falls back to `createdBy`: `local` is a
@@ -251,7 +251,7 @@ includes comments and every 5 minutes otherwise), `webhooks: { enabled, path }` 
     trigger fires, so an operation that would be stopped there is refused when it is armed, with what to do instead.
 12. **Archiving a thread turns its wakes off.** Each is marked `offBy: "archive"` and kept; one a file declares stays as the
     file says. The answer of `threads.archive` says how many (`also`), and the page's toast repeats it. Restoring the
-    thread leaves them off and offers them: its line reads "2 automations off", and the Automations strip above the
+    thread leaves them off and offers them: its line reads "2 triggers disabled", and the Triggers strip above the
     composer turns on each or all, or dismisses one. In a terminal it is `notre triggers enable <id>`, refused while the
     thread is archived. Enabling or disabling one clears its mark. The side chats archived and restored with it
     get the same. Automatic archiving skips a thread an armed trigger will still wake, and says which one.
@@ -281,7 +281,7 @@ does not verify a live GitHub account either.
    once. A GitHub webhook trigger with the `github` preset is the push alternative; the subscription gh leaves behind is
    left on purpose, because another machine on the account may share it, and GitHub expires it after 24 h. No Linear
    poller. Listening is off by default; it ran against real GitHub in one try (gh 2.108.0, 28 Dec 2026: event lines for
-   a commit, a conversation comment and a close; a look found a commit made during a 20 s cut); reviews, checks, merge
+   a commit, a pull request comment and a close; a look found a commit made during a 20 s cut); reviews, checks, merge
    conflicts as events, a comment by someone else, a longer cut and the 24 h expiry are untried
    ([plans/17 TR3](../../plans/17-verification-debt.md)).
 5. The web thread has no wake menu since the DSH-parity composer (2026-12-02): wakes go through the CLI, MCP or an agent until the thread's reminders part lands.

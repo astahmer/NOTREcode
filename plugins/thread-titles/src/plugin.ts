@@ -145,7 +145,7 @@ const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) =>
       running.add(thread.id)
       const body = Effect.gen(function* () {
         if (thread.archivedAt !== null)
-          return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
+          return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads only read; `threads.unarchive` restores them' })
         const routes = TitleRoutes.enabled(config)
         if (routes.length === 0)
           return yield* new ThreadTitleModelNotChosen({

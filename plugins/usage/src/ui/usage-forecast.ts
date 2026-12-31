@@ -423,7 +423,7 @@ export const quotaForecastView = (h: Html.H<UsageMsg>, forecast: QuotaForecast) 
   if (accounts.length === 0)
     return PanelParts.empty(h, {
       title: 'No AI account to forecast',
-      text: 'Add a subscription in AI accounts, or turn one on; its forecast shows here.',
+      text: 'Add a subscription in AI accounts, or enable one; its forecast shows here.',
       action,
     })
   const read = services.filter(plan => plan.accounts.length > 0)

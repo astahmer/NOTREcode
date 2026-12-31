@@ -107,7 +107,7 @@ const escapeFilter = (tail: Tail, notify: (found: ReadonlyArray<TerminalNotifica
   }
 }
 
-/** The human a call acts for: a person is themselves, an agent or automation the person behind it. */
+/** The human a call acts for: a person is themselves, an agent or trigger the person behind it. */
 const humanBehind = (participant: Invocation['participant']): string | null => {
   if (participant.kind === 'human') return participant.id
   return participant.onBehalfOf?.kind === 'human' ? participant.onBehalfOf.id : null
@@ -184,7 +184,7 @@ interface Job {
 }
 
 /**
- * Background jobs and the scope they run in. Provided once at the entry point, so a job outlives plugin reloads; the
+ * Background commands and the scope they run in. Provided once at the entry point, so a job outlives plugin reloads; the
  * scope closes with the runtime and kills whatever still runs.
  */
 export class ShellJobs extends Context.Service<
@@ -201,7 +201,7 @@ export class ShellJobs extends Context.Service<
 }
 
 /**
- * The ownership ledger's two write operations, called by id: a background job outlives the call that started it, so it is
+ * The ownership ledger's two write operations, called by id: a background command outlives the call that started it, so it is
  * recorded under the thread or the person that asked for it and dropped again when it ends (`leftovers.own` and
  * `leftovers.disown`, `@notrecode/leftovers`). Called by id and never imported, because an installation without that plugin
  * starts and stops its jobs exactly as before, and a ledger that cannot be written is a line in the debug log, never a
@@ -214,13 +214,13 @@ const ledgerWrite = (effect: Effect.Effect<unknown, WireError, Kernel>) =>
     // An installation without the leftovers plugin answers `UnknownOperation`; that and every other ledger failure are
     // one debug line: the job this describes starts and stops either way.
     Effect.catchCause(cause =>
-      Effect.logDebug('shell.run: the ownership ledger did not take this background job; the job runs and stops either way', {
+      Effect.logDebug('shell.run: the ownership ledger did not take this background command; the job runs and stops either way', {
         cause: String(cause),
       }),
     ),
   )
 
-/** Records one background job: the command a person would look for in a process list, where it runs, and who asked. */
+/** Records one background command: the command a person would look for in a process list, where it runs, and who asked. */
 const recordJob = Effect.fn('job record')(function* (job: { readonly id: string; readonly startedAt: number; readonly command: string; readonly cwd: string }) {
   const kernel = yield* Kernel
   const invocation = yield* CurrentInvocation
@@ -228,7 +228,7 @@ const recordJob = Effect.fn('job record')(function* (job: { readonly id: string;
     kernel.invokeEncoded('leftovers.own', {
       kind: 'process',
       key: `${job.id}@${job.startedAt}`,
-      title: `background job ${job.id}`,
+      title: `background command ${job.id}`,
       detail: `${job.command} in ${job.cwd}`,
       owner: {
         thread: invocation.scope.thread ?? null,
@@ -273,7 +273,7 @@ const announceEnd = Effect.fn('job end announce')(function* (job: Job) {
   yield* kernel
     .invokeEncoded('agent.queue.add', {
       threadId: job.thread,
-      text: `Background job ${job.id} ${endOf(job)}: ${shortCommand(job.command)}\n\nRead its output with shell.output (jobId "${job.id}").`,
+      text: `Background command ${job.id} ${endOf(job)}: ${shortCommand(job.command)}\n\nRead its output with shell.output (jobId "${job.id}").`,
       clientId: `shell-job:${job.id}@${job.startedAt}`,
     })
     .pipe(
@@ -308,10 +308,10 @@ export interface ShellOptions {
   readonly environment: Record.ReadonlyRecord<string, string | undefined>
   /** `true` runs `/bin/sh -c`; a path names another POSIX shell. */
   readonly shell: boolean | string
-  /** A foreground command past its timeout keeps running as a background job instead of being killed. Default false. */
+  /** A foreground command past its timeout keeps running as a background command instead of being killed. Default false. */
   readonly timedOutToBackground?: boolean | undefined
   /**
-   * How long a foreground command of an agent's turn holds that turn before it goes on as a background job, in
+   * How long a foreground command of an agent's turn holds that turn before it goes on as a background command, in
    * milliseconds; 0 never moves one. Default 30 s, as for Claude Code (`agent-runtimes.claudeDetachAfterMs`).
    */
   readonly detachAfterMs?: number | undefined
@@ -462,7 +462,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     new JobLimitReached({
       running,
       limit: limits.shellMaxBackgroundJobs,
-      hint: `${running} background job(s) already run (the limit is ${limits.shellMaxBackgroundJobs}). Wait for one with shell.output (wait: true) or stop one with shell.kill, then start this again.`,
+      hint: `${running} background command(s) already run (the limit is ${limits.shellMaxBackgroundJobs}). Wait for one with shell.output (wait: true) or stop one with shell.kill, then start this again.`,
     })
 
   const startJob = (params: {
@@ -709,7 +709,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         job !== undefined && job.thread !== null && !Participants.actsAsPerson(call.invocation.participant) && call.invocation.scope.thread !== job.thread
       return job === undefined || hidden
         ? Effect.fail(
-            new JobNotFound({ jobId: call.jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }),
+            new JobNotFound({ jobId: call.jobId, hint: 'No such background command in this installation: start one with shell.run and background: true.' }),
           )
         : Effect.succeed(job)
     })

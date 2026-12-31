@@ -43,7 +43,7 @@ interface ReaderSignals {
   readonly ownTurnActive: boolean
   /** The reader's subagents. */
   readonly subagents: ReadonlyArray<SubagentSignal>
-  /** The reader's last turn waits on background jobs (`backgroundJobs`, never `jobs`). */
+  /** The reader's last turn waits on background commands (`backgroundJobs`, never `jobs`). */
   readonly backgroundJobs: boolean
   /** The reader's own clock wakes. */
   readonly clockWakes: ReadonlyArray<ClockWakeSignal>

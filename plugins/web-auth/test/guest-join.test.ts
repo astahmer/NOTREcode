@@ -374,7 +374,7 @@ describe('the origin a guest link was minted for', () => {
       assert.include(own._tag === 'WebFailure' ? own.hint : '', 'Sam')
 
       const foreign = yield* Effect.flip(signIn('rebound.example'))
-      assert.strictEqual(foreign.message, 'this login link is not valid', 'a page on another origin learns nothing of the removal')
+      assert.strictEqual(foreign.message, 'this sign-in link is not valid', 'a page on another origin learns nothing of the removal')
       assert.notInclude(foreign._tag === 'WebFailure' ? foreign.hint : 'Sam', 'Sam')
     }),
   )

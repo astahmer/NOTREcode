@@ -394,7 +394,7 @@ export const skillbenchRun = defineOperation({
   kind: 'mutation',
   description:
     'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when a person starts it, never an agent, a trigger or a plan.',
-  input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (skillbench.estimate).' }) }),
+  input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the person accepted (skillbench.estimate).' }) }),
   output: Match,
   error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
 })

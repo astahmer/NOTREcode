@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { LoginLink } from './link-fragment.ts'
 
 /**
- * The served page's way in: the sign-in screen, or the shell on a link's, a kept or the local session. The login link's
+ * The served page's way in: the sign-in screen, or the shell on a link's, a kept or the local session. The sign-in link's
  * code leaves the address before anything awaits; the session client and the screen load after it.
  */
 export default PageRoutes.signIn({

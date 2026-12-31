@@ -143,7 +143,7 @@ describe('the thread row hover card lines', () => {
         remote: false,
         now,
       })
-    assert.strictEqual(parts(read({})).state, 'Waiting · 2 background jobs · 4s')
+    assert.strictEqual(parts(read({})).state, 'Waiting · 2 background commands · 4s')
     assert.strictEqual(read({})[0]?.tone, 'waiting')
     const waitReason = 'Run the unit tests and 1 more background job'
     assert.strictEqual(parts(read({ waitReason })).state, `Waiting · ${waitReason} · 4s`)

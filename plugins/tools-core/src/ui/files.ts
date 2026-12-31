@@ -949,7 +949,7 @@ export class WriteComments extends Command.Service<WriteComments>()('files-islan
         })
       return ({ thread, write }) => {
         const call = written(thread, write)
-        return call.pipe(Effect.catch(error => Effect.succeed(FilesMessage.CommentFailed({ message: `${describeError(error)}. Try again.` }))))
+        return call.pipe(Effect.catch(error => Effect.succeed(FilesMessage.CommentFailed({ message: `${describeError(error)}. Retry.` }))))
       }
     }),
   )
@@ -2302,7 +2302,7 @@ const peekZone = (h: H, input: { readonly model: FilesModel; readonly block: Cha
           .attr('data-files-action', 'peek-diff')
           .class(buttonClasses.ghostSm)
           .on('click', FilesMessage.ClickedPeekDiff())
-          .children('Open diff'),
+          .children('Open changes'),
         h.button
           .attr('type', 'button')
           .attr('data-files-action', 'peek-close')
@@ -2485,7 +2485,7 @@ const commentsBar = (h: H, model: FilesModel) => {
         .class(classes(buttonClasses.ghostSm, phoneTargets))
         .disabled(model.sendingComments)
         .on('click', FilesMessage.ClickedDiscardComments())
-        .children('Discard'),
+        .children('Delete'),
       sends &&
         h.button
           .attr('type', 'button')
@@ -3815,8 +3815,8 @@ export const FilesNoDeps = FilesDef.make({
       return sent.evolve({
         commentError:
           drafts.length === 1
-            ? '1 comment could not go to people: its line cannot be quoted. Discard it, or ask someone who sends to the agent.'
-            : `${String(drafts.length)} comments could not go to people: their lines cannot be quoted. Discard them, or ask someone who sends to the agent.`,
+            ? '1 comment could not go to people: its line cannot be quoted. Delete it, or ask someone who sends to the agent.'
+            : `${String(drafts.length)} comments could not go to people: their lines cannot be quoted. Delete them, or ask someone who sends to the agent.`,
       })
     },
     SentComments: ($, { threadId }) => {

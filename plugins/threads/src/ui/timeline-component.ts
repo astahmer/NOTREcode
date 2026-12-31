@@ -3119,7 +3119,7 @@ export const Timeline = TimelineDef.make({
         .class(styles.problemSteps)
         .attr('data-part', 'image-problem-steps')
         .children(
-          h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', TimelineMessage.RetriedImage({ uri })).children('Try again'),
+          h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', TimelineMessage.RetriedImage({ uri })).children('Retry'),
           opening !== undefined &&
             h.button
               .attr('type', 'button')

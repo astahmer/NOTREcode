@@ -18,7 +18,7 @@ import { lineCards, lineViews } from './line-views.ts'
 /**
  * What the bands above the composer say while they are folded, in one line at the end of the messages (owner 2026-12-22,
  * plans/work/web-thread-ux.md RM-2, RM-3): at the left what failed or needs the person in its own colour, the turn at
- * work, then what else runs; at the right the counts of what is quiet ("1 goal paused · 2 automations · 3 queued"). A
+ * work, then what else runs; at the right the counts of what is quiet ("1 goal paused · 2 triggers · 3 queued"). A
  * press shows the bands again. Every band's word comes from its own data (`ThreadBand`), so a plugin the line never heard
  * of is said as the built-in ones are.
  */
@@ -282,7 +282,7 @@ const watched = (threadId: string) =>
     Stream.map(() => ThreadLineMessage.BandsChanged()),
   )
 
-/** What changed elsewhere and no band watches (an automation another page armed). */
+/** What changed elsewhere and no band watches (an trigger another page armed). */
 const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ThreadLineMessage.Refresh()))
 
 /**

@@ -92,16 +92,16 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
   const request = yield* HttpServerRequest.HttpServerRequest
   if (!sameOrigin(request))
     return json(403, {
-      error: 'a login must come from the served page itself',
+      error: 'a sign-in must come from the served page itself',
       hint: 'Open the link with the whole fragment, from the same origin the page is served on; a cross-site POST is refused.',
     })
   const body = yield* request.text
   if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes)
-    return json(400, { error: `the login body is larger than ${String(maxLoginBodyBytes)} bytes`, hint: 'Send only {"code": "<the #login= value>"}.' })
+    return json(400, { error: `the sign-in body is larger than ${String(maxLoginBodyBytes)} bytes`, hint: 'Send only {"code": "<the #login= value>"}.' })
   const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(loginBody))(body)
   if (Option.isNone(decoded))
     return json(400, {
-      error: 'the login body is not {"code": "<the #login= value>"}',
+      error: 'the sign-in body is not {"code": "<the #login= value>"}',
       hint: 'Copy the whole link; the page sends its fragment back as `code`.',
     })
   const input: RedeemInput = { code: decoded.value.code }
@@ -149,7 +149,7 @@ interface AccessRequestInput {
 /** Every pre-auth POST is same-origin, so a cross-site page can neither ask nor poll. */
 const crossOriginRefusal = () =>
   json(403, {
-    error: 'this sign-in request must come from the served page itself',
+    error: 'this access request must come from the served page itself',
     hint: 'Open / on the server and ask from that page; a cross-site POST is refused.',
   })
 
@@ -348,7 +348,7 @@ const pinBody = Schema.Struct({
 })
 
 /** One fixed text: a refused body may hold a PIN, so nothing of it is echoed. */
-const badPinBody = () => json(400, { error: 'the phone lock takes a PIN of exactly four digits and 1 to 1440 minutes', hint: 'Check both and try again.' })
+const badPinBody = () => json(400, { error: 'the phone lock takes a PIN of exactly four digits and 1 to 1440 minutes', hint: 'Check both and retry.' })
 
 /**
  * `POST /web/pin/status`, `/save`, `/clear`, `/unlock` and `/activity`: the phone lock, for the session this page holds. They

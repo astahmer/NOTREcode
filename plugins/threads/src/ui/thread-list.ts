@@ -812,7 +812,7 @@ const scopeName = (scope: {
   readonly by?: string
   readonly creatorFaces?: Readonly<Record<string, CreatorFace>>
 }) => {
-  const stateWords = { 'needs-you': 'Needs you', working: 'Running', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Settled', archived: 'Archived' }
+  const stateWords = { 'needs-you': 'Needs you', working: 'Running', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Done automatically', archived: 'Archived' }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])
   const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
   const creators = ListScope.creators(scope.by ?? '').map(key => creatorWord(key, scope.creatorFaces ?? {}))
@@ -1255,7 +1255,7 @@ const stateOfModel = (
 const standsInLine = (facts: Pick<Facts, 'inLine' | 'waitingOn'>): boolean => facts.inLine && facts.waitingOn === ''
 
 /**
- * Whether a thread waits on something that comes by itself: an armed wake, its background jobs, a quota that resets, a
+ * Whether a thread waits on something that comes by itself: an armed wake, its background commands, a quota that resets, a
  * free slot. A turn in line for one is live before it starts, so the line is read first; any other live turn that waits,
  * a wake that will never come, or a wait that names nothing or something else, is read as asking for the person.
  */
@@ -1542,11 +1542,11 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
           const found = preview?.[0]
           if (found === undefined) return ThreadListMessage.Purged({ threadId, purged: [], reason: skipped[0]?.reason ?? '', forksLeft: 0 })
           const forks = found.forks.map(fork => fork.thread)
-          const keep = { id: 'confirm', label: found.forkCount === 0 ? 'Purge for good' : 'Purge, keep its forks', tone: 'danger' as const }
-          const both = { id: 'with-forks', label: `Purge with ${forks.length === 1 ? '1 fork' : `${forks.length} forks`}`, tone: 'danger' as const }
+          const keep = { id: 'confirm', label: found.forkCount === 0 ? 'Delete for good' : 'Delete, keep its forks', tone: 'danger' as const }
+          const both = { id: 'with-forks', label: `Delete with ${forks.length === 1 ? '1 fork' : `${forks.length} forks`}`, tone: 'danger' as const }
           const decision = yield* dialogs.ask({
             plugin: 'threads',
-            title: `Purge “${title.length > 80 ? `${title.slice(0, 79)}…` : title}” for good?`,
+            title: `Delete “${title.length > 80 ? `${title.slice(0, 79)}…` : title}” for good?`,
             body: `Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.${
               found.forkCount === 0 ? '' : forksText(found.forkCount, found.forks)
             }${found.moves.map(move => `\n\n${move}`).join('')}${warning === undefined ? '' : `\n\n${warningText(warning)}`}`,
@@ -1965,7 +1965,7 @@ type ChildRowsInput = Pick<
  * section share. A busy subagent is drawn once (owner 2026-12-23: working ones were drawn nowhere): by the item under the
  * row (`thread.row.children`) when that item said so, else nested here, whatever page of the finished ones is shown.
  *
- * One that waits on its own (a wake, its background jobs, a spent quota) is behind "N waiting" (owner 2026-12-23:
+ * One that waits on its own (a wake, its background commands, a spent quota) is behind "N waiting" (owner 2026-12-23:
  * "we went from not enough to too many", 11 at work among far more rows): it goes on by itself, so it asks for nobody.
  * One that works, asks for the person or failed is never behind that line, nor is a waiting one with such a one below it.
  */
@@ -2582,7 +2582,7 @@ const selectionAction = (
   const error = [
     busy.join(' '),
     names.length > 0 ? `Could not check status for ${names.join(', ')}.` : '',
-    busy.length + names.length > 0 ? 'Left selected. Try again later.' : '',
+    busy.length + names.length > 0 ? 'Left selected. Retry later.' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -2604,7 +2604,7 @@ const purgeToastText = (title: string, forks: { readonly gone: number; readonly 
   const counted = (count: number) => (count === 1 ? '1 fork' : `${count} forks`)
   const left = forks.left === 0 ? '' : ` ${counted(forks.left)} with unfinished work stayed.`
 
-  return `Purged “${title}”${forks.gone === 0 ? '' : ` and ${counted(forks.gone)}`} for good.${left}`
+  return `Deleted “${title}”${forks.gone === 0 ? '' : ` and ${counted(forks.gone)}`} for good.${left}`
 }
 
 /** Why a skipped purge deleted nothing: the row was restored since, or it is not there any more. */
@@ -4055,7 +4055,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
       ...(archived
         ? [
             { value: 'restore', label: 'Restore', icon: 'archive' } satisfies RowMenuEntry,
-            { value: 'purge', label: 'Purge…', icon: 'close' } satisfies RowMenuEntry,
+            { value: 'purge', label: 'Delete…', icon: 'close' } satisfies RowMenuEntry,
           ]
         : []),
       ...marks,
@@ -5901,7 +5901,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
         const known = $.model.facts[step.threadId]
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
-        // own facts are read again (the other rows did not move). A run that settled reads them too, so a background job
+        // own facts are read again (the other rows did not move). A run that settled reads them too, so a background command
         // that just ended drops the row's waiting state even when the job's run never had a chip of its own.
         const read = {
           held: holdBeforeChange($.model),
@@ -6135,7 +6135,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return facts?.state === 'waiting' ? facts.backgroundJobs : 0
       }
 
-      /** What a waiting row is parked on that asks nothing of the person: a free slot, its background jobs or an armed wake; `''` else. */
+      /** What a waiting row is parked on that asks nothing of the person: a free slot, its background commands or an armed wake; `''` else. */
       const parkedWords = (threadId: string): string => {
         const facts = model.facts[threadId]
         if (facts !== undefined && standsInLine(facts) && stateOf(threadId) === 'waiting') return facts.activity === '' ? 'Waiting to start' : facts.activity
@@ -6604,7 +6604,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         unread: 'Unread',
         idle: 'Idle',
         done: 'Done',
-        settled: 'Settled',
+        settled: 'Done automatically',
         archived: 'Archived',
       } satisfies Record<ThreadFilter, string>
       const shownStates = ListScope.states(model.filter)
@@ -6702,7 +6702,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
           { value: 'idle', label: 'Idle', count: null },
           { value: 'done', label: 'Done', count: null },
-          { value: 'settled', label: 'Settled', count: null },
+          { value: 'settled', label: 'Done automatically', count: null },
           { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
         ]
         const offersCreators = Object.keys(model.creatorsSeen).length > 1 || pickedCreators.length > 0
@@ -6756,8 +6756,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             heading: 'Rows',
             switches: [
               { value: 'dense', label: 'Compact rows', on: model.dense },
-              { value: 'largeIcon', label: 'Large project icon', on: model.largeIcon },
-              { value: 'projectIcon', label: 'Project icon', on: model.projectIcon },
+              { value: 'largeIcon', label: 'Large project picture', on: model.largeIcon },
+              { value: 'projectIcon', label: 'Project picture', on: model.projectIcon },
               { value: 'projectName', label: 'Project name', on: model.projectName },
               { value: 'quietHead', label: 'Quiet head', on: model.quietHead },
             ],
@@ -6814,8 +6814,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               if (ListViews.full(model.views)) return []
               return [
                 ListViews.isDefault(model)
-                  ? { value: 'saved:save', label: 'Save current view', disabled: true, tip: 'Pick a state, a project or an order first' }
-                  : { value: 'saved:save', label: 'Save current view' },
+                  ? { value: 'saved:save', label: 'Save view', disabled: true, tip: 'Pick a state, a project or an order first' }
+                  : { value: 'saved:save', label: 'Save view' },
               ]
             })()
         // The states asked for daily stay in the menu; the finished and quiet ones sit one level down, named on the row
@@ -7030,10 +7030,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .attr('data-view-name', '')
                 .class(styles.viewNameInput)
                 .attr('enterkeyhint', 'done')
-                .attr('aria-label', `Name of the view ${editing.view.name}`)
+                .attr('aria-label', `Name of the saved view ${editing.view.name}`)
                 .attr('aria-invalid', problem === '' ? undefined : 'true')
                 .attr('aria-describedby', problem === '' ? undefined : domId('thread-view-name-error'))
-                .attr('placeholder', 'View name')
+                .attr('placeholder', 'Saved view name')
                 // The toolbar button shows the name, so a long one would only be cut there.
                 .attr('maxlength', String(viewNameMax))
                 .onMount(selectAllMount)
@@ -7176,7 +7176,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .attr('data-filter', model.filter)
                 .attr('data-sort', resolvedSort)
                 .attr('data-group', model.group)
-                .attr('aria-label', `View: ${viewLabel}`)
+                .attr('aria-label', `Filter: ${viewLabel}`)
                 // A narrow head cuts the name, down to its chevron alone: the tip then says which view is chosen.
                 .attr('data-tip', viewLabel)
                 .attr('data-tip-when', 'cut')
@@ -7188,7 +7188,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               menu.positioner(h.div.class(styles.menuPositioner)).children(
                 menu
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
-                  .attr('aria-label', 'View')
+                  .attr('aria-label', 'Filter')
                   .attr('data-renaming', editingView === null ? undefined : '')
                   .children(
                     // While a name is typed the sheet is about it: its Cancel and Done leave or keep the name, not the sheet.
@@ -7324,7 +7324,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                       ? []
                       : [
                           menu.separator(h.div.class(styles.menuSeparator)),
-                          ...(model.views.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Views')]),
+                          ...(model.views.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Saved views')]),
                           ...model.views.map((view, index) =>
                             editingView !== null && ListViews.same(view, editingView.view)
                               ? viewNameField(menu, editingView)
@@ -8433,7 +8433,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .class(classes(buttonClasses.secondarySm, phoneTargets))
                 .attr('data-row-children-retry', thread.id)
                 .on('click', ThreadListMessage.RetriedChildren({ threadId: thread.id }))
-                .children('Try again'),
+                .children('Retry'),
             ),
             ...treeLines(through),
           )

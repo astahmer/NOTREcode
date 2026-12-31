@@ -58,7 +58,7 @@ describe('a file in a browser tab of its own', () => {
         .toHaveText(/The disk is full/u)
       const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file is gone.', step: 'retry', real: '' }))
       gone
-        .click(HtmlLocator.role('button', { name: 'Try again' }))
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
         .expectExact(ReadFile.make({ path: 'gone.html', thread: 't1' }))
         .resolve(ReadFile, FilePageMessage.Read({ shown: Shown.Text({ text: 'back' }) }))
         .expect(Locator.attr('data-file-page', 'text'))

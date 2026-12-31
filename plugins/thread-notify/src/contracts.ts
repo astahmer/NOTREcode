@@ -25,7 +25,7 @@ export const threadsSubscribe = defineOperation({
   kind: 'mutation',
   asksAs: { does: 'posts what a thread does in a thread of another installation', elsewhere: 'subscriberThreadId', standing: true },
   description:
-    'Make one thread hear another: each chosen event of `threadId` (a turn ending, a question it asks, its goal stopping) posts a notice into the subscriber. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Defaults the subscriber to the calling thread; a person passes `subscriberThreadId`. A pair that would make two threads wake each other forever, or a thread hearing itself, is refused. Subscribing again replaces the events and keeps the mute. Runs only when the user asked.',
+    'Make one thread hear another: each chosen event of `threadId` (a turn ending, a question it asks, its goal stopping) posts a notice into the subscriber. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Defaults the subscriber to the calling thread; a person passes `subscriberThreadId`. A pair that would make two threads wake each other forever, or a thread hearing itself, is refused. Subscribing again replaces the events and keeps the mute. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'The thread to hear.' }),
     subscriberThreadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -41,7 +41,7 @@ export const threadsUnsubscribe = defineOperation({
   id: 'threads.unsubscribe',
   kind: 'mutation',
   description:
-    'Stop the turn-end notices a thread receives from another thread: `threadId` is the thread it was hearing. Defaults the subscriber to the calling thread, so an agent cannot remove another thread’s subscription; a person passes `subscriberThreadId` for a thread with no call scope. Idempotent. Runs only when the user asked.',
+    'Unsubscribe from the turn-end notices a thread receives from another thread: `threadId` is the thread it was hearing. Defaults the subscriber to the calling thread, so an agent cannot remove another thread’s subscription; a person passes `subscriberThreadId` for a thread with no call scope. Idempotent. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose turn ends were being reported.' }),
     subscriberThreadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -105,7 +105,7 @@ export const threadsMute = defineOperation({
   id: 'threads.mute',
   kind: 'mutation',
   description:
-    'Stop one turn-end subscription from waking its subscriber, or let it wake again: the watch is kept, so a muted one still posts each turn’s notice into that thread and starts no turn to read it. `thread` is the subscriber and defaults to the calling thread; `muted: false` restores the wake. Idempotent, and a pair nobody recorded changes nothing. Runs only when the user asked.',
+    'Mute one turn-end subscription so it stops waking its subscriber, or let it wake again: the watch is kept, so a muted one still posts each turn’s notice into that thread and starts no turn to read it. `thread` is the subscriber and defaults to the calling thread; `muted: false` restores the wake. Idempotent, and a pair nobody recorded changes nothing. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'The subscribed thread, whose wake this changes; defaults to the calling thread’s scope.',

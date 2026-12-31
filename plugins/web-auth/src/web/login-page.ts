@@ -76,7 +76,7 @@ export const LoginMessage = UiSchema.TaggedEnum({
   PickedRole: { role: AskedRole },
   Submitted: {},
   PressedPasskey: {},
-  /** A login link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
+  /** A sign-in link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
   LinkOpened: { code: Schema.String },
   PressedRequest: {},
   Requested: {
@@ -383,7 +383,7 @@ const pluginOffHint = (h: Html.H<Message>, plugin: string) =>
     .attr('id', 'login-plugin-off')
     .class(styles.field)
     .children(
-      h.p.class(styles.lead).children(`The web UI needs the ${plugin} plugin, which is turned off. Turn it back on:`),
+      h.p.class(styles.lead).children(`The web UI needs the ${plugin} plugin, which is disabled. Enable it:`),
       command(h, `notre plugins enable ${plugin}`),
       h.p.class(styles.lead).children('Then reload this page.'),
     )
@@ -667,7 +667,7 @@ export const LoginNoDeps = LoginDef.make({
                 h.p
                   .attr('id', 'login-other-home')
                   .class(styles.lead)
-                  .children('This server uses its own NOTREcode home: run the command as the user and home that run this server.'),
+                  .children('This server uses its own NOTREcode home: run the command as the operating-system user and home that run this server.'),
               Button(h, { props: { type: 'button' }, onPress: LoginMessage.Cancelled() })
                 .attr('id', 'login-cancel')
                 .class(buttonClasses.secondarySm)

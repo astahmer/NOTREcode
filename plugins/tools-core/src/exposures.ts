@@ -59,7 +59,7 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'fs.mentions', reason: 'composer completion source; agents use fs.glob' },
 
-  { _tag: 'Internal', operation: 'fs.download', reason: "the web page's Download link for a file; a CLI user already has the file on their machine" },
+  { _tag: 'Internal', operation: 'fs.download', reason: "the web page's Download link for a file; someone on the CLI already has the file on their machine" },
 
   { _tag: 'Internal', operation: 'fs.downloadBytes', reason: 'what the download route streams to a browser, gated by the ticket fs.download hands out' },
 
@@ -110,9 +110,9 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'agent tool scoped to a thread workspace; a person uses their shell (`notre processes start` for long-running ones)',
   },
 
-  { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
+  { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background command shell.run started' },
 
-  { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
+  { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background command shell.run started' },
 
   {
     _tag: 'Internal',

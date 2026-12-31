@@ -50,9 +50,9 @@ describe('archiving a thread', () => {
       yield* arm('look at the errors', thread.id)
 
       const archived = yield* as(kernel.invoke(threadsArchive, { thread: thread.id }))
-      assert.deepStrictEqual(archived.also, [{ by: 'triggers', text: '2 automations turned off' }])
+      assert.deepStrictEqual(archived.also, [{ by: 'triggers', text: '2 triggers disabled' }])
       const restored = yield* as(kernel.invoke(threadsUnarchive, { thread: thread.id }))
-      assert.deepStrictEqual(restored.also, [{ by: 'triggers', text: '2 automations still off' }])
+      assert.deepStrictEqual(restored.also, [{ by: 'triggers', text: '2 triggers still disabled' }])
 
       const quiet = yield* as(kernel.invoke(threadsArchive, { thread: other.id }))
       assert.notProperty(quiet, 'also')

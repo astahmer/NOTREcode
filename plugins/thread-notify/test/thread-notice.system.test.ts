@@ -8,7 +8,7 @@ import { builtCli, openSession, openThreads, platform, seeAttached, seeVisible, 
  * A real notice from another thread in the running app: three finished turns from "Fix the parser" fold into one row
  * with a count and a long cut answer that opens as Markdown; a failed turn from a thread with a long title shows its
  * failure on the same page. At 1280 px a short title sits close to its words; at 390 px the long title keeps its room
- * and the menu stays in the row with no sideways scroll. Choosing "Stop these notices" ends the subscription, read
+ * and the menu stays in the row with no sideways scroll. Choosing "Unsubscribe" ends the subscription, read
  * back through `notre threads subscriptions`.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/thread-notify/artifacts/thread-notice/<viewport>-{closed,open,menu}.webp`.
@@ -428,7 +428,7 @@ describe('web: the thread notice row', () => {
                 Effect.timeout('20 seconds'),
                 Effect.orElseSucceed(() => false),
               )
-              assert.isTrue(stopped, 'Stop these notices ended the subscription for the fixed thread')
+              assert.isTrue(stopped, 'Unsubscribe ended the subscription for the fixed thread')
             } else {
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* Effect.promise(() => page.locator(longToggle).click())

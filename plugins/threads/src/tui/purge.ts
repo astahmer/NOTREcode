@@ -52,7 +52,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     return [
       {
         key: nothing,
-        label: 'No archived thread is old enough to purge',
+        label: 'No archived thread is old enough to delete',
         detail: 'a thread shows here 30 days after it is archived',
         data: { thread: nothing },
       },
@@ -68,14 +68,14 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 /** What `d` hands `threads.purge`: the one thread on the row, and the opt-in the operation requires to delete anything. */
 const purgeInput = (row: ScreenRow) => {
   const { thread } = keyOf(row)
-  if (thread === nothing) throw new Error('no archived thread is old enough to purge yet: a thread shows here 30 days after it is archived')
+  if (thread === nothing) throw new Error('no archived thread is old enough to delete yet: a thread shows here 30 days after it is archived')
   return { threads: [thread], confirm: true }
 }
 
 /** The archived threads a purge would delete, and `d` on one of them: irreversible, so it asks a second press. */
 const purgeScreen: ScreenSpec = {
   id: 'purge',
-  title: 'Purge',
+  title: 'Delete',
   slash: 'purge',
   load: { operation: 'threads.purgeable', input: () => ({}) },
   when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'threads.purgeable'),
@@ -83,7 +83,7 @@ const purgeScreen: ScreenSpec = {
   actions: [
     {
       key: 'd',
-      label: 'Purge',
+      label: 'Delete',
       operation: 'threads.purge',
       input: purgeInput,
       // The first press arms the key with the row on screen, the second deletes the thread and everything it holds.

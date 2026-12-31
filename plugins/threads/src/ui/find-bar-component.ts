@@ -268,7 +268,7 @@ export const FindBar = FindBarDef.make({
     })
     const note = (() => {
       if (props.query.trim() === '') return null
-      if (props.error !== '') return { text: `Search failed: ${props.error}`, action: 'retry' as const, button: 'Try again' }
+      if (props.error !== '') return { text: `Search failed: ${props.error}`, action: 'retry' as const, button: 'Retry' }
       if (props.toolsHidden) return { text: 'Tool calls are hidden from you', action: null, button: '' }
       if (props.toolsMore)
         return {

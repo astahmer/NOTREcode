@@ -235,7 +235,7 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          { each: 'lines', lines: ['{area}: {text} ({source})'], empty: 'nothing for users in this window.' },
+          { each: 'lines', lines: ['{area}: {text} ({source})'], empty: 'nothing for people in this window.' },
           { each: 'missing', lines: ['no Changelog: line in {.}'] },
         ],
       },
@@ -748,7 +748,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
 
       /**
-       * Where captured asks live: the installation's data directory, one file per repository, never the checkout, which
+       * Where captured asks live: the installation's data folder, one file per repository, never the checkout, which
        * `installation.update` refuses to move once it is dirty. A setup outside a runtime has none and captures into the
        * repository's asks file as before; `workstream.asks.export` copies captured asks into the plans on request.
        */
@@ -916,7 +916,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
       /**
        * Runs an ask edit alone: every agent session serves its own kernel, so two processes capturing at once each read
-       * the file, append and write it back, and one loses the other's asks. A lock file in the data directory serializes
+       * the file, append and write it back, and one loses the other's asks. A lock file in the data folder serializes
        * them across processes; one left by a process that died is taken over once it is stale.
        */
       const askWriting = <A, E, R>(edit: Effect.Effect<A, E, R>) => {
@@ -1971,7 +1971,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             source =>
               kernel.invoke(workstreamRows, { source: source.id, ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }) }).pipe(
                 // Its plugin went off between the two reads, or a guard refused it: the others still answer.
-                Effect.catch(() => Effect.succeed(WorkSources.failedSource(source, `Could not read ${source.title}. Try again.`))),
+                Effect.catch(() => Effect.succeed(WorkSources.failedSource(source, `Could not read ${source.title}. Retry.`))),
               ),
             { concurrency: 'unbounded' },
           )
@@ -2799,7 +2799,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   : WorkstreamMarkdown.parse({ path: target.path, text: ['---', 'work: workstream', 'id: 00000000', '---', rewritten].join('\n') })
               if (rewritten === undefined || parsed === undefined || (parsed.items.length === 0 && parsed.asks.length === 0))
                 return yield* new WorkstreamFailure({
-                  message: `the ${change.field} of ^${change.item} cannot be put back from the history`,
+                  message: `the ${change.field} of ^${change.item} cannot be restored from the history`,
                   hint: "Edit that line by hand; the history keeps a status, a box and an ask's fields, not the Markdown of an item's words.",
                 })
               const result = {

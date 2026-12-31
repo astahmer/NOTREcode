@@ -9,7 +9,7 @@ const StartersConfig = Schema.Struct({
   screens: Schema.optionalKey(StarterScreens).annotate({
     title: 'Where they show',
     description:
-      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the command line (`starters`). `none`: no starter task is drawn on any screen; the read stays.',
+      '`phone` (default): above the composer of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the command line (`starters`). `none`: no starter task is drawn anywhere; the read stays.',
   }),
 })
 type StartersConfig = typeof StartersConfig.Type

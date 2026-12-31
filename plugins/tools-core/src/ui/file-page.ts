@@ -72,7 +72,7 @@ export const refusal = (error: { readonly _tag: string; readonly real?: string |
   if (error._tag === 'PathOutsideWorkspace') {
     // Opening its folder would not open such a file, or should not. The name in the message can be a link to one.
     if (isSecret(path) || isSecret(real))
-      return Shown.Refused({ reason: 'This file can hold a password or a key, so it is never shown here.', step: 'none', real })
+      return Shown.Refused({ reason: 'This file can hold a password or a secret, so it is never shown here.', step: 'none', real })
     if (nameOf(real).startsWith('.')) return Shown.Refused({ reason: 'This is a hidden file of another folder, so it is not shown here.', step: 'none', real })
   }
   const step = steps.get(error._tag)
@@ -261,7 +261,7 @@ export const FilePageNoDeps = FilePageDef.make({
               .class(styles.steps)
               .children(
                 step === 'retry' &&
-                  h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', FilePageMessage.PressedRetry()).children('Try again'),
+                  h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', FilePageMessage.PressedRetry()).children('Retry'),
                 step === 'download' &&
                   h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', FilePageMessage.PressedDownload()).children('Download'),
                 copy('path', real || model.path),

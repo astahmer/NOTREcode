@@ -27,7 +27,7 @@ const Found = Schema.Struct({
 })
 type Found = typeof Found.Type
 
-/** The file holding the ask and its line, without the folders: captured asks live under the data directory's long path. */
+/** The file holding the ask and its line, without the folders: captured asks live under the data folder's long path. */
 export const askLine = (input: { readonly path: string; readonly line: number }) => `${input.path.split('/').at(-1) ?? input.path}:${input.line}`
 
 export const Message = UiSchema.TaggedEnum({

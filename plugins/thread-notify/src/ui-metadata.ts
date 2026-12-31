@@ -24,7 +24,7 @@ const actionsOn = (pair: { readonly threadId: string; readonly subscriberThreadI
       input: { ...pair, muted: false },
       when: { field: 'muted', equals: true },
     },
-    { id: 'unsubscribe', title: 'Stop', busy: 'Stopping…', icon: 'close', command: 'page.threadnotify.unsubscribe', input: pair },
+    { id: 'unsubscribe', title: 'Unsubscribe', busy: 'Unsubscribing…', icon: 'close', command: 'page.threadnotify.unsubscribe', input: pair },
   ] as const
 
 /**
@@ -94,8 +94,8 @@ export const unsubscribeCommand = {
   _tag: 'PageCommand',
   plugin: 'thread-notify',
   id: 'page.threadnotify.unsubscribe',
-  title: 'Stop hearing a thread',
-  description: 'Stop the turn-end notices `subscriberThreadId` receives from `threadId`, as the Subscriptions card’s Stop button does.',
+  title: 'Unsubscribe from a thread',
+  description: 'Unsubscribe from the turn-end notices `subscriberThreadId` receives from `threadId`, as the Subscriptions card’s Unsubscribe button does.',
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, subscriberThreadId: Schema.NonEmptyString })),
   authority: 'any',
   readOnly: false,

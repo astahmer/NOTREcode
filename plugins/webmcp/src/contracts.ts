@@ -45,7 +45,7 @@ export const WebMcpOptions = Schema.Struct({
   reads: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'Register the read-only page reads (`page.visibleErrors`, `page.accessibilitySnapshot`, `page.wait`): bounded, redacted and untrusted, but still what other participants wrote on screen. Off unless set.',
+        'Register the read-only page reads (`page.visibleErrors`, `page.accessibilitySnapshot`, `page.wait`): bounded, redacted and untrusted, but still what other participants wrote on the page. Off unless set.',
     }),
   ),
   /**
@@ -63,7 +63,7 @@ export const WebMcpOptions = Schema.Struct({
   strip: Schema.optionalKey(
     Schema.Literals(['shown', 'folded']).annotate({
       description:
-        'How a tab that paired itself on load shows it: `folded` (default) is one icon in the status bar whose menu holds Revoke and Turn off auto-pair, `shown` draws the strip above the layout.',
+        'How a tab that paired itself on load shows it: `folded` (default) is one icon in the status bar whose menu holds Revoke and Disable auto-pair, `shown` draws the strip above the layout.',
     }),
   ),
   /**
@@ -250,7 +250,7 @@ export const pageCallOp = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Calls one tool an open NOTREcode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.',
+    'Calls one tool an open NOTREcode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the person asked.',
   input: Schema.Struct({
     ...PageChannel.fields,
     tool: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The tool name, as `page.tools` lists it.' }),
@@ -287,7 +287,7 @@ export const webmcpTab = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab follows `webmcp.offers` and ends when revoked or abandoned. Only that exact connection can follow, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
+    'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab follows `webmcp.offers` and ends when revoked or abandoned. Only that exact connection can follow, claim, finish or revoke its pairing. Runs only when the person pairs a browser tab.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', {
       origin: Schema.String.check(Schema.isMaxLength(512)),
