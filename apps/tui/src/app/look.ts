@@ -10,7 +10,35 @@ const marks = (look: TuiLook): boolean => look.speakers === 'marks'
 const verbs = (look: TuiLook): boolean => look.toolRows === 'verbs'
 const menu = (look: TuiLook): boolean => look.approval === 'menu'
 const footer = (look: TuiLook): boolean => look.status === 'footer'
+const lines = (look: TuiLook): boolean => look.status === 'lines'
 const prompt = (look: TuiLook): string => look.prompt ?? '> '
+const answerMark = (look: TuiLook): string => look.answerMark ?? '● '
+const toolMark = (look: TuiLook): string => look.toolMark ?? '● '
+const foldMark = (look: TuiLook): string => look.foldMark ?? ' '
+
+/** The welcome block's words, or null when the look draws none. */
+const welcome = (look: TuiLook): { readonly mark: string; readonly title: string; readonly model: boolean } | null => {
+  if (look.welcome === undefined || look.welcome === false) return null
+  const words = look.welcome === true ? {} : look.welcome
+  return { mark: words.mark ?? '✻ ', title: words.title ?? 'NOTREcode', model: words.model ?? true }
+}
+
+/** `{name}` in `text` filled from `fields`; an unknown name stays as written. */
+const fill = (text: string, fields: { readonly [name: string]: string }): string => text.replace(/\{(\w+)\}/gu, (whole, name: string) => fields[name] ?? whole)
+
+/**
+ * The `menu` approval's rows above the answers (`approvalLines`) filled in, or null for the default panel. A row whose
+ * fields are all empty (a call with no reason) is left out, so `Reason: {reason}` never draws `Reason: `.
+ */
+const menuLines = (look: TuiLook, fields: { readonly [name: string]: string }): ReadonlyArray<string> | null => {
+  const lines = look.approvalLines
+  if (lines === undefined) return null
+  return lines.flatMap(line => {
+    const names = [...line.matchAll(/\{(\w+)\}/gu)].map(match => match[1] ?? '')
+    if (names.length > 0 && names.every(name => (fields[name] ?? '') === '')) return []
+    return [fill(line, fields)]
+  })
+}
 
 /** The words one tool is drawn with: its display name, the approval title and the summary's verb and nouns. */
 const toolWords = (look: TuiLook, tool: string) => {
@@ -23,6 +51,7 @@ const toolWords = (look: TuiLook, tool: string) => {
     noun: words?.noun ?? 'tool',
     nouns: words?.nouns ?? `${words?.noun ?? 'tool'}s`,
     prefix: words?.prefix,
+    running: words?.running,
   }
 }
 
@@ -32,13 +61,24 @@ export interface MenuAnswer {
   readonly reject: boolean
   readonly remember: 'thread' | undefined
   readonly mode: string | undefined
+  /** The letter that presses it besides its digit (`esc` for Esc), from the look. */
+  readonly key: string | undefined
 }
 
-/** The `menu` approval's answers in the order its digits press them: `Yes`, the look's `approvalRows`, `No`. */
+/**
+ * The `menu` approval's answers in the order its digits press them: `Yes` (`approvalYes`), the look's `approvalRows`, `No`
+ * (`approvalNo`). `{tool}` in a row's label is the tool's name.
+ */
 const menuAnswers = (look: TuiLook, tool: string): ReadonlyArray<MenuAnswer> => [
-  { label: 'Yes', reject: false, remember: undefined, mode: undefined },
-  ...(look.approvalRows ?? []).map(row => ({ label: row.label.replaceAll('{tool}', tool), reject: false, remember: row.remember, mode: row.mode })),
-  { label: 'No', reject: true, remember: undefined, mode: undefined },
+  { label: look.approvalYes?.label ?? 'Yes', reject: false, remember: undefined, mode: undefined, key: look.approvalYes?.key },
+  ...(look.approvalRows ?? []).map(row => ({
+    label: row.label.replaceAll('{tool}', tool),
+    reject: false,
+    remember: row.remember,
+    mode: row.mode,
+    key: row.key,
+  })),
+  { label: look.approvalNo?.label ?? 'No', reject: true, remember: undefined, mode: undefined, key: look.approvalNo?.key },
 ]
 
 const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value)
@@ -67,6 +107,23 @@ const duration = (ms: number): string => {
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+/**
+ * A finished turn's line (`turnLine`): the verb, its length and the local time it ended, as `✻ Worked for 3s · done 11:54`
+ * by default or `▸ Worked for 3s • 11:54 AM` for a look that writes the time as a 12-hour clock.
+ */
+const turnLine = (look: TuiLook, key: string, ms: number, at: number): string => {
+  const done = new Date(at)
+  const minutes = String(done.getMinutes()).padStart(2, '0')
+  const hours = done.getHours()
+  const fields = {
+    verb: turnVerb(look, key),
+    duration: duration(ms),
+    time: `${String(hours).padStart(2, '0')}:${minutes}`,
+    time12: `${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`,
+  }
+  return fill(look.turnLine ?? '✻ {verb} for {duration} · done {time}', fields)
 }
 
 /** The footer's words for an approval mode: the look's label, else the mode id; null while the mode is unknown. */
@@ -128,7 +185,13 @@ export class Look {
   static readonly verbs = verbs
   static readonly menu = menu
   static readonly footer = footer
+  static readonly lines = lines
   static readonly prompt = prompt
+  static readonly answerMark = answerMark
+  static readonly toolMark = toolMark
+  static readonly foldMark = foldMark
+  static readonly welcome = welcome
+  static readonly menuLines = menuLines
   static readonly toolWords = toolWords
   static readonly modeLabel = modeLabel
   static readonly argument = argument
@@ -137,6 +200,7 @@ export class Look {
   static readonly menuAnswers = menuAnswers
   static readonly turnVerb = turnVerb
   static readonly duration = duration
+  static readonly turnLine = turnLine
   static readonly effortGlyph = effortGlyph
   static readonly boundInput = boundInput
 }

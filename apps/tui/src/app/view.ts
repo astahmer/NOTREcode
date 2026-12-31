@@ -442,10 +442,12 @@ const statusChipStyle = (entry: StatusLineEntry, theme: Theme, bar: (style: Styl
  * mode in the look's words (a click opens the mode, as the bar's chip does), then the look's hint or the keys of what
  * the person is doing, joined by ` · `.
  */
-const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>, named = false) => {
   const right = rect.x + rect.width
   let column = rect.x + 2
-  const mode = Look.modeLabel(model.look, model.statusFacts.approval)
+  const approval = model.statusFacts.approval
+  // Under a row of values the mode shows only in the look's own words: a bare mode id there would be noise.
+  const mode = named ? (approval === null ? null : (model.look.modeLabels?.[approval] ?? null)) : Look.modeLabel(model.look, approval)
   if (mode !== null) {
     const end = Canvas.put(screen, column, rect.y, mode, theme.muted, right)
     hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: 'mode' } })
@@ -456,8 +458,40 @@ const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   if (hint !== '') Canvas.put(screen, column, rect.y, mode === null ? hint : ` · ${hint}`, theme.faint, right)
 }
 
+/** The status line's entries now: the command's line, else the configured items, else the default items. */
+const statusEntries = (model: Model): ReadonlyArray<StatusLineEntry> => {
+  const session = TuiStatusLine.session(model)
+  const setting = model.statusLine
+  if (setting?.command !== undefined) {
+    if (model.statusLineResult?._tag === 'Text') return [{ id: 'command', text: model.statusLineResult.text, tone: null, plugin: false }]
+    if (model.statusLineResult?._tag === 'Failed')
+      return [
+        ...StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems }),
+        { id: 'statusline-hint', text: model.statusLineResult.hint, tone: 'warning', plugin: false },
+      ]
+    return StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems })
+  }
+  return StatusLine.render({ setting, session, pluginItems: model.statusItems })
+}
+
+/**
+ * The two footer rows the look draws instead of the bar (`tui.look.status: lines`): the status line items' bare values
+ * joined by ` · ` (`gpt-5.5 default · ~/demo`), then the look's hint, or `esc to interrupt` while a turn runs. The mode
+ * leads the hint row only when the look's `modeLabels` names it.
+ */
+const drawFooterLines = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  const right = rect.x + rect.width
+  const values = statusEntries(model)
+    .map(entry => entry.value ?? entry.text)
+    .join(' · ')
+  if (values !== '') Canvas.put(screen, rect.x + 2, rect.y, Text.truncate(values, Math.max(1, rect.width - 3)), theme.muted, right)
+  if (rect.height < 2) return
+  drawFooter(screen, { ...rect, y: rect.y + 1, height: 1 }, model, theme, hits, true)
+}
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   if (rect.height <= 0) return
+  if (Look.lines(model.look)) return drawFooterLines(screen, rect, model, theme, hits)
   if (Look.footer(model.look)) return drawFooter(screen, rect, model, theme, hits)
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
@@ -469,19 +503,7 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     column = end
   }
   const label = TuiStatusLine.runLabel(model)
-  const session = TuiStatusLine.session(model)
-  const setting = model.statusLine
-  let entries: ReadonlyArray<StatusLineEntry>
-  if (setting?.command !== undefined) {
-    if (model.statusLineResult?._tag === 'Text') {
-      entries = [{ id: 'command', text: model.statusLineResult.text, tone: null, plugin: false }]
-    } else if (model.statusLineResult?._tag === 'Failed') {
-      entries = [
-        ...StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems }),
-        { id: 'statusline-hint', text: model.statusLineResult.hint, tone: 'warning', plugin: false },
-      ]
-    } else entries = StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems })
-  } else entries = StatusLine.render({ setting, session, pluginItems: model.statusItems })
+  const entries = statusEntries(model)
   const core = new Set(['place', 'status', 'model', 'mode', 'pairing', 'notice', 'statusline-hint'])
   const standing: Array<StatusChip> = []
   const metrics: Array<StatusChip> = []
@@ -502,8 +524,12 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   // The plugins' status items are entries like any other: the budget, the context share, the web status bar's items,
   // in the same words. The line stops at the first that does not fit, so a warning or a danger is drawn before the
   // rest: on 80 columns a count must not push "budget 100%" off.
+  // Items the person chose (`tui.statusLine`) are what they asked to see: they come before the key hints, which take
+  // what room is left. Unset, the hints keep theirs and the numbers fill the rest.
+  const chosen = model.statusLine !== null
   for (const chip of metrics) {
-    if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
+    const reserved = chosen ? 0 : Text.width(hintText(rect.x + rect.width - column - 2).text) + 1
+    if (column + Text.width(chip.text) > rect.x + rect.width - 1 - reserved) break
     put(chip)
   }
   const { shown, text: keys } = hintText(rect.x + rect.width - column - 2)

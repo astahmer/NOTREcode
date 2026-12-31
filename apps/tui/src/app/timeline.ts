@@ -396,7 +396,13 @@ const itemRows = (
         // The person's message reads as the prompt it was typed at: the prompt mark, then the text, wrapped under it.
         const prompt = Look.prompt(look)
         const indent = ' '.repeat(Text.width(prompt))
-        for (const file of item.files) rows.push({ spans: [{ text: indent, style: theme.text }, { text: fileChip(file), style: theme.codeLabel }] })
+        for (const file of item.files)
+          rows.push({
+            spans: [
+              { text: indent, style: theme.text },
+              { text: fileChip(file), style: theme.codeLabel },
+            ],
+          })
         const text = item.steer === undefined ? item.text : `${item.text} (steer · ${item.steer.state})`
         // A theme that shades the person's rows (`promptRow` has a background) draws them on that shade, the text in full.
         const shaded = theme.promptRow.bg !== undefined
@@ -437,10 +443,17 @@ const itemRows = (
         if (above) rows.push({ spans: [] })
         previous.speaker = speaker
         previous.answer = item.text
-        const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme, FeatureRegistry.commentMarkdown(comments))
+        const answerMark = Look.answerMark(look)
+        const indent = ' '.repeat(Text.width(answerMark))
+        const body = markdownLines(
+          item.text + (item.live ? '▍' : ''),
+          Math.max(1, width - Text.width(answerMark) - 1),
+          theme,
+          FeatureRegistry.commentMarkdown(comments),
+        )
         for (const [index, line] of body.entries())
           rows.push({
-            spans: [{ text: index === 0 ? '● ' : '  ', style: index === 0 ? theme.text : theme.text }, ...line.spans],
+            spans: [{ text: index === 0 ? answerMark : indent, style: theme.text }, ...line.spans],
             ...(line.fill === undefined ? {} : { fill: line.fill }),
           })
         return rows
@@ -469,8 +482,12 @@ const itemRows = (
         if (group === null) return rows
         if (above && previous.speaker !== 'tool') rows.push({ spans: [] })
         previous.speaker = 'tool'
-        if (group !== undefined) rows.push({ spans: [{ text: `${selected ? '›' : ' '} ${group}`, style: item.status === 'failed' ? theme.error : theme.muted }] })
-        else if (Look.described(item.input) !== '' && Look.toolWords(look, item.tool).prefix !== undefined) {
+        if (group !== undefined) {
+          const fold = Look.foldMark(look)
+          rows.push({
+            spans: [{ text: selected ? `›${fold.slice(1)}${group}` : `${fold}${group}`, style: item.status === 'failed' ? theme.error : theme.muted }],
+          })
+        } else if (Look.described(item.input) !== '' && Look.toolWords(look, item.tool).prefix !== undefined) {
           // A call that says what it does reads as that sentence, its command under it after the tool's prefix (`⎿  $ touch a`).
           const prefix = Look.toolWords(look, item.tool).prefix ?? ''
           rows.push({ spans: [{ text: `  ${Text.truncate(Look.described(item.input), Math.max(1, width - 2))}`, style: theme.text }] })
@@ -482,16 +499,31 @@ const itemRows = (
           })
         } else {
           const words = Look.toolWords(look, item.tool)
-          const head = `${words.name}(`
-          const room = Math.max(0, width - Text.width(head) - 4)
-          rows.push({
-            spans: [
-              { text: '● ', style: item.status === 'approval' ? theme.warn : theme.accent },
-              { text: head, style: theme.heading },
-              { text: Text.truncate(Look.argument(item.input), room), style: theme.text },
-              { text: ')', style: theme.heading },
-            ],
-          })
+          const toolMark = Look.toolMark(look)
+          const markStyle = item.status === 'approval' ? theme.warn : theme.accent
+          if (words.running !== undefined) {
+            // `● Running touch a`: the tool's word for what it does now, then the call's argument.
+            const head = `${words.running} `
+            const room = Math.max(0, width - Text.width(toolMark) - Text.width(head) - 1)
+            rows.push({
+              spans: [
+                { text: toolMark, style: markStyle },
+                { text: head, style: theme.heading },
+                { text: Text.truncate(Look.argument(item.input), room), style: theme.text },
+              ],
+            })
+          } else {
+            const head = `${words.name}(`
+            const room = Math.max(0, width - Text.width(toolMark) - Text.width(head) - 2)
+            rows.push({
+              spans: [
+                { text: toolMark, style: markStyle },
+                { text: head, style: theme.heading },
+                { text: Text.truncate(Look.argument(item.input), room), style: theme.text },
+                { text: ')', style: theme.heading },
+              ],
+            })
+          }
         }
         if (open) {
           rows.push(...capLines(json(item.input), width - 4, 12, theme.text, theme))
@@ -538,10 +570,7 @@ const itemRows = (
     },
     Turn: item => {
       if (above) rows.push({ spans: [] })
-      const verb = Look.turnVerb(look, item.key)
-      const done = new Date(item.at)
-      const clock = `${String(done.getHours()).padStart(2, '0')}:${String(done.getMinutes()).padStart(2, '0')}`
-      rows.push({ spans: [{ text: Text.truncate(`✻ ${verb} for ${Look.duration(item.ms)} · done ${clock}`, Math.max(1, width - 1)), style: theme.faint }] })
+      rows.push({ spans: [{ text: Text.truncate(Look.turnLine(look, item.key, item.ms, item.at), Math.max(1, width - 1)), style: theme.faint }] })
       previous.speaker = 'notice'
       return rows
     },
@@ -567,7 +596,6 @@ const itemRows = (
   })
 }
 
-
 /**
  * A parked approval as the `menu` approval draws it (`tui.look`): a rule, the tool's title and the call's description, the request between two dashed
  * rules, and a numbered menu whose marked row Enter answers. The words of each tool come from the look's `tools`.
@@ -583,9 +611,28 @@ const menuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
   const input = call?._tag === 'Tool' ? call.input : undefined
   const described = input === undefined ? '' : Look.described(input)
   const row = (text: string, style: Style): TimelineRow => ({ spans: [{ text, style }], card: 'body' })
-  const wrapped = (text: string, style: Style) => Text.wrap(text, Math.max(1, width - 2)).map(line => row(` ${line}`, style))
+  const wrapped = (text: string, style: Style, indent = ' ') =>
+    Text.wrap(text, Math.max(1, width - Text.width(indent) - 1)).map(line => row(`${indent}${line}`, style))
   const answers = Look.menuAnswers(model.look, words.name)
   const pick = Math.min(model.menuPick, answers.length - 1)
+  const hint = model.look.approvalHint ?? 'esc to cancel'
+  const lines = Look.menuLines(model.look, { title: words.title, request, reason: pending.reason, description: described })
+  if (lines !== null) {
+    // The pack's own words: each row a blank row apart, the first in bold, then the answers marked with the prompt.
+    const prompt = Look.prompt(model.look)
+    const indent = ' '.repeat(Text.width(prompt))
+    return [
+      ...lines.flatMap((line, index) => [...wrapped(line, index === 0 ? { ...theme.text, bold: true } : theme.text, indent), { spans: [] }]),
+      { spans: [] },
+      ...answers.flatMap((answer, index) =>
+        Text.wrap(`${index + 1}. ${answer.label}`, Math.max(1, width - Text.width(prompt) - 1)).map((text, line) =>
+          row(`${line === 0 && index === pick ? prompt : indent}${line === 0 ? '' : '   '}${text}`, index === pick ? theme.accent : theme.text),
+        ),
+      ),
+      { spans: [] },
+      { spans: [{ text: `${indent}${hint}`, style: theme.faint }], card: 'buttons' },
+    ]
+  }
   // A label too long for one row wraps under its own text, after the digit, as a terminal menu does.
   const answerRows = answers.flatMap((answer, index) => {
     const head = `${index === pick ? ' ❯ ' : '   '}${index + 1}. `
@@ -606,7 +653,7 @@ const menuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
     row(' Do you want to proceed?', theme.text),
     ...answerRows,
     { spans: [] },
-    { spans: [{ text: ` ${model.look.approvalHint ?? 'esc to cancel'}`, style: theme.faint }], card: 'buttons' },
+    { spans: [{ text: ` ${hint}`, style: theme.faint }], card: 'buttons' },
   ]
 }
 
@@ -637,7 +684,14 @@ const modelMenuRows = (model: Model, width: number, theme: Theme): ReadonlyArray
     { spans: [] },
     ...listed,
     { spans: [] },
-    { spans: [{ text: `  ${Look.effortGlyph(overlay.effort)} `, style: theme.accent }, { text: named, style: theme.text }, { text: ' ←/→ to adjust', style: theme.faint }], card: 'body' },
+    {
+      spans: [
+        { text: `  ${Look.effortGlyph(overlay.effort)} `, style: theme.accent },
+        { text: named, style: theme.text },
+        { text: ' ←/→ to adjust', style: theme.faint },
+      ],
+      card: 'body',
+    },
     { spans: [] },
     { spans: [{ text: '  ↑/↓ to navigate · enter to save · esc to cancel', style: theme.faint }], card: 'buttons' },
   ]
@@ -656,7 +710,10 @@ const echoRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
       ],
     },
     ...Text.wrap(echo.answer, Math.max(1, width - 5)).map((line, index): TimelineRow => ({
-      spans: [{ text: index === 0 ? '  ⎿  ' : '     ', style: theme.faint }, { text: line, style: theme.muted }],
+      spans: [
+        { text: index === 0 ? '  ⎿  ' : '     ', style: theme.faint },
+        { text: line, style: theme.muted },
+      ],
     })),
   ])
 }
@@ -726,23 +783,29 @@ const pathTail = (path: string, width: number, home: string | null): string => {
  * terminal's first lines do.
  */
 const welcomeRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
-  if (model.look.welcome !== true) return []
+  const words = Look.welcome(model.look)
+  if (words === null) return []
   const session = TuiStatusLine.session(model)
   const agent = session.agent ?? 'default'
   // The bare id: the session's label also carries the effort, which the effort row shows.
   const modelId = model.choice.model ?? ModelChanges.currentOf(model.messages)?.model ?? model.agents.find(each => each.isDefault)?.model ?? null
-  const room = Math.max(1, width - 3)
-  const line = (mark: string, spans: ReadonlyArray<{ readonly text: string; readonly style: Style }>): TimelineRow => ({
-    spans: [{ text: mark, style: theme.accent }, ...spans],
+  const mark = ` ${words.mark}`
+  const indent = ' '.repeat(Text.width(mark))
+  const room = Math.max(1, width - indent.length)
+  const line = (lead: string, spans: ReadonlyArray<{ readonly text: string; readonly style: Style }>): TimelineRow => ({
+    spans: [{ text: lead, style: theme.accent }, ...spans],
   })
   return [
     { spans: [] },
-    line(' ✻ ', [
-      { text: 'NOTREcode', style: { ...theme.text, bold: true } },
-      ...(model.version === '' ? [] : [{ text: ` v${model.version}`, style: theme.muted }]),
+    line(mark, [
+      { text: words.title, style: { ...theme.text, bold: true } },
+      // `welcome: true` names the build after the title; a look that sets its own title writes its version itself.
+      ...(model.version === '' || model.look.welcome !== true ? [] : [{ text: ` v${model.version}`, style: theme.muted }]),
     ]),
-    line('   ', [{ text: Text.truncate(modelId === null ? agent : `${Lists.modelName(model, modelId)} · ${agent}`, room), style: theme.muted }]),
-    ...(session.project == null ? [] : [line('   ', [{ text: pathTail(session.project, room, model.home), style: theme.muted }])]),
+    ...(words.model
+      ? [line(indent, [{ text: Text.truncate(modelId === null ? agent : `${Lists.modelName(model, modelId)} · ${agent}`, room), style: theme.muted }])]
+      : []),
+    ...(session.project == null ? [] : [line(indent, [{ text: pathTail(session.project, room, model.home), style: theme.muted }])]),
     { spans: [] },
   ]
 }
@@ -767,7 +830,6 @@ const inputOf = (model: Model): TimelineInput => ({
   lastRun: model.lastRun,
   turns: turnsOf(model),
 })
-
 
 /** What the thread's own messages say, before any width or theme: read once, whatever the frame draws it with. */
 interface History {

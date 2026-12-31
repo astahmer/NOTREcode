@@ -1488,12 +1488,18 @@ const updateCard = (model: Model, key: KeyPress): Next => {
     const pressed = answers.find(each => each.key === letter)
     if (pressed !== undefined) return pressAnswer(model, pressed.answer)
   } else if (model.pending !== null && Look.menu(model.look)) {
-    // The numbered menu: a digit answers its row, ↑↓ move the mark, Enter answers the marked row, `y` and `n` the first
-    // and the last, and Esc cancels the call as the menu's last line says.
+    // The numbered menu: a digit answers its row, a row's letter (the look's `key`, else `y` and `n` for the first and
+    // the last) answers it, ↑↓ move the mark, Enter answers the marked row, and Esc presses the row keyed `esc`, else
+    // cancels the call as the menu's last line says.
     const answers = Look.menuAnswers(model.look, Look.toolWords(model.look, model.pending.tool ?? 'tool').name)
-    const picked = key.id === 'return' ? model.menuPick : menuRow(letter, answers.length)
+    const lettered = letter === '' ? -1 : answers.findIndex(each => each.key === letter)
+    const escaped = key.id === 'escape' ? answers.findIndex(each => each.key === 'esc') : -1
+    let picked = menuRow(letter, answers.length)
+    if (key.id === 'return') picked = model.menuPick
+    else if (escaped >= 0) picked = escaped
+    else if (lettered >= 0) picked = lettered
     const answer = answers[picked]
-    if (key.id === 'escape' || answer?.reject === true) return reject({ ...model, menuPick: 0 })
+    if ((key.id === 'escape' && escaped < 0) || answer?.reject === true) return reject({ ...model, menuPick: 0 })
     if (answer !== undefined) return approve({ ...model, menuPick: 0 }, answer)
     if (key.id === 'up' || key.id === 'down')
       return stay({ ...model, menuPick: Math.max(0, Math.min(answers.length - 1, model.menuPick + (key.id === 'up' ? -1 : 1))) })

@@ -138,13 +138,25 @@ describe('the NOTREcodex pack', () => {
       assert.includeMembers(disabled, ['acp', 'activity', 'cli-chat', 'multiplayer', 'notreui', 'plans', 'projects', 'terminal', 'tui-mcp', 'watchtower'])
       for (const id of neverDisabled) assert.notInclude(disabled, id, `${id} stays on: the TUI and boot need it`)
       assert.notInclude(disabled, 'storage-libsql', 'a core storage driver is never disabled')
-      assert.deepStrictEqual(document.settings, {
+      const { 'tui.look': look, ...settings } = document.settings ?? {}
+      assert.deepStrictEqual(settings, {
         'cli.defaultInterface': 'tui',
         'approvals.mode': 'auto-edit',
         'approvals.cycle': ['ask', 'auto-edit', 'full-access'],
         'approvals.cycleFullAccess': 'always',
-        'tui.statusLine': { items: ['model', 'effort', 'folder', 'thread-name'] },
+        'tui.statusLine': { items: ['model-effort', 'folder', 'thread-name'] },
       })
+      // Codex's terminal as data: one column, the prompt between rules, a numbered approval list and two footer rows.
+      assert.deepInclude(look, {
+        frame: 'column',
+        prompt: '› ',
+        speakers: 'marks',
+        answerMark: '• ',
+        approval: 'menu',
+        status: 'lines',
+        hint: '? for shortcuts',
+      })
+      assert.notInclude(JSON.stringify(look), 'Codex', 'the name Codex stays out of what NOTREcodex draws (decision X3)')
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
@@ -238,7 +250,14 @@ describe('the NOTREcodex pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['change cli.defaultInterface', 'add approvals.mode', 'add approvals.cycle', 'add approvals.cycleFullAccess', 'add tui.statusLine'],
+              [
+                'change cli.defaultInterface',
+                'add approvals.mode',
+                'add approvals.cycle',
+                'add approvals.cycleFullAccess',
+                'add tui.statusLine',
+                'add tui.look',
+              ],
             )
             assert.isTrue(plan.items.some(item => item.id === 'reviews' && item.action === 'change'))
 
@@ -251,6 +270,7 @@ describe('the NOTREcodex pack', () => {
               'approvals.cycle',
               'approvals.cycleFullAccess',
               'tui.statusLine',
+              'tui.look',
             ])
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })

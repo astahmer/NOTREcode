@@ -227,4 +227,64 @@ describe('tui.look', () => {
     assert.strictEqual(Look.duration(65_000), '1m 5s')
     assert.strictEqual(Look.turnVerb(claude, 'any'), 'Cogitated')
   })
+
+  describe('a look with its own words for every row', () => {
+    const worded: TuiLook = {
+      frame: 'column',
+      startPane: 'transcript',
+      prompt: '› ',
+      placeholder: 'Ask anything',
+      speakers: 'marks',
+      answerMark: '• ',
+      toolRows: 'verbs',
+      toolMark: '▸ ',
+      approval: 'menu',
+      status: 'lines',
+      hint: '? for shortcuts',
+      welcome: { mark: ' >_ ', title: 'Demo (v1)', model: false },
+      tools: { 'shell.run': { running: 'Running' } },
+      approvalLines: ['Would you like to run the following command?', 'Reason: {description}', '$ {request}'],
+      approvalYes: { label: 'Yes, proceed (y)', key: 'y' },
+      approvalRows: [{ label: 'Yes, and don’t ask again in this thread (p)', remember: 'thread', key: 'p' }],
+      approvalNo: { label: 'No, and tell the agent what to do differently (esc)', key: 'esc' },
+      approvalHint: 'Press enter to confirm or esc to cancel',
+    }
+    const home = (model: Model): Model => ({
+      ...model,
+      project: '/home/me/demo',
+      home: '/home/me',
+      statusLine: { items: ['model-effort', 'folder'] },
+      choice: { ...model.choice, model: 'gpt-x' },
+    })
+
+    it('draws the welcome block, the placeholder and two footer rows of bare values', () => {
+      const screen = drive(home(ready(worded))).screen
+      const lines = screen.split('\n')
+      assert.include(lines, '  >_ Demo (v1)', screen)
+      assert.include(lines, '     ~/demo', screen)
+      const prompt = lines.findIndex(line => line.startsWith('› Ask anything'))
+      assert.isAbove(prompt, 0, screen)
+      assert.strictEqual((lines[prompt + 2] ?? '').trimEnd(), '  gpt-x default · ~/demo')
+      assert.strictEqual((lines[prompt + 3] ?? '').trimEnd(), '  ? for shortcuts')
+      assert.strictEqual(lines.length, 24)
+    })
+
+    it('draws the request with its own words and answers each row by its key', () => {
+      const tui = drive(waiting(worded))
+      const screen = tui.screen
+      assert.include(screen, '  Would you like to run the following command?', screen)
+      assert.include(screen, '› 1. Yes, proceed (y)')
+      assert.include(screen, '  2. Yes, and don’t ask again in this thread (p)')
+      assert.include(screen, '  Press enter to confirm or esc to cancel')
+      assert.notInclude(screen, 'Reason:', 'a call with no description draws no empty reason')
+      tui.press('p')
+      assert.deepStrictEqual(tui.commands, [{ _tag: 'Approve', runId: 'r1', key: 'approval:shell:1', request: 'd-1', remember: 'thread' }])
+    })
+
+    it('Esc presses the row keyed esc', () => {
+      const tui = drive(waiting(worded))
+      tui.key('escape')
+      assert.strictEqual(tui.commands[0]?._tag, 'Reject')
+    })
+  })
 })

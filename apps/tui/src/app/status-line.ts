@@ -40,6 +40,7 @@ const statusLineSession = (model: Model): StatusLineSession => {
     threadId: model.selected,
     threadName: thread?.title ?? null,
     project: model.project ?? thread?.project ?? null,
+    home: model.home,
     model: modelId,
     agent: model.choice.agent ?? 'default',
     effort: model.statusFacts.effort,

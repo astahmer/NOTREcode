@@ -67,6 +67,23 @@ export const CliFileSettings = Schema.Struct({
 })
 export type CliFileSettings = typeof CliFileSettings.Type
 
+/** One end of the `menu` approval (`Yes` or `No`): its words and the key that presses it besides its digit. */
+const TuiLookAnswer = Schema.Struct({
+  label: Schema.String,
+  /** A letter that presses the row besides its digit, such as `y`; `esc` makes Esc press it. */
+  key: Schema.optionalKey(Schema.String),
+})
+
+/** The welcome block's words, when `welcome` is an object. */
+const TuiLookWelcome = Schema.Struct({
+  /** What the title row starts with. Default `✻ `. */
+  mark: Schema.optionalKey(Schema.String),
+  /** The title. Default `NOTREcode`. */
+  title: Schema.optionalKey(Schema.String),
+  /** Whether a row names the agent and model. Default on. */
+  model: Schema.optionalKey(Schema.Boolean),
+})
+
 /**
  * `tui.look`: how `notre tui` draws, as data a pack or a person sets, never a hard-wired brand. Every field is optional and
  * an unset field keeps the default panes look, so `{}` draws what `notre tui` always drew.
@@ -78,24 +95,51 @@ export const TuiLook = Schema.Struct({
   startPane: Schema.optionalKey(Schema.Literals(['auto', 'transcript'])),
   /** What the composer's rows start with in the `column` frame, such as `❯ `. Default `> `. */
   prompt: Schema.optionalKey(Schema.String),
-  /** `labels` (default): a speaker's name above what it said. `marks`: the person's message after the prompt, the agent's answer after `●`. */
+  /** `labels` (default): a speaker's name above what it said. `marks`: the person's message after the prompt, the agent's answer after `answerMark`. */
   speakers: Schema.optionalKey(Schema.Literals(['labels', 'marks'])),
-  /** `calls` (default): `▸ tool input ✓` per call. `verbs`: finished calls of a turn folded into one `Ran 2 shell commands` line, a running or waiting call as `● Tool(argument)`. */
+  /** What an answer starts with in the `marks` speakers, such as `• `. Default `● `. */
+  answerMark: Schema.optionalKey(Schema.String),
+  /**
+   * `calls` (default): `▸ tool input ✓` per call. `verbs`: finished calls of a turn folded into one `Ran 2 shell commands`
+   * line, a running or waiting call as `● Tool(argument)`, or as `● Running argument` when the tool has a `running` word.
+   */
   toolRows: Schema.optionalKey(Schema.Literals(['calls', 'verbs'])),
+  /** In the `verbs` tool rows, what a running or waiting call starts with. Default `● `. */
+  toolMark: Schema.optionalKey(Schema.String),
+  /** In the `verbs` tool rows, what the folded summary of finished calls starts with. Default a space. */
+  foldMark: Schema.optionalKey(Schema.String),
   /** `keys` (default): `[a] approve  [r] reject`. `menu`: the request in a panel with a numbered menu (`1. Yes`, `2. No`) that ↑↓ and Enter or the digit answer. */
   approval: Schema.optionalKey(Schema.Literals(['keys', 'menu'])),
-  /** `bar` (default): the status line as a filled bar of chips. `footer`: dim text under the composer, items joined by ` · `. */
-  status: Schema.optionalKey(Schema.Literals(['bar', 'footer'])),
+  /**
+   * The `menu` approval's rows above its answers, top first, each a blank row apart; `{title}`, `{request}`, `{reason}` and
+   * `{description}` fill in, and a row whose fields are all empty is left out. Unset draws the tool's title and the request
+   * between dashed rules.
+   */
+  approvalLines: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The `menu` approval's first answer, which approves the call. Default `Yes`. */
+  approvalYes: Schema.optionalKey(TuiLookAnswer),
+  /** The `menu` approval's last answer, which rejects the call. Default `No`. */
+  approvalNo: Schema.optionalKey(TuiLookAnswer),
+  /**
+   * `bar` (default): the status line as a filled bar of chips. `footer`: dim text under the composer, the mode and the
+   * hint joined by ` · `. `lines`: two dim rows under the composer, the status line items' values joined by ` · `, then
+   * the hint.
+   */
+  status: Schema.optionalKey(Schema.Literals(['bar', 'footer', 'lines'])),
   /** The footer's words for an approval mode, by mode id (`{"ask": "⏸ manual mode on"}`); a mode with no entry shows its id. */
   modeLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** What the footer says after the mode, such as `? for shortcuts`; unset draws the keys of what the person is doing. */
   hint: Schema.optionalKey(Schema.String),
-  /** A welcome block above an empty thread: the name, the model and the folder. Off by default. */
-  welcome: Schema.optionalKey(Schema.Boolean),
+  /**
+   * A welcome block at the top of the transcript: `true` draws `✻ NOTREcode`, the agent and model, and the folder; an
+   * object sets the mark and title and whether the model line shows. Off by default.
+   */
+  welcome: Schema.optionalKey(Schema.Union([Schema.Boolean, TuiLookWelcome])),
   /**
    * The words a tool is drawn with, by tool id: `name` in `● Bash(touch a)` and the approval panel's title (`Bash command`
-   * from `title`), `verb`, `noun` and `nouns` in the folded summary (`Ran 2 shell commands`). A tool with no entry keeps its id
-   * and is summarized as `Called 2 tools`.
+   * from `title`), `verb`, `noun` and `nouns` in the folded summary (`Ran 2 shell commands`), and `running` for a call still
+   * running or waiting (`● Running touch a` instead of `● Bash(touch a)`). A tool with no entry keeps its id and is
+   * summarized as `Called 2 tools`.
    */
   tools: Schema.optionalKey(
     Schema.Record(
@@ -108,6 +152,7 @@ export const TuiLook = Schema.Struct({
         nouns: Schema.optionalKey(Schema.String),
         /** What a running or waiting call's command line starts with under its description, such as `$ ` (`⎿  $ touch a`). */
         prefix: Schema.optionalKey(Schema.String),
+        running: Schema.optionalKey(Schema.String),
       }),
     ),
   ),
@@ -116,10 +161,7 @@ export const TuiLook = Schema.Struct({
    * thread's id. A bound key wins over the built-in one; after the call the footer reads its facts again.
    */
   keys: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }),
-    ),
+    Schema.Record(Schema.String, Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) })),
   ),
   /** What an empty composer shows in the `column` frame, such as `Try "fix lint errors"`; unset shows nothing. */
   placeholder: Schema.optionalKey(Schema.String),
@@ -131,6 +173,11 @@ export const TuiLook = Schema.Struct({
    */
   turnVerbs: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
+   * The finished turn's line as a template: `{verb}`, `{duration}` (`3s`, `2m 5s`), `{time}` (`11:54`) and `{time12}`
+   * (`11:54 AM`) fill in. Default `✻ {verb} for {duration} · done {time}`.
+   */
+  turnLine: Schema.optionalKey(Schema.String),
+  /**
    * The approval menu's rows between `Yes` and `No`: `remember: "thread"` also lets the same tool run unasked in this
    * thread, `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
    * a notice). `{tool}` in a label is the tool's name.
@@ -141,6 +188,8 @@ export const TuiLook = Schema.Struct({
         label: Schema.String,
         remember: Schema.optionalKey(Schema.Literal('thread')),
         mode: Schema.optionalKey(Schema.String),
+        /** A letter that presses the row besides its digit, such as `p`. */
+        key: Schema.optionalKey(Schema.String),
       }),
     ),
   ),

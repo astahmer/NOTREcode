@@ -62,11 +62,12 @@ const withoutComposer = (frame: PaneFrame): PaneFrame =>
 const layoutOf = (model: Model) => {
   const size = { width: model.width, height: model.height }
   const intent = model.panes.intent
-  const provisional = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: 3 })
+  const statusHeight = Look.lines(model.look) ? 2 : 1
+  const provisional = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: 3, statusHeight })
   // The column frame's composer draws its prompt where the box drew its border and padding.
   const margin = Look.column(model.look) ? Text.width(Look.prompt(model.look)) : 4
   const rows = Pastes.view(model.composer, model.pastes, Math.max(1, provisional.composer.width - margin)).rows.length
-  const resolved = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2 })
+  const resolved = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2, statusHeight })
   const frame = menuOpen(model) ? withoutComposer(resolved) : resolved
   const spare = frame.composer.height > 0 ? Math.max(0, frame.composer.y - 1) : 0
   const wantedCard = cardHeight(threadCard(model))

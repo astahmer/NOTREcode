@@ -14,6 +14,7 @@ const statusLineItemIds = [
   'place',
   'status',
   'model',
+  'model-effort',
   'effort',
   'approval',
   'folder',
@@ -37,6 +38,7 @@ export interface StatusLineItemInfo {
 export const statusLineBuiltinItems: ReadonlyArray<StatusLineItemInfo> = [
   { id: 'model', label: 'Model', description: 'Agent and model the next turn runs on' },
   { id: 'effort', label: 'Reasoning effort', description: 'Reasoning effort of the next turns (omitted when unset)' },
+  { id: 'model-effort', label: 'Model with effort', description: 'Model and reasoning effort of the next turns, as `gpt-5.5 high`' },
   { id: 'approval', label: 'Approval mode', description: 'When agents ask before acting: ask, auto-edit or full-access' },
   { id: 'folder', label: 'Folder', description: 'The project folder this terminal is in' },
   { id: 'branch', label: 'Branch', description: 'The thread workspace branch or bookmark (omitted when unavailable)' },
@@ -64,7 +66,7 @@ const StatusLineItemRef = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*
 export const StatusLineSetting = Schema.Struct({
   items: Schema.Array(StatusLineItemRef).annotate({
     description:
-      'Ordered status line item ids: built-in ids (model, effort, approval, folder, branch, context-used, tokens, thread-name, status, place, mode, pairing, notice) and plugin status item ids (`ui.statusItems`).',
+      'Ordered status line item ids: built-in ids (model, model-effort, effort, approval, folder, branch, context-used, tokens, thread-name, status, place, mode, pairing, notice) and plugin status item ids (`ui.statusItems`).',
   }),
   command: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description:
@@ -112,6 +114,8 @@ export const StatusLineSession = Schema.Struct({
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   threadName: Schema.optionalKey(Schema.NullOr(Schema.String)),
   project: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The person's home folder, so a folder under it reads `~/demo`. */
+  home: Schema.optionalKey(Schema.NullOr(Schema.String)),
   model: Schema.optionalKey(Schema.NullOr(Schema.String)),
   agent: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -135,9 +139,20 @@ export interface StatusLineEntry {
   readonly tone: 'accent' | 'warning' | 'danger' | null
   /** From a plugin's `StatusItem` declaration (`ui.statusItems`). */
   readonly plugin: boolean
+  /** The bare value a footer of values draws (`~/demo` for `folder ~/demo`); absent, the text is the value. */
+  readonly value?: string
 }
 
 const textOf = (value: string | null | undefined): string | null => (value === null || value === undefined || value.trim() === '' ? null : value.trim())
+
+/** `project` with the home folder written `~`, as a shell prompt does; any other path unchanged; null when unknown. */
+const homeRelative = (project: string | null | undefined, home: string | null | undefined): string | null => {
+  if (project === null || project === undefined || project === '') return null
+  if (home === null || home === undefined || home === '' || home === '/') return project
+  const base = home.endsWith('/') ? home.slice(0, -1) : home
+  if (project === base) return '~'
+  return project.startsWith(`${base}/`) ? `~${project.slice(base.length)}` : project
+}
 
 const compactCount = (count: number): string =>
   count < 1_000 ? String(Math.round(count)) : `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0).replace(/\.0$/u, '')}k`
@@ -158,12 +173,18 @@ const builtinStatusLineText = (id: string, session: StatusLineSession): string |
       if (model === null && agent === null) return null
       return `${agent ?? 'default'}${model === null ? '' : ` · ${model}`}`
     }
+    case 'model-effort': {
+      const model = textOf(session.model)
+      return model === null ? null : `${model} ${textOf(session.effort) ?? 'default'}`
+    }
     case 'effort':
       return session.effort === null || session.effort === undefined ? null : `effort ${session.effort}`
     case 'approval':
       return session.approval === null || session.approval === undefined ? null : `approval ${session.approval}`
-    case 'folder':
-      return session.project === null || session.project === undefined || session.project === '' ? null : `folder ${session.project}`
+    case 'folder': {
+      const folder = homeRelative(session.project, session.home)
+      return folder === null ? null : `folder ${folder}`
+    }
     case 'branch':
       return session.branch === null || session.branch === undefined || session.branch === '' ? null : `branch ${session.branch}`
     case 'context-used':
@@ -178,6 +199,24 @@ const builtinStatusLineText = (id: string, session: StatusLineSession): string |
       return textOf(session.pairing) === null ? null : `pair ${String(session.pairing).slice(0, 8)}`
     case 'notice':
       return textOf(session.notice)
+    default:
+      return null
+  }
+}
+
+/** The bare value of a built-in item whose text carries a word before it (`effort high` is `high`); null keeps the text. */
+const builtinStatusLineValue = (id: string, session: StatusLineSession): string | null => {
+  switch (id) {
+    case 'model':
+      return textOf(session.model)
+    case 'effort':
+      return textOf(session.effort)
+    case 'approval':
+      return textOf(session.approval)
+    case 'folder':
+      return homeRelative(session.project, session.home)
+    case 'branch':
+      return textOf(session.branch)
     default:
       return null
   }
@@ -207,7 +246,9 @@ const renderStatusLine = (options: {
       }
     }
     const text = builtinStatusLineText(id, options.session)
-    return text === null ? null : { id, text, tone: null, plugin: false }
+    if (text === null) return null
+    const value = builtinStatusLineValue(id, options.session)
+    return value === null || value === text ? { id, text, tone: null, plugin: false } : { id, text, tone: null, plugin: false, value }
   }
   if (options.setting !== undefined && options.setting !== null) {
     return options.setting.items.flatMap(id => {
@@ -296,6 +337,7 @@ export class StatusLine {
   static readonly text = statusLineText
   static readonly runCommand = runStatusLineCommand
   static readonly fallback = statusLineFallback
+  static readonly homeRelative = homeRelative
 }
 
 const terminalTitleActivity = (session: StatusLineSession): string | null => {
