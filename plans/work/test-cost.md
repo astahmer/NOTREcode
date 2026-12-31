@@ -271,6 +271,8 @@ Put off on 2026-12-24 by the orchestrator: a place on the fleet costs more than 
 
 - [ ] Give the browser files in the table below one shared session each (`SessionLayer`, a project made once), when the fleet is calm or when the file is edited anyway. Every case and claim stays ^brw5ses7
 
+**Resume here (31 December).** Review panel, hunk reveal and work menus now each share a project and dev session across their cases. When browser checks resume, run these three files and check isolation in both case orders. The counts below describe the earlier setup. Keep the islands cases separate pending a way to preserve the Vite startup, custom home and empty Settings state.
+
 Since `dda45f77056b` a test worker keeps one dev server process, one built page and one browser, so another session in the same
 file costs about 0.4 s of server time (`apps/web/src/dev-sessions.ts`) plus its scratch repository. The savings are estimates
 from that, not measured.

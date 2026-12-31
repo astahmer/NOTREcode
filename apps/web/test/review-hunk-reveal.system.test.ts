@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
@@ -25,8 +25,8 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
 ]
 
-/** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
-const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
+/** One identical reply per viewport and per side-by-side pane: the agent loop answers, and nothing in it touches the workspace's files. */
+const script = JSON.stringify(Array.from({ length: viewports.length + 2 }, () => ({ text: ['Nothing to run here.'] })))
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 /** The layout's phone breakpoint (`phoneQuery` in plugins/docklayout): one panel at a time behind the switcher. */
 const isPhoneViewport = (viewport: Viewport) => viewport.width < 768
@@ -377,15 +377,25 @@ const activeHeadHeader = (pane: Locator) =>
     }),
   )
 
+// Only the base repository and dev session are shared. Each fixture edits its own thread workspace.
+const openReview = Effect.gen(function* () {
+  const project = yield* makeProject
+  const session = yield* openSession(script, { devArgs: ['--project', project] })
+  yield* prepareArtifacts(session.paths)
+
+  return { project, ...session }
+})
+
+class ReviewSession extends Context.Service<ReviewSession, Effect.Success<typeof openReview>>()('test/HunkRevealSession') {}
+const reviewSession = Layer.effect(ReviewSession, openReview).pipe(Layer.provideMerge(platform))
+
 describe('web: review hunk keys reveal the hunk', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  it.layer(reviewSession, { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'n scrolls the second hunk’s header into the panel’s own lane and N brings the first back, with the focus kept',
       () =>
         Effect.gen(function* () {
-          const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
-          yield* prepareArtifacts(paths)
+          const { project, paths, open, pageErrors } = yield* ReviewSession
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -564,9 +574,7 @@ describe('web: review hunk keys reveal the hunk', () => {
       'a key in one Review pane scrolls that pane’s lane and leaves the Review pane beside it where it was',
       () =>
         Effect.gen(function* () {
-          const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
-          yield* prepareArtifacts(paths)
+          const { project, paths, open, pageErrors } = yield* ReviewSession
           const viewport = viewports[1]
           if (viewport === undefined) return yield* Effect.die(new Error('no wide viewport'))
           const page = yield* open(viewport)

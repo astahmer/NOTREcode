@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
-import { Effect, FileSystem, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
@@ -156,13 +156,17 @@ const session = () =>
     return opened
   })
 
+// Both cases read the same worklist. Each opens a fresh browser context for its viewport.
+class MenuSession extends Context.Service<MenuSession, Effect.Success<ReturnType<typeof session>>>()('test/WorkMenuSession') {}
+const menuSession = Layer.effect(MenuSession, session()).pipe(Layer.provideMerge(platform))
+
 describe('web: the Workstreams panel’s menus', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  it.layer(menuSession, { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'a row’s and a group’s menu at the list’s end, and a lane’s at the board’s edge, open whole inside the window',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* session()
+          const { open, paths, pageErrors } = yield* MenuSession
           const page = yield* open(desktop)
           yield* openWork(page)
           // A row's `…` at the foot of the scrolled list: its menu opens where the list's scroller ends.
@@ -222,7 +226,7 @@ describe('web: the Workstreams panel’s menus', () => {
       'the phone header’s menu and a lane’s menu open whole inside the window, each a 44 px target',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* session()
+          const { open, paths, pageErrors } = yield* MenuSession
           const small = yield* open(phone)
           yield* openWork(small)
           yield* Effect.promise(() => small.locator('[data-work-header-more]').first().click())
