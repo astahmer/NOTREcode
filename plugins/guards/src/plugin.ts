@@ -2,6 +2,7 @@ import { Clauses } from '@notrecode/kernel/clause'
 import { readClauses } from '@notrecode/kernel/clause-reader'
 import { Codecs } from '@notrecode/kernel/codecs'
 import { contribute } from '@notrecode/kernel/contribution'
+import { ContentHash } from '@notrecode/kernel/hash'
 import type { WireError } from '@notrecode/kernel/errors'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -11,13 +12,16 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Option, Record, Result, Schema, Stream } from 'effect'
+import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { Compile } from './compile.ts'
 import { Command } from './command.ts'
+import { Fetch } from './fetch.ts'
 import {
   type CommandRead,
   type CompileAnswer,
+  type FetchRead,
   type Guard,
   GuardNotFound,
   GuardRefused,
@@ -46,15 +50,37 @@ type Json = typeof Schema.Json.Type
 
 const refused = (message: string, hint: string) => new GuardRefused({ message, hint })
 
-/** What a read invokes: a `Checks` read is `checks.done` for its thread, always whole; a `Command` read invokes nothing. */
-const queryOf = (read: Exclude<GuardRead, CommandRead>): QueryRead =>
+/** A read a person approves before it counts: a command it runs or a URL it fetches. */
+type PinnedRead = CommandRead | FetchRead
+
+/** What a read invokes: a `Checks` read is `checks.done` for its thread, always whole; a pinned read invokes nothing. */
+const queryOf = (read: Exclude<GuardRead, PinnedRead>): QueryRead =>
   'op' in read ? read : { as: read.as, op: 'checks.done', input: { threadId: read.threadId }, complete: { _tag: 'Always' } }
 
-const isCommand = (read: GuardRead): read is CommandRead => '_tag' in read && read._tag === 'Command'
+const isPinned = (read: GuardRead): read is PinnedRead => '_tag' in read && (read._tag === 'Command' || read._tag === 'Fetch')
 
-const queriesOf = (reads: ReadonlyArray<GuardRead>) => reads.flatMap(read => (isCommand(read) ? [] : [queryOf(read)]))
+const queriesOf = (reads: ReadonlyArray<GuardRead>) => reads.flatMap(read => (isPinned(read) ? [] : [queryOf(read)]))
 
-const commandsOf = (reads: ReadonlyArray<GuardRead>) => reads.filter(isCommand)
+const pinnedOf = (reads: ReadonlyArray<GuardRead>) => reads.filter(isPinned)
+
+const shownOf = (read: PinnedRead) => (read._tag === 'Command' ? Command.shown(read) : Fetch.shown(read))
+
+const pinnedProblem = (read: PinnedRead) => (read._tag === 'Command' ? Command.problem(read) : Fetch.problem(read))
+
+/**
+ * What an approval covers: every command read's argv, directory and output form, and every fetch read's URL and output
+ * form, in order. A guard with commands alone keeps the hash it had before fetch reads existed.
+ */
+const pinnedFingerprint = (reads: ReadonlyArray<PinnedRead>) =>
+  ContentHash.long(
+    JSON.stringify(
+      reads.map(read =>
+        read._tag === 'Command'
+          ? { program: read.program, args: read.args, cwd: read.cwd, output: read.output }
+          : { url: read.url, output: read.output },
+      ),
+    ),
+  )
 
 /** Why a read cannot be one, or null: a guard reads loaded query operations only, and never another guard. */
 
@@ -101,13 +127,16 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   if (dependent.length > 0)
     return yield* refused(dependent.join('; '), 'Iterate a list in a read listed before it that is not itself a dependent read: `forEach: "plugins.items"`.')
   const undeclared = spec.reads
-    .filter(read => ('op' in read || read._tag === 'Command') && read.complete === undefined && listed.has(read.as) && !isDependent(read))
+    .filter(read => ('op' in read || isPinned(read)) && read.complete === undefined && listed.has(read.as) && !isDependent(read))
     .map(read => `${read.as}: a guard lists ${listed.get(read.as)}, so the read must declare \`complete\``)
   if (undeclared.length > 0)
     return yield* refused(undeclared.join('; '), 'Say how the read knows it returned everything: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.')
-  const unsafe = commandsOf(spec.reads).flatMap(read => Command.problem(read) ?? [])
+  const unsafe = pinnedOf(spec.reads).flatMap(read => pinnedProblem(read) ?? [])
   if (unsafe.length > 0)
-    return yield* refused(unsafe.join('; '), 'Run a read-only verb first (`git log`, `jj log`, `gh pr view`, `gh api` with GET), with no global options.')
+    return yield* refused(
+      unsafe.join('; '),
+      'Run a read-only verb first (`git log`, `jj log`, `gh pr view`, `gh api` with GET), with no global options; fetch an `https` URL with no user or password in it.',
+    )
   const problems = (yield* Effect.forEach(queriesOf(spec.reads), read => readProblem(kernel, read))).filter(problem => problem !== null)
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
   const { refused: pattern } = yield* readClauses(spec.clauses)
@@ -185,7 +214,7 @@ const ageOf = (input: { readonly maxAge: QueryRead['maxAge']; readonly output: J
 }
 
 /** Every reason a query or command output is not whole or not fresh, or null. */
-const shortOf = (input: { readonly read: QueryRead | CommandRead; readonly output: Json; readonly now: number }) => {
+const shortOf = (input: { readonly read: QueryRead | PinnedRead; readonly output: Json; readonly now: number }) => {
   const reasons = [partialOf(input.read.complete, input.output), ageOf({ maxAge: input.read.maxAge, output: input.output, now: input.now })].filter(
     reason => reason !== null,
   )
@@ -203,7 +232,7 @@ const decodeReceipt = Schema.decodeUnknownOption(Receipt)
 
 /** A `Checks` read's receipt: a failure on the current revision is a violation; anything it cannot prove is partial. */
 const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; readonly now: number }) => {
-  if ('op' in input.read || input.read._tag === 'Command')
+  if ('op' in input.read || isPinned(input.read))
     return { partial: shortOf({ read: input.read, output: input.output, now: input.now }), violation: null }
   const decoded = decodeReceipt(input.output)
   if (Option.isNone(decoded)) return { partial: 'receipt does not decode as a check verdict', violation: null }
@@ -217,7 +246,11 @@ const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; rea
   return { partial: old ? `receipt is older than ${maxAge} minutes` : null, violation: null }
 }
 
-type Runner = { readonly spawner: Option.Option<ChildProcessSpawner.ChildProcessSpawner['Service']>; readonly approved: boolean }
+type Runner = {
+  readonly spawner: Option.Option<ChildProcessSpawner.ChildProcessSpawner['Service']>
+  readonly http: Option.Option<HttpClient.HttpClient>
+  readonly approved: boolean
+}
 
 /** A `Command` read: checked again and run only when approved; anything short of decoded output is `Failed`. */
 const runCommand = Effect.fn('guard command read')(function* (read: CommandRead, runner: Runner) {
@@ -233,6 +266,26 @@ const runCommand = Effect.fn('guard command read')(function* (read: CommandRead,
     _tag: 'Read',
     as: read.as,
     op: Command.shown(read),
+    output: output.success,
+    partial: shortOf({ read, output: output.success, now: yield* Clock.currentTimeMillis }),
+    violation: null,
+  } satisfies ReadResult
+})
+
+/** A `Fetch` read: checked again and fetched only when approved; anything short of a decoded 2xx body is `Failed`. */
+const runFetch = Effect.fn('guard fetch read')(function* (read: FetchRead, runner: Runner) {
+  const failed = (reason: string) => ({ _tag: 'Failed', as: read.as, op: Fetch.shown(read), reason }) satisfies ReadResult
+  const problem = Fetch.problem(read)
+  if (problem !== null) return failed(problem)
+  if (!runner.approved) return failed(`not approved: a person runs \`notre guards approve <id> --revision <n>\` after reading the URL`)
+  if (Option.isNone(runner.http)) return failed('no HTTP client is loaded')
+  const output = yield* Fetch.run(read, runner.http.value)
+  if (Result.isFailure(output)) return failed(output.failure)
+
+  return {
+    _tag: 'Read',
+    as: read.as,
+    op: Fetch.shown(read),
     output: output.success,
     partial: shortOf({ read, output: output.success, now: yield* Clock.currentTimeMillis }),
     violation: null,
@@ -318,7 +371,7 @@ const runRead = Effect.fn('guard read')(function* (input: {
   readonly earlier: ReadonlyArray<ReadResult>
 }) {
   const guardRead = input.read
-  if (isCommand(guardRead)) return yield* runCommand(guardRead, input.runner)
+  if (isPinned(guardRead)) return yield* (guardRead._tag === 'Command' ? runCommand(guardRead, input.runner) : runFetch(guardRead, input.runner))
   if ('op' in guardRead && guardRead.forEach !== undefined)
     return yield* runDependent({ kernel: input.kernel, read: guardRead, forEach: guardRead.forEach, earlier: input.earlier })
   const read = queryOf(guardRead)
@@ -334,7 +387,7 @@ const runRead = Effect.fn('guard read')(function* (input: {
 /** A compile fixture's output for one read, judged as an evaluation judges a live one. */
 const fixtureRead = (input: { readonly read: GuardRead; readonly output: Json | undefined; readonly now: number }): ReadResult => {
   const read = input.read
-  const op = isCommand(read) ? Command.shown(read) : queryOf(read).op
+  const op = isPinned(read) ? shownOf(read) : queryOf(read).op
   if (input.output === undefined) return { _tag: 'Failed', as: read.as, op, reason: 'the fixture gives this read no output' }
   if (!('op' in read) || read.forEach === undefined)
     return { _tag: 'Read', as: read.as, op, output: input.output, ...receiptOf({ read, output: input.output, now: input.now }) }
@@ -354,7 +407,7 @@ const contractProblem = Effect.fn('guard fixture contract')(function* (input: {
   readonly read: GuardRead
   readonly output: Json | undefined
 }) {
-  if (isCommand(input.read) || input.output === undefined) return null
+  if (isPinned(input.read) || input.output === undefined) return null
   const query = queryOf(input.read)
   const operation = yield* Effect.option(input.kernel.operation(query.op))
   if (Option.isNone(operation)) return null
@@ -427,6 +480,7 @@ export const guardsPlugin = () =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+      const http = yield* Effect.serviceOption(HttpClient.HttpClient)
       yield* migrate({ plugin: 'guards', migrations })
       const store = makeStore(sql)
       const found = (input: { readonly id: string; readonly revision?: number | undefined }) =>
@@ -446,9 +500,9 @@ export const guardsPlugin = () =>
 
       const evaluate = Effect.fn('guard evaluate')(function* (guard: Guard) {
         const kernel = yield* Kernel
-        const commands = commandsOf(guard.reads)
-        const approved = commands.length > 0 && (yield* store.approved({ id: guard.id, hash: Command.fingerprint(commands) }))
-        const runner = { spawner, approved }
+        const pinned = pinnedOf(guard.reads)
+        const approved = pinned.length > 0 && (yield* store.approved({ id: guard.id, hash: pinnedFingerprint(pinned) }))
+        const runner = { spawner, http, approved }
         const earlier = yield* Effect.forEach(
           guard.reads.filter(read => !isDependent(read)),
           read => runRead({ kernel, read, runner, earlier: [] }),
@@ -617,16 +671,19 @@ export const guardsPlugin = () =>
           strength: 'default',
           run: Effect.fn('guard approve')(function* (input) {
             const guard = yield* found(input)
-            const commands = commandsOf(guard.reads)
-            if (commands.length === 0)
-              return yield* refused(`guard ${guard.id} r${guard.revision} runs no command`, 'Only a revision with `Command` reads needs approval.')
-            const hash = Command.fingerprint(commands)
+            const pinned = pinnedOf(guard.reads)
+            if (pinned.length === 0)
+              return yield* refused(
+                `guard ${guard.id} r${guard.revision} runs no command and fetches no URL`,
+                'Only a revision with `Command` or `Fetch` reads needs approval.',
+              )
+            const hash = pinnedFingerprint(pinned)
             yield* store.approve({ id: guard.id, hash, revision: guard.revision, at: yield* Clock.currentTimeMillis })
 
             return {
               id: guard.id,
               revision: guard.revision,
-              commands: commands.map(read => `${read.as}: ${Command.shown(read)} (in ${read.cwd})`),
+              commands: pinned.map(read => (read._tag === 'Command' ? `${read.as}: ${Command.shown(read)} (in ${read.cwd})` : `${read.as}: ${Fetch.shown(read)}`)),
               hash,
             }
           }),

@@ -5,7 +5,7 @@ const guardLine = '{id}\tr{revision}\t{reads|count} read(s)\t{clauses|count} cla
 const guardDetail = [
   'guard {id} · revision {revision} · created {createdAt|time}',
   '{objective}',
-  { each: 'reads', lines: ['read {as}: [[{op}]][[the check receipt of thread {threadId}]][[{program} {args|join: } in {cwd}]]'] },
+  { each: 'reads', lines: ['read {as}: [[{op}]][[the check receipt of thread {threadId}]][[{program} {args|join: } in {cwd}]][[GET {url}]]'] },
   '{clauses|count} clause(s)[[, satisfies {satisfies}]]',
 ]
 

@@ -1,5 +1,4 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { ContentHash } from '@notrecode/kernel/hash'
 import { redactText } from '@notrecode/runtime-contracts/redaction'
 import { Effect, Result, Schema } from 'effect'
 import type { CommandRead } from './contracts.ts'
@@ -93,10 +92,6 @@ export class Command {
 
     return api === null ? null : `${read.as}: ${api}`
   }
-
-  /** What an approval covers: every command read's argv, directory and output form, in order. */
-  static readonly fingerprint = (reads: ReadonlyArray<CommandRead>) =>
-    ContentHash.long(JSON.stringify(reads.map(read => ({ program: read.program, args: read.args, cwd: read.cwd, output: read.output }))))
 
   /** The decoded output, or why there is none: a failed, timed out or cut run proves nothing. */
   static readonly run = Effect.fn('guard command')(function* (read: CommandRead) {

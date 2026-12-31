@@ -15,7 +15,7 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 | `guards.list`    | query    | Every guard at its latest revision.                                                                 |
 | `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.               |
 | `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary.   |
-| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                             |
+| `guards.approve` | mutation | Owner only: approves the commands and URLs a revision reads, keyed by their argv and URL.           |
 | `guards.consult` | query    | For `decide.ask`: the verdict, whether the revision is trusted, and the judge's remembered answer.  |
 | `guards.observe` | mutation | For `decide.ask`: journals the judge's answer beside the verdict; returns the tally and a proposal. |
 
@@ -28,9 +28,10 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 5. A clause testing the value of an enum field needs `enumCoverage` sorting every value as fine or violating. A value the operation gains later, or one the clauses accept but the coverage calls violating, is `unknown`.
 6. A `Checks` read reads the thread's newest check receipt: a failure is `unmet`; a stale receipt, one with no revision to compare or one older than `maxAgeMinutes` is `unknown`. It never runs the checks.
 7. A `Command` read runs a pinned read-only `gh`, `jj` or `git` argv (no shell, no global options, a timeout, a 1 MiB cap) only after a person ran `guards.approve` for that exact argv, directory and output form. Unapproved, changed, failed, cut or undecodable output is `unknown`.
-8. `maxAge: { at, minutes }` reads the output's own time: older, missing or not a time is `unknown`.
-9. `forEach: "plugins.items"` calls a read's operation once per row of an earlier read (at most 50), with `"$row.<path>"` input strings; one failed row makes it `unknown`.
-10. `guards.create` and `guards.revise` refuse an unfinished spec: a `<PLACEHOLDER>` left in a read input, a command argument or a clause value (a `(?<NAME>…)` group in a pattern is not one), and a clause path whose first segment is neither a read name nor `item` under a scope.
+8. A `Fetch` read GETs a pinned `https` URL, or `http` to localhost, 127.0.0.1 or [::1], with no credentials, no trace headers and no redirect followed (a timeout, a 1 MiB body cap), under the same approval as a command. A user or password in the URL is refused; unapproved, changed, a status other than 2xx, a cut or undecodable body is `unknown`.
+9. `maxAge: { at, minutes }` reads the output's own time: older, missing or not a time is `unknown`.
+10. `forEach: "plugins.items"` calls a read's operation once per row of an earlier read (at most 50), with `"$row.<path>"` input strings; one failed row makes it `unknown`.
+11. `guards.create` and `guards.revise` refuse an unfinished spec: a `<PLACEHOLDER>` left in a read input, a command argument or a clause value (a `(?<NAME>…)` group in a pattern is not one), and a clause path whose first segment is neither a read name nor `item` under a scope.
 
 ## Review
 

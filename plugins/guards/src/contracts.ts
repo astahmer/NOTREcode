@@ -95,10 +95,32 @@ const CommandRead = Schema.TaggedStruct('Command', {
   ),
 })
 
-export const GuardRead = Schema.Union([QueryRead, ChecksRead, CommandRead])
+/**
+ * A pinned HTTP GET (plan 32 §6.8 E2): an `https` URL, or `http` to this machine, fetched with no credentials, no
+ * redirect, a timeout and a 1 MiB body cap. Like a `Command` read it counts only once a person approved the exact URL
+ * (`guards.approve`); an unapproved or changed URL, a status other than 2xx, a timeout, a cut body or a body that does
+ * not decode is `unknown`.
+ */
+const FetchRead = Schema.TaggedStruct('Fetch', {
+  as: ReadName,
+  url: Schema.String.check(Schema.isPattern(/^https?:\/\//u), Schema.isMaxLength(2000)).annotate({
+    description: 'The URL read with GET: `https://…`, or `http://` to localhost, 127.0.0.1 or [::1]. No user or password in it.',
+  }),
+  output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode the body as JSON, or as a list of lines.' }),
+  complete: Schema.optionalKey(Completeness),
+  maxAge: Schema.optionalKey(MaxAge),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
+      description: 'Seconds before the request is dropped and the read is unknown. Default 30.',
+    }),
+  ),
+})
+
+export const GuardRead = Schema.Union([QueryRead, ChecksRead, CommandRead, FetchRead])
 export type GuardRead = typeof GuardRead.Type
 export type QueryRead = typeof QueryRead.Type
 export type CommandRead = typeof CommandRead.Type
+export type FetchRead = typeof FetchRead.Type
 
 const Bound = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -232,7 +254,7 @@ export const guardsEval = defineOperation({
   id: 'guards.eval',
   kind: 'query',
   description:
-    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, a command read is not approved, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
+    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, a command or fetch read is not approved, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
   input: Schema.Struct({ id: guardId }),
   output: GuardVerdict,
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
@@ -374,19 +396,19 @@ export const guardsReview = defineOperation({
 export const guardsApprove = defineOperation({
   id: 'guards.approve',
   kind: 'mutation',
-  personOnly: 'run `notre guards approve <id> --revision <n>` after reading its commands',
+  personOnly: 'run `notre guards approve <id> --revision <n>` after reading its commands and URLs',
   ownerOnly: true,
   description:
-    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. Runs only when a person asked, by that person's own call.",
+    "Approve the commands and URLs a guard revision reads, so its `Command` and `Fetch` reads count. The approval covers each exact argv, directory, URL and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command and fetches no URL. Runs only when a person asked, by that person's own call.",
   input: Schema.Struct({
     id: guardId,
-    revision: Schema.Int.annotate({ description: 'The revision whose commands are approved.' }),
+    revision: Schema.Int.annotate({ description: 'The revision whose commands and URLs are approved.' }),
   }),
   output: Schema.Struct({
     id: Schema.String,
     revision: Schema.Int,
-    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved command: read name, argv and directory.' }),
-    hash: Schema.String.annotate({ description: 'What the approval covers; a revision with the same commands has the same hash.' }),
+    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved read: its name, then the argv and directory, or `GET <url>`.' }),
+    hash: Schema.String.annotate({ description: 'What the approval covers; a revision with the same commands and URLs has the same hash.' }),
   }),
   error: Schema.Union([GuardNotFound, GuardRefused, GuardStorageFailure]),
 })

@@ -14,7 +14,11 @@ export const guardsBuiltin = {
   config: GuardsConfig,
   manifest: { tags: ['agents'] as const, area: 'general' as const, name: 'Guards', capabilities: { operations: ['guards.*'] } },
   load: async (_config: GuardsConfig) => {
-    const { guardsPlugin } = await import('./plugin.ts')
-    return [guardsPlugin()]
+    const [{ guardsPlugin }, { provideSetup }, { FetchHttpClient }] = await Promise.all([
+      import('./plugin.ts'),
+      import('@notrecode/kernel/plugin'),
+      import('effect/http'),
+    ])
+    return [provideSetup(guardsPlugin(), FetchHttpClient.layer)]
   },
 }

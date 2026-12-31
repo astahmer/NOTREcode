@@ -41,9 +41,17 @@ const rootPaths = (clause: Clause): ReadonlyArray<string> => {
   return conditionsOf(clause).map(condition => condition.path)
 }
 
+/** The strings a read carries that the objective must have filled in. */
+const readValues = (read: GuardSpec['reads'][number]): ReadonlyArray<Json> => {
+  if ('op' in read) return [read.input ?? null]
+  if (read._tag === 'Command') return [...read.args, read.cwd]
+
+  return read._tag === 'Fetch' ? [read.url] : [read.threadId]
+}
+
 const placeholderProblems = (spec: GuardSpec) => {
   const inReads = spec.reads.flatMap(read => {
-    const values = 'op' in read ? [read.input ?? null] : read._tag === 'Command' ? [...read.args, read.cwd] : [read.threadId]
+    const values = readValues(read)
 
     return [...new Set(placeholdersIn(values))].map(token => `${read.as}: input ${token} is a placeholder the objective never filled`)
   })

@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, FileSystem, Ref, type Schema } from 'effect'
+import { HttpClient, HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsReview, guardsRevise } from '../src/contracts.ts'
@@ -432,6 +433,96 @@ describe('guards command read', () => {
       assert.strictEqual(garbled.status, 'unknown')
       assert.match(garbled.unresolved.join('\n'), /is not JSON/)
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+})
+
+/**
+ * Plan 32 §6.8 E2: a `Fetch` read GETs a pinned `https` URL (or `http` to this machine) with no credentials, no redirect,
+ * a timeout and a 1 MiB body cap. Like a command it counts only once a person approved that exact URL; any other status,
+ * a cut body or a body that does not decode is `unknown`, never `met`.
+ */
+describe('guards fetch read', () => {
+  const served = (answer: (url: string) => Response) =>
+    Effect.sync(() => {
+      const requests: Array<{ readonly method: string; readonly url: string; readonly headers: Readonly<Record<string, string>> }> = []
+      const client = HttpClient.make(request =>
+        Effect.sync(() => {
+          requests.push({ method: request.method, url: request.url, headers: request.headers })
+          return HttpClientResponse.fromWeb(request, answer(request.url))
+        }),
+      )
+
+      return { client, requests }
+    })
+  const openPrs = (url: string): GuardSpec => ({
+    objective: 'the service reports no open incident',
+    reads: [{ _tag: 'Fetch', as: 'status', url, output: 'json' }],
+    clauses: [{ path: 'status.incidents', equals: 0 }],
+  })
+
+  it.effect('refuses plain http to another host, a user or password in the URL, and what is not a URL', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([guardsPlugin()])
+      const urls = ['http://example.com/status', 'https://user:secret@example.com/status', 'https://', 'http://10.0.0.1/status']
+      const refusals = yield* Effect.forEach(urls, url => kernel.invoke(guardsCreate, openPrs(url)).pipe(Effect.flip))
+      assert.deepStrictEqual(
+        refusals.map(error => error._tag),
+        urls.map(() => 'GuardRefused'),
+      )
+      assert.strictEqual((yield* kernel.invoke(guardsCreate, openPrs('http://127.0.0.1:4100/status'))).revision, 1, 'http to this machine is allowed')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('unknown until approved; met once approved, read with a bare GET; a changed URL needs approval again', () =>
+    Effect.gen(function* () {
+      const { client, requests } = yield* served(() => Response.json({ incidents: 0 }))
+      const kernel = yield* makeKernel([guardsPlugin()]).pipe(Effect.provideService(HttpClient.HttpClient, client))
+      const guard = yield* kernel.invoke(guardsCreate, openPrs('https://status.example.com/api'))
+      const unapproved = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(unapproved.status, 'unknown')
+      assert.match(unapproved.unresolved.join('\n'), /status: GET https:\/\/status\.example\.com\/api failed: not approved/)
+      assert.strictEqual(requests.length, 0, 'nothing is fetched before the approval')
+      const approval = yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 1 })
+      assert.deepStrictEqual(approval.commands, ['status: GET https://status.example.com/api'])
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+      assert.deepStrictEqual(
+        requests.map(request => [request.method, request.url, Object.keys(request.headers).filter(name => name !== 'accept')]),
+        [['GET', 'https://status.example.com/api', []]],
+      )
+      yield* kernel.invoke(guardsRevise, { id: guard.id, expectedRevision: 1, ...openPrs('https://status.example.com/api?all=1') })
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'unknown', 'another URL is another approval')
+      yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 2 })
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a redirect, an error status, a body over 1 MiB or a body that is not JSON is unknown', () =>
+    Effect.gen(function* () {
+      const { client } = yield* served(url => {
+        if (url.endsWith('/moved')) return new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })
+        if (url.endsWith('/down')) return new Response('down', { status: 503 })
+        if (url.endsWith('/huge')) return new Response(`{"incidents":0,"pad":"${'x'.repeat(1_048_576)}"}`)
+        return new Response('<html>status</html>')
+      })
+      const kernel = yield* makeKernel([guardsPlugin()]).pipe(Effect.provideService(HttpClient.HttpClient, client))
+      const verdictOf = (path: string) =>
+        Effect.gen(function* () {
+          const guard = yield* kernel.invoke(guardsCreate, openPrs(`https://status.example.com${path}`))
+          yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 1 })
+
+          return yield* kernel.invoke(guardsEval, { id: guard.id })
+        })
+      const verdicts = yield* Effect.forEach(['/moved', '/down', '/huge', '/page'], verdictOf)
+      assert.deepStrictEqual(
+        verdicts.map(verdict => verdict.status),
+        ['unknown', 'unknown', 'unknown', 'unknown'],
+      )
+      const reasons = verdicts.map(verdict => verdict.unresolved.join('\n'))
+      assert.match(reasons[0] ?? '', /failed: status 302/)
+      assert.match(reasons[1] ?? '', /failed: status 503/)
+      assert.match(reasons[2] ?? '', /failed: sent more than 1048576 bytes/)
+      assert.match(reasons[3] ?? '', /failed: body is not JSON/)
+    }).pipe(Effect.provide(database)),
   )
 })
 
