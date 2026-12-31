@@ -1,5 +1,6 @@
 import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { contribute } from '@notrecode/kernel/contribution'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { Participants, CurrentInvocation, callerIsPerson, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
@@ -434,6 +435,18 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     const handoff = ({ idempotencyKey: _key, ...turn }: typeof agentRun.input.Type) =>
       kernel.invoke(agentRun, turn).pipe(AskedAddress.partOf(agentRun.id, turn.threadId))
     const caller = yield* CurrentInvocation
+    // The run can outlive a crash before the kernel saves the reply. Recover it
+    // before routing, posting a message or deciding there's nothing left to run.
+    let requestedRunId = call.runId
+    if (call.idempotencyKey !== undefined) {
+      requestedRunId ??= `turn-${ContentHash.long(JSON.stringify([caller.participant.id, call.threadId, call.idempotencyKey]))}`
+      const prior = yield* Turns.loadTurn(requestedRunId).pipe(Effect.catchTag('AgentRunNotFound', () => Effect.succeed(undefined)))
+      if (prior !== undefined) {
+        if (prior.turn.threadId !== call.threadId || prior.turn.user.id !== caller.participant.id)
+          return yield* new AgentLoopFailure({ message: 'This run id belongs to another turn.', hint: 'Start the turn with a fresh run id.' })
+        return { runId: requestedRunId, started: false, state: prior.detail.state, eventsFrom: yield* sources.busHead }
+      }
+    }
     // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
     // thread's own agent is. So does a turn naming a role of this loop's own (the composer's agent select), whose model
     // the model picker chose apart.
@@ -610,7 +623,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
         const runnable = pending || (input.retry === true && (yield* hasPending({ threadId: thread.id, seenThrough: 0, selfId: agent.participantId })))
         if (!runnable) return yield* new NothingToRun({ thread: thread.id, hint: nothingToRunHint })
 
-        const runId = input.runId ?? WallClock.randomId()
+        const runId = requestedRunId ?? WallClock.randomId()
         turnState.active.set(thread.id, runId)
         held.threadId = thread.id
         held.runId = runId
