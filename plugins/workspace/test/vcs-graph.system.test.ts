@@ -101,8 +101,16 @@ describe('VCS graph on git', () => {
             const text = (inner: string) => Effect.promise(() => panel.locator(inner).first().innerText())
             const count = (inner: string) => Effect.promise(() => panel.locator(inner).count())
 
-            // VisualJJ's work-in-progress view: every commit main already holds is hidden, so Show landed lists the whole
-            // history again (on a phone it is the ⋯ menu's item).
+            // Wait for this repository's merge before asserting absence. Both parents are landed,
+            // including the tip still named by the list-rows branch.
+            yield* seeAttached(page, inPanel('[data-vcs-revision]:has-text("merge: the list rows")'))
+            yield* seeAttached(page, inPanel('[data-vcs-action="landed"][aria-pressed="false"]'))
+            assert.strictEqual(yield* count('[data-vcs-revision]'), 2, 'only uncommitted changes and the main merge remain')
+            assert.strictEqual(yield* count('[data-vcs-revision="@"]'), 1)
+            assert.strictEqual(yield* count('[data-tag="v0.1"]'), 0)
+            yield* paths.shoot(page, `vcs-graph/${viewport.name}-00-hidden-landed.png`)
+
+            // Show landed restores both sides of the merge (on a phone it is the ⋯ menu's item).
             if (phone) {
               yield* Effect.promise(() => panel.getByRole('button', { name: 'More repository actions' }).click())
               yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
