@@ -294,11 +294,39 @@ describe('the thread list, as pictures', () => {
           yield* shootSchemes('2-board-five-desktop')
           // More threads than one page (`pageSize` is 30) arrive while the board stands: the board reads the first page and
           // its foot is where the rest is reached — one read, every column fed.
+          yield* Effect.promise(() => page.mouse.move(0, 0))
+          const created: string[] = []
           for (const title of backlog) {
             const { id } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title }))
+            created.push(id)
             yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: title }] })
           }
-          yield* Effect.promise(() => page.waitForTimeout(3_000))
+          yield* Effect.promise(async () => {
+            try {
+              await page.waitForFunction(
+                () => {
+                  const cards = document.querySelectorAll('#thread-board [data-board-card][data-thread]')
+                  return new Set([...cards].map(card => card.getAttribute('data-thread'))).size >= 40
+                },
+                undefined,
+                { timeout: 90_000 },
+              )
+            } catch (cause) {
+              const evidence = await page.evaluate(ids => {
+                const cards = document.querySelectorAll('#thread-board [data-board-card][data-thread]')
+                const drawn = new Set([...cards].map(card => card.getAttribute('data-thread')))
+                return {
+                  cards: drawn.size,
+                  rows: document.querySelectorAll('#thread-list [data-thread]').length,
+                  missing: ids.filter(id => !drawn.has(id)),
+                  hovering: document.querySelector('#thread-list:hover') !== null,
+                  checking: document.querySelector('[data-part="list-checking"]') !== null,
+                  olderBusy: document.querySelector('#threads-older')?.getAttribute('aria-busy') ?? 'absent',
+                }
+              }, created)
+              throw new Error(`Waiting for 40 distinct board cards: ${JSON.stringify(evidence)}`, { cause })
+            }
+          })
           // The foot under the columns, in the window, with the list's own Show older.
           yield* Effect.promise(() =>
             page.locator('#thread-board').evaluate(lane => {
