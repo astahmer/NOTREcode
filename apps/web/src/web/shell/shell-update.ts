@@ -1954,7 +1954,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const onlyNew = !model.panels.restored && model.earlyNewThread === model.panels.revision
         const replaced = onlyNew || DrawnLayout.writtenSince(message.message.document)
         const starting = replaced ? { ...model, panels: { ...model.panels, revision: 0, saved: 0 } } : model
-        const answered = afterRestore({ ...starting, earlyNewThread: null }, message)
+        const answered = afterRestore({ ...starting, earlyNewThread: null, awaitingLayout: false }, message)
         return replaced ? newThreadKept(model, answered) : answered
       },
 
@@ -2215,6 +2215,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       seatPopover: '',
       threadPanelRequest: null,
       earlyNewThread: null,
+      awaitingLayout: drawn !== null,
       closedThreads: [],
       threadSync: {},
       viewsOpened: 0,

@@ -122,6 +122,7 @@ const movedFrom = (place: Place, from: Place) =>
  * with it and come back when it shows again, so a link never carries the Settings filter of a tab nobody sees.
  */
 export interface PlaceScope {
+  readonly awaitingLayout?: boolean
   readonly owners: ReadonlyArray<string>
   readonly showing: ReadonlyArray<string>
 }
@@ -136,6 +137,7 @@ export const makePlaceWriter = () => {
   const booted = PageUrl.read()
   let written: Place = { thread: booted.thread, panel: booted.panel, view: booted.view, settings: booted.settings }
   let wrote = false
+  let awaitingLayout = false
   let writtenStep = 0
   let stash: UrlStash = {}
   return (state: Place, followed: ShellModel['followed'], scope: PlaceScope = { owners: [], showing: [] }): boolean => {
@@ -146,7 +148,18 @@ export const makePlaceWriter = () => {
     const threadMoved = state.thread !== written.thread
     const placeMoved = threadMoved || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
-    const mode = !wrote || browserMoved || !movedFrom(state, written) || (settingsDropped && !placeMoved) ? 'replace' : 'push'
+    // The store can name a different tab for the thread already on screen. Only its first answer
+    // refines the current entry. Switching between two copies of a thread still creates a visit.
+    const restoredThread =
+      awaitingLayout &&
+      !scope.awaitingLayout &&
+      !threadMoved &&
+      state.thread !== '' &&
+      state.view === shellKinds.thread &&
+      written.view === state.view &&
+      state.settings === written.settings
+    awaitingLayout = scope.awaitingLayout === true
+    const mode = !wrote || browserMoved || restoredThread || !movedFrom(state, written) || (settingsDropped && !placeMoved) ? 'replace' : 'push'
     wrote = true
     writtenStep = followed.step
     written = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
@@ -731,6 +744,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         'place-url',
         [
           model.panels.restored,
+          model.awaitingLayout,
           place.thread,
           place.panel,
           place.view,
@@ -739,7 +753,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           model.followed.step,
           ShellRead.showingOf(model).join(','),
         ],
-        ([restored, thread, panel, view, settings, search, step, showing]) =>
+        ([restored, awaitingLayout, thread, panel, view, settings, search, step, showing]) =>
           restored
             ? Stream.suspend(() => {
                 const written = write(
@@ -747,6 +761,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                   { search, step },
                   {
                     owners: ShellRead.scopedOwners(options.registry),
+                    awaitingLayout,
                     showing: showing === '' ? [] : showing.split(','),
                   },
                 )

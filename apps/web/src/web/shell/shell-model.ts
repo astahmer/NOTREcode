@@ -312,6 +312,8 @@ export const ShellModel = Schema.Struct({
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
   /** The layout's revision right after New thread was pressed before the stored layout answered; `null`: not pressed. */
   earlyNewThread: Schema.NullOr(Schema.Number),
+  /** The browser copy is on screen but the layout store has yet to answer. */
+  awaitingLayout: Schema.Boolean,
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
   /** The highest `opened` among the thread views let go: a new view counts on from it, since a message stream outlives its view under that count. */

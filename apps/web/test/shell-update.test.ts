@@ -93,7 +93,13 @@ const harnessWith = Effect.fn('shell update harness')(function* (call?: (operati
   const step = (model: ShellModel, message: ShellMessage) =>
     settle(model, message).pipe(
       Effect.tap(next =>
-        Effect.sync(() => write(ShellRead.placeOf(next), next.followed, { owners: ShellRead.scopedOwners(registry), showing: ShellRead.showingOf(next) })),
+        Effect.sync(() =>
+          write(ShellRead.placeOf(next), next.followed, {
+            awaitingLayout: next.awaitingLayout,
+            owners: ShellRead.scopedOwners(registry),
+            showing: ShellRead.showingOf(next),
+          }),
+        ),
       ),
     )
 
@@ -193,6 +199,41 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       assert.strictEqual(shownPanel(back)?.id, panel)
       const forward = yield* page.pressForward(back)
       assert.strictEqual(shownThread(forward), 'tB')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a delayed restore moves the same thread from p15 to stored p1 without adding a Back step', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* Effect.addFinalizer(() => Effect.sync(() => void (DrawnLayout.atBoot.document = null)))
+      const thread = (threadId: string) => ({ kind: 'thread', params: { threadId } })
+      const first = Layouts.openPanel({ ...emptyLayout, seq: 1 }, thread('tB'))
+      const stored: LayoutDocument = { version: documentVersion, layout: Layouts.openPanel(first, thread('tA')), states: {} }
+      const previous = Layouts.activePanel(stored.layout)
+      assert.isDefined(previous)
+      globalThis.history.replaceState(null, '', `/?thread=tA&panel=${previous.id}&view=thread`)
+      globalThis.history.pushState(null, '', '/?thread=tB&panel=p15&view=thread')
+      const mark = entries()
+      const url = PageUrl.read()
+      const copy = Layouts.openPanel(emptyLayout, thread('tA'))
+      const drawn = applyThreadUrl({ ...stored, layout: { ...copy, seq: 15 } }, url)
+      DrawnLayout.atBoot.document = drawn
+      const page = yield* harness
+      const painted = yield* page.step(shell.init(search()).model, ShellMessage.ReceivedStatus({ status: 'connected' }))
+      assert.strictEqual(shownPanel(painted)?.id, 'p15')
+      assert.strictEqual(shownThread(painted), 'tB')
+
+      const answer = LayoutMessage.Restored({ document: applyThreadUrl(stored, url, { drawn }), notice: '' })
+      const restored = yield* page.step(painted, ShellMessage.GotPanelsMessage({ message: answer }))
+      const synced = yield* page.step(restored, ShellMessage.SyncedThreadPanels())
+      assert.strictEqual(shownPanel(synced)?.id, 'p1')
+      assert.strictEqual(shownThread(synced), 'tB')
+      assert.deepStrictEqual(synced.panels.layout.groups[stored.layout.active ?? '']?.panels, ['p1', previous.id])
+      assert.strictEqual(PageUrl.read().panel, 'p1')
+      assert.strictEqual(entries(), mark)
+      const back = yield* page.pressBack(synced)
+      assert.strictEqual(shownPanel(back)?.id, previous.id)
+      assert.strictEqual(shownThread(back), 'tA')
     }).pipe(Effect.scoped),
   )
 
