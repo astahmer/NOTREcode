@@ -280,9 +280,13 @@ Closes VT10/VT11 (X2/X14) in [plans/14](../../plans/14-gap-audit.md). Decision r
    `StepRecords.outsideReplay(effect)` (the agent loop's `TurnFinished` events and `markEnded`).
 4. **Plan drift** is reported, not refused: the record's plugins (or, without a record, the pin's `id@version` list)
    against the current generation, so a divergence comes with the plugin change that likely caused it.
-5. **Cost** (`node plugins/runs/bench/records.ts 200`, best of 3 alternated rounds of 3×200 steps). Measured twice,
-   newest first; the claim tracks the newest line.
+5. **Cost** (`node plugins/runs/bench/records.ts 200`, best of 3 alternated rounds of 3×200 steps). Measured three
+   times, newest first, never on an idle machine; the claim (about 0.5 ms per step) tracks the Apple lines.
 
+   - 2026-12-31, Intel Xeon E3-1245 v5 (4 cores, 8 threads), Linux, Node 24.11.1, load average 18 to 21 over three
+     runs, so more than twice its threads. Fingerprint of a ~40 KB prompt 2.1–6.2 ms; a step with records off 765–1509 µs,
+     on 3875–6168 µs (**+3.1 to 5.0 ms per step**). The fingerprint alone moved threefold between runs, so this box's
+     load, not the code, sets the number; still milliseconds against seconds per model call.
    - 2026-11-29, Apple M1 Pro (MacBookPro18,1, 10 cores), Node 24.21.0, load average 16.71 / 15.94 / 15.46 (1-minute
      at the start of the three rounds). This Mac never dropped below 15 while the batch ran — other agents' processes
      held it up — so an idle machine reads faster; the delta is what the claim is about, and it held. Fingerprint of a ~40 KB
