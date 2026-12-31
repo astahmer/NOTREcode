@@ -504,6 +504,7 @@
     "installation.updates",
     "installation.version",
     "installation.watch",
+    "instructions.init",
     "integrations.list",
     "integrations.watch",
     "invites.approve",

@@ -270,6 +270,7 @@ installation.update
 installation.updates
 installation.version
 installation.watch
+instructions.init
 instructions.list
 instructions.resolve
 integrations.cancel
