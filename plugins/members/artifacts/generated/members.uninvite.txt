@@ -2,7 +2,7 @@
 
 $ notre members uninvite --help
 DESCRIPTION
-  Revokes an invitation that was not accepted yet. Owners and admins only. Runs only when the user asked.
+  Stops an invitation; with removeJoined also removes the people who joined through it (their web sessions end with web.participantRevoke). Owners and admins only. Runs only when the user asked.
 
 Calls members.uninvite (destructive: asks first, or pass --yes).
 
@@ -21,6 +21,7 @@ FLAGS
   --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
   --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
   --id string            (required)
+  --remove-joined        
 
 GLOBAL FLAGS
   --help, -h       Show help information

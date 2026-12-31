@@ -2,7 +2,7 @@
 
 $ notre members invite --help
 DESCRIPTION
-  Mints a single-use invitation code for a role in an organization (or one project). Whoever accepts it with members.accept becomes a member as the participant they call as. The code is shown once and stored hashed. Owners and admins only. Runs only when the user asked.
+  The way to invite a person onto this installation: mints an invitation to an organization, for one or more named projects (empty: the whole organization), single use by default (up to 10 uses), for a role (default friend). The web join route builds its link from this invitation; whoever accepts the code with members.accept, or joins through the web link, becomes a member with the invited role, and an access expiry when one is given. The code is shown once and stored hashed. Owners and admins only. Runs only when the user asked.
 
 Calls members.invite (changes state).
 
@@ -15,14 +15,16 @@ ARGUMENTS
   org string    The organization id (see orgs.list). Same as --org. (optional)
 
 FLAGS
-  --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.
-  --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
-  --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
-  --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
-  --org string           (required) The organization id (see orgs.list).
-  --role string          (required)
-  --project string       
-  --ttl-ms integer       (≥ 60000)
+  --input string            The whole input as one JSON object, or - for stdin; flags set on top of it win.
+  --remote                  Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string       Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
+  --server string           Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
+  --org string              (required) The organization id (see orgs.list).
+  --role string             The role the people who join get: a built-in or custom role of the organization; default friend.
+  --projects string         The project ids the role applies in (at most 20); empty: the whole organization. A friend invite needs at least one. Repeat the flag for each value.
+  --max-uses integer        How many people may join through it, 1 to 10; default 1. (1–10)
+  --access-ttl-ms number    How long each membership that joins through it lasts: 1, 7 or 30 days; absent: never.
+  --ttl-ms integer          How long the invitation itself may be used, 1 hour to 30 days; default members.invitationTtlMs (7 days). (≥ 3600000)
 
 GLOBAL FLAGS
   --help, -h       Show help information

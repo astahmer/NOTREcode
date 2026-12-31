@@ -508,11 +508,11 @@ const builtinPatterns = {
 const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(name => name === role)
 
 /**
- * An invitation someone may still accept: not used, not revoked, not past its expiry. While one is open it promises its
+ * An invitation someone may still accept: a use left, not revoked, not past its expiry. While one is open it promises its
  * role, so `orgs.roles.remove` keeps that role (M52 review).
  */
-const openInvitation = (invitation: Pick<Invitation, 'acceptedAt' | 'revokedAt' | 'expiresAt'>, at: number) =>
-  invitation.acceptedAt === null && invitation.revokedAt === null && invitation.expiresAt > at
+const openInvitation = (invitation: Pick<Invitation, 'uses' | 'maxUses' | 'revokedAt' | 'expiresAt'>, at: number) =>
+  invitation.uses < invitation.maxUses && invitation.revokedAt === null && invitation.expiresAt > at
 
 /** `*`, an exact id, or `prefix.*`. */
 const matches = (pattern: string, operation: string) =>
@@ -579,7 +579,10 @@ const membershipOf = (snapshot: Snapshot, options: { readonly org: string; reado
   return rows.find(row => options.project !== null && row.project === options.project) ?? rows.find(row => row.project === null)
 }
 
-const patternsOf = (snapshot: Snapshot, options: { readonly org: string; readonly role: string; readonly friendAgents?: boolean | undefined }): ReadonlyArray<string> =>
+const patternsOf = (
+  snapshot: Snapshot,
+  options: { readonly org: string; readonly role: string; readonly friendAgents?: boolean | undefined },
+): ReadonlyArray<string> =>
   options.role === 'friend' && options.friendAgents === true
     ? friendAgentPatterns
     : isBuiltinRole(options.role)
@@ -700,7 +703,11 @@ const decide = (options: DecideOptions): Decision => {
     return deny(
       `${options.subject} is not a member of organization ${org.id}${project === null ? '' : ` (project ${project})`}; ask an owner or admin to run \`notre members add ${org.id} ${options.subject} --role member\` or to send an invitation (\`notre members invite ${org.id}\`)`,
     )
-  if (patternsOf(options.snapshot, { org: org.id, role: membership.role, friendAgents: options.friendAgents }).some(pattern => matches(pattern, options.operation)))
+  if (
+    patternsOf(options.snapshot, { org: org.id, role: membership.role, friendAgents: options.friendAgents }).some(pattern =>
+      matches(pattern, options.operation),
+    )
+  )
     return allow
   return deny(
     `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`notre members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,

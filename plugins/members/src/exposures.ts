@@ -221,7 +221,8 @@ export const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          'revoked the invitation to {org} as {role}[[ (project {project})]]: {id}',
+          'revoked the invitation to {invitation.org} as {invitation.role}: {invitation.id}',
+          'removed {removed} membership(s) that joined through it',
           { status: 'The code stops working now; `notre members invite <org>` mints a new one.' },
         ],
       },

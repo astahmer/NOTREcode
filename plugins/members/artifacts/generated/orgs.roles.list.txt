@@ -2,7 +2,7 @@
 
 $ notre orgs roles list --help
 DESCRIPTION
-  The roles of an organization: owner, admin, member, commenter, viewer and its custom roles, each with the operations it allows.
+  The roles of an organization: owner, admin, member, friend, commenter, viewer and its custom roles, each with the operations it allows.
 
 Calls orgs.roles.list (read-only).
 

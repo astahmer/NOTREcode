@@ -53,14 +53,15 @@ const memberLine = (member: Schema.Schema.Type<typeof OrgsGot>['members'][number
     .filter(part => part !== null)
     .join(' · ')
 
+const invitationStatus = (invitation: Schema.Schema.Type<typeof Invitation>): string => {
+  if (invitation.revokedAt !== null) return 'revoked'
+  if (invitation.uses >= invitation.maxUses) return `accepted by ${invitation.acceptedBy ?? 'someone'}`
+  return invitation.uses === 0 ? 'waiting' : `${invitation.uses}/${invitation.maxUses} used`
+}
+
 /** An invitation's line: never its one-time code, which the kernel shows once to whoever minted it. */
 const invitationLine = (invitation: Schema.Schema.Type<typeof Invitation>): string =>
-  [
-    invitation.id,
-    invitation.role,
-    invitation.project === null ? null : `in ${invitation.project}`,
-    invitation.acceptedAt === null ? (invitation.revokedAt === null ? 'waiting' : 'revoked') : `accepted by ${invitation.acceptedBy ?? 'someone'}`,
-  ]
+  [invitation.id, invitation.role, invitation.projects.length === 0 ? null : `in ${invitation.projects.join(', ')}`, invitationStatus(invitation)]
     .filter(part => part !== null)
     .join(' · ')
 
@@ -119,7 +120,7 @@ const rosterText = (output: Schema.Json): string => {
 /** `members.invitations`: the invitations still waiting, oldest first, and the command that mints another. */
 const invitationsText = (output: Schema.Json): string => {
   const listed = ScreenSpecs.decode(Schema.Array(Invitation), output)
-  const pending = listed.filter(invitation => invitation.acceptedAt === null && invitation.revokedAt === null)
+  const pending = listed.filter(invitation => invitation.uses < invitation.maxUses && invitation.revokedAt === null)
   return [
     `${TextKit.plural({ count: pending.length, one: 'pending invitation' })} of ${TextKit.plural({ count: listed.length, one: 'invitation' })}`,
     ...(listed.length === 0 ? ['none yet'] : listed.map(invitationLine)),

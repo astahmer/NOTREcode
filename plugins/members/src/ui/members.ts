@@ -608,7 +608,7 @@ const operationsLabel = (operations: ReadonlyArray<string>): string => {
  * expired one on accept, so listing it as open (or letting it keep its role from being deleted) promised a door that no
  * longer opens (M55).
  */
-const isOpen = (now: number) => (invitation: Invitation) => invitation.acceptedBy === null && invitation.revokedAt === null && invitation.expiresAt > now
+const isOpen = (now: number) => (invitation: Invitation) => invitation.uses < invitation.maxUses && invitation.revokedAt === null && invitation.expiresAt > now
 
 const day = (at: number) => new Date(at).toISOString().slice(0, 10)
 
@@ -821,7 +821,9 @@ const invitationsView = MembersDef.fragment((h, model: MembersModel, invitations
                   .key(invitation.id)
                   .attr('data-members-invitation', invitation.id)
                   .children(
-                    h.td.class(styles.td).children(invitation.project === null ? invitation.role : `${invitation.role} · ${invitation.project}`),
+                    h.td
+                      .class(styles.td)
+                      .children(invitation.projects.length === 0 ? invitation.role : `${invitation.role} · ${invitation.projects.join(', ')}`),
                     h.td.class(styles.td).children(cellLabel(h, 'Made by'), invitation.createdBy),
                     h.td.class(styles.td).children(cellLabel(h, 'Expires'), day(invitation.expiresAt)),
                     h.td.class(styles.td).children(

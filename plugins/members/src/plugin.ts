@@ -19,10 +19,12 @@ import {
   builtinRoles,
   defaultApprovalPolicy,
   type Candidate,
+  type Invitation,
   type Membership,
   MembersFailure,
   type MemberSource,
   membersAccept,
+  membersAdmit,
   membersAdd,
   membersCandidates,
   membersInvitations,
@@ -39,6 +41,7 @@ import {
   membersUpdate,
   operations,
   type Org,
+  orgsBootstrap,
   orgsCreate,
   orgsGet,
   orgsList,
@@ -350,7 +353,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               failure(
                 'invalid',
                 `${org} has no role ${role}`,
-                `Use owner, admin, member, commenter or viewer, or define it first: notre orgs roles set ${org} ${role} --operations 'messages.*'.`,
+                `Use owner, admin, member, friend, commenter or viewer, or define it first: notre orgs roles set ${org} ${role} --operations 'messages.*'.`,
               ),
             )
 
@@ -419,6 +422,31 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         Effect.flatMap(store.putMembership(membership), outcome =>
           outcome === 'stored' ? Effect.succeed(membership) : Effect.fail(soleOwner(membership.org, membership.participant)),
         )
+
+      /** One membership row per project the invitation names, or one organization-wide row when it names none. */
+      const membershipsOfInvitation = (options: {
+        readonly invitation: Invitation
+        readonly participant: string
+        readonly name: string | null
+        readonly source: MemberSource
+        readonly at: number
+      }): ReadonlyArray<Membership> => {
+        const { invitation, at } = options
+        const expiresAt = invitation.accessTtlMs === null ? undefined : at + invitation.accessTtlMs
+        return (invitation.projects.length === 0 ? [null] : invitation.projects).map(project => ({
+          org: invitation.org,
+          participant: options.participant,
+          name: options.name,
+          source: options.source,
+          role: invitation.role,
+          project,
+          reportsTo: null,
+          addedBy: invitation.createdBy,
+          addedAt: at,
+          invitation: invitation.id,
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+        }))
+      }
 
       const knownCandidates = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -753,6 +781,69 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 })
 
                 return org
+              }),
+            ),
+        }),
+        contribute(orgsBootstrap).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const snapshot = yield* fresh
+                const subject = who.subject.id
+                if (!installationOwners.has(subject))
+                  return yield* failure(
+                    'forbidden',
+                    `${subject} may not turn membership on for this installation`,
+                    'Only an installation owner bootstraps the installation organization.',
+                  )
+                const existing = snapshot.orgs.find(org => org.isDefault && org.team === undefined) ?? snapshot.orgs.find(org => org.team === undefined)
+                if (Policy.enforced(snapshot)) return { created: false, org: existing ?? null, losing: [] }
+                const candidates = yield* knownCandidates
+                const keep = [...new Set(input.keep ?? [])]
+                const losing = candidates.filter(candidate => !installationOwners.has(candidate.participant) && !keep.includes(candidate.participant))
+                if (input.confirm !== true) return { created: false, org: null, losing }
+                const at = yield* now
+                const id = snapshot.orgs.some(org => org.id === 'home') ? WallClock.randomId() : 'home'
+                const org: Org = {
+                  id,
+                  name: input.name ?? 'Home',
+                  isDefault: !snapshot.orgs.some(known => known.team === undefined),
+                  createdBy: subject,
+                  createdAt: at,
+                }
+                const owner: Membership = {
+                  org: org.id,
+                  participant: subject,
+                  name: candidates.find(candidate => candidate.participant === subject)?.name ?? null,
+                  source: sourceOf(who.subject, candidates),
+                  role: 'owner',
+                  project: null,
+                  reportsTo: null,
+                  addedBy: subject,
+                  addedAt: at,
+                }
+                const members = keep
+                  .filter(participant => participant !== subject)
+                  .map((participant): Membership => {
+                    const candidate = candidates.find(entry => entry.participant === participant)
+                    return {
+                      org: org.id,
+                      participant,
+                      name: candidate?.name ?? null,
+                      source: candidate?.source ?? sourceOf({ id: participant, kind: 'human' }, candidates),
+                      role: 'member',
+                      project: null,
+                      reportsTo: null,
+                      addedBy: subject,
+                      addedAt: at,
+                    }
+                  })
+                yield* store.createOrg(org, owner, members)
+
+                return { created: true, org, losing }
               }),
             ),
         }),
@@ -1144,23 +1235,34 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                const role = input.role ?? 'friend'
                 yield* requireHuman({
                   participant: who.participant,
                   action: `invite someone to ${input.org}`,
-                  hint: `Ask the person to run \`notre members invite ${input.org} --role ${input.role}\` themselves.`,
+                  hint: `Ask the person to run \`notre members invite ${input.org} --role ${role}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
-                yield* requireRole(snapshot, org.id, input.role)
-                if (input.role === 'owner') yield* requireOwner(snapshot, org.id, who.subject.id)
+                yield* requireRole(snapshot, org.id, role)
+                if (role === 'owner') yield* requireOwner(snapshot, org.id, who.subject.id)
+                const projects = input.projects ?? []
+                if (role === 'friend' && projects.length === 0)
+                  return yield* failure(
+                    'invalid',
+                    `a friend invitation to ${org.id} names no project`,
+                    `Name at least one project: notre members invite ${org.id} --projects <project>`,
+                  )
                 const at = yield* now
                 const code = newCode()
-                const invitation = {
+                const invitation: Invitation = {
                   id: WallClock.randomId(),
                   org: org.id,
-                  role: input.role,
-                  project: input.project ?? null,
+                  role,
+                  projects: [...projects],
+                  maxUses: input.maxUses ?? 1,
+                  uses: 0,
+                  accessTtlMs: input.accessTtlMs ?? null,
                   createdBy: who.subject.id,
                   createdAt: at,
                   expiresAt: at + (input.ttlMs ?? options.invitationTtlMs ?? defaultInvitationTtl),
@@ -1200,8 +1302,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireAdmin(snapshot, invitation.org, who.subject.id)
                 const at = yield* now
                 yield* store.revokeInvitation({ id: invitation.id, at })
+                const rows = input.removeJoined === true ? yield* store.removeMembershipsOf(invitation.id) : []
+                const people = [...new Map(rows.map(row => [JSON.stringify([row.org, row.participant]), row])).values()]
+                yield* Effect.forEach(people, row => signOutIfGone({ org: row.org, participant: row.participant }), { discard: true })
 
-                return (yield* store.invitation({ id: invitation.id })) ?? invitation
+                return { invitation: (yield* store.invitation({ id: invitation.id })) ?? invitation, removed: rows.length }
               }),
             ),
         }),
@@ -1220,21 +1325,66 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 )
                 if (invitation === undefined) return yield* unusable
                 const at = yield* now
-                if (!(yield* store.acceptInvitation({ id: invitation.id, by: who.subject.id, at }))) return yield* unusable
-                const membership: Membership = {
-                  org: invitation.org,
+                const memberships = membershipsOfInvitation({
+                  invitation,
                   participant: who.subject.id,
                   name: input.name ?? null,
                   source: sourceOf(who.subject, yield* knownCandidates),
-                  role: invitation.role,
-                  project: invitation.project,
-                  reportsTo: null,
-                  addedBy: invitation.createdBy,
-                  addedAt: at,
-                }
-                yield* storeMembership(membership)
+                  at,
+                })
+                const outcome = yield* store.acceptInvitation({ id: invitation.id, by: who.subject.id, at, memberships })
+                if (outcome === 'unusable') return yield* unusable
+                if (outcome === 'last-owner')
+                  return yield* failure(
+                    'last-owner',
+                    `accepting the invitation to ${invitation.org} would demote its sole owner`,
+                    `Make someone else an owner first (notre members update ${invitation.org} <participant> --role owner).`,
+                  )
+                const first = memberships[0]
+                if (first === undefined) return yield* unusable
 
-                return membership
+                return first
+              }),
+            ),
+        }),
+        contribute(membersAdmit).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                if (!installationOwners.has(who.subject.id))
+                  return yield* failure(
+                    'forbidden',
+                    `${who.subject.id} may not admit a member to this installation`,
+                    'Only the web join route admits a person, as the installation owner.',
+                  )
+                const invitation = yield* store.invitation({ id: input.invitation })
+                const unusable = failure(
+                  'expired',
+                  'this invitation is unknown, used, revoked or expired',
+                  'Ask the person who invited you for a new invitation (notre members invite <org>).',
+                )
+                if (invitation === undefined) return yield* unusable
+                const at = yield* now
+                const memberships = membershipsOfInvitation({
+                  invitation,
+                  participant: input.participant,
+                  name: input.name ?? null,
+                  source: 'local',
+                  at,
+                })
+                const outcome = yield* store.acceptInvitation({ id: invitation.id, by: input.participant, at, memberships })
+                if (outcome === 'unusable') return yield* unusable
+                if (outcome === 'last-owner')
+                  return yield* failure(
+                    'last-owner',
+                    `admitting ${input.participant} would demote the sole owner of ${invitation.org}`,
+                    `Make someone else an owner first (notre members update ${invitation.org} <participant> --role owner).`,
+                  )
+
+                return memberships
               }),
             ),
         }),
@@ -1681,7 +1831,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                                 'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
                               ),
                             )
-                          return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, friendAgents, thread: facts, starter }))
+                          return yield* answered(
+                            MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, friendAgents, thread: facts, starter }),
+                          )
                         }),
                       Team: () =>
                         Effect.fail(
