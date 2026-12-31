@@ -401,6 +401,8 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   overlay: css.class({
     position: 'absolute',
@@ -464,6 +466,9 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
+    // A kind the person renamed (`web.panelNames`) shows that name in the panel page's own title, which the plugin wrote.
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   focus: css.class({
     display: 'flex',
@@ -471,6 +476,9 @@ const styles = {
     flex: '1 1 auto',
     minHeight: 0,
     overflow: 'auto',
+    // A kind the person renamed (`web.panelNames`) shows that name in the panel page's own title, which the plugin wrote.
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
   focusBar: css.class({
@@ -898,7 +906,7 @@ const paramsText = (params: Params): Record.ReadonlyRecord<string, string> =>
   Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
 
 /** Asks for a body's code once its placeholder is on the page. */
-const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
+export const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
 
 /** Names the keys beside a menu's entries and lets the arrows step them, with the lazy key table and list keys. */
 const MenuKeys = Mount.make('LayoutMenuKeys', { args: {} }, (node: HTMLElement) =>
@@ -1249,6 +1257,21 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** `''` while nothing names the panel yet: the registry is loading and this device never saw its kind. */
     const titleOf = (panel: Panel) =>
       inputs.panelTitle?.(panel) ?? panel.title ?? kindLook(panel.kind)?.title ?? (inputs.registryReady === false ? '' : panel.kind)
+    /**
+     * The name the person gave the panel's kind (`web.panelNames`) when it is not the one its plugin declares, for the
+     * panel page's own header, which the plugin wrote with its declared title: undefined when nobody renamed it, or the
+     * panel has a title of its own.
+     */
+    const renamedKind = (panel: Panel) => {
+      if (panel.title !== undefined) return undefined
+      const name = registry.kind(panel.kind)?.title
+      return name === undefined || name === registry.declaredTitle(panel.kind) ? undefined : name
+    }
+    /** The attribute and the custom property the body's rule swaps the panel page's title with (`styles.phoneBody`). */
+    const kindNameStyle = (panel: Panel) => {
+      const name = renamedKind(panel)
+      return name === undefined ? {} : { '--wb-kind-name': JSON.stringify(name) }
+    }
     /** A title as drawn: a pending panel's is a quiet bar, never its raw kind id. */
     const shownTitle = (panel: Panel): Out => titleOf(panel) || h.span.class(styles.titlePending).attr('data-wb-title-pending', panel.id)
 
@@ -1947,6 +1970,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('data-wb-body', group.active)
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
+            .attr('data-wb-kind-name', panel === undefined ? undefined : renamedKind(panel))
+            .style(panel === undefined ? {} : kindNameStyle(panel))
             .attr('data-wb-title-room', titleRow?.room)
             // A panel page's header grip starts the tab gesture.
             .on('pointerdown', pointer =>
@@ -2779,6 +2804,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .attr('role', 'tabpanel')
                   .class(styles.phoneBody)
                   .attr('data-wb-body', current.id)
+                  .attr('data-wb-kind-name', renamedKind(current))
+                  .style(kindNameStyle(current))
                   .attr('aria-label', titleOf(current))
                   .attr('data-wb-title-room', titleRow?.room)
                   .children(titleRow?.view ?? null, keyedBody(current)),
@@ -2826,7 +2853,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .on('click', wrap(LayoutMessage.Pressed({ command: 'focus' })))
               .children(glyph('close')),
           ),
-          h.div.class(styles.focus).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
+          h.div
+            .class(styles.focus)
+            .attr('role', 'tabpanel')
+            .attr('data-wb-body', panel.id)
+            .attr('data-wb-kind-name', renamedKind(panel))
+            .style(kindNameStyle(panel))
+            .attr('aria-label', titleOf(panel))
+            .children(keyedBody(panel)),
           notice(),
           closePrompt(),
         )
