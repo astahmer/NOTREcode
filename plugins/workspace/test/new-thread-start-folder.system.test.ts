@@ -45,7 +45,40 @@ describe('web: where a new thread works', () => {
           yield* seeText(page, '[data-tool-body="fs.read"]', 'Pick a folder for this thread')
           // Pick a folder: the refused row's button opens the thread's folder picker (threads.setProject), and the next
           // turn reads the file there.
-          yield* seeVisible(page, '#composer-card [aria-label="Pick a folder for this thread"]', 10_000)
+          const picker = '#composer-card [aria-label="Pick a folder for this thread"]'
+          yield* seeVisible(page, picker, 10_000).pipe(
+            // PFB1: distinguish a missing chip from one folded into More actions. A menu entry
+            // never satisfies the inline visibility assertion, even when it works.
+            Effect.tapCause(() =>
+              Effect.tryPromise(async () => {
+                const state = await page.evaluate(selector => {
+                  const card = document.querySelector('#composer-card')
+                  const chip = card?.querySelector('[data-project-chip]')
+                  return {
+                    viewport: window.innerWidth,
+                    composer: card?.clientWidth,
+                    matches: document.querySelectorAll(selector).length,
+                    chip: chip?.tagName ?? 'absent',
+                    visible: chip?.checkVisibility({ visibilityProperty: true }) ?? false,
+                  }
+                }, picker)
+                const more = page.locator('#composer-card [aria-label="More actions"]')
+                const menu = page.locator('[data-composer-more]:visible')
+                if (!(await menu.isVisible()) && (await more.isVisible())) {
+                  await more.evaluateAll(buttons => {
+                    if (buttons[0] instanceof HTMLButtonElement) buttons[0].click()
+                  })
+                }
+                const folder = menu.locator('[data-more-entry="page:folder"]')
+                return { ...state, menuOpen: await menu.isVisible(), folderInMenu: await folder.isVisible() }
+              }).pipe(
+                Effect.matchEffect({
+                  onFailure: error => Effect.logError('Folder picker inspection failed', error),
+                  onSuccess: state => Effect.logError('Folder picker visibility', state),
+                }),
+              ),
+            ),
+          )
           yield* seeVisible(page, '[data-folder-ask]', 10_000)
           yield* session.paths.shoot(page, 'new-thread-r13/desktop-04-plain-chat-pick-folder.png')
           yield* Effect.promise(() => page.locator('[data-folder-ask]').first().click())
