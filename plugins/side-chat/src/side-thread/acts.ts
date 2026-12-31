@@ -50,7 +50,7 @@ const open: SideThreads['open'] = options =>
     if (options.side === '') return yield* latest(options.client, options.main, options.fresh)
 
     return yield* named(options.client, options.main, options.side)
-  }).pipe(Effect.catch(error => Effect.as(told(`Could not open the side chat: ${describeError(error)}. Try again.`), null)))
+  }).pipe(Effect.catch(error => Effect.as(told(`Could not open the side chat: ${describeError(error)}. Retry.`), null)))
 
 /** Archives a side chat with an Undo that opens it again; answers whether it went. */
 const discard: SideThreads['discard'] = options =>
@@ -58,13 +58,13 @@ const discard: SideThreads['discard'] = options =>
     Effect.tap(() =>
       Effect.sync(() =>
         toasts.show({
-          message: 'Discarded the side chat',
+          message: 'Archived the side chat',
           action: { label: 'Undo', command: 'thread.side.open', input: { threadId: options.main, side: options.side } },
         }),
       ),
     ),
     Effect.as(true),
-    Effect.catch(error => Effect.as(told(`Could not discard the side chat: ${describeError(error)}. Try again.`), false)),
+    Effect.catch(error => Effect.as(told(`Could not archive the side chat: ${describeError(error)}. Retry.`), false)),
   )
 
 /** What it is called now; `''` when that could not be read, which changes nothing on screen. */

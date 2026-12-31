@@ -181,7 +181,7 @@ const missingDirectory = (workspace: Workspace) =>
   new WorkspaceMissingDirectory({
     thread: workspace.thread,
     path: workspace.path,
-    hint: 'The recorded folder is gone. `workspaces.remove` with `force: true` forgets the workspace, then `workspaces.create` starts a new one.',
+    hint: 'The recorded folder is gone. `workspaces.remove` with `force: true` removes the workspace, then `workspaces.create` starts a new one.',
   })
 
 /** A git repository that a thread workspace branches: its base is a branch, or a submodule's pinned commit. */
@@ -529,7 +529,7 @@ export const workspaceContributions = ({
     new WorkspaceIoFailure({
       path: target,
       message: error.message,
-      hint: 'Check that the parent directory is writable and that no process holds a file open inside the workspace.',
+      hint: 'Check that the parent folder is writable and that no process holds a file open inside the workspace.',
     })
 
   /** Why provisioning failed, in one readable clause; the failing operation's error keeps the recovery hint. */
@@ -803,14 +803,14 @@ export const workspaceContributions = ({
           return yield* new WorkspaceExists({
             thread,
             path: strayRoot,
-            hint: `A JJ workspace named ${name} already exists at ${strayRoot} and holds changes. Inspect it with \`jj status\` in that folder, integrate or remove its work, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
+            hint: `A JJ workspace named ${name} already exists at ${strayRoot} and holds changes. Inspect it with \`jj status\` in that folder, integrate or remove its work, then remove it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
           })
         const loss = present ? Ignored.loss(strayRoot, yield* Ignored.inFolder({ fs, path, jj }, strayRoot)) : null
         if (loss !== null)
           return yield* new WorkspaceExists({
             thread,
             path: strayRoot,
-            hint: `A JJ workspace named ${name} was left at ${strayRoot}, and creating it again would delete that folder. ${loss.reason} Move what you need out of it, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
+            hint: `A JJ workspace named ${name} was left at ${strayRoot}, and creating it again would delete that folder. ${loss.reason} Move what you need out of it, then remove it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
           })
         yield* jj.text(['workspace', 'forget', name], { cwd: repo.project, ignoreWorkingCopy: true })
         yield* removeFolder({ fs, spawner }, strayRoot).pipe(Effect.mapError(ioFailure(strayRoot)))
@@ -837,7 +837,7 @@ export const workspaceContributions = ({
         freeBytes: free.value,
         neededBytes: needed,
         message: `no workspace was made: the disk has ${gigabytes} GB free and a new one needs ${minFreeGb} GB free`,
-        hint: 'See what can go with `notre leftovers list`, remove it with `notre leftovers remove`, then try again. `notre config set workspace.minFreeGb <GB>` changes the limit.',
+        hint: 'See what can go with `notre leftovers list`, remove it with `notre leftovers remove`, then retry. `notre config set workspace.minFreeGb <GB>` changes the limit.',
       })
     })
 
@@ -2118,7 +2118,7 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 files: loss.files.slice(0, 5),
-                hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then try again.' : 'Ask the person to save them and delete the folder.'}`,
+                hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then retry.' : 'Ask the person to save them and delete the folder.'}`,
               })
           }
           // Asked again: reading a large folder takes a while, and a run or a process may have begun in it since.

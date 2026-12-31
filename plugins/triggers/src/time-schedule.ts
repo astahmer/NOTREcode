@@ -9,9 +9,9 @@ import { type Json, Template } from './template.ts'
 export class TimeSchedule {
   /** A timer's config: `after` or `at` fires once, `every` repeats. Shared by the source and the next-fire read. */
   static readonly TimerConfig = Schema.Struct({
-    after: Schema.optionalKey(Schema.String).annotate({ description: 'Fire once, this long after the trigger was created (`30m`, `2 hours`).' }),
-    at: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])).annotate({ description: 'Fire once at this instant (epoch millis or ISO date).' }),
-    every: Schema.optionalKey(Schema.String).annotate({ description: 'Fire repeatedly at this interval, counted from the trigger’s creation.' }),
+    after: Schema.optionalKey(Schema.String).annotate({ description: 'Run once, this long after the trigger was created (`30m`, `2 hours`).' }),
+    at: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])).annotate({ description: 'Run once at this instant (epoch millis or ISO date).' }),
+    every: Schema.optionalKey(Schema.String).annotate({ description: 'Run repeatedly at this interval, counted from the trigger’s creation.' }),
   })
 
   /** A cron source's config: an expression and an optional time zone. */

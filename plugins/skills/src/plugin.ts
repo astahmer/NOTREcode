@@ -50,7 +50,7 @@ export interface SkillsOptions {
   /** Project skill roots, searched in order; a name found earlier wins. Default: none. */
   readonly projectRoots?: ReadonlyArray<string>
   readonly project?: ReadonlyArray<string>
-  /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
+  /** The other agent CLIs' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
   readonly harnessHome?: string | undefined
   /** Selected account directories for this plugin instance, supplied by the host. */
   readonly profiles?: SkillProfiles
@@ -66,7 +66,7 @@ export interface SkillsOptions {
 const bundledPack = 'notrecode-skills'
 
 const failed = (message: string) => (error: { readonly message: string }) =>
-  new SkillsStorageFailure({ message: `${message}: ${error.message}`, hint: 'Check the skill folder and the permissions of its directory, then retry.' })
+  new SkillsStorageFailure({ message: `${message}: ${error.message}`, hint: 'Check the skill folder and the permissions of its folder, then retry.' })
 
 /** The reads and writes behind `skills.*`, on the platform `FileSystem`. */
 const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
@@ -100,7 +100,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
       const skillFile = path.join(folder, 'SKILL.md')
       if (!(yield* fs.exists(skillFile))) return Option.none()
       const parsed = Frontmatter.parse(yield* fs.readFileString(skillFile))
-      // A linked skill is the other harness's folder: its `pack` says so, so a reader knows an edit lands there too.
+      // A linked skill is the other agent CLI'ss folder: its `pack` says so, so a reader knows an edit lands there too.
       const link = origin === 'installed' ? yield* Effect.option(fs.readLink(folder)) : Option.none<string>()
       const marker =
         origin === 'installed'
@@ -163,7 +163,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
     new SkillNotFound({
       name,
       message: `no skill named ${name}`,
-      hint: 'skills.list (notre skills list) shows the skills; install one with a pack (notre packs install <directory>).',
+      hint: 'skills.list (notre skills list) shows the skills; install one with a pack (notre packs install <folder>).',
     })
 
   const list = (input: { readonly thread?: string; readonly project?: string; readonly query?: string | undefined }) =>
@@ -232,7 +232,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
       Effect.withSpan('skill add', { attributes: { files: Object.keys(input.files).length } }),
     )
 
-  /** Removes an installed folder: a linked skill's link goes, the other harness's folder stays. */
+  /** Removes an installed folder: a linked skill's link goes, the other agent CLI'ss folder stays. */
   const removeFolder = (folder: string) =>
     Effect.gen(function* () {
       const link = yield* Effect.option(fs.readLink(folder))
@@ -272,7 +272,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
         return yield* new SkillConflict({
           name: skill.name,
           message: `${skill.source}'s ${skill.name} cannot be copied: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`,
-          hint: 'Import it with mode link: it stays in the other harness and notrecode reads it where it is.',
+          hint: 'Import it with mode link: it stays in the other agent CLI and notrecode reads it where it is.',
         })
       return yield* add({ name: skill.name, files: skill.contents, pack: `import:${skill.source}`, replace })
     })
@@ -447,7 +447,7 @@ const doctorFinding = (
   })
 
 /** `skills.list`, `skills.get`, `skills.add`, `skills.remove` over the skill folders, plus `skills.importable` and
- * `skills.import` over the other harnesses' folders; nothing is read until a call. */
+ * `skills.import` over the other agent CLIes' folders; nothing is read until a call. */
 export const skillsPlugin = (options: SkillsOptions) =>
   definePlugin({
     id: 'skills',

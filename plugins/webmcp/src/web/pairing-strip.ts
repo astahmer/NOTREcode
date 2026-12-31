@@ -17,7 +17,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * lasts while this tab is open (its follow of `webmcp.offers` holds it on the server). The pairing id is not printed: an icon-only copy
  * control writes it and answers "Copied" in its tip, and a refused copy reveals it. Hidden, the strip folds into one icon in
  * the status bar (owner round 15: VS Code's and Chrome's status-bar indicators) whose menu holds Revoke behind one more
- * press, so a mis-tap on a phone cannot end the pairing, and Turn off auto-pair when the tab paired itself.
+ * press, so a mis-tap on a phone cannot end the pairing, and Disable auto-pair when the tab paired itself.
  */
 
 const Pairing = Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })
@@ -236,7 +236,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
                     .attr('data-webmcp-auto-off', '')
                     .class(classes(buttonClasses.ghostSm, styles.entry))
                     .on('click', WebMcpStripMessage.AutoPairOffPressed())
-                    .children('Turn off auto-pair'),
+                    .children('Disable auto-pair'),
                 h.button
                   .attr('type', 'button')
                   .class(classes(buttonClasses.ghostSm, styles.entry))

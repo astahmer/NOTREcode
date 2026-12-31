@@ -1,8 +1,8 @@
 # Shared work
 
 Shares selected open Workstream tasks with a maintainer service, and takes tasks from its shared list. A separate
-built-in (`shared-work`, on by default): switching it off leaves the Workstream board and every local task working, and
-switching Workstreams off leaves the shared list, take and hand in working.
+built-in (`shared-work`, on by default): disabling it leaves the Workstream board and every local task working, and
+disabling Workstreams leaves the shared list, take and hand in working.
 
 ## How to join and use a shared task list
 
@@ -25,7 +25,7 @@ https://<service address> --workspace <workspace> --alias secret:<ALIAS>`.
 | `sharedWork.connect`    | person only     | Verify and save a connection to a workspace of a service (HTTPS origin, or localhost). |
 | `sharedWork.join`       | person only     | Join a workspace from an invite link; the token it gives is kept in the secret store.  |
 | `sharedWork.list`       | person or agent | List the shared tasks, their holders and pull requests.                                |
-| `sharedWork.disconnect` | person only     | Forget the connection.                                                                 |
+| `sharedWork.disconnect` | person only     | Remove the connection.                                                                 |
 | `sharedWork.preview`    | person or agent | The exact public title and text of the open tasks named by id, read from the board.    |
 | `sharedWork.share`      | person only     | Publish the reviewed tasks. Review again if anything changed.                          |
 | `sharedWork.take`       | person or agent | Take one task for a claim. Reuse the same operation id when retrying.                  |
@@ -58,4 +58,4 @@ hint is `notre plugins enable workstream`, then review the tasks again. The othe
 ## Settings and secrets
 
 Connect uses an existing secret reference such as `secret:ALIAS`. Only the address, workspace and alias are saved
-in `shared-work.json` in the installation's data directory.
+in `shared-work.json` in the installation's data folder.

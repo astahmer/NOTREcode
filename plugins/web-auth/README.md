@@ -1,7 +1,7 @@
 # Web sign-in
 
 How a browser signs in to the web UI a server serves (`web-app`), without ever holding a `server.tokens` value. Every
-sign-in surface lives here: login links, owner-approved requests, browser sessions, the Settings sections Sign-out
+sign-in surface lives here: sign-in links, owner-approved requests, browser sessions, the Settings sections Sign-out
 timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
 
 - `web.login` mints one link: `<origin>/#login=<code>`. The code is 256 random bits, valid ten minutes, stored only as
@@ -56,7 +56,7 @@ timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `notre web requests` (or the Access
   requests panel), compares the code and approves (`web.approveAccess`) or denies (`web.denyAccess`). Approval hands the
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
-  a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
+  a sign-in link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
   pending requests are capped at 5 per address and 20 per installation (HTTP 429), and nothing is granted without the
   owner's explicit action.
 - **Ask for one thread** (multiplayer D91–D92): the sign-in page on a thread's own address (`/?thread=<id>`) asks to
@@ -72,7 +72,7 @@ timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family. Each asks
   whether the caller may share the invitation's thread, which `web_guest_links` keeps after the link itself is used up.
 - `web.participantRevoke` is the `members` plugin's plumbing, Internal: once `members.remove` leaves a person in no
-  organization or project, it ends their browser sessions and unused login links and revokes their passkeys. The
+  organization or project, it ends their browser sessions and unused sign-in links and revokes their passkeys. The
   installation owner is never signed out; a retried `members.remove` runs it again.
 
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
@@ -100,7 +100,7 @@ unused (5 by default, 1–1440). From then on:
   included, so reloading or editing the page does not get around it.
 - Computers never lock. Guests of an invitation have no PIN.
 - Four wrong PINs are free. The fifth makes the next try wait one minute, then five, fifteen and sixty.
-- A phone needs the current PIN to change or turn off the lock. **Forgot it?** Change it from a computer signed in as
+- A phone needs the current PIN to change or turn off the lock. **Forgot it?** Change it from a desktop browser signed in as
   you, or run `notre web pin remove` on the server.
 
 The PIN is stored as a salted hash and never listed or logged. Three limits: a phone is known by what its browser says
@@ -115,7 +115,7 @@ and Docker Desktop's dashboards behave on localhost:
 - The page at `http://127.0.0.1:<port>` opens straight into the app. It reads `GET /web/local`, which answers a
   credential minted per server process (never written anywhere) that speaks for the installation's participant, so the
   owner's own authority applies. A reload asks again, so a restarted server is picked up.
-- Every sign-in surface leaves with the plugin: no sign-in screen, no login links, no Sign-out timer, Signed-in
+- Every sign-in surface leaves with the plugin: no sign-in screen, no sign-in links, no Sign-out timer, Signed-in
   browsers or Phone lock in Settings, no Pair a phone.
 - Two guards keep it on this machine. `notre serve` (and a live rebind) refuses any bind but loopback (`localhost`,
   `127.0.0.0/8`, `::1`) with "turn sign-in on with `notre plugins enable web-auth`, or `notre config set server.host
@@ -133,14 +133,14 @@ and Docker Desktop's dashboards behave on localhost:
 | ------------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
 | `localSignIn`            | `false` | Ask for sign-in on this machine too; by default a loopback bind lets this machine's page straight in.    |
 | `publicUrl`              | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
-| `loginTtlSeconds`        | `600`   | How long a login link stays redeemable (30–3600).                                                        |
+| `loginTtlSeconds`        | `600`   | How long a sign-in link stays redeemable (30–3600).                                                        |
 | `sessionDays`            | `7`     | How long a browser session lives (1–365), capped by `sessionMaxDays`.                                    |
 | `sessionMaxDays`         | `7`     | The longest a session may live, and what `web.extend` may reach without a person's approval (1–365).     |
 | `sessionIdleHours`       | `8`     | Hours a session may go unused before it is signed out (1–720).                                           |
 | `deviceDays`             | `90`    | Days a paired device may go unused before it is signed out (1–730); each use pushes its end out.         |
-| `requestTtlSeconds`      | `300`   | How long an owner-approved sign-in request waits (1–3600).                                               |
-| `requestLimitPerAddress` | `5`     | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
-| `requestLimit`           | `20`    | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |
+| `requestTtlSeconds`      | `300`   | How long an owner-approved access request waits (1–3600).                                               |
+| `requestLimitPerAddress` | `5`     | Pending access requests one address may hold; more are refused with HTTP 429.                           |
+| `requestLimit`           | `20`    | Pending access requests the installation may hold; more are refused with HTTP 429.                      |
 | `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
 | `tailnetLogins`          | `[]`    | Tailscale logins that open the page through `tailscale serve` as the owner, with no link.                |
 
@@ -165,7 +165,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 
 | Operation                                                                                      | Kind     | Exposure        | Purpose                                                                             |
 | ---------------------------------------------------------------------------------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
-| `web.login`                                                                                    | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
+| `web.login`                                                                                    | mutation | `@admin`        | Mint a single-use sign-in link (with a terminal QR code).                             |
 | `web.redeem`                                                                                   | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
 | `web.sessions`                                                                                 | query    | `@admin`        | List browser sessions; never a token.                                               |
 | `web.revoke`                                                                                   | mutation | `@admin`        | End a session; `confirm: true` required.                                            |

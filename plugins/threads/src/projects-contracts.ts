@@ -145,7 +145,7 @@ export const projectsAdd = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Add a folder on the server to the known projects, so new threads can start in it (`threads.create` with `project`). Adding one already known moves it to the top. Runs only when the user asked.',
+    'Add a folder on the server to the known projects, so new threads can start in it (`threads.create` with `project`). Adding one already known moves it to the top. Runs only when the person asked.',
   input: Schema.Struct({ path: ProjectPath }),
   output: KnownProject,
   error: Schema.Union([ProjectUnavailable, ProjectBrowseRefused, ThreadsStorageFailure]),
@@ -156,7 +156,7 @@ export const projectsRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Remove a folder from the known projects. Its threads, their messages and the folder itself are kept; `projects.add` brings it back. Runs only when the user asked.',
+    'Remove a folder from the known projects. Its threads, their messages and the folder itself are kept; `projects.add` brings it back. Runs only when the person asked.',
   input: Schema.Struct({ path: ProjectPath }),
   output: Schema.Struct({ path: Schema.String, removed: Schema.Boolean }),
   error: ThreadsStorageFailure,
@@ -166,7 +166,7 @@ export const projectsMove = defineOperation({
   id: 'projects.move',
   kind: 'mutation',
   description:
-    "Move a project in the rail's order, as dragging its tile does: before the project `before` names, or last when `before` is omitted. Only the order changes. Runs only when the user asked.",
+    "Move a project in the rail's order, as dragging its tile does: before the project `before` names, or last when `before` is omitted. Only the order changes. Runs only when the person asked.",
   input: Schema.Struct({
     path: ProjectPath,
     before: Schema.optionalKey(ProjectPath.annotate({ description: 'The project it goes before; omitted puts it last.' })),
@@ -183,7 +183,7 @@ export const projectsSetImage = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Set the picture a project's bubble draws instead of its initials (`image`, a base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB), or clear it (`image: null`), after which a logo found in the folder, if any, shows again. Only the picture changes: the folder is never written. Runs only when the user asked.",
+    "Set the picture a project's bubble draws instead of its initials (`image`, a base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB), or clear it (`image: null`), after which a picture file found in the folder, if any, shows again. Only the picture changes: the folder is never written. Runs only when the person asked.",
   input: Schema.Struct({
     path: ProjectPath,
     image: Schema.NullOr(ProjectImage).annotate({
@@ -200,7 +200,7 @@ export const projectsDetectedImage = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The picture found in a project's folder (a logo or favicon, as a base64 data URL), even when the project already has a picture set; null when the folder holds none. Read-only.",
+    "The picture found in a project's folder (a picture file, as a base64 data URL), even when the project already has a picture set; null when the folder holds none. Read-only.",
   input: Schema.Struct({ path: ProjectPath }),
   output: Schema.Struct({ path: Schema.String, image: Schema.NullOr(ProjectImage) }),
   error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),

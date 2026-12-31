@@ -97,7 +97,7 @@ export const lintSkill = (input: {
         'warning',
         'description-short',
         `the description is ${description.length} characters: too little to route by`,
-        'Say what the skill does and the requests it is for, with the words a user would type.',
+        'Say what the skill does and the requests it is for, with the words a person would type.',
       )
     if (description.length > 1024)
       add(

@@ -31,7 +31,7 @@ const unsandboxed = (command: string) => {
 
 /**
  * The command as its caller wrote it, out of the one the shell runs: without the turn's exports (`withContext`), and
- * outside the sandbox that wraps it. A background job is named by it, on the page and to its agent. A thread that only
+ * outside the sandbox that wraps it. A background command is named by it, on the page and to its agent. A thread that only
  * reads is always in the sandbox, whatever `sandboxed` says of the others: what the reading shell puts first tells.
  */
 const of = (ran: string, options: { readonly sandboxed: boolean }) => {

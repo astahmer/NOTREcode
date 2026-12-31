@@ -31,7 +31,7 @@ const projectOf = Effect.gen(function* () {
 
   return Option.isNone(info) ? null : info.value.project
   // A runtime that refuses the read answers "no project": the empty page then draws nothing, which is what a projectless
-  // installation looks like anyway. A project directory that is missing still fails, in readFacts.
+  // installation looks like anyway. A project folder that is missing still fails, in readFacts.
 }).pipe(Effect.orElseSucceed(() => null))
 
 const Known = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })

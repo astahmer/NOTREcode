@@ -264,7 +264,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
     .children(
       model.tab === 'quota' &&
         UsageParts.segmented(h, {
-          label: 'Quota view',
+          label: 'Quota',
           value: model.filters.quotaView,
           options: quotaViewOptions,
           marker: 'data-usage-quota-view',

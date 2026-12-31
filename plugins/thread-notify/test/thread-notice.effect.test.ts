@@ -317,7 +317,7 @@ describe('the thread notice row', () => {
     }),
   )
 
-  it.effect('Stop these notices emits the page unsubscribe command for the target and subscriber', () =>
+  it.effect('Unsubscribe emits the page unsubscribe command for the target and subscriber', () =>
     Effect.gen(function* () {
       const s = yield* drawn(single(turn()))
       s.childEmit(Menu, menuKey, MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: menuKey }))

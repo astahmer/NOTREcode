@@ -9,7 +9,7 @@ import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
  * then Jujutsu's). Git's uncommitted changes are the revision `@`, as jj's working copy is.
  */
 
-const mutates = 'Writes the repository: runs only when the user asked for it.'
+const mutates = 'Writes the repository: runs only when the person asked for it.'
 
 /** The system that owns a repository root. */
 export const VcsKind = Schema.Literals(['jj', 'git'])
@@ -186,7 +186,7 @@ export const vcsLog = defineOperation({
       description: 'Most revisions to list; default 200.',
     }),
     hideEmpty: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Leave out revisions that change nothing (a parked `wip`), except the current one and those a bookmark names; default false.',
+      description: 'Leave out revisions that change nothing (an empty `wip`), except the current one and those a bookmark names; default false.',
     }),
     hideLanded: Schema.optionalKey(Schema.Boolean).annotate({
       description:

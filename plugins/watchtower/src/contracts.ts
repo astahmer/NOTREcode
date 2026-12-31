@@ -45,7 +45,7 @@ export const Source = Schema.Struct({
   packageDirs: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Changelog path relative to the checkout. Default `CHANGELOG.md` when it exists. */
   changelog: Schema.optionalKey(Schema.String),
-  /** JSON Schema files (relative) whose property names are configuration features. */
+  /** JSON Schema files (relative) whose property names are settings features. */
   configSchemas: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Pages (Markdown or HTML) whose headings are features; fetched only when the entry point provides an `HttpClient`. */
   docsUrls: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -241,7 +241,7 @@ export class UnknownSource extends Schema.TaggedError<UnknownSource>()('UnknownS
   message: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Use one of the source ids in `known` (watchtower.sources), or add the source to the watchtower configuration.'),
+      Effect.succeed('Use one of the source ids in `known` (watchtower.sources), or add the source to the watchtower settings.'),
     ),
   ),
 }) {}
@@ -265,7 +265,7 @@ export const watchtowerScan = defineOperation({
   id: 'watchtower.scan',
   kind: 'mutation',
   description:
-    'Scan the watched projects: fetch each git source into the watchtower cache (read-only; local checkouts are read as they are, except reference copies marked refreshLocal, which move to their remote tip first), run the deterministic extractors (doc headings, CLI --help, packages, changelog, config schemas), record a snapshot and return what changed since the previous scan. Runs only when the user asked or the weekly run fires. `sources` limits it to some ids; `offline: true` skips git fetches and URL reads. Spends tokens only when the model summary is enabled in configuration.',
+    'Scan the watched projects: fetch each git source into the watchtower cache (read-only; local checkouts are read as they are, except reference copies marked refreshLocal, which move to their remote tip first), run the deterministic extractors (doc headings, CLI --help, packages, changelog, config schemas), record a snapshot and return what changed since the previous scan. Runs only when the person asked or the weekly schedule runs it. `sources` limits it to some ids; `offline: true` skips git fetches and URL reads. Spends tokens only when the model summary is enabled in settings.',
   input: Schema.Struct({
     sources: Schema.optionalKey(Schema.Array(SourceId)),
     offline: Schema.optionalKey(Schema.Boolean),
@@ -291,7 +291,7 @@ export const watchtowerReport = defineOperation({
   kind: 'mutation',
   changesFiles: { field: 'writeTo', onlyWhenNamed: true },
   description:
-    'Render the COMPARISON.md content from the current feature map: the capability matrix, “they have, we don’t” (prioritized), “we have, they don’t”, and recent notable changes per project. Records the report so watchtower.diff compares against it. With `writeTo` it also writes the Markdown to that path (overwriting it). Runs only when the user asked or the weekly run fires.',
+    'Render the COMPARISON.md content from the current feature map: the capability matrix, “they have, we don’t” (prioritized), “we have, they don’t”, and recent notable changes per project. Records the report so watchtower.diff compares against it. With `writeTo` it also writes the Markdown to that path (overwriting it). Runs only when the person asked or the weekly schedule runs it.',
   input: Schema.Struct({ writeTo: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())) }),
   output: Report,
   error: Schema.Union([WatchtowerStorageFailure, ReportWriteFailed]),

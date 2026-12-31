@@ -64,7 +64,7 @@ export const tuiPairOp = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the user pairs a terminal.',
+    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the person pairs a terminal.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', {}),
     Schema.TaggedStruct('Close', { pairing: PairingId }),
@@ -110,7 +110,7 @@ export const tuiCallOp = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Runs one action of a paired terminal — a screen, a thread row’s commands (`tui.thread.select`, `tui.thread.rename`, `tui.thread.archive`, `tui.thread.restore`), the composer, a palette row or the panes (`tui.tools` lists them all with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.',
+    'Runs one action of a paired terminal — a screen, a thread row’s commands (`tui.thread.select`, `tui.thread.rename`, `tui.thread.archive`, `tui.thread.restore`), the composer, a palette row or the panes (`tui.tools` lists them all with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, stopping the turn, quitting — is refused: a person answers those. Runs only when the person asked.',
   input: Schema.Struct({
     pairing: PairingId,
     action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The action name, as `tui.tools` lists it.' }),

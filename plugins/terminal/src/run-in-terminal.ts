@@ -153,7 +153,7 @@ export const waitForFreshPrompt = Effect.fn('terminal prompt wait')(function* (w
 /**
  * The code as the shell receives it: from `folder`, when the caller resolved one, so a terminal someone moved to another
  * folder still runs the code where it belongs. The `cd` stands on its own line: joined to the first line with `&&`, a
- * background job would take the whole list with it (`cd '<w>' && pnpm dev &` leaves bash in the folder it was in, and
+ * background command would take the whole list with it (`cd '<w>' && pnpm dev &` leaves bash in the folder it was in, and
  * every later line runs there) and `||` would read the `cd`'s failure as its turn. The folder is checked before anything
  * is typed (`fs.stat` here), so the `&&` protected little, and never the lines after the first.
  */

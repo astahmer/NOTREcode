@@ -60,7 +60,7 @@ export const workflowsRun = defineOperation({
   id: 'workflows.run',
   kind: 'mutation',
   description:
-    'Runs a fan-out/pipeline workflow: each step becomes a subagent turn (agent.delegate) whose prompt may embed a finished dependency’s answer as {{steps.<id>.answer}}; a step starts once every step it dependsOn finished, a failed step skips its dependents, and one layer runs at most `concurrency` steps at once (default 4, the workflows concurrency setting; max 8). Returns every step’s state, thread and answer. Spends model tokens: runs only when the user asked.',
+    'Runs a fan-out/pipeline workflow: each step becomes a subagent turn (agent.delegate) whose prompt may embed a finished dependency’s answer as {{steps.<id>.answer}}; a step starts once every step it dependsOn finished, a failed step skips its dependents, and one layer runs at most `concurrency` steps at once (default 4, the workflows concurrency setting; max 8). Returns every step’s state, thread and answer. Spends model tokens: runs only when the person asked.',
   input: WorkflowRunInput,
   output: WorkflowRunOutput,
   error: WorkflowInvalid,

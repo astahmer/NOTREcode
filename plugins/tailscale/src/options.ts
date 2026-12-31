@@ -11,7 +11,7 @@ export const TailscaleOptions = Schema.Struct({
   }),
   /** How long one read-only call may take before it is killed. Taildrop sends get 300 s regardless. Default: 10. */
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 }))).annotate({
-    description: 'How long one tailscale call may take before it is killed, in seconds. Taildrop sends get 300. Default: 10.',
+    description: 'How long one tailscale call may take before it is stopped, in seconds. Taildrop sends get 300. Default: 10.',
   }),
   /** The HTTPS port `notre tailscale serve start` asks for. Default: 8444, because 443 is often another server's already. */
   serveHttpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({

@@ -117,9 +117,9 @@ export class AskRemove extends Command.Service<AskRemove>()('whiteboard-panel/As
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<BoardsMessage>(dialogs, {
           plugin: 'whiteboard',
-          title: `Delete “${title}”?`,
+          title: `Remove “${title}”?`,
           body: 'It moves to Recently deleted with its drawing; whiteboard.restore brings it back.',
-          confirmLabel: 'Delete board',
+          confirmLabel: 'Remove board',
           tone: 'danger',
           yes: BoardsMessage.ClickedRemoveConfirmed({ id }),
           no: BoardsMessage.CancelledRemove(),
@@ -251,9 +251,9 @@ const boardRow = BoardsDef.fragment((h, model: BoardsModel, board: BoardSummary)
           .children('Open'),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BoardsMessage.ClickedRemove({ id: board.id }) })
           .attr('data-board-action', 'remove')
-          .attr('aria-label', `Delete ${board.title}`)
+          .attr('aria-label', `Remove ${board.title}`)
           .class(buttonClasses.ghostSm)
-          .children('Delete'),
+          .children('Remove'),
       ),
     ),
 )

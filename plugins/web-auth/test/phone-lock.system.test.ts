@@ -196,7 +196,7 @@ describe('web: the phone lock', () => {
 
           const computer = yield* open(desktop)
           yield* openPhoneLock(computer, desktop)
-          assert.strictEqual(yield* Effect.promise(() => computer.locator('#phone-lock-current').count()), 0, 'a computer needs no current PIN')
+          assert.strictEqual(yield* Effect.promise(() => computer.locator('#phone-lock-current').count()), 0, 'a desktop browser needs no current PIN')
           yield* shoot(computer, 'desktop-04-phone-lock-settings.png')
           yield* Effect.promise(() => computer.click('#phone-lock-off'))
           yield* Effect.promise(() => computer.getByText('Off: your phones never ask for a PIN.').waitFor())

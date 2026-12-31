@@ -232,7 +232,7 @@ describe('triggers', () => {
       // The echo's own event comes back to it and is refused instead of fired again.
       const looped = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.outcome === 'loop' }))
       assert.strictEqual(looped.triggerId, echo.id)
-      assert.match(looped.reason, /own fire/)
+      assert.match(looped.reason, /own run/)
       assert.strictEqual(looped.event.summary, 'app echo')
 
       // a → b → c: b fires at depth 1, a's second hop would be depth 2 > maxDepth 1.
@@ -279,7 +279,7 @@ describe('triggers', () => {
       assert.strictEqual((yield* fire(1, true)).outcome, 'dryRun')
       assert.strictEqual((yield* fire(1)).outcome, 'fired')
       const again = yield* fire(1)
-      assert.deepStrictEqual([again.outcome, again.reason], ['deduped', 'dedup key order:1 already fired'])
+      assert.deepStrictEqual([again.outcome, again.reason], ['deduped', 'dedup key order:1 already ran'])
       assert.strictEqual((yield* fire(2)).outcome, 'fired')
       const limited = yield* fire(3)
       assert.strictEqual(limited.outcome, 'rateLimited')

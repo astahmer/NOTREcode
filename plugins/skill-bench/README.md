@@ -7,7 +7,7 @@ orders, the statistics that say whether a difference is real, and an Elo leaderb
 ([plan](../../plans/work/agent-profiles-and-evals.md) §14).
 
 **Off by default**: a match spends tokens, so only a person can start one (or a draft): an agent, a trigger or an
-automation is refused and told which command to give you. Reading results, estimates and the lint stay open to agents.
+a scheduling trigger is refused and told which command to give you. Reading results, estimates and the lint stay open to agents.
 Turn it on with `notre plugins enable skill-bench` (it needs `evals`,
 `models` and `skills`).
 
@@ -71,7 +71,7 @@ notre skill-bench estimate --a '{"skill":"release-notes"}' --b '{"skill":"change
 
 1. A match uses only the accounts you list: `notre config set evals.accounts '["claude-main"]'`. Another account is refused
    with that command. So is one whose plan is used up, or one that may bill extra usage.
-2. Each run, judge call and draft on an account is an ordinary agent turn with the account's own limits. No login is
+2. Each run, judge call and draft on an account is an ordinary agent turn with the account's own limits. No sign-in is
    copied, moved or linked. Runs work in a folder of their own, removed afterwards; the judge and the draft get no tools.
 3. Your own skills and instructions are kept out of the turns, with one exception: Codex always reads its profile's
    `AGENTS.md`. Both sides then play with the same file, and the panel and the command output say so.

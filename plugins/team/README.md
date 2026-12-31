@@ -220,7 +220,7 @@ The caller's installation did comes from the signed federation request, never fr
 5. Commit trailers carry the owner key and the thread id into git history that may be pushed publicly; they name the
    thread, not its content.
 6. Revocation cannot erase what a member already copied.
-7. A steerer's prompt runs with the owner's tools and credentials, as with any multiplayer harness; the owner's member
+7. A steerer's prompt runs with the owner's tools and credentials, as with any multiplayer tool; the owner's member
    guards and approval policy still decide.
 
 ## Storage

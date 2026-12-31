@@ -52,7 +52,7 @@ it.effect('with workstream off, preview refuses with a typed error that names Wo
       const kernel = yield* makeKernel([sharedWorkPlugin()])
       const error = yield* kernel.invoke(sharedPreview, { ids: ['aaaa0001'] }).pipe(Effect.flip)
       assert.instanceOf(error, SharedWorkFailure)
-      assert.include(error.hint, 'Turn on Workstreams')
+      assert.include(error.hint, 'Enable Workstreams')
     }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )

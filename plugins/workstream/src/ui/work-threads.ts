@@ -21,7 +21,7 @@ import { workstreamLink, workstreamStart, workstreamUnlink } from '../contracts.
 /**
  * The Threads block of a task's sheet (Linear's linked issues and GitHub's Development box, for threads): every thread
  * linked to the task on one row, with who started it, whether it runs and who is in it now. A press opens it, the Share
- * icon (Share this thread…) opens it with its Share sheet, Unlink takes it off the task and leaves an Undo in its place.
+ * icon (Share this thread…) opens it with its Share sheet, Remove takes it off the task and leaves an Undo in its place.
  * Below, Start a thread makes one on this task and opens it with the task's text as an unsent message; Link a thread
  * picks one that exists.
  *
@@ -381,7 +381,7 @@ const WorkThreadsNoDeps = Def.make({
           .attr('data-work-linked-removed', thread.id)
           .class(styles.row)
           .children(
-            h.span.attr('role', 'status').class(classes(styles.gone, truncate)).children(`Unlinked ${title}`),
+            h.span.attr('role', 'status').class(classes(styles.gone, truncate)).children(`Removed ${title}`),
             Button(h, { props: { type: 'button', disabled: busy }, onPress: WorkThreadsMessage.PressedUndo({ threadId: thread.id, title: thread.title }) })
               .ref(undoRef(thread.id))
               .attr('data-work-linked-undo', thread.id)
@@ -439,8 +439,8 @@ const WorkThreadsNoDeps = Def.make({
             .key('unlink')
             .attr('type', 'button')
             .attr('data-work-linked-unlink', thread.id)
-            .attr('aria-label', `Unlink ${title}`)
-            .attr('data-tip', 'Unlink')
+            .attr('aria-label', `Remove ${title}`)
+            .attr('data-tip', 'Remove')
             .class(classes(buttonClasses.iconSm, styles.unlink))
             .on('click', WorkThreadsMessage.PressedUnlink({ threadId: thread.id, title: thread.title }))
             .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),

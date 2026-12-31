@@ -121,7 +121,7 @@ describe('the Messages list', () => {
       [none('reading'), none('missed'), none('done'), none('done', 3, ' cake '), none('reading', 3, 'cake'), none('partial'), none('partial', 3, 'cake')],
       [
         'Reading your messages…',
-        'Your messages could not be read. Reload the page to try again.',
+        'Your messages could not be read. Reload the page and retry,',
         'You have not written in this thread yet.',
         'No message has “cake”.',
         'No message has “cake”.',

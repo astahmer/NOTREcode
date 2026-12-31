@@ -135,7 +135,7 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
   return {
     name: tool.operation,
     description: destructive
-      ? `${tool.description} Destructive: it runs only with its confirmation field set to true; call it only when the user asked for exactly this.`
+      ? `${tool.description} Destructive: it runs only with its confirmation field set to true; call it only when the person asked for exactly this.`
       : tool.description,
     annotations: { readOnlyHint: tool.readOnly, untrustedContentHint: true, consequentialHint: !tool.readOnly || destructive },
     ...optional,
@@ -226,7 +226,7 @@ const stateTool = <State>(state: () => State): ModelContextTool => ({
   name: `${pageToolPrefix}state`,
   title: 'What the page shows',
   description:
-    'The web UI as the user sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open. Read-only; every page.* action answers with it too.',
+    'The web UI as the person sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open. Read-only; every page.* action answers with it too.',
   inputSchema: { type: 'object', properties: {} },
   annotations: { readOnlyHint: true },
   execute: () => Promise.resolve(answer(Option.getOrElse(toJson(state()), () => null))),

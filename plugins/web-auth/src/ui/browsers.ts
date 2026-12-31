@@ -17,7 +17,7 @@ import { LoginStore } from '../login-store.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
- * Settings › Signed-in browsers (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
+ * Settings › Signed-in browsers (`plans/17-verification-debt.md` RL4): the browser sessions minted from sign-in links, this page's
  * own row marked "This device", and `web.revoke` behind a confirmation: Sign out this device for the id the redeem
  * answered, and Sign out on any other row, so the owner drops a lost phone from the phone or desktop in hand.
  *
@@ -31,7 +31,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * (`entry.ts`) gives way to the sign-in screen within five seconds, and the section says so in the meantime.
  */
 
-/** The page's own session id, when a login link minted one: what `web.revoke` takes. */
+/** The page's own session id, when a sign-in link minted one: what `web.revoke` takes. */
 export class CurrentSession extends Context.Service<CurrentSession, { readonly id: Option.Option<string> }>()('sessions-island/CurrentSession') {
   static readonly layer = Layer.effect(
     CurrentSession,
@@ -259,7 +259,7 @@ const styles = {
 const SessionsModel = Schema.Struct({
   sessions: Schema.Array(WebSession),
   elsewhere: Schema.Array(ReachableOrigin),
-  /** This page's own session id: the row it may end. `null` when no login link minted one. */
+  /** This page's own session id: the row it may end. `null` when no sign-in link minted one. */
   current: Schema.NullOr(Schema.String),
   /** The first `web.sessions` has not answered: the list is unknown, so the view says it is reading. */
   loading: Schema.Boolean,
@@ -429,7 +429,7 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('role', 'status')
               .class(settingsNote)
               .children(
-                'This device is signed out. This page shows the sign-in screen within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web login.',
+                'This device is signed out. This page shows the sign-in page within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web login.',
               )
           : [],
         model.current === null
@@ -438,7 +438,7 @@ export const SessionsNoDeps = SessionsDef.make({
             : h.p
                 .attr('id', 'sessions-none')
                 .class(settingsNote)
-                .children('This page did not sign in with a login link, so it holds no browser session to end.')
+                .children('This page did not sign in with a sign-in link, so it holds no browser session to end.')
           : model.signedOutId !== null
             ? []
             : h.p

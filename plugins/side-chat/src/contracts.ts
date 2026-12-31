@@ -49,7 +49,7 @@ export const threadsSideOpen = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Open the latest side chat about a thread, or make one: a fork of the thread at its last completed step, with its model, effort and mode, that never posts into it. `new` always makes one. A side chat has none of its own. Runs only when the user asked.',
+    'Open the latest side chat about a thread, or make one: a fork of the thread at its last completed step, with its model, effort and mode, that never posts into it. `new` always makes one. A side chat has none of its own. Runs only when the person asked.',
   input: Schema.Struct({
     thread: ParentThread,
     new: Schema.optionalKey(Schema.Boolean).annotate({
@@ -74,7 +74,7 @@ export const threadsSideAsk = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Ask a question in a thread’s side chat: the latest one, or a new one when it has none. Its agent knows the thread up to where the side chat was made, and answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
+    'Ask a question in a thread’s side chat: the latest one, or a new one when it has none. Its agent knows the thread up to where the side chat was made, and answers there. It never posts into the parent. Spends model tokens: runs only when the person asked.',
   input: Schema.Struct({
     thread: ParentThread,
     text: Question,
@@ -96,7 +96,7 @@ export const threadsSidePromote = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Copy one or more answers from a thread’s side chat into that thread as one user-visible note, attributed to the caller, in the order given. Only answers of the thread’s own side chat can be promoted; one refused id promotes nothing. Runs only when the user asked.',
+    'Copy one or more answers from a thread’s side chat into that thread as one visible note, attributed to the caller, in the order given. Only answers of the thread’s own side chat can be promoted; one refused id promotes nothing. Runs only when the person asked.',
   input: Schema.Struct({
     thread: ParentThread,
     messageIds: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({

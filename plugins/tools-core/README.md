@@ -91,7 +91,7 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    Paths are refused when they leave the root lexically (`..`, foreign absolute paths) or through a symbolic link,
    including a dangling one (checked on the nearest existing ancestor's real path). A root that does not exist (a thread
    workspace deleted by hand) fails every tool with an `FsFailure` naming the recovery (`workspaces.remove` with
-   `force`, then `workspaces.create`); the tools never fall back to another directory.
+   `force`, then `workspaces.create`); the tools never fall back to another folder.
 3. **Read receipts per thread.** `fs.read` records the file's mtime and size for the calling thread (or participant
    outside a thread). `fs.write` / `fs.edit` on an existing file need a receipt that still matches, else `FileNotRead`
    (`never-read` / `changed-since-read`). A receipt is per process: a second process on the same workspace is blind until
@@ -205,7 +205,7 @@ as it is on disk now.
 ## Design: downloading a file
 
 A file an answer names, or the one open in Files, downloads through the browser's own download (VS Code's explorer
-Download…, GitHub's Download raw file): an archive, installer, document or media link in the conversation downloads on
+Download…, GitHub's Download raw file): an archive, installer, document or media link in the thread downloads on
 click (a path opener above Files and the code viewer; `unversioned`, so a build output version control ignores downloads
 from an answer pinned to a revision too, as it is on disk now), the file bar and a binary file's notice carry a Download button, and a path chip lists
 Download. `fs.download` resolves the path by the file tools' read rules, or `fs.open`'s owner-only ones outside the

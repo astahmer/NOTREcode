@@ -70,12 +70,12 @@ export const ListedTrigger = Schema.Struct({
   /** What the row says will happen: its own prompt, else a human title (a wake without a message reads "Wake this thread"). */
   title: Schema.NonEmptyString,
   /** When a time source next fires (epoch ms); null once it has none (disabled, a one-shot that fired, or not a clock source). */
-  nextAt: Schema.NullOr(Schema.Number).annotate({ description: 'When a time source next fires, epoch milliseconds; null when there is no upcoming fire.' }),
+  nextAt: Schema.NullOr(Schema.Number).annotate({ description: 'When a time source next runs, epoch milliseconds; null when there is no upcoming run.' }),
   /** That next fire in the fewest words (`in 30m`, `in 2h`), null when there is none. */
   nextText: Schema.NullOr(Schema.String),
   /** Why it cannot fire though it is on, and what to change: a pattern in its `where` that cannot run. */
   problem: Schema.NullOr(Schema.String).annotate({
-    description: 'Why this trigger cannot fire as it is saved, and what to change; null when nothing is wrong.',
+    description: 'Why this trigger cannot run as it is saved, and what to change; null when nothing is wrong.',
   }),
 })
 export type ListedTrigger = typeof ListedTrigger.Type
@@ -143,7 +143,7 @@ export const triggersCreate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Creates a trigger: when the source emits an event matching `where` (`any` for OR, `not` to invert, every entry ANDed), run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run, or `Steps` to run several in order). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.',
+    'Creates a trigger: when the source emits an event matching `where` (`any` for OR, `not` to invert, every entry ANDed), run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run, or `Steps` to run several in order). Deduplicated, rate limited and loop protected; see triggers.history for why it ran. Runs only when the person asked.',
   input: Schema.Struct({ ...TriggerSpec.fields, id: Schema.optionalKey(Schema.NonEmptyString) }),
   carries: ArmedCalls.ofTrigger,
   output: Trigger,
@@ -158,12 +158,12 @@ export const triggersList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Triggers, newest first: every one that is on, repeats or was turned off by archiving its thread, and the newest other one-shots that are off (100 unless `spentLimit` says otherwise). Filter by enabled state or by the thread a wake action targets.',
+    'Triggers, newest first: every one that is on, repeats or was disabled by archiving its thread, and the newest other one-shots that are off (100 unless `spentLimit` says otherwise). Filter by enabled state or by the thread a wake action targets.',
   input: Schema.Struct({
     enabled: Schema.optionalKey(Schema.Boolean),
     threadId: Schema.optionalKey(Schema.String),
     spentLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 }))).annotate({
-      description: 'How many one-shot triggers that are off (they fired, or were cancelled) to return, newest first; default 100.',
+      description: 'How many one-shot triggers that are off (they ran, or were stopped) to return, newest first; default 100.',
     }),
   }),
   output: Schema.Array(ListedTrigger),
@@ -175,7 +175,7 @@ export const triggersWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'How many triggers `triggers.list` finds with the same filter, then again each time one of them is armed, changed, fired or disabled, so a view reads the list again at once. Read-only.',
+    'How many triggers `triggers.list` finds with the same filter, then again each time one of them is armed, changed, run or disabled, so a view reads the list again at once. Read-only.',
   input: triggersList.input,
   output: Schema.Struct({ count: Schema.Number }),
   error: TriggerError,
@@ -187,7 +187,7 @@ export const triggersGet = defineOperation({
   id: 'triggers.get',
   kind: 'query',
   exposure: ['ui'],
-  description: 'One trigger with its fire count and last fire.',
+  description: 'One trigger with its run count and last run.',
   input: Id,
   output: ListedTrigger,
   error: TriggerError,
@@ -197,7 +197,7 @@ export const triggersUpdate = defineOperation({
   id: 'triggers.update',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Changes a trigger (any field of triggers.create); the source restarts with the new settings. Runs only when the user asked.',
+  description: 'Changes a trigger (any field of triggers.create); the source restarts with the new settings. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString,
     name: Schema.optionalKey(TriggerName),
@@ -208,7 +208,7 @@ export const triggersUpdate = defineOperation({
     rateLimit: Schema.optionalKey(RateLimit),
     onMissed: Schema.optionalKey(MissedPolicy).annotate({
       description:
-        'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) fires once for the newest, `skip` moves on to now.',
+        'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) runs once for the newest, `skip` moves on to now.',
     }),
     once: Schema.optionalKey(Schema.Boolean),
   }),
@@ -222,7 +222,7 @@ export const triggersEnable = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Enables a trigger (triggers.disable reverses it). Refused while the thread it wakes is archived: restore the thread first. Runs only when the user asked.',
+    'Enables a trigger (triggers.disable reverses it). Refused while the thread it wakes is archived: restore the thread first. Runs only when the person asked.',
   input: Id,
   output: Trigger,
   error: TriggerError,
@@ -232,7 +232,7 @@ export const triggersDisable = defineOperation({
   id: 'triggers.disable',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Disables a trigger without deleting it or its history (triggers.enable reverses it). Runs only when the user asked.',
+  description: 'Disables a trigger without deleting it or its history (triggers.enable reverses it). Runs only when the person asked.',
   input: Id,
   output: Trigger,
   error: TriggerError,
@@ -243,7 +243,7 @@ export const triggersRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Deletes a trigger (`notre triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the user asked.',
+    'Deletes a trigger (`notre triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Trigger,
   error: TriggerError,
@@ -254,7 +254,7 @@ export const triggersFire = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Fires a trigger now with a test event (`data`, `summary`), through the same filter, dedup, rate limit and loop checks. `dryRun: true` reports what would happen without running the action. Runs only when the user asked.',
+    'Runs a trigger now with a test event (`data`, `summary`), through the same filter, dedup, rate limit and loop checks. `dryRun: true` reports what would happen without running the action. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString,
     summary: Schema.optionalKey(Schema.String),
@@ -271,10 +271,10 @@ export const triggersHistory = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it), ended (nothing can fire it any more) or dryRun. `threadId` keeps the fires of the triggers that wake that thread.',
+    'Runs, newest first, with the event, the outcome and why: ran, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it), ended (nothing can run it any more) or dryRun. `threadId` keeps the runs of the triggers that wake that thread.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
-    threadId: Schema.optionalKey(Schema.String.annotate({ description: 'Keep the fires of the triggers that wake this thread.' })),
+    threadId: Schema.optionalKey(Schema.String.annotate({ description: 'Keep the runs of the triggers that wake this thread.' })),
     outcomes: Schema.optionalKey(Schema.Array(FireOutcome)),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   }),
@@ -334,7 +334,7 @@ export const triggersRun = defineOperation({
   id: 'triggers.run',
   kind: 'subscription',
   description:
-    'Runs every enabled trigger while subscribed and streams each fire (one supervisor per process: a second subscriber only follows). `notre serve` and `notre triggers run` keep it open. Runs only when the user asked.',
+    'Runs every enabled trigger while subscribed and streams each run (one supervisor per process: a second subscriber only follows). `notre serve` and `notre triggers run` keep it open. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Fire,
   error: TriggerError,
@@ -351,7 +351,7 @@ export const triggersWebhook = defineOperation({
   id: 'triggers.webhook',
   kind: 'mutation',
   description:
-    'Internal: one HTTP delivery to a webhook trigger (`POST /hooks/<id>`). Verifies the HMAC signature with the trigger’s secret reference and rejects replays, then fires. Runs only when a webhook delivered.',
+    'Internal: one HTTP delivery to a webhook trigger (`POST /hooks/<id>`). Verifies the HMAC signature with the trigger’s secret reference and rejects replays, then runs. Runs only when a webhook delivered.',
   input: Schema.Struct({ id: Schema.NonEmptyString, headers: Schema.Record(Schema.String, Schema.String), body: Schema.String }),
   output: WebhookResult,
   error: TriggerError,
@@ -364,7 +364,7 @@ export const triggersWebhook = defineOperation({
 export const triggersAdmit = defineOperation({
   id: 'triggers.admit',
   kind: 'query',
-  description: 'Internal: whether a trigger may run its action now. Guards (budgets) refuse it; the fire is then recorded as skipped with their reason.',
+  description: 'Internal: whether a trigger may run its action now. Guards (budgets) refuse it; the run is then recorded as skipped with their reason.',
   input: Schema.Struct({ triggerId: Schema.String, action: Schema.String, threadId: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({}),
 })
@@ -397,7 +397,7 @@ export const WakeInput = Schema.Struct({
   }),
   event: Schema.optionalKey(Schema.String).annotate({
     description:
-      'Narrows the source: a run state, an event type, a PR event (merged, closed, review, checks, comment), a GitHub/Linear event name. `checks` fires when the checks have finished, and stays quiet while the pull request has none.',
+      'Narrows the source: a run state, an event type, a pull request event (merged, closed, review, checks, comment), a GitHub/Linear event name. `checks` runs when the checks have finished, and stays quiet while the pull request has none.',
   }),
   match: Schema.optionalKey(Schema.String).annotate({
     description:
@@ -427,7 +427,7 @@ export const wakeMe = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (a new message; on your own thread the next one a person writes or an agent mails), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark or commit id; queues its next push or refusal, follows the change into another line, and says so when no line has it). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
+    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (a new message; on your own thread the next one a person writes or an agent mails), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark or commit id; queues its next push or refusal, follows the change into another line, and says so when no line has it). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the person or agent asked.',
   input: WakeInput,
   carries: ArmedCalls.ofWake,
   output: Schema.Struct({ trigger: Trigger, summary: Schema.String }),

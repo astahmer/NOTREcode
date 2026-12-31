@@ -19,7 +19,7 @@ A built-in, **off by default**: its three tools would sit in every agent's tool 
 1. The numeric post id goes to FxEmbed's public API (`https://api.fxtwitter.com/2/thread/<id>`, 15 s, at most 4 MB, no redirects); no X credentials are used. FxEmbed is a third party, not affiliated with X.
 2. Photos come from `pbs.twimg.com` (10 MB each), videos from `video.twimg.com` (the highest-bitrate MP4 variant under 25 MB, at most 10 minutes long). A media URL or a redirect that leaves its host is refused before any request.
 3. At most 8 media items across the post, its quote and its follow-ups, within a shared 100 s budget; at most 12 same-author follow-ups (other authors are left out). A media failure becomes a warning on its post; the text always comes back.
-4. Video: the MP4 is downloaded into a scoped temporary directory, scanned at about 2 FPS at 64×36 (at most 120 candidates), then distinct, sharp stills spread over the window are re-extracted at up to 960 px and stored as JPEG artifacts. The raw video is deleted when the call ends.
+4. Video: the MP4 is downloaded into a scoped temporary folder, scanned at about 2 FPS at 64×36 (at most 120 candidates), then distinct, sharp stills spread over the window are re-extracted at up to 960 px and stored as JPEG artifacts. The raw video is deleted when the call ends.
 
 ### animations.save
 

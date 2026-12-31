@@ -11,7 +11,7 @@ import { TraceStoreError } from './traces-contracts.ts'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /**
- * One named caller of an operation: the participant (`automation:delegation-stalled`, `agent:claude-code`, `local` for
+ * One named caller of an operation: the participant (`trigger:delegation-stalled`, `agent:claude-code`, `local` for
  * the process itself) and the work it called from (`from web` for a call that arrived there), `null` when nothing is known.
  */
 const OperationCaller = Schema.Struct({
@@ -562,7 +562,7 @@ export const analyticsSkills = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "Which skills were loaded, from every runtime NOTREcode runs (a Skill tool call, a read of a SKILL.md, skills.get, or a person's /skill), most loaded first: loads, how many by an agent rather than a person, failures and the last load, plus since when loads are counted. Never reads a payload. Needs the tracing plugin with its store.",
+    "Which skills were loaded, from every part of NOTREcode that runs (a Skill tool call, a read of a SKILL.md, skills.get, or a person's /skill), most loaded first: loads, how many by an agent rather than a person, failures and the last load, plus since when loads are counted. Never reads a payload. Needs the tracing plugin with its store.",
   input: SkillsQuery,
   output: SkillsAnswer,
   error: TraceStoreError,

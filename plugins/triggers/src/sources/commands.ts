@@ -187,7 +187,7 @@ const PollConfig = Schema.Struct({
   select: Schema.optionalKey(Schema.String).annotate({ description: 'A dotted path into the JSON value; only that part counts as a change.' }),
   match: Schema.optionalKey(Schema.String).annotate({
     description:
-      'A regular expression: fires when the output (or the `select`ed part) starts to match it, at the first look too, and not on other changes. A command output is then read as plain text unless `select` is set.',
+      'A regular expression: runs when the output (or the `select`ed part) starts to match it, at the first look too, and not on other changes. A command output is then read as plain text unless `select` is set.',
   }),
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))),
   fireOnStart: Schema.optionalKey(Schema.Boolean),
@@ -305,11 +305,11 @@ const pollRefusal = Effect.fn('poll operation check')(function* (operation: stri
   if (kind !== 'query')
     return {
       message: `${operation} is not a read, and a poll only reads`,
-      hint: `Poll an operation \`notre ops list\` shows as a query, or run ${operation} as the action of a timer or cron automation.`,
+      hint: `Poll an operation \`notre ops list\` shows as a query, or run ${operation} as the action of a timer or cron trigger.`,
     } satisfies SourceRefusal
   if (personOnly !== undefined || ownerOnly === true || approval === true)
     return {
-      message: `${operation} is for only a person to call, and a poll calls it as an automation`,
+      message: `${operation} is for only a person to call, and a poll calls it as a trigger`,
       hint: 'Poll another operation `notre ops list` shows as a query.',
     } satisfies SourceRefusal
 
@@ -328,7 +328,7 @@ export const commandSources = (input: {
   return [
     ...triggerSource({
       type: 'poll',
-      description: 'Runs a command or an operation on an interval and fires when its output (or the `select`ed part) changes.',
+      description: 'Runs a command or an operation on an interval and runs when its output (or the `select`ed part) changes.',
       config: PollConfig,
       eventData: Schema.Struct({ value: Schema.Json, previous: Schema.Json }),
       validate: (config: PollConfig) => {
@@ -439,7 +439,7 @@ export const commandSources = (input: {
     ...triggerSource({
       type: 'github.pr',
       description:
-        'A GitHub pull request changed, read with `gh pr view` every minute; with `pullRequestEvents: auto` also heard through `gh event listen` (gh 2.105.0 or later, github.com): merged, closed, reopened, review, checks (settled), comment, push. `checks` fires when the checks have finished, and stays quiet while the pull request has none.',
+        'A GitHub pull request changed, read with `gh pr view` every minute; with `pullRequestEvents: auto` also heard through `gh event listen` (gh 2.105.0 or later, github.com): merged, closed, reopened, review, checks (finished), comment, push. `checks` runs when the checks have finished, and stays quiet while the pull request has none.',
       config: PrConfig,
       eventData: Schema.Struct({
         repo: Schema.String,
@@ -457,7 +457,7 @@ export const commandSources = (input: {
       validate: config =>
         config.every !== undefined && Durations.parse(config.every) === undefined ? `every: cannot read "${config.every}" as a duration` : null,
       describe: config => ({
-        summary: `PR ${config.repo}#${config.number}${config.events === undefined ? '' : ` ${config.events.join('/')}`}`,
+        summary: `Pull request ${config.repo}#${config.number}${config.events === undefined ? '' : ` ${config.events.join('/')}`}`,
         once: config.events !== undefined && config.events.every(name => name === 'merged' || name === 'closed'),
       }),
       events: (config, context) => {
@@ -489,21 +489,21 @@ export const commandSources = (input: {
         // request cannot bring (merged, closed, push, checks) let a closed one end the wait, and a running check keeps it.
         const closedEnds = ['merged', 'closed', 'push', 'checks']
         const over = (current: Json) => {
-          if (Template.fieldOf(current, 'state') === 'MERGED') return `PR ${config.repo}#${config.number} is merged`
+          if (Template.fieldOf(current, 'state') === 'MERGED') return `Pull request ${config.repo}#${config.number} is merged`
           const stillDue = wanted !== undefined && wanted.includes('checks') && String(Template.fieldOf(current, 'checks')) === 'pending'
           const closedForGood = wanted !== undefined && wanted.every(name => closedEnds.includes(name)) && !stillDue
           if (Template.fieldOf(current, 'state') === 'CLOSED' && closedForGood)
-            return `PR ${config.repo}#${config.number} was closed without a merge; if it is reopened, set a new wait`
+            return `Pull request ${config.repo}#${config.number} was closed without a merge; if it is reopened, set a new wait`
           return null
         }
-        const label = `PR ${config.repo}#${config.number}`
+        const label = `Pull request ${config.repo}#${config.number}`
         const toEvents = (current: Json, before: Json | null) =>
           prEvents(current, before)
             .filter(event => (wanted === undefined ? before !== null || event.name === 'merged' || event.name === 'closed' : wanted.includes(event.name)))
             .map(event => ({
               key: `pr:${config.repo}#${config.number}:${event.name}:${event.detail}`,
               subject: null,
-              summary: `PR ${config.repo}#${config.number} ${event.name}${event.name === 'review' || event.name === 'checks' ? ` (${String(Template.fieldOf(current, event.name === 'review' ? 'review' : 'checks'))})` : ''}`,
+              summary: `Pull request ${config.repo}#${config.number} ${event.name}${event.name === 'review' || event.name === 'checks' ? ` (${String(Template.fieldOf(current, event.name === 'review' ? 'review' : 'checks'))})` : ''}`,
               data: { repo: config.repo, number: config.number, event: event.name, ...Template.objectOf(current) },
             }))
         const watch = (input: { readonly observe: Effect.Effect<Json, string | SourceFailed, Kernel>; readonly waker?: LookWaker | undefined }) =>

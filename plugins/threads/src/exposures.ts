@@ -478,7 +478,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'threads.adopt',
-    reason: 'hosting seam: a server move takes an exported thread over keeping its ids; threads.import is the user-facing copy',
+    reason: 'hosting seam: a server move takes an exported thread over keeping its ids; threads.import is the copy a person uses',
   },
 
   {

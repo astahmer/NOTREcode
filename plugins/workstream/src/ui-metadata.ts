@@ -112,8 +112,8 @@ export const workCard = {
 } satisfies UiContribution
 
 /**
- * The thread's work in the stack above the composer (owner 2026-12-17, the automations line's twin): after the
- * automations (300), before the queue (400). Folded to one line; a thread linked to no work draws nothing.
+ * The thread's work in the stack above the composer (owner 2026-12-17, the triggers line's twin): after the
+ * triggers (300), before the queue (400). Folded to one line; a thread linked to no work draws nothing.
  */
 export const threadWorkBanner = {
   _tag: 'SlotItem',

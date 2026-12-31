@@ -3,7 +3,7 @@
 Every theme of the owner's DSH plugins (dshfiles `@dshfiles/ui-styles`), as `Theme` UI contributions the web UI offers
 in Settings › Appearance next to its built-in ones (graphite, warm, high contrast). A theme is data: dshfiles' seventeen
 colour roles per scheme, where it comes from and under which licence, and an optional decoration drawn behind the
-conversation. `@notrecode/design/theme` places the roles on NOTREcode's semantic colors and fits every text role to WCAG
+thread. `@notrecode/design/theme` places the roles on NOTREcode's semantic colors and fits every text role to WCAG
 AA; turning the plugin off leaves the built-in themes.
 
 | Theme                                                                                                                    | Schemes     | Decoration                                |
@@ -19,7 +19,7 @@ AA; turning the plugin off leaves the built-in themes.
 ## Decorations
 
 A decoration is a `./theme/*` export whose default is `defineThemeDecoration` (`@notrecode/web-plugin/theme-decoration`): the
-page hands it an element behind the conversation and loads the chunk only while its theme shows. It moves, as DSH's
+page hands it an element behind the thread and loads the chunk only while its theme shows. It moves, as DSH's
 backdrops do, unless the person turns motion off (`web.theme.motion: false`) or the system asks for reduced motion: a
 scene then shows its resting picture (its own reduced-motion rules applied always), the night sky its stars at full
 brightness.

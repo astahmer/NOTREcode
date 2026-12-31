@@ -183,7 +183,7 @@ const listen = Effect.fn('pull request listener loop')(function* (input: {
       : outcome.reachedListening
         ? 'the stream ended at once and the pull request is polled meanwhile'
         : "update gh to 2.105.0 or later, or check that this account may read the repository's events"
-    const line = `PR ${input.key.repo}#${input.key.number}: gh event listen stopped (${failureLine(outcome.detail)}); ${advice}`
+    const line = `Pull request ${input.key.repo}#${input.key.number}: gh event listen stopped (${failureLine(outcome.detail)}); ${advice}`
     if (logged) yield* Effect.logDebug(line)
     else {
       logged = true

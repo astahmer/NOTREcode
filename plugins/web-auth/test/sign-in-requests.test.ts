@@ -296,7 +296,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, refused.requestId)).body), 'Denied')
             const unknown = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: 'abandon-abandon' })
             assert.strictEqual(unknown.status, 422, unknown.body)
-            assert.include(unknown.body, 'no pending sign-in request')
+            assert.include(unknown.body, 'no pending access request')
           }).pipe(Effect.provide(accessLayer(dirs.home, {})))
         }).pipe(Effect.scoped),
       timeout,
@@ -321,7 +321,7 @@ describe('sign-in requests approved by the owner', () => {
     )
 
     it.effect(
-      'a non-admin token can neither list nor approve sign-in requests',
+      'a non-admin token can neither list nor approve access requests',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch

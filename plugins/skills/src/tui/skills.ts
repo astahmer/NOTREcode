@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 /**
  * The Skills screen: `/skills` lists what this installation (`<home>/skills`) and the project offer, Enter shows the
- * picked one's own body (`skills.get`), `i` imports the ones another harness keeps (`skills.importable` lists them, and
+ * picked one's own body (`skills.get`), `i` imports the ones another agent CLI keeps (`skills.importable` lists them, and
  * the import copies the files, never runs anything inside them) and `x` removes an installed one after a second press.
  * A skill in the project stays: its files belong to that project, so the screen says to delete them there instead.
  */
@@ -59,7 +59,7 @@ const statusText = {
 
 /** Why a copy cannot carry an importable skill: `skills.importable`'s status and reason, in a reader's words. */
 const refusalOf = (skill: typeof Row.Type): string =>
-  `${skill.source ?? 'the other harness'}'s ${skill.name} cannot be imported: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`
+  `${skill.source ?? 'the other agent CLI'}'s ${skill.name} cannot be imported: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`
 
 const skillRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(SkillSummary), output).map(skill => ({
@@ -70,7 +70,7 @@ const skillRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
     data: { name: skill.name, origin: skill.origin },
   }))
 
-/** The skills another harness keeps and this one does not hold yet: the same files are left out of the list. */
+/** The skills another agent CLI keeps and this one does not hold yet: the same files are left out of the list. */
 const importRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(Importable), output)
     .filter(skill => skill.status !== 'installed')
@@ -95,7 +95,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
         {
           key: 'empty',
           label: 'No skill yet',
-          detail: 'notre packs install <directory> installs one; i imports the ones another harness keeps',
+          detail: 'notre packs install <folder> installs one; i imports the ones another agent CLI keeps',
           section: 'installed',
           data: {},
         },
@@ -141,7 +141,7 @@ const skillsScreen: ScreenSpec = {
       label: 'Import',
       operation: 'skills.import',
       input: row => {
-        if (row.key === 'empty') throw new Error('there is no skill to import yet: press i to list the ones another harness keeps')
+        if (row.key === 'empty') throw new Error('there is no skill to import yet: press i to list the ones another agent CLI keeps')
         const skill = rowOf(row)
         if (skill.source === undefined || skill.origin !== undefined) throw new Error(`${skill.name} is already installed here`)
         // `skills.importable` already refused this one: the screen declines it here, and the kernel's own check stays.

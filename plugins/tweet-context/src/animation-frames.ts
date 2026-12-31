@@ -29,7 +29,7 @@ const problems = {
     message: `${path} is outside the workspace`,
     hint: 'Agents and remote callers read files inside the workspace only: copy the clip into the workspace, then pass that path.',
   }),
-  inaccessible: path => ({ message: `the server cannot open ${path}`, hint: 'Check that the server user may read the file and its folders, then retry.' }),
+  inaccessible: path => ({ message: `the server cannot open ${path}`, hint: 'Check that the server can read the file and its folders, then retry.' }),
   'not-a-file': path => ({ message: `${path} is not a regular file`, hint: 'Pass a video or GIF file, not a folder.' }),
   'too-large': path => ({
     message: `${path} is over the 100 MB limit`,
@@ -149,7 +149,7 @@ export const makeAnimationFrames = Effect.fn('animation frames make')(function* 
           error._tag === 'PathOutsideWorkspace'
             ? failure('outside-workspace', given)
             : failure('not-found', given, {
-                hint: 'The workspace could not be resolved: enable the tools-core plugin (it serves workspace.root), or ask the user to run this.',
+                hint: 'The workspace could not be resolved: enable the tools-core plugin (it serves workspace.root), or ask the person to run this.',
               }),
         ),
       )

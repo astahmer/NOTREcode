@@ -404,7 +404,7 @@ describe('usage.archive', () => {
       const refused = yield* Effect.flatMap(makeKernel([usagePlugin]), kernel =>
         Effect.flip(kernel.invoke(usageArchive, { olderThanDays: 30 }).pipe(withInvocation(human('local')))),
       ).pipe(Effect.provide(database))
-      assert.deepInclude(refused, { message: 'an in-memory database has no directory to archive beside' })
+      assert.deepInclude(refused, { message: 'an in-memory database has no folder to archive beside' })
       const memory = yield* makeKernel([usagePlugin]).pipe(Effect.provide(memoryUsageStore))
       const none = yield* Effect.flip(memory.invoke(usageArchive, { olderThanDays: 30 }).pipe(withInvocation(human('local'))))
       assert.deepInclude(none, { message: 'this usage store has no SQLite table to archive' })

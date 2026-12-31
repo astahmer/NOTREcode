@@ -55,17 +55,17 @@ panel's Promote button still copy the one selected answer, as `messageIds: [id]`
 ## Surfaces
 
 1. Web: a column right of its thread, drawn by the thread's own view, so Markdown, tools, streaming, Stop, find,
-   annotations and the message box are the thread's. It starts at the fork ("Knows the main thread up to 14:32"), with
+   annotations and the composer are the thread's. It starts at the fork ("Knows the main thread up to 14:32"), with
    "Show history". In a narrow tab and on a phone it takes the whole tab.
-   - `Mod+Alt+S` opens it with the cursor in its message box, then moves between the two; with Shift it closes. Both can be
+   - `Mod+Alt+S` opens it with the cursor in its composer, then moves between the two; with Shift it closes. Both can be
      rebound (`page.thread.side.focus`, `page.thread.side.close`).
-   - The button in the thread's header shows or hides it. `/btw <question>`, also in the message box's ⋯, always starts a
+   - The button in the thread's header shows or hides it. `/btw <question>`, also in the composer's ⋯, always starts a
      new one.
-   - Its header lists the thread's other side chats, starts a new one, renames it and discards it (an archive, with Undo).
+   - Its header lists the thread's other side chats, starts a new one, renames it and archives it (with Undo).
    - When the thread went on, the column says by how many messages and offers "Start a new one from here", which takes the
      draft along. Closing keeps the messages and the draft; which one is open and how wide is kept per device.
    - The earlier panel (palette: `Copy side chat answers into the thread`) stays until an answer can be added to the
-     thread's message box from the column.
+     thread's composer from the column.
 2. TUI: the `side` screen (`/side`), rows are the side chat's messages, `a` asks and `p` promotes.
 3. CLI, MCP and agents: `notre threads side open|ask|promote`, the exposed tools of the same three operations.
 

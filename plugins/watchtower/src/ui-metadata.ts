@@ -13,7 +13,7 @@ export const watchtowerPanel = {
   id: 'watchtower',
   title: 'Watchtower',
   category: 'system',
-  description: 'What competing harnesses shipped lately.',
+  description: 'What competing agent tools shipped lately.',
   icon: 'eye',
   // The gaps and the sources are worth reading side by side, and each instance keeps its own scroll.
   multiple: true,

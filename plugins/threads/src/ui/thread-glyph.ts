@@ -59,7 +59,7 @@ const style = css.class({
     borderRadius: 'full',
   },
   // A finished turn is not a done thread: a hollow ring, so the check means done alone (user report 2026-12-21: an idle
-  // thread's check read as done). Grey and thinner than the background jobs' amber ring.
+  // thread's check read as done). Grey and thinner than the background commands' amber ring.
   '&[data-state="idle"]::before': {
     content: '""',
     width: '8px',

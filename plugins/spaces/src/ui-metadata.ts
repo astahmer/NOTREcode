@@ -12,7 +12,7 @@ export const spacesPanel = {
   id: 'spaces',
   title: 'Spaces',
   category: 'work',
-  description: 'Shared pages a team keeps on the host.',
+  description: 'Shared pages a team keeps on the installation.',
   icon: 'archive',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/spaces/ui/spaces' },

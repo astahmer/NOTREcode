@@ -38,7 +38,7 @@ export const ProjectImageMessage = UiSchema.TaggedEnum({
   Picked: { image: Schema.String },
   /** The file is not one a project keeps (or could not be read or shrunk): why, in words the sheet shows. */
   Refused: { message: Schema.String },
-  /** Use the repository's icon / Back to initials: the next "Use this picture" clears a set picture. */
+  /** Use this project's picture file / Back to initials: the next "Use this picture" clears a set picture. */
   Cleared: {},
   /** `projects.detectedImage` answered the logo or favicon the folder carries, if any. */
   Detected: { image: Schema.NullOr(Schema.String) },
@@ -345,7 +345,7 @@ export const ProjectImageSheetNoDeps = ProjectImageSheetDef.make({
               .attr('aria-pressed', String(picked !== null && picked.image === null))
               .class(styles.row)
               .on('click', ProjectImageMessage.Cleared())
-              .children(h.span.class(styles.rowLabel).children("Use the repository's icon"), ...cleared),
+              .children(h.span.class(styles.rowLabel).children("Use this project's picture file"), ...cleared),
           ]
         : []),
       ...(props.imageSource === 'set' && model.detectedLoaded && model.detected === null

@@ -134,7 +134,7 @@ describe('notre web requests', () => {
         const inbox = yield* notre(dirs, ['inbox', '--json'])
         assert.strictEqual(inbox.exitCode, 0, inbox.stderr)
         const row = Schema.decodeUnknownSync(InboxPage)(inbox.stdout).items[0]
-        if (row === undefined || row.notification === null) return yield* Effect.die('the new sign-in request is not in the inbox')
+        if (row === undefined || row.notification === null) return yield* Effect.die('the new access request is not in the inbox')
         const deny = ['inbox', 'act', row.id, 'deny', '--event-id', row.notification.eventId]
         const denied = yield* notre(dirs, deny)
         assert.strictEqual(denied.exitCode, 0, denied.stderr)

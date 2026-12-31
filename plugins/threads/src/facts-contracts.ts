@@ -28,18 +28,18 @@ export const ThreadFacts = Schema.Struct({
   thread: Schema.String,
   /** Someone else posted after the caller last read it. */
   unread: Schema.Boolean,
-  /** `working` while a turn runs, `waiting` while one waits on a person, a timer, its background jobs or a free slot, `failed` when the last turn failed. */
+  /** `working` while a turn runs, `waiting` while one waits on a person, a timer, its background commands or a free slot, `failed` when the last turn failed. */
   state: ThreadState,
   /** What the running turn is doing now, in a few words (`Thinking`, `Using fs.read`); `''` when nothing runs. */
   activity: Schema.String,
   /** The caller's unread inbox notices about the thread. */
   notified: Schema.Number,
-  /** Background jobs the thread started that still run. */
+  /** Background commands the thread started that still run. */
   jobs: Schema.Number,
   /** Background CLI jobs the thread's latest run still waits on (`*.background` run in its named background wait); `0` when none. */
   backgroundJobs: Schema.Number,
   /**
-   * What the run the thread waits on says it waits for (`Run the unit tests and 2 more background jobs`); `''` when no run
+   * What the run the thread waits on says it waits for (`Run the unit tests and 2 more background commands`); `''` when no run
    * waits or it gave no reason.
    */
   waitReason: Schema.String,
@@ -79,7 +79,7 @@ export const ThreadFacts = Schema.Struct({
   resumesAt: Schema.NullOr(Schema.Number),
   /**
    * The wake a subagent's thread is parked on (`waiting`, nothing running): the triggers plugin fills it. `null` when no
-   * wake is armed, or a turn or its background jobs already say what the thread does.
+   * wake is armed, or a turn or its background commands already say what the thread does.
    */
   wake: Schema.NullOr(ThreadWake),
   /**
@@ -127,7 +127,7 @@ export const ThreadCounts = Schema.Struct({
   working: Schema.Number,
   /** Threads whose turn only waits for a free slot (`runs.maxRunningTurns`), at any depth. */
   inLine: Schema.Number,
-  /** Threads that wait on anything else, at any depth: a person, a timer, their own background jobs. */
+  /** Threads that wait on anything else, at any depth: a person, a timer, their own background commands. */
   waiting: Schema.Number,
   /** The same three for each paired server or sharing installation the other counts include, by name; one with none is left out. */
   elsewhere: Schema.Array(Schema.Struct({ name: Schema.String, working: Schema.Number, inLine: Schema.Number, waiting: Schema.Number })),
@@ -194,7 +194,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), needsYou (the Needs you group: the waiting-on-the-caller and failed sections), working (a turn or its work runs now; a thread that waits is not counted), inLine (its turn waits for a free slot), waiting (on anything else), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`), the running threads by name (`runningThreads`, at most 100) and per parent (`subagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`; working, inLine and waiting stay this server's, with the others' by name in `elsewhere`. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or done by the quiet rule: no write for the done delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), needsYou (the Needs you group: the waiting-on-the-caller and failed sections), working (a turn or its work runs now; a thread that waits is not counted), inLine (its turn waits for a free slot), waiting (on anything else), attention (waiting on the caller: a permission request or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`), the running threads by name (`runningThreads`, at most 100) and per parent (`subagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`; working, inLine and waiting stay this server's, with the others' by name in `elsewhere`. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,
@@ -268,7 +268,7 @@ export const threadsMarkAllRead = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only; without it the owner's paired servers mark theirs too, unless `localOnly`. Runs only when the user asked.",
+    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only; without it the owner's paired servers mark theirs too, unless `localOnly`. Runs only when the person asked.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` marks the threads with no project." }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({ description: "Only the threads this server holds, never a paired server's." }),
@@ -309,7 +309,7 @@ export const threadsPlacementFacts = defineOperation({
   id: 'threads.placementFacts',
   kind: 'query',
   description:
-    "Internal to `threads.counts` and the subagent rows: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits for, its latest turn's times), or only `project`'s, `startedBy`'s or `threads`' own, in one read per plugin. Not exposed. Read-only.",
+    "Internal to `threads.counts` and the subagent rows: every unarchived thread's placement facts (state, marks, done automatically, parent, empty, what it waits for, its latest turn's times), or only `project`'s, `startedBy`'s or `threads`' own, in one read per plugin. Not exposed. Read-only.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
     startedBy: Schema.optionalKey(StartedByInput),
@@ -368,7 +368,7 @@ export const threadsMark = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
+    "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the person asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pin the thread (`true`) or unpin it (`false`).' }),

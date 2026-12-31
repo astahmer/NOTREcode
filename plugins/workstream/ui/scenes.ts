@@ -179,7 +179,7 @@ const cards: WorkRows = {
 }
 
 const unread: WorkRows = {
-  sources: [{ id: 'task-collab', title: 'Shared tasks', state: 'failed', reason: 'Could not read Shared tasks. Try again.' }],
+  sources: [{ id: 'task-collab', title: 'Shared tasks', state: 'failed', reason: 'Could not read Shared tasks. Retry.' }],
   rows: [],
   unplaced: [],
 }

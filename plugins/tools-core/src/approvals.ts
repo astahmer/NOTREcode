@@ -157,7 +157,7 @@ const declaredCall = (operationId: string, placeField: string, fields: typeof Ca
 const ownWork: ReadonlySet<ParticipantKind> = new Set(['human', 'service', 'webhook', 'worker'])
 /**
  * Whether an agent makes a call, itself or through a trigger it set up. A server's own job (a service) is not one, and
- * neither is a trigger a person made: nobody is there to answer for them. An automation that does not say whom it acts
+ * neither is a trigger a person made: nobody is there to answer for them. An trigger that does not say whom it acts
  * for counts as an agent's. A plugin's inner call runs as its service, because the
  * action the agent called is what asked.
  */

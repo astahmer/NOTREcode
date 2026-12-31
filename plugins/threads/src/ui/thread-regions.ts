@@ -31,7 +31,7 @@ export const ThreadRegions = {
   composerEnd: 'thread.composer.end',
   /**
    * DSH's stack above the composer card, top to bottom (owner round 5): the Working row with the jobs and subagents still
-   * working, the goal, the triggers plugin's automations (300), then the queue on the card; the plan's steps are a plugin's item.
+   * working, the goal, the triggers plugin's triggers (300), then the queue on the card; the plan's steps are a plugin's item.
    */
   composerDock: 'thread.composer.dock',
   /**

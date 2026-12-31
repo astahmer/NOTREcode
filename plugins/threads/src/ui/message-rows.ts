@@ -130,7 +130,7 @@ export class MessageRows {
     if (input.read === 'partial') return none === '' ? MessageRows.adding : `${none} yet. ${MessageRows.adding}`
     if (none !== '') return `${none}.`
     if (input.read === 'reading') return 'Reading your messages…'
-    return input.read === 'missed' ? 'Your messages could not be read. Reload the page to try again.' : 'You have not written in this thread yet.'
+    return input.read === 'missed' ? 'Your messages could not be read. Reload the page and retry,' : 'You have not written in this thread yet.'
   }
 
   /** The row a list opens on: the message the reader is under (`seq` of the row at the top of the pane), else the newest. */

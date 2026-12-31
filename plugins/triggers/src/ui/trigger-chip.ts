@@ -98,7 +98,7 @@ export const TriggerChipNoDeps = Def.make({
       facts: [
         { label: 'State', value: state },
         { label: 'Source', value: found.summary },
-        { label: 'Fired', value: String(found.fires) },
+        { label: 'Runs', value: String(found.fires) },
         ...(found.lastFiredAt === null ? [] : [{ label: 'Last', value: minuteOf(found.lastFiredAt) }]),
       ],
       clicked: Message.Clicked(),

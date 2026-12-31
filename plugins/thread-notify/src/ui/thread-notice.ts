@@ -534,7 +534,7 @@ export const ThreadNoticeNoDeps = Def.make({
                 id: menuKey,
                 items: [
                   { value: 'open', label: 'Open thread' },
-                  { value: 'stop', label: 'Stop these notices' },
+                  { value: 'stop', label: 'Unsubscribe' },
                 ],
                 side: 'bottom',
                 align: 'end',
@@ -572,7 +572,7 @@ export const ThreadNoticeNoDeps = Def.make({
                       menu
                         .item({ element: h.div, value: 'stop' })
                         .class(headerChip.entry)
-                        .children(h.span.class(classes(iconMasks.bellOff, styles.menuIcon)).attr('aria-hidden', 'true'), 'Stop these notices'),
+                        .children(h.span.class(classes(iconMasks.bellOff, styles.menuIcon)).attr('aria-hidden', 'true'), 'Unsubscribe'),
                     ),
                   ),
                 ),

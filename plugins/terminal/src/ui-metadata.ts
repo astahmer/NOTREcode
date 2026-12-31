@@ -74,7 +74,7 @@ export const runInTerminalCommand = {
   id: 'page.terminal.run',
   title: 'Run in terminal',
   description:
-    "Run `text` in the terminal open on a thread, as if typed and followed by Enter; with none open, or while it runs something, in a new terminal in the thread's workspace. `folder` runs it in that folder of the workspace (empty: its root). Owner only; runs only when the user asked.",
+    "Run `text` in the terminal open on a thread, as if typed and followed by Enter; with none open, or while it runs something, in a new terminal in the thread's workspace. `folder` runs it in that folder of the workspace (empty: its root). Owner only; runs only when the person asked.",
   run: runFrom(true),
 } satisfies UiContribution
 
@@ -88,7 +88,7 @@ export const runInNewTerminalCommand = {
   id: 'page.terminal.runnew',
   title: 'Run in a new terminal',
   description:
-    'Run `text` in a new terminal on the thread, as if typed and followed by Enter, also while the same code still runs in another terminal. `folder` runs it in that folder of the workspace (empty: its root). Owner only; runs only when the user asked.',
+    'Run `text` in a new terminal on the thread, as if typed and followed by Enter, also while the same code still runs in another terminal. `folder` runs it in that folder of the workspace (empty: its root). Owner only; runs only when the person asked.',
   run: runFrom(false),
 } satisfies UiContribution
 
@@ -131,7 +131,7 @@ export const openInAppCommand = {
   id: 'page.terminal.openapp',
   title: 'Open in terminal app',
   description:
-    'Open the thread’s workspace folder in the desktop terminal app this machine has (`terminal.openApp`): a window on the machine notrecode runs on, at that folder, running nothing. Only a person, only from a page on that machine, only on macOS; runs only when the user asked.',
+    'Open the thread’s workspace folder in the desktop terminal app this machine has (`terminal.openApp`): a window on the machine notrecode runs on, at that folder, running nothing. Only a person, only from a page on that machine, only on macOS; runs only when the person asked.',
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.NonEmptyString,

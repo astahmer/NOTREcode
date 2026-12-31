@@ -30,7 +30,7 @@ export const SandboxOptions = Schema.Struct({
   memoryMb: Schema.optionalKey(capMb).annotate({ description: 'Cap on the address space (`RLIMIT_AS`). Unset by default.' }),
   memoryCgroupMb: Schema.optionalKey(capMb).annotate({
     description:
-      'Cap on the memory the whole command may use, through a cgroup (`MemoryMax`, no swap): the kernel kills whatever passes it. Runs the sandbox inside a `systemd-run --user` scope, so it needs a reachable user manager, and refuses rather than run uncapped without one. Unset by default.',
+      'Cap on the memory the whole command may use, through a cgroup (`MemoryMax`, no swap): the kernel ends whatever passes it. Runs the sandbox inside a `systemd-run --user` scope, so it needs a reachable user manager, and refuses rather than run uncapped without one. Unset by default.',
   }),
   fileSizeMb: Schema.optionalKey(capMb).annotate({ description: 'Cap on one written file (`RLIMIT_FSIZE`). Unset by default.' }),
   openFiles: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({

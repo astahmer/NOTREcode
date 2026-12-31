@@ -55,7 +55,7 @@ const chosenProject = Effect.fn('chosen project')(function* (options: {
   if (options.project === undefined)
     return options.caller.remote
       ? yield* serverProject(options.caller)
-      : yield* projectPath.pipe(Effect.mapError(() => failure('this directory cannot be resolved', 'Pass --project with the directory to record.')))
+      : yield* projectPath.pipe(Effect.mapError(() => failure('this folder cannot be resolved', 'Pass --project with the directory to record.')))
   if (!options.caller.remote) return options.path.resolve(options.project)
   if (options.path.isAbsolute(options.project)) return options.project
   return yield* failure(
@@ -187,7 +187,7 @@ export const newThread = defineCliCommand({
   flags: Schema.Struct({
     project: Schema.optionalKey(
       Schema.String.annotate({
-        description: "The project to record: a path on the server for a remote call; default this directory, or the server's own project.",
+        description: "The project to record: a path on the server for a remote call; default this folder, or the server's own project.",
       }),
     ),
   }),

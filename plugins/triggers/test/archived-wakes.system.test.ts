@@ -82,7 +82,7 @@ describe('web: the wakes of an archived thread', () => {
                 .click()
                 .then(() => menuItem(page, 'Archive').click()),
             )
-            yield* seeText(page, '#toast', 'Archived “Release 2.4” · 2 automations turned off')
+            yield* seeText(page, '#toast', 'Archived “Release 2.4” · 2 triggers disabled')
             assert.strictEqual(yield* enabled, 0, 'archiving turned both off')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-02-archived.png`)
 
@@ -91,30 +91,30 @@ describe('web: the wakes of an archived thread', () => {
             yield* seeVisible(page, panel, 30_000)
             yield* openStatus(page, panel)
             const all = `${line} [data-reminders-action="all-on"]`
-            yield* seeText(page, line, '2 off since archived')
+            yield* seeText(page, line, '2 disabled since archived')
             yield* seeVisible(page, all)
             assert.strictEqual(yield* enabled, 0, 'none comes back by itself')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-03-restored.png`)
 
             // Opened again, the banners are folded into the thread's one line, which still says that something is off.
             yield* Effect.promise(() => page.reload())
-            yield* seeText(page, `${panel} [data-part="line-counts"]`, '2 automations off')
+            yield* seeText(page, `${panel} [data-part="line-counts"]`, '2 triggers disabled')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-04-folded.png`)
             yield* openStatus(page, panel)
             yield* seeVisible(page, all)
 
             yield* Effect.promise(() => page.locator(`${line} [data-part="reminders-fold"]`).click())
-            const one = `${line} [data-reminder-off] [data-reminder-action="on"][aria-label="Turn on: Check the deploy"]`
+            const one = `${line} [data-reminder-off] [data-reminder-action="on"][aria-label="Enable: Check the deploy"]`
             yield* seeVisible(page, one)
             const uncut = yield* Effect.promise(() =>
               page.locator(`${line} [data-reminders-action="toggle"]`).evaluate(fold => fold.scrollWidth <= fold.clientWidth),
             )
             assert.isTrue(uncut, 'the opened line has room for its words beside its two buttons')
             const ends = yield* Effect.promise(() =>
-              page.locator(`${line} button:text("Turn on")`).evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().right))),
+              page.locator(`${line} button:text("Enable")`).evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().right))),
             )
             assert.strictEqual(ends.length, 3, 'one on the line and one in each row')
-            assert.strictEqual(new Set(ends).size, 1, `every Turn on ends on one edge: ${ends.join(', ')}`)
+            assert.strictEqual(new Set(ends).size, 1, `every Enable ends on one edge: ${ends.join(', ')}`)
             const drawn = yield* Effect.promise(() => page.locator(all).evaluate(button => button.getBoundingClientRect().height))
             assert.isAtMost(drawn, 30, 'the button is no taller than on the other banners')
             // It is drawn 30 px high and takes a finger 21 px above and below its middle, as a row's word does.

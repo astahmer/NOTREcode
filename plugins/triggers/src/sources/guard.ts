@@ -10,10 +10,10 @@ type Settled = typeof Settled.Type
 const Config = Schema.Struct({
   guardId: Schema.NonEmptyString.annotate({ description: 'The guard id, as `notre guards list` prints it.' }),
   every: Schema.optionalKey(Schema.String.annotate({ description: 'How often guards.eval runs (`1m` by default, at least `1s`).' })),
-  to: Schema.optionalKey(Settled.annotate({ description: 'Fire only on a flip into this status; omitted fires on both.' })),
+  to: Schema.optionalKey(Settled.annotate({ description: 'Run only on a flip into this status; omitted runs on both.' })),
   stable: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 10 })).annotate({
-      description: 'Reads in a row that must agree before a status counts (2 by default), so one flaky read never fires.',
+      description: 'Reads in a row that must agree before a status counts (2 by default), so one flaky read never runs.',
     }),
   ),
 })
@@ -107,7 +107,7 @@ const step = Effect.fn('guard source read')(function* (input: { readonly config:
 
 export const guardSource = triggerSource({
   type: 'guard',
-  description: 'A stored guard flipped between met and unmet, after two agreeing reads; unknown never fires. Runs guards.eval every minute by default.',
+  description: 'A stored guard flipped between met and unmet, after two agreeing reads; unknown never runs. Runs guards.eval every minute by default.',
   config: Config,
   eventData: Flip,
   validate: config => (intervalOf(config) < 1000 ? 'Use an interval of at least 1s.' : null),

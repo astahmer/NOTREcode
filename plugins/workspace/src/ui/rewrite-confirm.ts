@@ -160,7 +160,7 @@ export class RewriteConfirm {
       }),
       Match.tag('Abandon', (abandon): RewritePreview | string | null => {
         const revision = find(abandon.revision)
-        if (revision === undefined) return 'That revision is no longer in this view: refresh and try again.'
+        if (revision === undefined) return 'That revision is no longer in this view: refresh and retry.'
         return {
           kind: 'abandon',
           title: 'Abandon revision',

@@ -14,7 +14,7 @@ import { guestLinksMigration } from './guest-links.ts'
 export const migrationLedger = 'web-app'
 
 /**
- * Two tables: the login links and the browser sessions they mint. Neither a code nor a session token is stored, only
+ * Two tables: the sign-in links and the browser sessions they mint. Neither a code nor a session token is stored, only
  * its SHA-256 hex, so a reader of the database cannot sign in. Redeeming a code is one conditional `UPDATE`, which is
  * what makes a code single-use under two browsers racing on the same link.
  */

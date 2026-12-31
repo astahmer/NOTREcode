@@ -35,7 +35,7 @@ import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 
 /**
  * The Skills panel (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
- * skill's instructions (`skills.get`), the other harnesses' folders worth importing (`skills.importable` →
+ * skill's instructions (`skills.get`), the other agent CLIes' folders worth importing (`skills.importable` →
  * `skills.import`), and Remove (`skills.remove`) behind a confirmation. An Effect UI island (`effect-ui/island.ts`)
  * opened as the Skills panel; it reads and writes through the page's connection.
  */
@@ -184,7 +184,7 @@ export class LoadDiff extends Command.Service<LoadDiff>()('skills-island/LoadDif
   )
 }
 
-/** `skills.importable`: the skills other harnesses keep, and whether importing one would add it, match it or differ. */
+/** `skills.importable`: the skills other agent CLIs keep, and whether importing one would add it, match it or differ. */
 export class LoadImportable extends Command.Service<LoadImportable>()('skills-island/LoadImportable', {
   args: {},
   success: SkillsMessage,
@@ -644,7 +644,7 @@ const historyView = SkillsDef.fragment((h, model: SkillsModel, name: string) => 
               ...(model.commit === null
                 ? []
                 : model.diff === null
-                  ? [h.p.attr('data-skill-diff-loading', '').attr('role', 'status').class(settingsNote).children('Reading the diff…')]
+                  ? [h.p.attr('data-skill-diff-loading', '').attr('role', 'status').class(settingsNote).children('Reading the changes…')]
                   : [
                       h.pre
                         .attr('data-skill-diff', model.commit)
@@ -868,7 +868,7 @@ export const SkillsNoDeps = SkillsDef.make({
               .class(buttonClasses.secondarySm)
               .children('Find skills to import'),
           ),
-        // The other harnesses' skills show only once asked for, above the list they would join.
+        // The other agent CLIs' skills show only once asked for, above the list they would join.
         model.importable === null
           ? []
           : h.div

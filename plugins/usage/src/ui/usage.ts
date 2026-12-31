@@ -159,7 +159,7 @@ const styles = {
 const tabRow = (h: Html.H<UsageMsg>, model: UsageModel) =>
   h.div
     .attr('role', 'tablist')
-    .attr('aria-label', 'Usage views')
+    .attr('aria-label', 'Usage tabs')
     .class(tabStrip.list)
     .children(
       (['overview', 'quota', 'requests', 'tools', 'skills'] as const).map(tab =>
@@ -216,7 +216,7 @@ const body = (h: Html.H<UsageMsg>, model: UsageModel) => {
       return PanelParts.empty(h, {
         marker: 'data-usage-tools-off',
         title: 'Tools needs tracing',
-        text: 'Turn on the tracing plugin in Settings › Plugins: it times every operation and tool call, and this tab lists them.',
+        text: 'Enable the tracing plugin in Settings › Plugins: it times every operation and tool call, and this tab lists them.',
       })
     return model.tools === null ? loading(h) : UsageTabs.toolsTab(h, model, model.tools)
   }
@@ -226,7 +226,7 @@ const body = (h: Html.H<UsageMsg>, model: UsageModel) => {
       return PanelParts.empty(h, {
         marker: 'data-usage-skills-off',
         title: 'Skills needs tracing',
-        text: 'Turn on the tracing plugin in Settings › Plugins: it counts every skill load, and this tab lists them.',
+        text: 'Enable the tracing plugin in Settings › Plugins: it counts every skill load, and this tab lists them.',
       })
     return model.skills === null ? loading(h) : UsageTabs.skillsTab(h, model, model.skills)
   }

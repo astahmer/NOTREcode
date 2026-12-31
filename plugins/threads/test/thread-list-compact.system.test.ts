@@ -348,7 +348,7 @@ describe('web: compact rows with subagents at work', () => {
               yield* seeText(page, '#selection-count', '2 selected')
               yield* Effect.promise(() => page.locator('#done-selected').click())
               yield* seeText(page, '#selection-count', '1 selected')
-              yield* seeText(page, '#selection-error', `${tasks[1]} is working. Left selected. Try again later.`)
+              yield* seeText(page, '#selection-error', `${tasks[1]} is working. Left selected. Retry later.`)
               assert.ok(yield* Effect.promise(() => row(running[1]!).getByRole('checkbox').isChecked()))
               const checked = Schema.Struct({ facts: Schema.Array(Schema.Struct({ thread: Schema.String, done: Schema.Boolean })) })
               yield* invoke('threads.facts', { threads: [quiet, running[1]!] }).pipe(

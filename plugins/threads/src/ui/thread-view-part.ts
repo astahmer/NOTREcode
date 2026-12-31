@@ -5077,7 +5077,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ? { model: closed, commands: [RevealImage.make({ uri: message.uri })] }
           : only({ ...closed, error: 'Show in Finder works for a stored image, on the machine NOTREcode runs on: download the image instead.' })
       const image = imagesOf(model).find(each => each.uri === message.uri) ?? httpOf(message.uri)
-      if (image === undefined || image.src === '') return only({ ...closed, error: 'The image is still loading: try again in a moment.' })
+      if (image === undefined || image.src === '') return only({ ...closed, error: 'The image is still loading: retry in a moment.' })
       // A save hands what it has to a link of this page, and a browser follows an address of another origin instead of
       // saving it: what the thread holds for this picture is read as bytes whenever it is not bytes already.
       if (hasWhole(image.uri) && !(model.full[image.uri] ?? '').startsWith('data:'))
@@ -5698,7 +5698,7 @@ const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
 /**
  * A send or a steer pressed further up (`web.afterSend`): the reader stays on the line they read, or goes to their message,
  * for which the newest page is read when it is not loaded. Only the press moves them, never the server's answer to it. A
- * queued message shows above the message box, so it moves nobody.
+ * queued message shows above the composer, so it moves nobody.
  */
 const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewStep => {
   const { afterSend, later, sending } = step.model
@@ -6574,7 +6574,7 @@ const carriedPeople = (current: ThreadViewModel, threadId: string) => {
   return profilesWithPictures(current, names)
 }
 
-/** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
+/** The slice the shell writes when the person picks a thread (or starts one: an empty id): a fresh view, same identity. */
 export const openThread = (
   current: ThreadViewModel,
   threadId: string,
@@ -6963,7 +6963,7 @@ const imageAction = (input: { readonly action: 'copy' | 'download'; readonly uri
 
 const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/').at(-1) ?? uri, src: uri } : undefined)
 
-/** The latest message an agent, an automation or a service posted that names `uri`: the server copies the paths it names. */
+/** The latest message an agent, an trigger or a service posted that names `uri`: the server copies the paths it names. */
 const namingSeq = (model: ThreadViewModel, uri: string) =>
   model.messages.findLast(message => copiesNamedPaths(message) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)))?.seq
 

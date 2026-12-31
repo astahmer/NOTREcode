@@ -3,7 +3,7 @@
  * What a terminal's shell runs in the foreground now, read from `ps`: one `ps -p` row answers the common case, while
  * the shell holds the foreground itself, and only another group holding it needs the whole `ps -A -o pid=,pgid=,tpgid=,tty=,comm=`
  * table, to name the commands of the terminal's foreground process group. A shell at its prompt owns the foreground;
- * `npm run dev` started from it takes it. Background jobs and prompt helpers (a `&` job, a git-status daemon) live in
+ * `npm run dev` started from it takes it. Background commands and prompt helpers (a `&` job, a git-status daemon) live in
  * other groups, so they never count, which a "has child processes" test would get wrong.
  */
 export interface PsRow {

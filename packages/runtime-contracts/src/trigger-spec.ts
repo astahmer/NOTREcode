@@ -90,7 +90,7 @@ export const TriggerSpec = Schema.Struct({
   rateLimit: Schema.optionalKey(RateLimit),
   onMissed: Schema.optionalKey(MissedPolicy).annotate({
     description:
-      'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) fires once for the newest, `skip` moves on to now.',
+      'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) runs once for the newest, `skip` moves on to now.',
   }),
   /** Disable after the first fire. Default: true for one-shot sources (`timer` with `after`/`at`, `run` with `all`), else false. */
   once: Schema.optionalKey(Schema.Boolean),

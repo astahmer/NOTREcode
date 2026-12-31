@@ -46,7 +46,7 @@ export interface RecipeDefinition {
  * itself is still created: only the commands and variables are withheld.
  */
 export interface RecipeRefusal {
-  /** The project directory the trust verdict is about. */
+  /** The project folder the trust verdict is about. */
   readonly project: string
   /** `untrusted` (no grant), `changed` (granted, then edited), or `failed` (the trust verdict could not be read). */
   readonly status: 'untrusted' | 'changed' | 'failed'
@@ -303,7 +303,7 @@ const copyInto = Effect.fn('copy into')(function* (options: {
     new WorkspaceIoFailure({
       path: path.join(workspacePath, file),
       message,
-      hint: 'Check that the workspace directory is writable and that the project still has the file; fix the recipe or the copy pattern and retry.',
+      hint: 'Check that the workspace folder is writable and that the project still has the file; fix the recipe or the copy pattern and retry.',
     })
   yield* Effect.forEach(
     files,

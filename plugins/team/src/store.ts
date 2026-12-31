@@ -209,7 +209,7 @@ const failure = (what: string) => (error: SqlError) =>
   new TeamFailure({
     reason: 'storage',
     message: `the team roster could not ${what}: ${error.message}`,
-    hint: 'Check that the NOTREcode data directory is writable and the SQLite file is intact, then retry; nothing was half-written.',
+    hint: 'Check that the NOTREcode data folder is writable and the SQLite file is intact, then retry; nothing was half-written.',
   })
 
 const decodeFailure = (what: string) => (error: Schema.SchemaError) =>

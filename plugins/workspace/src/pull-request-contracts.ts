@@ -40,7 +40,7 @@ export const threadPullRequestOpen = defineOperation({
   asksAs: 'opens a pull request',
   exposure: ['admin'],
   description:
-    'Publishes a thread workspace branch as a GitHub pull request and returns it. Runs only when the user asked: it creates a pull request on their repository and spends their GitHub token. Requires `confirm: true`. Refuses an unconfigured secret, a missing GitHub remote, uncommitted changes, a branch that is not pushed, and a branch that already has an open pull request. Never pushes, never opens a second pull request.',
+    'Publishes a thread workspace branch as a GitHub pull request and returns it. Runs only when the person asked: it creates a pull request on their repository and spends their GitHub token. Requires `confirm: true`. Refuses an unconfigured secret, a missing GitHub remote, uncommitted changes, a branch that is not pushed, and a branch that already has an open pull request. Never pushes, never opens a second pull request.',
   input: Schema.Struct({
     thread: ThreadId,
     repository: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Member repository name inside a multi-repository workspace.' }),

@@ -414,7 +414,7 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
 const cacheGroups = [
   { label: 'Model', key: 'model', dimension: 'model' },
   { label: 'Account', key: 'account', dimension: 'account' },
-  { label: 'Harness', key: 'harness', dimension: undefined },
+  { label: 'Agent CLI', key: 'harness', dimension: undefined },
 ] as const
 
 /** The card's note while the window holds days archived without their thread and harness. */

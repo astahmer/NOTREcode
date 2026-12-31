@@ -636,7 +636,7 @@ const dropRefusal = (model: ThreadPanelModel): string => {
   if (model.threadView.threadId !== '') {
     const reader = ThreadAccess.readerOf(model.threadView.rights)
     if (reader === 'comment') return 'Comment only: this thread takes no files'
-    if (reader === 'view') return 'View only: this thread takes no files'
+    if (reader === 'view') return 'Can view: this thread takes no files'
   }
   return ''
 }
@@ -1050,7 +1050,7 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
     ...(queued === undefined ? {} : { own: { id: 'agent-loop.queue', title: 'Queue', text: queued === 0 ? null : `${String(queued)} queued` } }),
     open: model.status.open,
     asks: requestOnComposer(model),
-    // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an automation).
+    // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an trigger).
     version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
     id,
     controls: scopedId('thread-status'),
@@ -2261,7 +2261,7 @@ const replayDock = <M>(
     return h.p
       .attrs({ id: scopedId('replay-status'), role: 'status' })
       .class(styles.replayNote)
-      .children(scrub.status === 'loading' ? 'Reading the thread’s history…' : `The replay could not be read: ${scrub.reason}. Close it and try again.`)
+      .children(scrub.status === 'loading' ? 'Reading the thread’s history…' : `The replay could not be read: ${scrub.reason}. Close it and retry.`)
   return h.div.key(`replay:${inputs.panel}`).children(
     Scrubber(h, {
       key: `replay:${inputs.panel}`,
@@ -2391,7 +2391,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
               return h.input
                 .attr('type', 'text')
                 .attr('id', scopedId('thread-title'))
-                .attr('aria-label', 'Edit title')
+                .attr('aria-label', 'Rename')
                 .attr('value', model.titleDraft.value)
                 .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
                 .onMount(FocusTitleField({}))
@@ -2668,7 +2668,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               inputs.region(
                                 ThreadRegions.composerDock,
                                 {
-                                  // DSH's stack, top to bottom: what the turn does now, the triggers plugin's automations (`triggers.reminders`), then the queue on the card; the goals plugin's
+                                  // DSH's stack, top to bottom: what the turn does now, the triggers plugin's triggers (`triggers.reminders`), then the queue on the card; the goals plugin's
                                   // row sits between them (`goals.row`, rank 200).
                                   // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
                                   // turn so a new turn's items read their own. A turn parked on a person shows its approval or
@@ -3051,7 +3051,7 @@ const viewOnly = <M>(h: Html.H<M>) =>
     .attr('data-part', 'view-only')
     .attr('role', 'status')
     .class(styles.viewOnly)
-    .children(h.span.class(iconMasks.eye).attr('aria-hidden', 'true'), 'View only')
+    .children(h.span.class(iconMasks.eye).attr('aria-hidden', 'true'), 'Can view')
 
 /**
  * Where the composer would be while the machine a paired server's thread lives on does not answer: one line that says
@@ -3294,7 +3294,7 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
  * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
  *
  * `place` positions the button (`web.threadMarksPlace`). On phones it folds into More unless placed above the box. It also sets what
- * the row above the message box does, which keeps its height only above the box (owner, 2026-12-27: the button "taking a
+ * the row above the composer does, which keeps its height only above the box (owner, 2026-12-27: the button "taking a
  * whole row kinda annoys me").
  */
 const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null; readonly phone: boolean }) => {

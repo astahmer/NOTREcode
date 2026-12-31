@@ -70,7 +70,7 @@ const load = (client: KernelClient['Service'], threadId: string) =>
       Effect.succeed(
         isNotExposed(error)
           ? AutomationsCardMessage.Loaded({ triggers: [], fires: [], now: 0 })
-          : AutomationsCardMessage.Failed({ message: `Could not read the automations: ${describeError(error)}` }),
+          : AutomationsCardMessage.Failed({ message: `Could not read the triggers: ${describeError(error)}` }),
       ),
     ),
   )
@@ -115,7 +115,7 @@ export class ActOnAutomation extends Command.Service<ActOnAutomation>()('automat
         ).pipe(
           Effect.andThen(load(client, threadId)),
           Effect.catch(error =>
-            Effect.succeed(AutomationsCardMessage.Failed({ message: `Could not ${act === 'run' ? 'run' : 'cancel'} it: ${describeError(error)}` })),
+            Effect.succeed(AutomationsCardMessage.Failed({ message: `Could not ${act === 'run' ? 'run' : 'disable'} it: ${describeError(error)}` })),
           ),
         )
     }),
@@ -244,7 +244,7 @@ const whenOf = ({ trigger, now }: { readonly trigger: ListedTrigger; readonly no
   if (!trigger.enabled) return { text: 'Disabled', at: null }
   if (trigger.nextAt !== null) return { text: TextKit.until({ now, at: trigger.nextAt }), at: trigger.nextAt }
   if (trigger.once && trigger.lastFiredAt !== null)
-    return { text: `fired ${TextKit.age({ now, at: trigger.lastFiredAt, style: 'detail' })}`, at: trigger.lastFiredAt }
+    return { text: `ran ${TextKit.age({ now, at: trigger.lastFiredAt, style: 'detail' })}`, at: trigger.lastFiredAt }
   return { text: trigger.summary, at: null }
 }
 
@@ -339,7 +339,7 @@ export const AutomationsCardNoDeps = Def.make({
                 .children(when.text),
             ),
           trigger.enabled && action({ label: 'Run now', act: 'run', message: AutomationsCardMessage.RanNow({ id: trigger.id }), title: trigger.title }),
-          trigger.enabled && action({ label: 'Cancel', act: 'cancel', message: AutomationsCardMessage.Cancelled({ id: trigger.id }), title: trigger.title }),
+          trigger.enabled && action({ label: 'Disable', act: 'cancel', message: AutomationsCardMessage.Cancelled({ id: trigger.id }), title: trigger.title }),
         )
     }
 
@@ -447,7 +447,7 @@ export const AutomationsCardNoDeps = Def.make({
         model.triggers.length > 0 &&
           cardTabs(h, {
             key: 'automations-tabs',
-            label: 'Automations',
+            label: 'Triggers',
             value: model.view,
             tabs: [
               { value: 'active', label: 'Active', count: active.length },

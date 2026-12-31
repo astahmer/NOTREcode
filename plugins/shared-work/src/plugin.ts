@@ -109,7 +109,7 @@ const selection = Effect.fn('shared review')(function* (ids: ReadonlyArray<strin
   if (!(yield* isLoaded(kernel, workstreamBoard.id)))
     return yield* new SharedWorkFailure({
       message: 'Workstreams is off, so there are no tasks to review for sharing.',
-      hint: 'Turn on Workstreams with `notre plugins enable workstream`, then review the tasks again.',
+      hint: 'Enable Workstreams with `notre plugins enable workstream`, then review the tasks again.',
     })
   // Nothing picked yet: the review opens empty at once, without reading the repository.
   if (ids.length === 0) return []

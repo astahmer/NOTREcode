@@ -94,7 +94,7 @@ type PageRead = ReturnType<ThreadsStore['listMessages']>
 const failed = (operation: string) => (cause: { readonly message: string }) =>
   new ThreadsStorageFailure({
     message: `threads ${operation} failed: ${cause.message}`,
-    hint: 'check that the database and its archive directory are writable, then retry',
+    hint: 'check that the database and its archive folder are writable, then retry',
   })
 
 /**

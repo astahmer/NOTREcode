@@ -214,7 +214,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             if (head.commitId !== input.base)
               return Effect.fail(
                 new SwarmRefused({
-                  message: `the packet is stale: landing ${input.landing} is at ${head.commitId}, not ${input.base}`,
+                  message: `the packet is outdated: landing ${input.landing} is at ${head.commitId}, not ${input.base}`,
                   hint: `Plan again against ${head.commitId} (base ${head.commitId}), or move \`${input.landing}\` back to ${input.base}: a packet planned on another tip lands on files nobody planned.`,
                 }),
               )
@@ -729,7 +729,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               if (failed.length > 0)
                 return yield* new SwarmRefused({
                   message: `layer ${index} is not accepted: ${failed.join(', ')} did not complete`,
-                  hint: 'Fix or cancel the failed task, then call `swarm.land` again: a failed task refuses the layer, it never lands half a swarm.',
+                  hint: 'Fix or stop the failed task, then call `swarm.land` again: a failed task refuses the layer, it never lands half a swarm.',
                 })
               const runsByKey = new Map(layer.keys.map((key, position) => [key, runs[position]]))
               const tasks = runInput.tasks.filter(task => task.layer === index)
@@ -1041,7 +1041,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             review,
             note:
               `${runInput.landing} landed once at ${candidate.commitId.slice(0, 12)}` +
-              (review === null ? '; the reviews plugin is off, so no review gate opened.' : `; review ${review.id} covers ${review.files} file(s).`),
+              (review === null ? '; the reviews plugin is off, so no review opened.' : `; review ${review.id} covers ${review.files} file(s).`),
           }
         }).pipe(Effect.withSpan('swarm land', { attributes: { runId: input.runId } }))
 
@@ -1185,7 +1185,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
         ...runKind({
           kind: SwarmRun.kind,
           description:
-            'One swarm: its tasks fanned out once, each in its own thread and workspace, each journaled as a child run of this run and awaited here. Starts nothing else and lands nothing.',
+            'One swarm: its tasks fanned out once, each in its own thread and workspace, each journaled as a run under this one and awaited here. Starts nothing else and lands nothing.',
           startOperation: SwarmStart.id,
           input: SwarmRun.input,
           output: SwarmRun.output,

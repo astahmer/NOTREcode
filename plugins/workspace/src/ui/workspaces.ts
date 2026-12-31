@@ -273,7 +273,7 @@ export class LandAll extends Command.Service<LandAll>()('workspaces-island/LandA
   )
 }
 
-/** `workspaces.remove`: deletes the workspace directory and its record; the person confirmed first. */
+/** `workspaces.remove`: deletes the workspace folder and its record; the person confirmed first. */
 export class Remove extends Command.Service<Remove>()('workspaces-island/Remove', {
   args: { thread: Schema.String },
   success: WorkspacesMessage,
@@ -527,7 +527,7 @@ const stateLabels = {
   'needs-you': 'Needs you',
   ready: 'Ready to land',
   blocked: 'Blocked',
-  stale: 'Stale',
+  stale: 'Quiet',
   clean: 'Nothing to land',
 } satisfies Record<LandingState, string>
 
@@ -536,7 +536,7 @@ const filterOrder: ReadonlyArray<{ readonly value: string; readonly label: strin
   { value: 'needs-you', label: 'Needs you', count: counts => counts.needsYou },
   { value: 'ready', label: 'Ready', count: counts => counts.ready },
   { value: 'blocked', label: 'Blocked', count: counts => counts.blocked },
-  { value: 'stale', label: 'Stale', count: counts => counts.stale },
+  { value: 'stale', label: 'Quiet', count: counts => counts.stale },
   { value: 'clean', label: 'Done', count: counts => counts.clean },
 ]
 
@@ -624,7 +624,7 @@ const countsView = WorkspacesDef.fragment((h, model: WorkspacesModel, project: L
 
 const rowActions = [
   { value: 'open-thread', label: 'Open thread' },
-  { value: 'diff', label: 'Show diff' },
+  { value: 'diff', label: 'Show changes' },
   { value: 'copy-path', label: 'Copy path' },
   { value: 'remove', label: 'Remove workspace…' },
 ]
@@ -969,7 +969,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       $.evolve({ pending: { action: 'remove', target: thread }, menu: '', notice: '' }).run(
         AskConfirm.make({
           title: `Remove ${path}?`,
-          body: 'Its directory is deleted; a workspace that still holds work that has not landed refuses to go.',
+          body: 'Its folder is deleted; a workspace that still holds work that has not landed refuses to go.',
           confirmLabel: 'Remove',
           danger: true,
         }),

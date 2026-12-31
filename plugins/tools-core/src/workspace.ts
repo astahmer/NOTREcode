@@ -84,7 +84,7 @@ export const makeResolver = Effect.gen(function* () {
       hint:
         access !== 'write'
           ? `Use a path inside ${root} or inside a folder \`notre config search tools.readRoots\` names (none by default); a hidden folder at its top and .env files stay closed.`
-          : `Use a path inside ${root}; paths are relative to the workspace root. Only reads reach other folders: ask the user to run this outside the workspace if it is really needed.`,
+          : `Use a path inside ${root}; paths are relative to the workspace root. Only reads reach other folders: ask the person to run this outside the workspace if it is really needed.`,
     })
 
   // A thread's JJ workspace folder deleted by hand is the usual cause; the tools never fall back to another directory.
@@ -92,7 +92,7 @@ export const makeResolver = Effect.gen(function* () {
     new FsFailure({
       path: root,
       message: `the workspace root ${root} does not exist`,
-      hint: "If it is this thread's JJ workspace, `workspaces.remove` with `force: true` and `confirm: true` forgets it and `workspaces.create` makes a new one; otherwise create the directory or fix the configured project path.",
+      hint: "If it is this thread's JJ workspace, `workspaces.remove` with `force: true` and `confirm: true` forgets it and `workspaces.create` makes a new one; otherwise create the folder or fix the configured project path.",
     })
 
   const inside = (root: string, absolute: string) => insideRoot(path, root, absolute)

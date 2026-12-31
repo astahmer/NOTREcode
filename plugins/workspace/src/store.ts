@@ -244,7 +244,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
               return yield* new WorkspaceExists({
                 thread: workspace.thread,
                 path: workspace.path,
-                hint: 'A workspace for this thread, or one at this directory, is already recorded. `workspaces.get` / `workspaces.list` show it; `workspaces.remove` frees the thread.',
+                hint: 'A workspace for this thread, or one at this folder, is already recorded. `workspaces.get` / `workspaces.list` show it; `workspaces.remove` frees the thread.',
               })
             yield* Effect.forEach(
               workspace.repos,

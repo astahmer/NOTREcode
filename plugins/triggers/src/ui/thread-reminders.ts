@@ -221,7 +221,7 @@ export class CancelReminder extends Command.Service<CancelReminder>()('thread-re
           : Effect.asVoid(client.invoke(triggersDisable, { id }))
         ).pipe(
           Effect.as(ThreadRemindersMessage.Acted()),
-          Effect.catch(error => Effect.succeed(ThreadRemindersMessage.Failed({ message: `Could not cancel it: ${describeError(error)}` }))),
+          Effect.catch(error => Effect.succeed(ThreadRemindersMessage.Failed({ message: `Could not disable it: ${describeError(error)}` }))),
         )
     }),
   )
@@ -372,7 +372,7 @@ export const ThreadRemindersNoDeps = Def.make({
             .class(stackBanner.meta)
             .attr('data-reminder-when', reminder.id)
             .children(reminder.nextText ?? reminder.summary),
-          reminder.fires !== 0 && h.span.class(stackBanner.meta).children(`fired ${reminder.fires}×`),
+          reminder.fires !== 0 && h.span.class(stackBanner.meta).children(`ran ${reminder.fires}×`),
           h.div.class(styles.ends).children(
             !model.turned.includes(reminder.id) &&
               button({
@@ -382,8 +382,8 @@ export const ThreadRemindersNoDeps = Def.make({
               }),
             icon({
               mask: 'close',
-              name: 'Cancel',
-              label: `Cancel: ${reminder.title}`,
+              name: 'Disable',
+              label: `Disable: ${reminder.title}`,
               message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
               attrs: { 'data-reminder-action': 'cancel' },
             }),
@@ -400,15 +400,15 @@ export const ThreadRemindersNoDeps = Def.make({
             .class(styles.offered)
             .children(
               h.span.class(classes(styles.offTitle, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
-              h.span.class(stackBanner.meta).children(`off · ${reminder.summary}`),
+              h.span.class(stackBanner.meta).children(`disabled · ${reminder.summary}`),
             ),
           !model.archived &&
             h.div.class(styles.ends).children(
               button({
-                label: 'Turn on',
+                label: 'Enable',
                 main: true,
                 message: ThreadRemindersMessage.TurnedOn({ ids: [reminder.id] }),
-                attrs: { 'data-reminder-action': 'on', 'aria-label': `Turn on: ${reminder.title}` },
+                attrs: { 'data-reminder-action': 'on', 'aria-label': `Enable: ${reminder.title}` },
               }),
               icon({
                 mask: 'close',
@@ -420,12 +420,12 @@ export const ThreadRemindersNoDeps = Def.make({
             ),
         )
     const next = nextOf(model.reminders)
-    const count = `${model.off.length} off`
-    const counted = model.off.length === 0 ? String(model.reminders.length) : `${model.reminders.length} on · ${count}`
+    const count = `${model.off.length} disabled`
+    const counted = model.off.length === 0 ? String(model.reminders.length) : `${model.reminders.length} enabled · ${count}`
     return h.div
       .class(classes(stackCard, stackBanner.card))
       .attr('data-part', 'reminders')
-      .attr('aria-label', 'Automations')
+      .attr('aria-label', 'Triggers')
       .children(
         h.div
           .class(stackRow.line)
@@ -444,7 +444,7 @@ export const ThreadRemindersNoDeps = Def.make({
                   .children(
                     h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
                   ),
-                h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
+                h.span.class(stackRow.word).attr('data-banner-title', '').children('Triggers'),
                 model.reminders.length !== 0 && h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(counted),
                 !model.open &&
                   next !== undefined &&
@@ -464,10 +464,10 @@ export const ThreadRemindersNoDeps = Def.make({
                 model.off.length > (model.open ? 1 : 0) &&
                   !model.archived &&
                   button({
-                    label: model.off.length === 1 ? 'Turn on' : 'Turn on all',
+                    label: model.off.length === 1 ? 'Enable' : 'Enable all',
                     main: true,
                     message: ThreadRemindersMessage.TurnedOn({ ids: model.off.map(reminder => reminder.id) }),
-                    attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Turn on what archiving this thread turned off: ${model.off.length}` },
+                    attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Enable what archiving this thread disabled: ${model.off.length}` },
                   }),
                 model.open &&
                   icon({
@@ -493,7 +493,7 @@ export const ThreadRemindersNoDeps = Def.make({
             .class(classes(stackBanner.rows, styles.rows))
             .children(...listed(model.reminders, model.off, model.turned.length === 0).map(row => (row.on ? reminderRow(row.reminder) : offRow(row.reminder)))),
         model.trouble !== 'none' &&
-          h.div.class(stackBanner.row).children(staleLine(h, { what: 'Automations', state: model.trouble, onRetry: ThreadRemindersMessage.AskedAgain() })),
+          h.div.class(stackBanner.row).children(staleLine(h, { what: 'Triggers', state: model.trouble, onRetry: ThreadRemindersMessage.AskedAgain() })),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

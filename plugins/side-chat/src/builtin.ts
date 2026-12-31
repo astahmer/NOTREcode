@@ -19,7 +19,7 @@ const liveSettings = ['onlyReads'] as const
 export const sideChatBuiltin = {
   id: 'side-chat',
   description:
-    'A side chat about the current thread: a fork of it that knows what was said so far, answers without posting into the thread, and can promote one chosen answer into it as a note. Opens in the web side panel and as the TUI’s `side` screen.',
+    'A side chat about the current thread: a fork of it that knows what was said so far, answers without posting into the thread, and can promote one chosen answer into it as a note. Opens in the web side panel and as the TUI’s `side` page.',
   enabledByDefault: true,
   config: SideChatConfig,
   liveSettings,

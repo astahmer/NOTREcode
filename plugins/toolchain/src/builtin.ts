@@ -18,7 +18,7 @@ type ToolchainSettings = typeof ToolchainSettings.Type
 export const toolchainBuiltin = {
   id: 'toolchain',
   description:
-    'Check the developer tools this host is held to (node, pnpm, git, jj) against their floors, plan how a package manager would raise one, and preview or run the upgrade.',
+    'Check the developer tools this machine is held to (node, pnpm, git, jj) against their floors, plan how a package manager would update one, and preview or run the update.',
   enabledByDefault: true,
   config: ToolchainSettings,
   manifest: {

@@ -30,9 +30,9 @@ export const WeeklySchedule = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Keep the weekly run on the plugin’s own trigger. Off by default: a scan fetches every watched repository.',
   }),
-  /** How often the trigger fires. Default `1 day`; the run still skips while every source is inside `intervalDays`. */
+  /** How often the trigger runs. Default `1 day`; the run still skips while every source is inside `intervalDays`. */
   cadence: Schema.optionalKey(Schema.String).annotate({
-    description: 'How often the trigger fires (`1 day`, `12 hours`). Default 1 day; the run itself still skips while every source is inside `intervalDays`.',
+    description: 'How often the trigger runs (`1 day`, `12 hours`). Default 1 day; the run itself still skips while every source is inside `intervalDays`.',
   }),
 })
 export type WeeklySchedule = typeof WeeklySchedule.Type
@@ -57,7 +57,7 @@ const openReceipt = (sql: SqlClient.SqlClient) => (receipt: { readonly id: strin
       error =>
         new WatchtowerStorageFailure({
           message: `the weekly run's receipt could not be opened: ${error.message}`,
-          hint: 'run `notre doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
+          hint: 'run `notre doctor` to check the data folder is writable and has free space, then retry; earlier scans are unchanged',
         }),
     ),
   )
@@ -207,7 +207,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
 
       return runKind({
         kind: 'watchtower.weekly',
-        description: `Scan every watched harness and render the comparison report, unless every one was scanned within the last ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the user or a schedule started it.`,
+        description: `Scan every watched project and render the comparison report, unless every one was scanned within the last ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the person or a schedule started it.`,
         // The weekly run is `watchtower.scan` then `watchtower.report`, journaled: the scan is what spends (a clone or a
         // fetch per watched source on the owner's machine), so starting it needs the scan capability. Cron and the owner
         // start it locally, where no grant applies.

@@ -141,7 +141,7 @@ const webCredentials =
 export class WebSessions {
   static readonly crypto = platformCrypto
 
-  /** SHA-256 hex of a secret (a login code or a session token). */
+  /** SHA-256 hex of a secret (a sign-in code or a session token). */
   static readonly hash =
     (digest: PlatformCrypto['digest']) =>
     (value: string): Effect.Effect<string> =>

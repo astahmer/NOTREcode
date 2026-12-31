@@ -327,13 +327,13 @@ const toneOf = (label: string): 0 | 1 | 2 => {
   return tone === 0 ? 0 : tone === 1 ? 1 : 2
 }
 
-/** A row whose latest run waits for a spent plan's reset (`waitingOn: 'quota'`) or on background jobs: what it waits on. */
+/** A row whose latest run waits for a spent plan's reset (`waitingOn: 'quota'`) or on background commands: what it waits on. */
 const quotaWords = (resumesAt: number | null, now: number): string =>
   resumesAt === null ? 'Quota spent' : `Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })}`
 
-/** A row whose latest run waits on background jobs: the jobs by name where the run knows one, else how many. */
+/** A row whose latest run waits on background commands: the jobs by name where the run knows one, else how many. */
 const backgroundWords = (wait: { readonly backgroundJobs: number; readonly waitReason: string }): string =>
-  `Waiting · ${wait.waitReason || TextKit.plural({ count: wait.backgroundJobs, one: 'background job' })}`
+  `Waiting · ${wait.waitReason || TextKit.plural({ count: wait.backgroundJobs, one: 'background command' })}`
 
 /** A row whose thread sleeps until an armed wake: when a timer rings, else what it waits for. */
 const wakeWords = (wake: { readonly on: string; readonly at: number | null; readonly detail?: string | undefined }, now: number): string =>

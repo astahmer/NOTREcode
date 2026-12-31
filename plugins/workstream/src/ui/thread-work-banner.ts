@@ -17,7 +17,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
 /**
- * The thread's work in the stack above the composer (owner 2026-12-17, the automations banner's twin): the items and asks
+ * The thread's work in the stack above the composer (owner 2026-12-17, the triggers banner's twin): the items and asks
  * this thread works on, from the same `workstream.board` read as the context column's card. Folded it is one line: how
  * many rows stand in each stage, in words (`124 in progress · 104 built · 21 landed`), and the first one still open;
  * a press unfolds the stages, each over its own rows (`group-heading.ts`), In progress open and the others folded as

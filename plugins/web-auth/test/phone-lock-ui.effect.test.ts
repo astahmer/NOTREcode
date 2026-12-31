@@ -62,10 +62,10 @@ describe('Settings › Phone lock', () => {
       const s = yield* HtmlScene.make(PhoneLockSettingsNoDeps, {})
       s.resolve(LoadPhoneLock, loaded({}))
         .expect(field('phone-lock-state'))
-        .toHaveText('Off: your phones never ask for a PIN.')
+        .toHaveText('Disabled: your phones never ask for a PIN.')
         .expect(field('phone-lock-limits'))
         .toHaveText(
-          'What it does not cover: a browser that presents itself as a computer is not locked, even on a phone, and a computer signed in as you can change or remove the PIN without typing it.',
+          'What it does not cover: a browser that presents itself as a desktop browser is not locked, even on a phone, and a desktop browser signed in as you can change or remove the PIN without typing it.',
         )
         .expect(field('phone-lock-current'))
         .toBeAbsent()
@@ -80,7 +80,7 @@ describe('Settings › Phone lock', () => {
         .expectExact(SavePhoneLock.make({ pin: secret('1234'), current: secret(''), afterMinutes: 10 }))
         .resolve(SavePhoneLock, PhoneLockSettingsMessage.Saved({ status: status({ configured: true, afterMinutes: 10 }), notice: 'Saved.' }))
         .expect(field('phone-lock-state'))
-        .toHaveText('On: your phones lock after 10 minutes unused.')
+        .toHaveText('Enabled: your phones lock after 10 minutes unused.')
         .expect(field('phone-lock-new'))
         .toHaveValue('')
     }),
@@ -90,14 +90,14 @@ describe('Settings › Phone lock', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PhoneLockSettingsNoDeps, {})
       s.resolve(LoadPhoneLock, loaded({ configured: true }))
-        .click(button('Turn off'))
+        .click(button('Disable'))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('Type your current PIN to change the phone lock.')
         .type(field('phone-lock-current'), '1234')
-        .click(button('Turn off'))
+        .click(button('Disable'))
         .expectExact(ClearPhoneLock.make({ current: secret('1234') }))
         .resolve(ClearPhoneLock, PhoneLockSettingsMessage.Saved({ status: status({}), notice: 'The phone lock is off.' }))
-        .expect(button('Turn on'))
+        .expect(button('Enable'))
         .toExist()
     }),
   )
@@ -108,12 +108,12 @@ describe('Settings › Phone lock', () => {
       s.resolve(LoadPhoneLock, loaded({ configured: true, phone: false }))
         .expect(button('Lock now'))
         .toBeAbsent()
-        .click(button('Turn off'))
+        .click(button('Disable'))
         .expectExact(ClearPhoneLock.make({ current: secret('') }))
         .resolve(ClearPhoneLock, PhoneLockSettingsMessage.Failed({ message: 'could not reach this server. Check the connection.' }))
         .expect(HtmlLocator.role('alert'))
         .toExist()
-        .expect(button('Turn off'))
+        .expect(button('Disable'))
         .toExist()
     }),
   )

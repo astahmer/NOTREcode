@@ -1363,7 +1363,7 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
                 .attr('data-vcs-action', 'full-diff')
                 .attr('aria-pressed', String(whole !== undefined))
                 .class(buttonClasses.secondarySm)
-                .children('Full diff'),
+                .children('All changes'),
               // The plugins' revision entries as buttons too: a phone has no right click.
               ...(model.log === null ? [] : revisionEntries(model.log, revision)).map(entry =>
                 Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.PickedRevisionEntry(pageMenuItems.runArgs(entry)) })
@@ -1378,7 +1378,7 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
               h.span.attr('data-vcs-file-count', String(files.length)).class(styles.fileFolder).children(String(files.length)),
               h.span
                 .attr('role', 'group')
-                .attr('aria-label', 'File view')
+                .attr('aria-label', 'File list')
                 .class(styles.segmented)
                 .children(
                   Button(h, { props: { type: 'button' }, onPress: model.tree ? VcsHistoryMessage.ToggledTree() : undefined })
@@ -1813,13 +1813,13 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
   // The project stands in for a removed workspace's reads alone: it is never rewritten from here.
   if (standsInForReads(log))
     return [
-      [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
+      [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
       [entry('copy', log.vcs === 'git' ? 'Copy commit ID' : 'Copy revision ID')],
     ]
   if (log.vcs === 'git') {
-    if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show full diff')]]
+    if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show all changes')]]
     return [
-      [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
+      [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
       [entry('bookmark', 'Set branch…'), entry('tag', 'Set tag…'), entry('revert', 'Revert onto HEAD')],
       [entry('copy', 'Copy commit ID')],
     ]
@@ -1830,7 +1830,7 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
   const refusal = rewriteRefusal(revision)
   const rewritten = (label: string) => (refusal === '' ? label : `${label} (${refusal})`)
   return [
-    [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
+    [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
     [
       entry('describe', rewritten('Describe…'), refusal !== ''),
       entry('edit', mutable ? 'Edit this change' : rewritten('Edit this change'), !mutable),
@@ -1945,7 +1945,7 @@ const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const writes = writesFor(model.log)
   const disabled = model.writing !== null || model.log === null
   const hidden = landedHiddenLabel(model)
-  const landedLabel = model.showLanded ? 'Hide landed revisions' : `Show landed revisions${hidden === '' ? '' : ` (${hidden} hidden)`}`
+  const landedLabel = model.showLanded ? 'Hide landed revisions' : `Show landed revisions${hidden === '' ? '' : ` (${hidden} not shown)`}`
   const items: ReadonlyArray<ActionItem> = [
     ...writes.map(value => ({ value, label: writeLabel[value], disabled, phone: true, checked: null })),
     { value: landedToggleValue, label: landedLabel, disabled: model.revset.trim() !== '', phone: true, checked: null },
@@ -2017,11 +2017,11 @@ const landedChip = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   if (hidden === '') return null
   return Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledLanded() })
     .attr('data-vcs-action', 'landed-count')
-    .attr('aria-label', `${hidden} landed revisions hidden: show them`)
+    .attr('aria-label', `${hidden} landed revisions not shown: show them`)
     .attr('data-tip', 'Show the revisions main already holds')
     .attr('data-tip-side', 'bottom')
     .class(styles.landedChip)
-    .children(`${hidden} hidden`)
+    .children(`${hidden} not shown`)
 })
 
 /** Under the last row while the landed revisions are left out: how many, and the way back to them. */
@@ -2033,7 +2033,7 @@ const landedRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     .attr('data-vcs-landed-hidden', hidden)
     .class(styles.landedRow)
     .children(
-      h.span.children(`${hidden} landed hidden ·`),
+      h.span.children(`${hidden} landed not shown ·`),
       Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledLanded() })
         .attr('data-vcs-action', 'show-landed')
         .attr('aria-label', 'Show landed revisions')
@@ -2953,7 +2953,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
                 log.truncated && model.limit < mostRevisions
                   ? h.li.key(`more:${revisions.length}`).attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
                   : log.truncated
-                    ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the view with Filter')
+                    ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the list with Filter')
                     : [],
                 landedRow(h, model),
               ),

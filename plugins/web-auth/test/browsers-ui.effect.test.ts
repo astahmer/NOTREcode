@@ -225,7 +225,7 @@ describe('Settings › Signed-in browsers', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
       s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [], current: null, elsewhere: [] }))
-      s.expect(Locator.text('This page did not sign in with a login link, so it holds no browser session to end.')).toExist()
+      s.expect(Locator.text('This page did not sign in with a sign-in link, so it holds no browser session to end.')).toExist()
       s.expect(action('sign-out')).toBeAbsent()
     }),
   )

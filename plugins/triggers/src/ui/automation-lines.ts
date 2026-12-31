@@ -42,7 +42,7 @@ const fireTone = { '✓': 'done', '✗': 'failed', '·': '' } as const
 
 const nextLine = (trigger: ListedTrigger, now: number) => {
   if (!trigger.enabled) return line('next', 'clock', 'Disabled')
-  if (trigger.problem !== null) return line('next', 'alert', `Cannot fire: ${trigger.problem}`, 'failed')
+  if (trigger.problem !== null) return line('next', 'alert', `Cannot run: ${trigger.problem}`, 'failed')
   if (trigger.nextAt === null) return line('next', 'clock', `Waits for ${trigger.summary}`, 'waiting')
   const until = TextKit.until({ now, at: trigger.nextAt })
   return line('next', 'clock', trigger.nextAt - now > dayMillis ? `Next ${until} · ${TextKit.clock({ at: trigger.nextAt, now })}` : `Next ${until}`)
@@ -57,7 +57,7 @@ const firesLine = (trigger: ListedTrigger, now: number) =>
   line(
     'fires',
     'history',
-    trigger.lastFiredAt === null ? `Fired ${trigger.fires}×` : `Fired ${trigger.fires}× · last ${TextKit.clock({ at: trigger.lastFiredAt, now })}`,
+    trigger.lastFiredAt === null ? `Ran ${trigger.fires}×` : `Ran ${trigger.fires}× · last ${TextKit.clock({ at: trigger.lastFiredAt, now })}`,
   )
 
 const linesOf = (input: {

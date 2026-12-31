@@ -173,7 +173,7 @@ describe('a long thread open in one browser', () => {
               .first()
               .waitFor({ timeout: 30_000 }),
           )
-          yield* pressMenu(other, thread, ['Purge…'])
+          yield* pressMenu(other, thread, ['Delete…'])
           yield* seeVisible(other, '#page-dialog')
           yield* Effect.promise(() => other.locator('#page-dialog-confirm').click())
           yield* Effect.promise(() => rowOf(other, thread).waitFor({ state: 'detached', timeout: 15_000 }))

@@ -16,9 +16,9 @@ const system = [
   '- "tasks": realistic requests the skill should make the agent do better, each with a short "id" (lower case, dashes),',
   '  a "title", a self-contained "prompt", optional starting "files" (path → text, small), and a "rubric": the checkable',
   '  points a good result meets, specific to this skill’s guidance, one per line.',
-  '- "triggers": user requests, each with "id", "prompt" and "load": true when the skill should be loaded for it, false',
+  '- "triggers": person requests, each with "id", "prompt" and "load": true when the skill should be loaded for it, false',
   '  when a nearby request must not load it (a neighbour skill’s job, or a general question).',
-  'Prompts read like a real user’s message and never name the skill. Answer with one JSON object and nothing else:',
+  'Prompts read like a real person’s message and never name the skill. Answer with one JSON object and nothing else:',
   '{"tasks": [{"id", "title", "prompt", "files"?, "rubric"}], "triggers": [{"id", "prompt", "load"}]}',
 ].join('\n')
 
@@ -104,7 +104,7 @@ export const makeDraft = (services: {
     const root = place === 'project' ? at.project : at.home
     if (root === null)
       return yield* new SkillBenchRefused({
-        message: place === 'project' ? 'no project is open, so there is no .notrecode/evals to write to' : 'this installation has no home directory',
+        message: place === 'project' ? 'no project is open, so there is no .notrecode/evals to write to' : 'this installation has no home folder',
         hint: place === 'project' ? 'Run it inside the project, or pass `where: "installation"`.' : 'Set NOTRECODE_HOME, or write to the project.',
       })
     const directory = place === 'project' ? path.join(root, '.notrecode', 'evals') : path.join(root, 'evals')
@@ -168,7 +168,7 @@ export const makeDraft = (services: {
     yield* fs
       .makeDirectory(directory, { recursive: true })
       .pipe(
-        Effect.mapError(error => new SkillBenchFailure({ message: `could not make ${directory}: ${error.message}`, hint: 'Check the directory is writable.' })),
+        Effect.mapError(error => new SkillBenchFailure({ message: `could not make ${directory}: ${error.message}`, hint: 'Check the folder is writable.' })),
       )
     const outcomes = yield* Effect.forEach([...tasks, ...triggers(true), ...triggers(false)], each =>
       Effect.gen(function* () {

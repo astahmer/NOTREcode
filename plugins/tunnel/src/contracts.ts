@@ -50,7 +50,7 @@ export const tunnelStart = defineOperation({
   asksAs: 'makes the server reachable from the internet',
   exposure: ['admin'],
   description:
-    'Make this `notre serve` reachable from the internet at a public https URL, until tunnel.stop or until `notre serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `notre serve` (`--remote` from the CLI). Runs only when the user asked.',
+    'Make this `notre serve` reachable from the internet at a public https URL, until tunnel.stop or until `notre serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `notre serve` (`--remote` from the CLI). Runs only when the person asked.',
   input: Schema.Struct({
     provider: Schema.optionalKey(Schema.Literals(['auto', 'tailscale-funnel', 'cloudflared'])).annotate({
       description: 'Which tunnel: `auto` (default, or the `tunnel.provider` setting) tries the usable ones, Tailscale Funnel first.',
@@ -65,7 +65,7 @@ export const tunnelStop = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Stop the public URL tunnel.start opened: the tunnel program exits and the URL stops answering at once. Not running is not an error. Runs only when the user asked.',
+    'Stop the public URL tunnel.start opened: the tunnel program exits and the URL stops answering at once. Not running is not an error. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: TunnelStatus,
 })

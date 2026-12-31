@@ -137,7 +137,7 @@ export const repoRefKey = (options: {
       new TeamFailure({
         reason: 'invalid',
         message: `${options.value} is neither a repository key nor a project path`,
-        hint: 'Pass the project directory (e.g. `/work/api`) or the key `notre team list` shows for a repository (e.g. `github.com/acme/api`).',
+        hint: 'Pass the project folder (e.g. `/work/api`) or the key `notre team list` shows for a repository (e.g. `github.com/acme/api`).',
       }),
     )
   })

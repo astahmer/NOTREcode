@@ -55,7 +55,7 @@ const skip = (thread: string, reason: Skip['reason']): Outcome => ({ purged: [],
 const readable = (thread: string) => Effect.flatMap(Kernel, kernel => kernel.invoke(threadsGet, { thread })).pipe(Effect.orElseSucceed(() => null))
 
 const storageFailed = (cause: { readonly message: string }) =>
-  new ThreadsStorageFailure({ message: `a fork could not be deleted: ${cause.message}`, hint: 'nothing else was deleted; run the purge again' })
+  new ThreadsStorageFailure({ message: `a fork could not be deleted: ${cause.message}`, hint: 'nothing else was deleted; run the delete again' })
 
 /** What a purge of these threads would delete, and the forks that came from each. Changes nothing. */
 const preview = Effect.fn('threads purge.preview')(function* (input: { readonly store: ThreadsStore; readonly threads: ReadonlyArray<string> }) {
@@ -125,7 +125,7 @@ const keepForForks = (input: { readonly store: ThreadsStore; readonly thread: st
         ? cause
         : new ThreadsStorageFailure({
             message: `what the forks of ${input.thread} need could not be copied: ${cause.message}`,
-            hint: 'none of its messages was deleted; run the purge again',
+            hint: 'none of its messages was deleted; run the delete again',
           }),
     ),
   )

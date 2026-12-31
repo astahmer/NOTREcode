@@ -132,7 +132,7 @@ export const skillsAdd = defineOperation({
   kind: 'mutation',
   asksAs: 'adds a skill',
   description:
-    'Install a skill folder under <home>/skills/<name>. Refuses an existing name unless `replace: true`. Runs only when the user asked; skills.remove reverses it.',
+    'Install a skill folder under <home>/skills/<name>. Refuses an existing name unless `replace: true`. Runs only when the person asked; skills.remove reverses it.',
   input: Schema.Struct({
     name: SkillName,
     files: SkillFiles,
@@ -154,18 +154,18 @@ export const skillsRemove = defineOperation({
   asksAs: 'removes a skill',
   exposure: ['admin'],
   description:
-    'Delete an installed skill folder (<home>/skills/<name>); project skills are files in the project and stay. Destructive: requires confirm: true. Runs only when the user asked.',
+    'Delete an installed skill folder (<home>/skills/<name>); project skills are files in the project and stay. Destructive: requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ name: SkillName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ name: Schema.String, removed: Schema.Boolean }),
   error: SkillsError,
 })
 
-/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode, pi and the shared `~/.agents`. */
+/** The other agent CLIs whose skills this installation can import: Claude Code, Codex, opencode, pi and the shared `~/.agents`. */
 export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi', 'agents'])
 export type HarnessSkillSource = typeof HarnessSkillSource.Type
 
 /**
- * One skill another harness keeps: `new` (not installed here), `installed` (the same files), `differs` (a version is
+ * One skill another agent CLI keeps: `new` (not installed here), `installed` (the same files), `differs` (a version is
  * installed, the files differ) or `invalid` (copy would refuse it; `reason` says why, and `link` may still work).
  */
 export const ImportableSkill = Schema.Struct({
@@ -174,7 +174,7 @@ export const ImportableSkill = Schema.Struct({
   profile: Schema.optional(Schema.String),
   name: Schema.String,
   description: Schema.String,
-  /** The skill folder in the other harness. */
+  /** The skill folder in the other agent CLI. */
   path: Schema.String,
   /** Paths relative to the folder, `SKILL.md` first. */
   files: Schema.Array(Schema.String),
@@ -188,7 +188,7 @@ export const skillsImportable = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Skills other harnesses keep (Claude Code, Codex, opencode, pi and the shared ~/.agents): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
+    'Skills other agent CLIs keep (Claude Code, Codex, opencode, pi and the shared ~/.agents): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
   input: Schema.Struct({ source: Schema.optionalKey(HarnessSkillSource) }),
   output: Schema.Array(ImportableSkill),
   error: SkillsStorageFailure,
@@ -200,7 +200,7 @@ export const skillsImport = defineOperation({
   asksAs: 'imports skills',
   exposure: ['admin'],
   description:
-    'Copies (or links) skills of another harness into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the user asked; skills.remove reverses it.',
+    'Copies (or links) skills of another agent CLI into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the person asked; skills.remove reverses it.',
   input: Schema.Struct({
     source: HarnessSkillSource,
     names: Schema.Array(SkillName).check(Schema.isMinLength(1)),

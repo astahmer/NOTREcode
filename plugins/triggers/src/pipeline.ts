@@ -445,7 +445,7 @@ export const makePipeline = (options: {
         return yield* settle({
           ...base,
           outcome: 'loop',
-          reason: `${event.subject} came from this trigger's own fire; a trigger never fires on its own output`,
+          reason: `${event.subject} came from this trigger's own run; a trigger never runs on its own output`,
           dedupKey,
           depth,
         })
@@ -479,14 +479,14 @@ export const makePipeline = (options: {
         return yield* settle({
           ...base,
           outcome: 'rateLimited',
-          reason: `rate limit ${trigger.rateLimit.max} per ${trigger.rateLimit.perSeconds}s reached (${recent} recent fires)`,
+          reason: `rate limit ${trigger.rateLimit.max} per ${trigger.rateLimit.perSeconds}s reached (${recent} recent runs)`,
           dedupKey,
           depth,
         })
 
       const skippedBy = ended ? `the last event, which where skips: ${where.failed}` : `test fire; where would skip it: ${where.failed}`
       const why = `${trigger.source.type}: ${event.summary}${where.ok ? '' : ` (${skippedBy})`}`
-      if (mode === 'dryRun') return yield* settle({ ...base, outcome: 'dryRun', reason: `would fire on ${why}`, dedupKey: null, depth })
+      if (mode === 'dryRun') return yield* settle({ ...base, outcome: 'dryRun', reason: `would run on ${why}`, dedupKey: null, depth })
 
       const wakeThread = wakeThreadOf(trigger.action)
       const invocation = TriggerIdentity.invocation(trigger, { id: fireId, thread: wakeThread })
@@ -506,7 +506,7 @@ export const makePipeline = (options: {
         // The process stopped between the fire and the end of its one-shot: the fire counts, so the trigger ends here.
         if (oneShot && dedupKey !== null && (yield* store.hasFired({ triggerId: trigger.id, dedupKey }))) yield* options.disabled(trigger)
 
-        return yield* settle({ ...base, id: candidate, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
+        return yield* settle({ ...base, id: candidate, outcome: 'deduped', reason: `dedup key ${dedupKey} already ran`, dedupKey: null, depth })
       }
 
       const previous = Option.isSome(resumed) ? yield* store.steps(fireId) : []

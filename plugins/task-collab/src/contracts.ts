@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
-const userAsked = 'Runs only when the user or an agent asked.'
+const userAsked = 'Runs only when the person or an agent asked.'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** How a task's completion is checked before it counts as done: a command that must exit 0, or a reviewer agent's verdict. */

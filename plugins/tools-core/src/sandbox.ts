@@ -17,7 +17,7 @@ const systemdRunCandidates = ['/usr/bin/systemd-run', '/bin/systemd-run', '/run/
 
 /** The one next step a refused, unsandboxed command names: install the tool, or turn the sandbox off on purpose. */
 const linuxInstallHint =
-  'The sandbox runs on Linux through bubblewrap. Install it (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian, `sudo dnf install bubblewrap` on Fedora), or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.'
+  'The sandbox runs on Linux through bubblewrap. Install it (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian, `sudo dnf install bubblewrap` on Fedora), or disable the sandbox with `notre config set tools.sandbox \'{"mode":"off"}\'`.'
 
 const noSandbox = (command: string, reason: string) =>
   new ShellFailure({
@@ -31,7 +31,7 @@ const noSocketFilter = (command: string, reason: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but ${reason}; the command did not run.`,
-    hint: 'The sandbox closes local sockets (Docker, the system and desktop bus, the Nix daemon) with a system-call filter. It needs Linux on x86-64 and a kernel with seccomp filters. Run the command on such a machine, or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'The sandbox closes local sockets (Docker, the system and desktop bus, the Nix daemon) with a system-call filter. It needs Linux on x86-64 and a kernel with seccomp filters. Run the command on such a machine, or disable the sandbox with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /** macOS always ships `sandbox-exec`; a Mac without it has no mechanism left, so the call is refused, not run bare. */
@@ -39,7 +39,7 @@ const noSandboxExec = (command: string) =>
   new ShellFailure({
     command,
     message: 'shell.run is configured to run inside the OS sandbox (mode: enforce), but macOS has no `/usr/bin/sandbox-exec` here; the command did not run.',
-    hint: 'macOS ships the sandbox with the OS, so restore it (reinstall macOS or its command line tools), or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'macOS ships the sandbox with the OS, so restore it (reinstall macOS or its command line tools), or disable the sandbox with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -51,7 +51,7 @@ const noCapsOnDarwin = (command: string) =>
     command,
     message:
       'shell.run is configured with a resource cap (tools.sandbox.memoryMb, fileSizeMb, openFiles, processes or memoryCgroupMb), but macOS cannot enforce one: `prlimit` and cgroup scopes are Linux-only, so the command did not run uncapped.',
-    hint: 'Keep the filesystem and network sandbox and drop the caps: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'Keep the filesystem and network sandbox and drop the caps: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To disable the sandbox instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -62,7 +62,7 @@ const noBwrapOnDarwin = (command: string, path: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but tools.sandbox.bwrap names ${path}, the Linux mechanism's binary, and macOS runs the command under \`sandbox-exec\`; the command did not run.`,
-    hint: 'Clear the Linux binary and keep the macOS sandbox: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'Clear the Linux binary and keep the macOS sandbox: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To disable the sandbox instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /** Windows and anything else: there is no mechanism to run the command inside, so nothing runs. */
@@ -72,7 +72,7 @@ const noMechanism = (command: string, platform: string) =>
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but there is no ${platform} mechanism yet; the command did not run.`,
     hint:
       platform === 'win32'
-        ? 'Windows needs a restricted token, a job object and an AppContainer profile, which the sandbox does not build yet. Turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`, or run this command on Linux (bubblewrap) or macOS (`sandbox-exec`).'
+        ? 'Windows needs a restricted token, a job object and an AppContainer profile, which the sandbox does not build yet. Disable the sandbox with `notre config set tools.sandbox \'{"mode":"off"}\'`, or run this command on Linux (bubblewrap) or macOS (`sandbox-exec`).'
         : 'The sandbox has a mechanism on Linux (bubblewrap) and macOS (`sandbox-exec`) only. Turn it off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
@@ -84,7 +84,7 @@ const noCgroup = (command: string, reason: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured with a cgroup memory cap (tools.sandbox.memoryCgroupMb), but ${reason}; the command did not run uncapped.`,
-    hint: 'A cgroup cap needs a reachable systemd user manager (`systemd-run --user --scope true` succeeds when one is): log in on the machine, or start the user manager, then try again. To cap memory without one, use the address-space limit instead: `notre config set tools.sandbox \'{"mode":"enforce","memoryMb":<n>}\'`. To drop the cap, set the sandbox again without it: `notre config set tools.sandbox \'{"mode":"enforce"}\'`.',
+    hint: 'A cgroup cap needs a reachable systemd user manager (`systemd-run --user --scope true` succeeds when one is): sign in on the machine, or start the user manager, then retry. To cap memory without one, use the address-space limit instead: `notre config set tools.sandbox \'{"mode":"enforce","memoryMb":<n>}\'`. To drop the cap, set the sandbox again without it: `notre config set tools.sandbox \'{"mode":"enforce"}\'`.',
   })
 
 const missingPath = (command: string, path: string) =>

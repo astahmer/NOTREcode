@@ -274,7 +274,7 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the message box follows it; usage.thread is the exposed read' },
+  { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the composer follows it; usage.thread is the exposed read' },
 
   { _tag: 'Internal', operation: 'usage.copyRows', reason: 'asked by usage.correct before it starts; its answer shows the count' },
 

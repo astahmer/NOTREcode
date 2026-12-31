@@ -50,7 +50,7 @@ describe('the Automations card', () => {
       now: 0,
     })
     assert.strictEqual(view?.id, 'triggers.automations')
-    assert.strictEqual(view?.title, 'Automations')
+    assert.strictEqual(view?.title, 'Triggers')
     assert.strictEqual(view?.summary, '2')
     assert.deepStrictEqual(
       view?.rows.map(row => [row.label, row.detail, row.actions?.map(action => [action.id, action.title, action.icon, action.command, action.input])]),
@@ -60,7 +60,7 @@ describe('the Automations card', () => {
           'in 30m',
           [
             ['run', 'Run now', 'play', 'page.triggers.run', { triggerId: 'w1' }],
-            ['cancel', 'Cancel', 'close', 'page.triggers.cancel', { triggerId: 'w1' }],
+            ['cancel', 'Disable', 'close', 'page.triggers.cancel', { triggerId: 'w1' }],
           ],
         ],
         [
@@ -68,7 +68,7 @@ describe('the Automations card', () => {
           'in 2h',
           [
             ['run', 'Run now', 'play', 'page.triggers.run', { triggerId: 'w2' }],
-            ['cancel', 'Cancel', 'close', 'page.triggers.cancel', { triggerId: 'w2' }],
+            ['cancel', 'Disable', 'close', 'page.triggers.cancel', { triggerId: 'w2' }],
           ],
         ],
       ],

@@ -43,7 +43,7 @@ The read is bounded so an empty page never waits for a repository: 400 directori
 128 KB per file, and at most 24 TODO lines. `node_modules`, `.git`, `.jj`, `dist`, `build`, `out`, `coverage`, `.next`,
 `.turbo`, `.cache`, `target`, `vendor`, `artifacts` and the other generated folders are skipped, so a dependency's TODO
 never names a task. The answer is kept for ten minutes per project, so the next new thread reads no file; a failed read is
-not kept. The page draws its message box first and adds the rows when the answer comes. `unreadable` counts what the scan could not read, so an empty list is never mistaken for a clean
+not kept. The page draws its composer first and adds the rows when the answer comes. `unreadable` counts what the scan could not read, so an empty list is never mistaken for a clean
 project.
 
 ## Where it shows

@@ -187,7 +187,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           ),
         )
 
-      /** The thread a caller hears from: only an agent's own thread scope, never a person or an automation. */
+      /** The thread a caller hears from: only an agent's own thread scope, never a person or an trigger. */
       const creatorThreadOf = (invocation: Invocation) => (invocation.participant.kind === 'agent' ? invocation.scope.thread : undefined)
 
       /** Record the edge unless the pair would wake the two threads forever; a refusal is logged with its recovery hint. */

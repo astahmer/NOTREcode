@@ -150,7 +150,7 @@ export const shapeRefused = (failure: { readonly _tag: 'UnknownEndpoint' | 'Dupl
 const ReadError = Schema.Union([BoardNotFound, BoardStorageFailure])
 const WriteError = Schema.Union([BoardNotFound, BoardDeleted, StaleBoardRevision, BoardInputInvalid, BoardStorageFailure])
 
-const writeNote = 'Runs only when the user asked for this whiteboard change.'
+const writeNote = 'Runs only when the person asked for this whiteboard change.'
 
 export const whiteboardList = defineOperation({
   id: 'whiteboard.list',

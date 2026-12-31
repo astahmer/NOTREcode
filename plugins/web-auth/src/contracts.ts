@@ -22,7 +22,7 @@ export const GuestPrefix = Schema.String.check(
   Schema.makeFilter(prefix => prefix !== 'guest:chat' || 'guest:chat is reserved for chat guests: pick another invitation id'),
 )
 
-/** Who a session speaks for: the id and kind of the participant who minted its login link. */
+/** Who a session speaks for: the id and kind of the participant who minted its sign-in link. */
 export const WebParticipant = Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) })
 export type WebParticipant = typeof WebParticipant.Type
 
@@ -175,7 +175,7 @@ const AccessRequestStatus = Schema.Union([
 ])
 type AccessRequestStatus = typeof AccessRequestStatus.Type
 
-/** The browser's poll: the session token arrives here, then the page signs in exactly like a redeemed login link. */
+/** The browser's poll: the session token arrives here, then the page signs in exactly like a redeemed sign-in link. */
 export const webRequestStatus = defineOperation({
   id: 'web.requestStatus',
   kind: 'query',
@@ -192,7 +192,7 @@ export const webAccessRequests = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'The pending sign-in requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
+    'The pending access requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     requests: Schema.Array(AccessRequest),
@@ -205,10 +205,10 @@ export const webAccessRequests = defineOperation({
 export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
-  personOnly: 'answer the sign-in request themselves: `notre approve <match code>`',
+  personOnly: 'answer the access request themselves: `notre approve <match code>`',
   exposure: ['admin'],
   description:
-    'Approve one pending sign-in request: the browser’s next status poll receives a session token. An owner request acts as the approving owner; a view or comment request becomes a guest of its one thread, listed in that thread’s Share so removing it there ends the session. Grants the role asked unless a lesser one is given; never a greater one. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request. Runs only when the user asked.',
+    'Approve one pending access request: the browser’s next status poll receives a session token. An owner request acts as the approving owner; a view or comment request becomes a guest of its one thread, listed in that thread’s Share so removing it there ends the session. Grants the role asked unless a lesser one is given; never a greater one. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request. Runs only when the person asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
       description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
@@ -235,7 +235,7 @@ export const webDenyAccess = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
+    'Refuse one pending access request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the person asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
       description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
@@ -247,14 +247,14 @@ export const webDenyAccess = defineOperation({
 
 /**
  * The one answer to "where does the internet reach this server": every place that copies or shows a page address
- * (Share, invitations, login links, thread links) reads it, so a running public URL changes them all at once.
+ * (Share, invitations, sign-in links, thread links) reads it, so a running public URL changes them all at once.
  */
 export const webPublicOrigin = defineOperation({
   id: 'web.publicOrigin',
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting, then a running `tailscale serve` of this server. Every copied page link (Share, invitations, login links, thread links) is built on it. Read-only.',
+    'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting, then a running `tailscale serve` of this server. Every copied page link (Share, invitations, sign-in links, thread links) is built on it. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     /** `https://box.tail0000.ts.net:8443`, with no trailing slash; null while only this machine can open the page. */
@@ -296,7 +296,7 @@ export const webListenOnLan = defineOperation({
   asksAs: 'makes the server reachable on the local network',
   exposure: ['admin'],
   description:
-    'Listen on the local network so a phone on the same Wi-Fi opens this server: sets `server.lan.enabled` in the installation config, then restarts `notre serve` onto the LAN address without interrupting anything. Server tokens stay required on a LAN bind. Runs only when the user asked.',
+    'Listen on the local network so a phone on the same Wi-Fi opens this server: sets `server.lan.enabled` in the installation config, then restarts `notre serve` onto the LAN address without interrupting anything. Server tokens stay required on a LAN bind. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     /** False when this server already listens on the LAN address. */
@@ -311,7 +311,7 @@ export const webLogin = defineOperation({
   asksAs: 'creates a sign-in link',
   exposure: ['admin'],
   description:
-    "Mint a single-use browser login link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the user asked.",
+    "Mint a single-use browser sign-in link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the person asked.",
   input: Schema.Struct({
     /** How long the link stays redeemable. Default `loginTtlSeconds` (600). */
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))),
@@ -364,7 +364,7 @@ export const webRedeem = defineOperation({
   id: 'web.redeem',
   kind: 'mutation',
   description:
-    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. A named guest link answers GuestWaiting until its sharer approves; a six-character in-person code signs its guest in at once and locks after five wrong tries. Runs only when the user submits a login code.',
+    'Exchange a one-time sign-in code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. A named guest link answers GuestWaiting until its sharer approves; a six-character in-person code signs its guest in at once and locks after five wrong tries. Runs only when the person submits a sign-in code.',
   input: Schema.Struct({
     code: Bounded(100),
     userAgent: Schema.optionalKey(Bounded(200)),
@@ -408,7 +408,7 @@ export const webTailnet = defineOperation({
   id: 'web.tailnet',
   kind: 'mutation',
   description:
-    'Sign in, as the installation owner, a browser that opened the page through tailscale serve under a login `tailnetLogins` lists. Runs only when the /web/tailnet route calls it, after checking that tailscaled carried the request.',
+    'Sign in, as the installation owner, a browser that opened the page through tailscale serve under a sign-in that `tailnetLogins` lists. Runs only when the /web/tailnet route calls it, after checking that tailscaled carried the request.',
   input: Schema.Struct({
     login: Bounded(200),
     /** The tailnet name the request reached: the session is bound to it. */
@@ -470,7 +470,7 @@ export const webPasskeySave = defineOperation({
   id: 'web.passkeySave',
   kind: 'mutation',
   description:
-    'Save the passkey a paired phone just created, after checking it answers this device’s challenge, on this origin, with the user verified. Runs only when the /web/passkey/save route calls it.',
+    'Save the passkey a paired phone just created, after checking it answers this device’s challenge, on this origin, with the person verified. Runs only when the /web/passkey/save route calls it.',
   input: Schema.Struct({ ...PasskeyDevice, origin: Bounded(300), credential: PasskeyAttestation }),
   output: Schema.Struct({ credentialId: Schema.String }),
   error: WebFailure,
@@ -511,7 +511,7 @@ export const webGuestLogin = defineOperation({
   id: 'web.guestLogin',
   kind: 'mutation',
   description:
-    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. It answers only a caller who may share that thread; the invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
+    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. It answers only a caller who may share that thread; the invites plugin calls it; the code is stored only as a hash. Runs only when the person asked.",
   input: Schema.Struct({
     /** `guest:<inviteId>`: the participant prefix this invitation's sessions take. */
     prefix: GuestPrefix,
@@ -568,7 +568,7 @@ export const webGuestRevoke = defineOperation({
   id: 'web.guestRevoke',
   kind: 'mutation',
   description:
-    "End an invitation's unused links and waiting requests. Also end existing sessions unless stopOnly is true. Only a caller who may share the thread may do this. Runs only when the user asked.",
+    "End an invitation's unused links and waiting requests. Also end existing sessions unless stopOnly is true. Only a caller who may share the thread may do this. Runs only when the person asked.",
   input: Schema.Struct({ prefix: GuestPrefix, stopOnly: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
   error: WebFailure,
@@ -578,7 +578,7 @@ export const webGuestRemove = defineOperation({
   id: 'web.guestRemove',
   kind: 'mutation',
   description:
-    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
+    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the person asked.",
   input: Schema.Struct({
     prefix: GuestPrefix,
     /** The guest to remove, `<prefix>:<n>` as `web.guestSessions` lists it. */
@@ -615,7 +615,7 @@ export const webGuestDecide = defineOperation({
   id: 'web.guestDecide',
   kind: 'mutation',
   description:
-    "Approve or deny one browser waiting on an invitation link, by its id or match code: only a pending, unexpired join changes. It answers only a person who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
+    "Approve or deny one browser waiting on an invitation link, by its id or match code: only a pending, unexpired join changes. It answers only a person who may share the invitation's thread; the invites plugin calls it. Runs only when the person asked.",
   input: Schema.Struct({ prefix: GuestPrefix, id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
   output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
   error: WebFailure,
@@ -629,7 +629,7 @@ export const webGuestCode = defineOperation({
   id: 'web.guestCode',
   kind: 'mutation',
   description:
-    "Mint a six-character in-person code for one invitation's unused link: single use, fifteen minutes, stored only as a hash, replacing any earlier code. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
+    "Mint a six-character in-person code for one invitation's unused link: single use, fifteen minutes, stored only as a hash, replacing any earlier code. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the person asked.",
   input: Schema.Struct({ prefix: GuestPrefix }),
   output: Schema.Struct({ code: Schema.String, expiresAt: Millis }),
   error: WebFailure,
@@ -640,7 +640,7 @@ export const webParticipantRevoke = defineOperation({
   id: 'web.participantRevoke',
   kind: 'mutation',
   description:
-    'End every browser session and unused login link of one person, and revoke their passkeys: their next call is refused, and no passkey of theirs signs back in. members.remove calls it once the person belongs to no organization or project. Runs only when the user asked.',
+    'End every browser session and unused sign-in link of one person, and revoke their passkeys: their next call is refused, and no passkey of theirs signs back in. members.remove calls it once the person belongs to no organization or project. Runs only when the person asked.',
   input: Schema.Struct({ participant: Bounded(200) }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int, passkeys: Schema.Int }),
   error: WebFailure,
@@ -650,7 +650,7 @@ export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
   exposure: ['admin'],
-  description: 'The browser sessions minted from login links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.',
+  description: 'The browser sessions minted from sign-in links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.',
   input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Also list the sessions already revoked.' })) }),
   output: Schema.Struct({ sessions: Schema.Array(WebSession) }),
   error: WebFailure,
@@ -660,7 +660,7 @@ export const webRevoke = defineOperation({
   id: 'web.revoke',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Sign out a browser. It will need a new link to sign in again: run notre web login on the server. Runs only when the user asked.',
+  description: 'Sign out a browser. It will need a new link to sign in again: run notre web login on the server. Runs only when the person asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({ description: 'The browser session id `notre web sessions` lists, or the session this browser signed in with.' }),
     confirm: Schema.Literal(true),
@@ -674,7 +674,7 @@ export const webPasskeyRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Remove the passkey a paired device saved, and nothing else: the device stays signed in, but cannot recover with that passkey once its session ends. Runs only when the user asked.',
+    'Remove the passkey a paired device saved, and nothing else: the device stays signed in, but cannot recover with that passkey once its session ends. Runs only when the person asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({ description: 'The paired device’s session id, as `notre web sessions` lists it.' }),
     confirm: Schema.Literal(true),
@@ -693,7 +693,7 @@ export const webExtend = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-auth.config.sessionMaxDays (default 7) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
+    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-auth.config.sessionMaxDays (default 7) since the session was created, the call needs a person to approve it. Runs only when the person asked.',
   input: Schema.Struct({
     /** The session id `web.sessions` lists (`notre web sessions`), or the one this browser signed in with. */
     id: Bounded(100).annotate({ description: 'The session id `notre web sessions` lists, or the one this browser signed in with.' }),
@@ -754,7 +754,7 @@ export const webPinSave = defineOperation({
   id: 'web.pinSave',
   kind: 'mutation',
   description:
-    'Set the phone PIN or the minutes before a phone locks, for every phone of the signed-in person. A phone types the current PIN first; a computer does not. Runs only when the /web/pin/save route calls it.',
+    'Set the phone PIN or the minutes before a phone locks, for every phone of the signed-in person. A phone types the current PIN first; a desktop browser does not. Runs only when the /web/pin/save route calls it.',
   input: Schema.Struct({
     ...PinDevice,
     pin: Schema.optionalKey(PhonePinCode),
@@ -803,7 +803,7 @@ export const webPinRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Remove a person’s phone PIN, for one who forgot it: their phones unlock and stop locking until they set a new one. Your own, or anyone’s for the installation owner. Runs only when the user asked.',
+    'Remove a person’s phone PIN, for one who forgot it: their phones unlock and stop locking until they set a new one. Your own, or anyone’s for the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     participant: Schema.optionalKey(Bounded(200)).annotate({ description: 'Whose PIN; yours when omitted.' }),
     confirm: Schema.Literal(true),
