@@ -43,6 +43,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   FiberSet,
   FileSystem,
   Option,
@@ -892,15 +893,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             }
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
             // Its keeper is gone: the CLI its record names runs on under a pending task with nobody left to stop it.
-            if (Option.isNone(record))
-              yield* Effect.forkIn(
-                KeeperClient.stopOrphaned({
-                  home: keeperHome,
-                  runId: wake.keeperId,
-                  ...(wake.cli === undefined ? {} : { keeperPid: wake.cli }),
-                }),
-                forkScope,
-              )
+            const orphanStopped = Option.isNone(record)
+              ? yield* Effect.forkIn(
+                  KeeperClient.stopOrphaned({
+                    home: keeperHome,
+                    runId: wake.keeperId,
+                    ...(wake.cli === undefined ? {} : { keeperPid: wake.cli }),
+                  }),
+                  forkScope,
+                )
+              : undefined
             let answeredHere = false
             let heard = false
             let gone = Option.isNone(record)
@@ -970,6 +972,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               Effect.tap(left => (left ? release : Effect.void)),
               Effect.ensuring(settled),
             )
+            // The wake goes once its orphaned CLI is stopped: a server that stops right after would cut that stop short.
+            if (orphanStopped !== undefined) yield* Fiber.await(orphanStopped)
             if (!leftOnDisk) yield* dropWake(file)
           }).pipe(
             Effect.catchCause(followFailed),
