@@ -1,4 +1,4 @@
-import { SettingsCategory, settingsCategoryTitles } from '@notrecode/runtime-contracts/settings-category'
+import { SettingsCategory, settingsCategoryTitles, type SettingsNav } from '@notrecode/runtime-contracts/settings-category'
 import { settingLabel } from '@notrecode/web-plugin/settings-form/labels'
 import type { SettingsIndex, SettingsSection } from './settings-groups.ts'
 
@@ -85,6 +85,27 @@ const group = (sections: ReadonlyArray<SettingsSection>): ReadonlyArray<Settings
     return grouped.length === 0 ? [] : [{ title: settingsCategoryTitles[category], category, sections: grouped }]
   })
 
+/**
+ * The sections under the headings `web.settingsNav` names, in its order and under its labels; the heading marked `rest`
+ * (or a trailing `Plugins` one) gathers every section the others leave out. An empty arrangement keeps `group`'s headings.
+ * A heading takes its first section's category, which only tones its rows' glyphs.
+ */
+const arrange = (sections: ReadonlyArray<SettingsSection>, nav: SettingsNav): ReadonlyArray<SettingsSectionGroup> => {
+  if (nav.length === 0) return group(sections)
+  const named = new Set(nav.flatMap(heading => heading.sections.map(entry => entry.section)))
+  const rest = sections.filter(section => !named.has(section.value))
+  const headings = nav.some(heading => heading.rest === true) ? nav : [...nav, { title: settingsCategoryTitles.plugins, sections: [], rest: true }]
+  return headings.flatMap(heading => {
+    const listed = heading.sections.flatMap(entry => {
+      const section = sections.find(each => each.value === entry.section)
+      return section === undefined ? [] : [entry.label === undefined ? section : { ...section, label: entry.label }]
+    })
+    const grouped = heading.rest === true ? [...listed, ...rest] : listed
+    const first = grouped[0]
+    return first === undefined ? [] : [{ title: heading.title, category: first.category, sections: grouped }]
+  })
+}
+
 /** A search or the Modified filter is on: the page shows the matching settings rather than one section. */
 const searching = (filter: Pick<SettingsFilter, 'query' | 'modified'>) => filter.modified || filter.query.trim() !== ''
 
@@ -95,6 +116,7 @@ export class SettingsFilters {
   static readonly inOrigin = inOrigin
   static readonly counts = counts
   static readonly group = group
+  static readonly arrange = arrange
   static readonly searching = searching
   static readonly labelOf = settingLabel
   /** The plugin whose views a shown section's `Open …` row offers. */

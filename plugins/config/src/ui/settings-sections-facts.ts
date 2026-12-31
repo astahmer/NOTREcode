@@ -42,6 +42,8 @@ export const SettingsSectionsFacts = Schema.Struct({
   selected: Schema.String,
   activeLabel: Schema.String,
   phone: Schema.Boolean,
+  /** What Settings draws around a section (`web.settingsChrome`): under `crumb` the list carries the one search and a phone shows it as an icon rail. */
+  chrome: Schema.Literals(['full', 'crumb']),
   /** A phone pushed past the list into the shown section's panel. */
   pushed: Schema.Boolean,
   /**
@@ -66,6 +68,7 @@ const emptyFacts: SettingsSectionsFacts = {
   selected: '',
   activeLabel: '',
   phone: false,
+  chrome: 'full',
   pushed: false,
   asked: [],
 }

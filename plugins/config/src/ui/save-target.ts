@@ -40,7 +40,8 @@ const create = (client: KernelClient['Service'], options: { readonly name: strin
     .pipe(Effect.andThen(client.invokeById('profiles.use', { name: options.name })), Effect.asVoid)
 
 const styles = {
-  row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  // `web.settingsChrome: crumb` (t3code's settings) shows no target line: the setting is written where it applies.
+  row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, '[data-settings-chrome="crumb"] &': { display: 'none' } }),
   label: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   name: css.class({
     boxSizing: 'border-box',

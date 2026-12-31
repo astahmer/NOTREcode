@@ -6,7 +6,8 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
 import { pageLooks, wearPageLooks } from '@notrecode/web-plugin/page-looks'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
-import { Effect, Option, Schedule, Stream } from 'effect'
+import { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
+import { Effect, Option, Schedule, Schema, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
 import { describeError } from '../errors.ts'
 import { configContracts, followWebSettings } from '../web-settings.ts'
@@ -32,6 +33,15 @@ const onConfig = <A>(read: (client: TransportClient, contracts: Effect.Success<t
 /** Where Settings opens (`web.settingsOpensIn`), followed live. */
 const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
   Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
+)
+
+const decodeNav = Schema.decodeUnknownOption(SettingsNav)
+
+/** What Settings draws around a section and its list arranged by hand (`web.settingsChrome`, `web.settingsNav`), followed live. */
+const settingsLook = followWebSettings(['web.settingsChrome', 'web.settingsNav']).pipe(
+  Stream.map(([chrome, nav]) =>
+    ShellMessage.ReceivedSettingsLook({ chrome: chrome === 'crumb' ? 'crumb' : 'full', nav: Option.getOrElse(decodeNav(nav), () => []) }),
+  ),
 )
 
 /** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
@@ -126,6 +136,7 @@ const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
 
 const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [
   settingsPlacement,
+  settingsLook,
   reloadOnUpdate,
   phoneLook,
   density,

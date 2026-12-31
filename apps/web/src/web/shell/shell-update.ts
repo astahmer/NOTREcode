@@ -118,6 +118,27 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
   )
 }
 
+/** Settings' Restore defaults: each named setting leaves the config file (`config.unset`); the page says what changed, or why not. */
+class RestoreSettings extends Command.Service<RestoreSettings>()('RestoreSettings', {
+  args: { keys: Schema.Array(Schema.String) },
+  success: Component.Noop,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ keys }) =>
+        Effect.forEach(keys, key => client.invokeById('config.unset', { key }), { discard: true }).pipe(
+          Effect.match({
+            onSuccess: () => toasts.show({ message: keys.length === 1 ? 'Restored 1 setting to its default.' : `Restored ${keys.length} settings to their defaults.` }),
+            onFailure: error => toasts.show({ message: `Restore defaults failed: ${describeError(error)} Reset each setting from its row.` }),
+          }),
+          Effect.as(Component.noop),
+        )
+    }),
+  )
+}
+
 /** A warning's step, taken through the operation its CLI command runs; the page says what changed, or why not. */
 class RunHint extends Command.Service<RunHint>()('RunHint', {
   args: { action: HintActions.HintAction },
@@ -206,6 +227,7 @@ export const shellCommands = Layer.mergeAll(
   RetryConnection.layer,
   ReadInstallationRoute.layer,
   RunHint.layer,
+  RestoreSettings.layer,
   RunAnsweredAsk.layer,
   OpenAnswered.layer,
 )
@@ -1559,6 +1581,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       PressedInstall: (): ShellStep => step({ ...model, installable: false }, [PromptInstall.make({})]),
       AnsweredInstall: (message): ShellStep => step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable }),
       OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false, quickActions: { ...model.quickActions, open: false, hovered: -1 } }),
+      RestoredSettings: (message): ShellStep => step(model, message.keys.length === 0 ? [] : [RestoreSettings.make({ keys: message.keys })]),
+      ReceivedSettingsLook: (message): ShellStep => step({ ...model, settingsLook: { chrome: message.chrome, nav: message.nav } }),
       ReceivedSettingsPlacement: (message): ShellStep => {
         const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
         return model.settingsRestoring ? openSettings(placed) : step(placed)
@@ -2278,6 +2302,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',
+      settingsLook: { chrome: 'full', nav: [] },
       settingsRestoring: false,
       settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,

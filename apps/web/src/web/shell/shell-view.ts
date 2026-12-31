@@ -732,6 +732,12 @@ export const makeShellView = (options: ShellViewOptions) => {
       run: command => ShellMessage.PressedCommand({ command }),
       layout: message => ShellMessage.PickedSettingsRow({ message }),
       pluginTitle: plugin => model.settingsIndex.plugins.find(each => each.id === plugin)?.title,
+      chrome: model.settingsLook.chrome,
+      nav: model.settingsLook.nav,
+      close:
+        panel === ''
+          ? ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
+          : ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel }) }),
     })
 
   /** The line above a side chat's messages: up to when it knows its thread, the shared messages, and how far the thread went on. */

@@ -6,6 +6,7 @@ import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
 import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
 import type { SettingsSection } from '@notrecode/web-plugin/settings-groups'
@@ -99,7 +100,8 @@ const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () => {
     document.addEventListener('pointerdown', acted, true)
     let settled = 0
     for (let frame = 0; frame < 300 && settled < 10 && !personActed; frame += 1) {
-      const element = document.querySelector('#config-search')
+      // `web.settingsChrome: crumb` keeps its one search in the section list.
+      const element = document.querySelector('[data-settings-chrome="crumb"] #settings-sections-filter') ?? document.querySelector('#config-search')
       if (element instanceof HTMLElement) {
         if (document.activeElement !== element) element.focus()
         settled += 1
@@ -201,7 +203,13 @@ const styles = {
     height: '100%',
     minHeight: 0,
     wide: { paneCompact: { display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-    phone: { display: 'flex', flexDirection: 'column', overflow: 'hidden' },
+    phone: {
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      // `web.settingsChrome: crumb` on a phone: an icon rail beside the section, as t3code's settings sheet has it.
+      '&[data-settings-rail]': { display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' },
+    },
   }),
   // The list column: its own scroll, and the hairline against the section it sits beside.
   host: css.class({
@@ -227,8 +235,83 @@ const styles = {
         borderBottomColor: 'border',
       },
     },
-    phone: { flex: '1 1 auto', padding: 2, backgroundColor: 'transparent', borderRightWidth: 0 },
+    phone: {
+      flex: '1 1 auto',
+      padding: 2,
+      backgroundColor: 'transparent',
+      borderRightWidth: 0,
+      '[data-settings-rail] > &': { paddingInline: 0.5, paddingBlock: 1, backgroundColor: 'bg-sidebar', borderRightWidth: '1px', overflowY: 'auto' },
+    },
     '&[data-pushed="true"]': { flex: '0 0 auto', paddingBottom: 0 },
+  }),
+  // t3code's settings head: one line, the path on the left, Restore defaults and close on the right, a rule under it.
+  crumb: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '48px',
+    boxSizing: 'border-box',
+    paddingLeft: 2.5,
+    paddingRight: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg',
+    'dialog &': { backgroundColor: 'bg-raised' },
+    phone: { paddingLeft: 1.5, minHeight: 'tap' },
+  }),
+  crumbPath: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flex: '1 1 auto', fontSize: 'md' }),
+  crumbRoot: css.class({ color: 'fg-muted', flex: 'none' }),
+  crumbSep: css.class({ color: 'fg-subtle', flex: 'none' }),
+  crumbHere: css.class({
+    margin: 0,
+    minWidth: 0,
+    color: 'fg',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  crumbAction: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    height: '28px',
+    paddingInline: 1,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[disabled]': { cursor: 'default', backgroundColor: 'transparent', color: 'fg-muted' },
+    phone: { height: 'tap', '& > :not([aria-hidden])': { display: 'none' } },
+  }),
+  crumbIcon: css.class({ width: '14px', height: '14px' }),
+  crumbClose: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { width: 'tap', height: 'tap' },
   }),
   /** A view drawn on the shared panel page loses its inset and its title here: the section header names it already. */
   panel: css.class({
@@ -444,7 +527,8 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
   const filter = { origin: model.origin, query: model.query, modified: model.modified }
   const matching = all.filter(section => SettingsFilters.matches(section, filter, inputs.index))
   const listed = matching.filter(section => SettingsFilters.inOrigin(section, model.origin))
-  const grouped = SettingsFilters.group(listed)
+  const crumb = inputs.chrome === 'crumb'
+  const grouped = SettingsFilters.arrange(listed, inputs.nav ?? [])
   const flat = grouped.flatMap(group => group.sections)
   const active = picked ?? all.find(section => section.value === inputs.selected) ?? all[0]
   const ownSection = (section: SettingsSection) => searching && !SettingsFilters.inResults(section, filter, inputs.index)
@@ -483,10 +567,12 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     selected: showingResults ? '' : (active?.value ?? ''),
     activeLabel: showingResults ? 'Search results' : (active?.label ?? ''),
     phone: inputs.phone,
+    chrome: crumb ? 'crumb' : 'full',
     pushed: model.pushed,
     asked: shared,
   })
-  const listedPhone = inputs.phone && !model.pushed
+  // Under the crumb a phone draws the list as an icon rail beside the section: nothing to push past.
+  const listedPhone = inputs.phone && !model.pushed && !crumb
   const host = h.div
     .key('settings-sections-island')
     .attr('id', 'settings-sections-island')
@@ -543,21 +629,66 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     )
   // DSH's section head: the icon and the big title, the origin tag, one line under it, then the search and Modified.
   const head = (label: string, icon: string, origin: string | null, description: string) =>
+    crumb
+      ? null
+      : h.div
+          .class(styles.head)
+          .attr('data-settings-head', '')
+          .children(
+            h.div.class(styles.titleRow).children(
+              h.span.class(classes(icon, styles.headIcon)).attr('aria-hidden', 'true'),
+              h.h2.class(styles.title).attr('id', 'settings-section-title').children(label),
+              origin !== null &&
+                h.span
+                  .class(styles.origin)
+                  .attr('data-settings-origin', origin)
+                  .children(origin === 'harness' ? 'NOTREcode' : 'Plugin'),
+            ),
+            description !== '' && h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
+            tools(h, model, inputs.wrap),
+          )
+  // t3code's settings head: "Settings / <section>", Restore defaults for what this section changed, and close.
+  const restorable = (section: SettingsSection | undefined) => {
+    const plugin = SettingsFilters.shownPlugin(section)
+    const settings = inputs.index.plugins.find(entry => entry.id === plugin)?.settings ?? []
+    return settings.map(setting => setting.key).filter(key => inputs.index.modified.includes(key))
+  }
+  // The name `web.settingsNav` gives a section, as its list row shows it.
+  const navLabel = (section: SettingsSection) =>
+    (inputs.nav ?? []).flatMap(entry => entry.sections).find(entry => entry.section === section.value)?.label ?? section.label
+  const crumbLine = (label: string, keys: ReadonlyArray<string>) =>
     h.div
-      .class(styles.head)
-      .attr('data-settings-head', '')
+      .key('settings-crumb')
+      .class(styles.crumb)
+      .attr('data-settings-crumb', '')
       .children(
-        h.div.class(styles.titleRow).children(
-          h.span.class(classes(icon, styles.headIcon)).attr('aria-hidden', 'true'),
-          h.h2.class(styles.title).attr('id', 'settings-section-title').children(label),
-          origin !== null &&
-            h.span
-              .class(styles.origin)
-              .attr('data-settings-origin', origin)
-              .children(origin === 'harness' ? 'NOTREcode' : 'Plugin'),
-        ),
-        description !== '' && h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
-        tools(h, model, inputs.wrap),
+        h.nav
+          .class(styles.crumbPath)
+          .attr('aria-label', 'Breadcrumb')
+          .children(
+            h.span.class(styles.crumbRoot).children('Settings'),
+            h.span.class(styles.crumbSep).attr('aria-hidden', 'true').children('/'),
+            h.h2.class(styles.crumbHere).attr('id', 'settings-section-title').attr('aria-current', 'page').children(label),
+          ),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'settings-restore')
+          .class(styles.crumbAction)
+          .attr('disabled', keys.length === 0 ? 'true' : undefined)
+          .attr(
+            'data-tip',
+            keys.length === 0 ? 'Nothing here differs from the defaults' : `Restore ${keys.length === 1 ? '1 setting' : `${keys.length} settings`}`,
+          )
+          .on('click', inputs.run({ id: pageCommandId('settings.restore'), input: { keys: [...keys] } }))
+          .children(h.span.class(classes(iconMasks.undo, styles.crumbIcon)).attr('aria-hidden', 'true'), h.span.children('Restore defaults')),
+        inputs.close !== undefined &&
+          h.button
+            .attr('type', 'button')
+            .attr('id', 'settings-crumb-close')
+            .class(styles.crumbClose)
+            .attr('aria-label', 'Close settings')
+            .on('click', inputs.close)
+            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
       )
   const panelBox = h.div
     .key('settings-section-panel')
@@ -645,6 +776,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         .attr('aria-label', results)
         .attr('data-settings-section-panel', 'search')
         .children(
+          crumb && crumbLine(results, []),
           h.div
             .class(settingsFrame.page)
             .children(
@@ -660,7 +792,8 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
           .children(
-            h.div.class(settingsFrame.page).children(
+            crumb && crumbLine(navLabel(active), restorable(active)),
+            h.div.class(classes(documentColumnClass, styles.page)).children(
               head(active.label, active.icon, active.group, active.description),
               picked !== undefined &&
                 h.button
@@ -676,7 +809,10 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           )
   // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns.
   if (listedPhone) return h.div.class(styles.layout).children(host)
-  return h.div.class(styles.layout).children(host, panel)
+  return h.div
+    .class(styles.layout)
+    .attr('data-settings-rail', crumb && inputs.phone ? '' : undefined)
+    .children(host, panel)
 }
 
 export class SettingsSectionsPart {

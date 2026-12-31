@@ -2760,6 +2760,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Open settings as a tab', icon: 'settings', keywords: 'settings panel tab dock new instance', input: empty, onQuery: true }],
   }),
   action({
+    name: 'settings.restore',
+    affects: ['kernel'],
+    // An agent puts a setting back with `config.unset` itself; this is the section's button.
+    paletteless: 'the shown Settings section has its own Restore defaults button',
+    title: 'Restore settings to their defaults',
+    description:
+      'Puts the named settings back to their defaults (`config.unset` for each key), as the Restore defaults button of a Settings section does for the settings it shows that differ. Run only when the user asked.',
+    input: Schema.Struct({ keys: Schema.Array(Schema.String.check(Schema.isNonEmpty())) }),
+    run: call => (call.input.keys.length === 0 ? 'Name at least one setting key.' : [call.m.RestoredSettings({ keys: call.input.keys })]),
+  }),
+  action({
     name: 'settings.expand',
     // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
     affects: ['settings.expanded'],

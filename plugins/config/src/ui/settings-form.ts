@@ -635,7 +635,14 @@ const styles = {
   }),
   // DSH's settings rows: no box around them, a hairline between, the words left and the control right.
   // The rows measure the list, not the window: a Settings dialog, tab or docked half each has its own width.
-  list: css.class({ margin: 0, padding: 0, listStyle: 'none', containerType: 'inline-size' }),
+  list: css.class({
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    containerType: 'inline-size',
+    // `web.settingsChrome: crumb` (t3code's settings): each group's rows sit in one bordered list under its heading.
+    '[data-settings-chrome="crumb"] &': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', backgroundColor: 'bg-raised' },
+  }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 260px)',
@@ -647,6 +654,8 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     // DSH's override mark: a thin accent rule at the row's start while it differs from the default.
     '&[data-modified="true"]': { paddingLeft: 1.5, borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
+    // Inside the crumb chrome's bordered list the rows keep off its edge, and a changed row carries no accent rule.
+    '[data-settings-chrome="crumb"] &': { paddingInline: 2, '&[data-modified="true"]': { paddingLeft: 2, borderLeftWidth: 0 } },
     // A group, list or JSON value takes its own line under the text.
     '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
