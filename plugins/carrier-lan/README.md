@@ -21,7 +21,7 @@ A portal races the same reach before the relay, so `notre portals attach` forwar
 ## Trust and limits
 
 1. The listener signs a fresh joiner nonce, the advertised address and the relay rendezvous under its installation key. The joiner verifies against the DID pinned in its offer. Installation seeds are never shared.
-2. The preface authenticates only the listener. The end-to-end relay channel still proves the device key, derives the match code and requires owner approval before admitting a code join. The listener allows at most four incomplete prefaces per source IP at once and drops failed or expired ones.
+2. The preface authenticates only the listener. The end-to-end relay channel still proves the device key, derives the match code and requires the owner's consent before admitting a code join. The listener allows at most four incomplete prefaces per source IP at once and drops failed or expired ones.
 3. Enable only on a network where you want to listen. The code carries the listener's private addresses; share it only with the intended joiner. This plugin adds no multicast discovery.
 4. A resume races the address its join won, not the installation's current one: a listener that came back on another port falls back to the relay until the device joins again. That race runs on every resume, a reconnect after a drop included, but only a caller that hands the carrier to its socket gets it: `RelaySocket.layer(credentials)` alone stays on the relay. WebTransport and overlays such as Tailscale are not built.
 

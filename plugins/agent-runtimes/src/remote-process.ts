@@ -52,7 +52,7 @@ export interface RemoteProcessRequest<E> extends ProcessRequest<E> {
   /** Reports a silent stream (the thread's stall line); the turn keeps running. */
   readonly onStall: (silentForMs: number) => Effect.Effect<void>
   /**
-   * The report file the CLI writes inside its working directory on the worker (`protocol.report`): `path` is relative to
+   * The report file the CLI writes inside its working folder on the worker (`protocol.report`): `path` is relative to
    * that directory and sent back through `fleet.exec`'s `collect`, and `save` stores its text here, where the turn reads
    * it exactly as it reads a local turn's report. Absent for a protocol that reports everything on its stream.
    */
@@ -85,7 +85,7 @@ const decodeNotDispatched = Schema.decodeUnknownOption(NotDispatched)
 
 /**
  * A by-id call fails with `OperationFailed` wrapping the operation's own error (`FleetFailure`, …): its message and hint
- * are the ones a user can act on, so the run's reason carries them instead of the wire wrapper.
+ * are the ones a person can act on, so the run's reason carries them instead of the wire wrapper.
  */
 const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatched => {
   if (wire._tag === 'ResolutionError')
@@ -116,8 +116,8 @@ const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatc
 }
 
 const frameUnderstood = new ExternalAgentFailure({
-  message: 'the worker streamed a frame this runtime does not understand',
-  hint: 'Upgrade NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry agent.run.',
+  message: 'the worker streamed a frame this agent CLI does not understand',
+  hint: 'Update NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry agent.run.',
 })
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))
@@ -166,7 +166,7 @@ export const runRemoteExternalProcess = <E>(
       const kernel = yield* Kernel
       const stdin = request.protocol.stdin(request.prompt)
       const report = request.report
-      // A report file is written in the CLI's own working directory, which is the worker's snapshot: it is asked for by
+      // A report file is written in the CLI's own working folder, which is the worker's snapshot: it is asked for by
       // a relative path and travels back through `collect`, so a remote turn keeps the session and usage it names.
       const reportDirectory = report === undefined ? null : report.path.split('/').slice(0, -1).join('/') || null
       const args = [

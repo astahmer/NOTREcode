@@ -62,7 +62,7 @@ const text = (data: SubagentQuestion, seconds: number): string => {
           `    - ${option.label}${option.recommended === true ? ' (recommended)' : ''}${option.description === undefined ? '' : `: ${option.description}`}`,
       ),
     ]),
-    `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in ${String(seconds)} s.`,
+    `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the person when none did. Without either, they go up in ${String(seconds)} s.`,
   ].join('\n')
 }
 

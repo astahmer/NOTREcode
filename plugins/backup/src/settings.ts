@@ -29,7 +29,7 @@ export const BackupConfig = Schema.Struct({
     }),
   ).annotate({
     description:
-      'After a gate backup was cut (its child killed, or the machine rebooted), wait this long before the next attempt, doubling per cut up to `maxMinutes`, and say so in one log line. Defaults 10 and 360 (six hours): a reboot loop costs one attempt an hour, not one a minute.',
+      'After a gate backup was cut (its child process stopped, or the machine rebooted), wait this long before the next attempt, doubling per cut up to `maxMinutes`, and say so in one log line. Defaults 10 and 360 (six hours): a reboot loop costs one attempt an hour, not one a minute.',
   }),
   attemptMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 60 }))).annotate({
     description:

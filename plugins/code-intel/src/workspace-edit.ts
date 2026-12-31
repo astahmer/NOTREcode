@@ -251,7 +251,7 @@ const planText = Effect.fn('plan text')(function* (
   const { absolute, relative } = located.located
   const loaded = yield* entryOf(planning, absolute)
   if (loaded._tag !== 'Entry') {
-    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server edited a directory' : tooLarge })
+    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server edited a folder' : tooLarge })
     return
   }
   if (typeof operation.version === 'number') {
@@ -285,7 +285,7 @@ const planCreate = Effect.fn('plan create')(function* (
   const { absolute, relative } = located.located
   const loaded = yield* entryOf(planning, absolute)
   if (loaded._tag !== 'Entry') {
-    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server created a directory' : tooLarge })
+    planning.refused.push({ path: relative, reason: loaded._tag === 'Directory' ? 'the server created a folder' : tooLarge })
     return
   }
   if (loaded.entry.content !== null) {
@@ -314,7 +314,7 @@ const planRename = Effect.fn('plan rename')(function* (
   }
   const loaded = yield* entryOf(planning, source.located.absolute)
   if (loaded._tag !== 'Entry') {
-    planning.refused.push({ path: source.located.relative, reason: loaded._tag === 'Directory' ? 'the server renamed a directory' : tooLarge })
+    planning.refused.push({ path: source.located.relative, reason: loaded._tag === 'Directory' ? 'the server renamed a folder' : tooLarge })
     return
   }
   if (loaded.entry.content === null) {
@@ -325,7 +325,7 @@ const planRename = Effect.fn('plan rename')(function* (
   if (target._tag !== 'Entry') {
     planning.refused.push({
       path: destination.located.relative,
-      reason: target._tag === 'Directory' ? 'renaming onto a directory is not supported' : tooLarge,
+      reason: target._tag === 'Directory' ? 'renaming onto a folder is not supported' : tooLarge,
     })
     return
   }
@@ -348,7 +348,7 @@ const planDelete = Effect.fn('plan delete')(function* (planning: Planning, opera
   const { absolute, relative } = located.located
   const loaded = yield* entryOf(planning, absolute)
   if (loaded._tag === 'Directory') {
-    planning.refused.push({ path: relative, reason: 'deleting directories is not supported' })
+    planning.refused.push({ path: relative, reason: 'deleting folders is not supported' })
     return
   }
   if (loaded._tag === 'TooLarge') {

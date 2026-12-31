@@ -91,7 +91,7 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
     return {
       _tag: 'Ineligible',
       skipped: { account: id, reason: `signed in with ${auth?.method ?? 'a sign-in nobody named'}, and this turn runs Vibe's OIDC sign-in` },
-      hint: `Sign ${id} in with browser sign-in (\`notre accounts login ${id}\`, or \`VIBE_CLI_OIDC_ENABLED=1 vibe --setup\` on its account host), then read it again with accounts.refresh: a key login is not proof of the subscription sign-in this turn needs.`,
+      hint: `Sign ${id} in with browser sign-in (\`notre accounts login ${id}\`, or \`VIBE_CLI_OIDC_ENABLED=1 vibe --setup\` on its account's machine), then read it again with accounts.refresh: an API-key account is not proof of the subscription sign-in this turn needs.`,
     }
   const quota = view.quota
   const unknown: StrictAccount = { _tag: 'Eligible', id, quota: 'unknown' }

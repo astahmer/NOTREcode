@@ -5,7 +5,7 @@ import { Mockup, MockupAnswer, MockupAsk } from './mockup-contracts.ts'
 import { Refusal } from './refusal.ts'
 
 /**
- * Questions an agent asks the user, with choices and an optional HTML preview; the asking call waits for the answer.
+ * Questions an agent asks the person, with choices and an optional HTML preview; the asking call waits for the answer.
  * Ported from DSH's ask-user tool (`@dshfiles/tool-ask-user` 0.1.0 and `@dshfiles/user-questions` 0.1.0, MIT,
  * astahmer/dshfiles): the input shape (question, options with descriptions, multi-select, a custom answer, a sandboxed
  * HTML preview) and the skip semantics. The asking call is an agent's tool, so questions live with the agent loop; the inbox shows each one as a row.
@@ -46,7 +46,7 @@ const VisualReview = Schema.Struct({
       title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'What changed, in a few plain words.' }),
       after: StoredPicture,
       before: Schema.optionalKey(StoredPicture).annotate({
-        description: 'The same screen before, at the same size; leave it out only when the screen is new.',
+        description: 'The same page before, at the same size; leave it out only when the change is new.',
       }),
       note: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(1_000))),
     }),
@@ -99,7 +99,7 @@ export class VisualReviews {
         ? [`${index + 1}. ${change.title}: ${change.mark.words === '' ? 'change this (no words given)' : change.mark.words}`]
         : [],
     )
-    const lines = [...wanted, ...(comment.trim() === '' ? [] : [`Comment on the whole review: ${comment.trim()}`])]
+    const lines = [...wanted, ...(comment.trim() === '' ? [] : [`Comment on the whole visual review: ${comment.trim()}`])]
     return {
       selected: wanted.length === 0 ? VisualReviews.answers.good : VisualReviews.answers.change,
       custom: lines.length === 0 ? null : lines.join('\n'),
@@ -140,7 +140,7 @@ export class PictureSizes {
     const small = pictures.filter(picture => picture.small)
     if (small.length === 0) return ''
     const named = small.map(picture => `${picture.title} (${picture.width} × ${picture.height} px)`).join(', ')
-    return `Small pictures, shown at their real size, so the user may not be able to judge them: ${named}. If one should show a whole screen, store a full-size capture (a desktop at 1280 px wide, a phone at 390) and replace it with questions.replacePicture, or withdraw the question and ask again.`
+    return `Small pictures, shown at their real size, so the person may not be able to judge them: ${named}. If one should show a whole page, store a full-size capture (a desktop at 1280 px wide, a phone at 390) and replace it with questions.replacePicture, or withdraw the question and ask again.`
   }
 }
 
@@ -236,7 +236,7 @@ type QuestionStatus = typeof QuestionStatus.Type
 
 const Answer = Schema.Struct({
   attachments: AnswerFiles,
-  /** Labels of the chosen options; empty with no words or files means the user skipped the question. */
+  /** Labels of the chosen options; empty with no words or files means the person skipped the question. */
   selected: Schema.Array(Schema.String),
   custom: Schema.NullOr(Schema.String),
   by: Schema.String,
@@ -300,7 +300,7 @@ export const Question = Schema.Struct({
   preview: Schema.NullOr(Schema.String),
   /**
    * Where the question sits when one `questions.ask` call asked several: the batch is the first question's id, `index`
-   * its 0-based place and `total` how many the call asked. Absent on a single-question ask and on older rows.
+   * its 0-based place and `total` how many the call asked. Absent on a single-question call and on older rows.
    */
   batch: Schema.optionalKey(
     Schema.Struct({
@@ -345,7 +345,7 @@ export const Question = Schema.Struct({
   ),
   /** A mockup set: its page, and its decisions with the person's answers so far. */
   mockup: Schema.optionalKey(Mockup),
-  /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
+  /** Asked by a CLI turn that parks its run on it: the run's permission request card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
   expiresAt: Schema.NullOr(Schema.Int),
@@ -414,7 +414,7 @@ export const questionsAsk = defineOperation({
   // The stored question is found again by the asking run, thread and text (`callKey` in questions.ts).
   reattaches: true,
   description:
-    'Ask the user one or several questions in one form. Unless you pass `timeoutSeconds`, reviews and `wait: false` questions have no deadline and waiting calls use the configured timeout (30 minutes by default). Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (`changes`, each with a `title`, an `after` picture and a `before` one unless the screen is new, all stored with artifacts.put; asked on its own) it is a visual review: one page shows each change before and after, and the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once, with the size of each picture in `pictures`. A picture is never drawn larger than it is, so store a screen at its full size. The user can also refuse the whole review with their words. With `mockup` (asked on its own, never timed out, returns at once) it is a mockup set: use it when a design has one or more decisions to compare on a drawn page. Each of its `decisions` has 2 to 6 `options` and may have a `recommended` one with its reason; one shared `page` draws every decision and follows the picks. The user chooses or asks for a change per decision, comments on spots of the page, and sends everything together; load the `mockup` skill before the first one. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
+    'Ask the person one or several questions in one form. Unless you pass `timeoutSeconds`, visual reviews and `wait: false` questions have no deadline and waiting calls use the configured timeout (30 minutes by default). Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the person submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the person, in the top thread’s form. With `review` (`changes`, each with a `title`, an `after` picture and a `before` one unless the change is new, all stored with artifacts.put; asked on its own) it is a visual review: one page shows each change before and after, and the person answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once, with the size of each picture in `pictures`. A picture is never drawn larger than it is, so store a picture at its full size. The person can also refuse the whole visual review with their words. With `mockup` (asked on its own, never timed out, returns at once) it is a mockup set: use it when a design has one or more decisions to compare on a drawn page. Each of its `decisions` has 2 to 6 `options` and may have a `recommended` one with its reason; one shared `page` draws every decision and follows the picks. The person chooses or asks for a change per decision, comments on spots of the page, and sends everything together; load the `mockup` skill before the first one. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the person skipped that question: continue without it and do not ask it again. Runs only when the work needs the person’s decision.',
   input: Schema.Struct({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
@@ -470,7 +470,7 @@ export const questionsAnswer = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Answer an open question: `selected` option labels, `custom` text or uploaded `attachments`. An empty answer skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
+    'Answer an open question: `selected` option labels, `custom` text or uploaded `attachments`. An empty answer skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the person answers.',
   input: AnswerInput,
   output: Question,
   error: QuestionError,
@@ -487,7 +487,7 @@ export const questionsAnswerMany = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Answer several questions at once, from one ask or from several: each entry is what `questions.answer` takes. Each thread that asked gets one message with all of its answers and starts one turn. Every answer stands alone: a refused one comes back with its reason in `results`, in the order given, and the others stay answered. Sending the same answers again delivers nothing twice. Only a person answers. Runs only when the user answers.',
+    'Answer several questions at once, from one question or from several: each entry is what `questions.answer` takes. Each thread that asked gets one message with all of its answers and starts one turn. Every answer stands alone: a refused one comes back with its reason in `results`, in the order given, and the others stay answered. Sending the same answers again delivers nothing twice. Only a person answers. Runs only when the person answers.',
   input: Schema.Struct({
     answers: Schema.Array(AnswerInput).check(Schema.isMinLength(1), Schema.isMaxLength(maxAnswers)),
   }),
@@ -527,7 +527,7 @@ export const questionsWithdraw = defineOperation({
   id: 'questions.withdraw',
   kind: 'mutation',
   description:
-    'Withdraw your own open question when its answer is no longer needed (the turn was cancelled, the answer was found elsewhere): the record keeps the question and its status becomes `withdrawn`, and the waiting call returns without an answer. Only this question goes: the others of its form stay open and can still be answered, and a call that waits returns once none is open. Refused once the question is answered, skipped or expired. Runs only when you cancel a question you asked.',
+    'Withdraw your own open question when its answer is no longer needed (the turn was stopped, the answer was found elsewhere): the record keeps the question and its status becomes `withdrawn`, and the waiting call returns without an answer. Only this question goes: the others of its form stay open and can still be answered, and a call that waits returns once none is open. Refused once the question is answered, skipped or expired. Runs only when you withdraw a question you asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
@@ -535,7 +535,7 @@ export const questionsWithdraw = defineOperation({
     skipped: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'The person skipped it (Skip on the run card or in the inbox): the older identical asks in its thread are withdrawn too, as an answer withdraws them.',
+          'The person skipped it (Skip on the run card or in the inbox): the older identical questions in its thread are withdrawn too, as an answer withdraws them.',
       }),
     ),
   }),
@@ -547,7 +547,7 @@ export const questionsLink = defineOperation({
   id: 'questions.link',
   kind: 'mutation',
   description:
-    'Link a question to the work it was about or that resolved it, by an explicit id: a `commit` or `change` prefix, a jj `revset`, a `pr` number, a `plan` file with an optional `#<row id>`, a `phase`, a checklist item (`check`) or an `ask` id. Nothing is derived from a commit’s trailers: those stay evidence, and only the workstream ledger proves a commit on trunk. The same kind and value twice is the link already there, and the record keeps every link append-only. Runs only when the user asked, or when the work that resolved the question is known.',
+    'Link a question to the work it was about or that resolved it, by an explicit id: a `commit` or `change` prefix, a jj `revset`, a `pr` number, a `plan` file with an optional `#<row id>`, a `phase`, a checklist item (`check`) or an `ask` id. Nothing is derived from a commit’s trailers: those stay evidence, and only the workstream ledger proves a commit on trunk. The same kind and value twice is the link already there, and the record keeps every link append-only. Runs only when the person asked, or when the work that resolved the question is known.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
@@ -568,7 +568,7 @@ export const questionsUnlink = defineOperation({
   id: 'questions.unlink',
   kind: 'mutation',
   description:
-    'Remove one link from a question, by its kind and value: the person may remove any link, an agent only the ones it added. Refused when the question holds no such link. Runs only when the user asked.',
+    'Remove one link from a question, by its kind and value: the person may remove any link, an agent only the ones it added. Refused when the question holds no such link. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
@@ -598,7 +598,7 @@ export const questionsAnswerSubagent = defineOperation({
   id: 'questions.answerSubagent',
   kind: 'mutation',
   description:
-    'Answer a question one of your subagents asked you, from what you already know: `selected` option labels and/or a `custom` text. The subagent continues with your answer and the user is not asked. Refused unless the question waits on you (it was asked in a thread you delegated, directly or through a subagent). When you cannot answer it, or the decision is the user’s, call questions.escalate instead. Runs only when a subagent’s question reached you.',
+    'Answer a question one of your subagents asked you, from what you already know: `selected` option labels and/or a `custom` text. The subagent continues with your answer and the person is not asked. Refused unless the question waits on you (it was asked in a thread you delegated, directly or through a subagent). When you cannot answer it, or the decision is the person’s, call questions.escalate instead. Runs only when a subagent’s question reached you.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: 'The question id the subagent’s message names.' }),
     selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
@@ -612,7 +612,7 @@ export const questionsEscalate = defineOperation({
   id: 'questions.escalate',
   kind: 'mutation',
   description:
-    'Pass a question one of your subagents asked you one level up, with every other question of the same ask: to the agent that delegated your thread, or, when none did, to the user’s question form in the top thread, marked with the subagent thread it came from. The subagent keeps waiting for that answer. `reason` says why you could not answer it. Runs only when a subagent’s question needs a decision you cannot make.',
+    'Pass a question one of your subagents asked you one level up, with every other question of the same call: to the agent that delegated your thread, or, when none did, to the person’s question form in the top thread, marked with the subagent thread it came from. The subagent keeps waiting for that answer. `reason` says why you could not answer it. Runs only when a subagent’s question needs a decision you cannot make.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: 'The question id the subagent’s message names.' }),
     reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))),
@@ -878,7 +878,7 @@ export const questionsMark = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Save a person’s answer about one change of an open visual review: `good`, or `change` with words that may be empty. It stays with the review until `questions.sendReview` sends all of them, and can be changed until then. `seen` is the time of the saved answer the person was looking at, null for none: when another window saved a different one meanwhile, this one is refused and nothing is overwritten. Only a person answers. Runs only when the user answers.',
+    'Save a person’s answer about one change of an open visual review: `good`, or `change` with words that may be empty. It stays with the visual review until `questions.sendReview` sends all of them, and can be changed until then. `seen` is the time of the saved answer the person was looking at, null for none: when another window saved a different one meanwhile, this one is refused and nothing is overwritten. Only a person answers. Runs only when the person answers.',
   input: Schema.Struct({
     id: reviewId,
     change: changeIndex,
@@ -898,16 +898,16 @@ export const questionsSendReview = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. `comment` is what the person says about the whole review: it reaches the agent as a line of its own and changes no answer. `refuse: true` refuses the whole review instead, whatever is answered: `comment` is then required and says why, and the answers already given go with it. Only a person sends or refuses it. Runs only when the user sends it.',
+    'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. `comment` is what the person says about the whole visual review: it reaches the agent as a line of its own and changes no answer. `refuse: true` refuses the whole visual review instead, whatever is answered: `comment` is then required and says why, and the answers already given go with it. Only a person sends or refuses it. Runs only when the person sends it.',
   input: Schema.Struct({
     id: reviewId,
     seen: Schema.Array(Schema.NullOr(Schema.Int))
       .check(Schema.isMaxLength(maxReviewChanges))
       .annotate({ description: 'Time of each answer the person was looking at, in the order of the changes; null where they saw none.' }),
     comment: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4_000))).annotate({
-      description: 'A comment on the whole review; leave it out when there is none. With `refuse` it is the reason, and required.',
+      description: 'A comment on the whole visual review; leave it out when there is none. With `refuse` it is the reason, and required.',
     }),
-    refuse: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Refuse the review as a whole, with `comment` as the reason. Default false.' }),
+    refuse: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Refuse the visual review as a whole, with `comment` as the reason. Default false.' }),
   }),
   output: Question,
   error: QuestionError,
@@ -919,7 +919,7 @@ export const questionsReplacePicture = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Show newer pictures for one change of your open visual review. An answer the person already gave for that change was about the earlier pictures, so the change asks again and shows `why`; the earlier pictures and answer are kept. Refused once the review was sent: ask a new one. Runs only when the pictures you asked about are out of date.',
+    'Show newer pictures for one change of your open visual review. An answer the person already gave for that change was about the earlier pictures, so the change asks again and shows `why`; the earlier pictures and answer are kept. Refused once the visual review was sent: ask a new one. Runs only when the pictures you asked about are out of date.',
   input: Schema.Struct({
     id: reviewId,
     change: changeIndex,
@@ -939,7 +939,7 @@ export const questionsMarkMockup = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Save a person’s answer about one decision of an open mockup set: the chosen option, or `change` with the closest one, plus their note, their files and their comments on the page. It stays with the set until `questions.sendMockup` sends all of them, and can be changed until then; no option, note, file or comment clears it. `seen` is the time of the saved answer the person was looking at, null for none: when another window saved a different one meanwhile, this one is refused and nothing is overwritten. Only a person answers. Runs only when the user answers.',
+    'Save a person’s answer about one decision of an open mockup set: the chosen option, or `change` with the closest one, plus their note, their files and their comments on the page. It stays with the set until `questions.sendMockup` sends all of them, and can be changed until then; no option, note, file or comment clears it. `seen` is the time of the saved answer the person was looking at, null for none: when another window saved a different one meanwhile, this one is refused and nothing is overwritten. Only a person answers. Runs only when the person answers.',
   input: Schema.Struct({
     id: mockupId,
     decision: Schema.NonEmptyString.annotate({ description: 'The id of the decision.' }),
@@ -956,7 +956,7 @@ export const questionsSendMockup = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Send a mockup set: the agent that asked gets every pick, note, file and comment together. Decisions may still be open; the agent is told which. `seen` is the time of each answer the person was looking at, in the order of the decisions; it is refused when one changed meanwhile. Refused when there is no answer, no `comment` and no file, or when all its files together are more than one message takes. Only a person sends it. Runs only when the user sends it.',
+    'Send a mockup set: the agent that asked gets every pick, note, file and comment together. Decisions may still be open; the agent is told which. `seen` is the time of each answer the person was looking at, in the order of the decisions; it is refused when one changed meanwhile. Refused when there is no answer, no `comment` and no file, or when all its files together are more than one message takes. Only a person sends it. Runs only when the person sends it.',
   input: Schema.Struct({
     id: mockupId,
     seen: Schema.Array(Schema.NullOr(Schema.Int)).annotate({
@@ -975,7 +975,7 @@ export const questionsReviewed = defineOperation({
   id: 'questions.reviewed',
   kind: 'query',
   description:
-    'Which of these stored pictures a person has looked at: they answered "Good" or "Change this" about it in a visual review they sent. A picture in no review, replaced before anyone answered it, or in a review that is open, put off, withdrawn or unreadable, is not in the list. `at` is when they last sent such a review. Read-only.',
+    'Which of these stored pictures a person has looked at: they answered "Good" or "Change this" about it in a visual review they sent. A picture in no visual review, replaced before anyone answered it, or in a visual review that is open, put off, withdrawn or unreadable, is not in the list. `at` is when they last sent such a visual review. Read-only.',
   input: Schema.Struct({
     ids: Schema.Array(Schema.String).annotate({ description: 'Full artifact ids (`sha256:<hex>`, the digest of the bytes).' }),
   }),

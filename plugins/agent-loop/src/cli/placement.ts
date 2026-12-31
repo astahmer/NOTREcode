@@ -6,7 +6,7 @@ import { Effect, Option } from 'effect'
  * it, so it outlives the command (VISION §6 item 10). `Here`: this process runs it and it stops with the command, because
  * no serve answers (`alone`), the serve would hold this home's first token to `server.expose` (`not-owner`), the serve
  * runs the recovery boot (`safe`), the serve would run it under other settings than this folder's (`settings`, with what
- * differs), or the user asked for that (`--local`). A turn sent with `--remote`, `--remote-url` or `--server` is `Here`
+ * differs), or the person asked for that (`--local`). A turn sent with `--remote`, `--remote-url` or `--server` is `Here`
  * too as far as the command can tell, and its caller is remote: it keeps its own Ctrl-C.
  *
  * `notre chat`, `notre -p` and `notre runs retry|resume` share it, so each places its work by one rule and says so in the
@@ -51,7 +51,7 @@ const detachedRun = (url: string, runId: string): string =>
   `[detached: run ${runId} stays with notre serve at ${url}, which carries it on; follow it with \`notre runs follow ${runId}\`; \`notre runs stop ${runId}\` stops it]`
 
 /**
- * What `prepare` hands the boot: where the turn runs when the user named no server, and the serve to hand it to, if any. A
+ * What `prepare` hands the boot: where the turn runs when the person named no server, and the serve to hand it to, if any. A
  * turn placed here is driven here even beside a live serve: leaving it would run it under the settings that kept it.
  */
 const placed = (here: Placement, serve?: string): CliPreparation<Placement> =>
@@ -71,7 +71,7 @@ const decide = Effect.fn('placement decide')(function* (options: { readonly loca
   if (serve.value.owner !== true) return placed({ _tag: 'Here', why: 'not-owner' })
   // A recovery boot loads core plugins only: the agent, tools and providers this folder's turn needs may be missing there.
   if (serve.value.safe === true) return placed({ _tag: 'Here', why: 'safe' })
-  // The serve runs a turn under its own folder's `.notrecode/` and approval mode: a repository that asks before each
+  // The serve runs a turn under its own folder's `.notrecode/` and permission mode: a repository that asks before each
   // tool keeps its turn here rather than have the serve run its tools unasked.
   const differs = serve.value.differs === undefined ? "this CLI cannot tell the serve's settings" : yield* serve.value.differs
 

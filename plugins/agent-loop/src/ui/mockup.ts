@@ -973,7 +973,7 @@ export const MockupSetNoDeps = MockupDef.make({
                   .attr('data-mockup-card-delete', '')
                   .children(writing.words.trim() === '' ? 'Cancel' : 'Delete')
               : h.span,
-            press('secondarySm', MockupMessage.CardDone()).attr('data-mockup-card-done', '').children('Done'),
+            press('secondarySm', MockupMessage.CardDone()).attr('data-mockup-card-done', '').children('Close'),
           ),
         )
     }
@@ -1248,7 +1248,7 @@ export const MockupSetNoDeps = MockupDef.make({
         return strip(
           [
             `Not saved yet: ${model.problem}. This browser keeps your answers.`,
-            press('secondarySm', MockupMessage.SaveNow()).attr('data-mockup-retry', '').children('Try again'),
+            press('secondarySm', MockupMessage.SaveNow()).attr('data-mockup-retry', '').children('Retry'),
             press('ghostSm', MockupMessage.Left()).children('Close, and go on later'),
           ],
           'problem',

@@ -70,11 +70,11 @@ export const AiAccountsOptions = Schema.Struct({
   /**
    * Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and
    * TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`,
-   * `accounts.quota`, turn reports and runtime refusals recorded.
+   * `accounts.quota`, turn reports and agent CLI refusals recorded.
    */
   probeOnSelect: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and runtime refusals recorded.',
+      'Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and agent CLI refusals recorded.',
     default: true,
   }),
   /** How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s. */
@@ -118,7 +118,7 @@ export const AiAccountsOptions = Schema.Struct({
   /** How often an open page looks for account changes another server of this installation stored. Default 5 seconds. */
   followOtherServersMs: Schema.optionalKey(Millis).annotate({
     description:
-      'How often an open page looks for account changes (a new quota reading, an account switched off) that another server of this installation stored. It reads the local database only, and only while a page is open. Default 5 seconds.',
+      'How often an open page looks for account changes (a new quota reading, an account disabled) that another server of this installation stored. It reads the local database only, and only while a page is open. Default 5 seconds.',
   }),
   /**
    * Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one `accounts.refresh`
@@ -126,7 +126,7 @@ export const AiAccountsOptions = Schema.Struct({
    */
   refreshRemote: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one accounts.refresh per host through fleet.exec. Off by default: it spends that machine's time and needs a connected worker.",
+      "Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one accounts.refresh per machine through fleet.exec. Off by default: it spends that machine's time and needs a connected worker.",
   }),
   /**
    * Which accounts the status bar draws: `known` (the default) keeps one chip per account whose quota it can name — a
@@ -139,16 +139,16 @@ export const AiAccountsOptions = Schema.Struct({
       'Which accounts the status bar draws: `known` (the default) keeps one chip per account whose quota it can name — a percentage, "limit", the "off" a person set, or the "sign in" an account that needs action asks for — and leaves out the ones that read nothing. `all` draws every account.',
     default: 'known',
   }),
-  /** Whether the status bar draws a chip for an account that is turned off: `hide` (the default) or `show` ("off"). */
+  /** Whether the status bar draws a chip for an account that is disabled: `hide` (the default) or `show` ("off"). */
   statusBarOff: Schema.optionalKey(Schema.Literals(['hide', 'show'])).annotate({
     description:
-      'Whether the status bar draws a chip for an account that is turned off: `hide` (the default) leaves it out, `show` draws it as "off". The account cards list it either way, with its switch.',
+      'Whether the status bar draws a chip for an account that is disabled: `hide` (the default) leaves it out, `show` draws it as "off". The account cards list it either way, with its switch.',
     default: 'hide',
   }),
-  /** Whether the AI accounts page lists the accounts that are turned off: `show` (the default) or `hide`. */
+  /** Whether the AI accounts page lists the accounts that are disabled: `show` (the default) or `hide`. */
   listOff: Schema.optionalKey(Schema.Literals(['show', 'hide'])).annotate({
     description:
-      'Whether the AI accounts page lists the accounts that are turned off: `show` (the default) lists them with the others, `hide` leaves them out and says under the list how many are hidden, with Show beside it.',
+      'Whether the AI accounts page lists the accounts that are disabled: `show` (the default) lists them with the others, `hide` leaves them out and says under the list how many are hidden, with Show beside it.',
     default: 'show',
   }),
   /**
@@ -187,43 +187,43 @@ export const AiAccountsOptions = Schema.Struct({
       'How many points before a full plan window an account stops, when its provider would bill extra usage and the account does not allow it. A higher number leaves more of the plan unused and more room for a turn that is still running. Default 2.',
     default: 2,
   }),
-  /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
+  /** How long an agent CLI-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({
-    description: 'How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',
+    description: 'How long an agent CLI-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',
   }),
   /**
    * How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck
-   * after a fresh login) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s.
+   * after a fresh sign-in) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s.
    */
   probeTimeoutMs: Schema.optionalKey(Millis).annotate({
     description:
-      'How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck after a fresh login) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s.',
+      'How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck after a fresh sign-in) makes the reading `unknown` with the command to run by hand, never a hung command. Default 5 s.',
   }),
   quotaReadTimeoutMs: Schema.optionalKey(Millis).annotate({
     description:
       "How long a CLI's quota read may take. No turn waits on it (a turn decides on the recorded reading), so it is longer than probeTimeoutMs: `claude`'s usage request took 9.5–15 s at load 35–49, and a 5 s bound left every reading unknown. Default 30 s.",
   }),
-  /** Per CLI call that is not a probe (a login, a turn's own helper). Default 20 s. */
-  cliTimeoutMs: Schema.optionalKey(Millis).annotate({ description: "Per CLI call that is not a probe (a login, a turn's own helper). Default 20 s." }),
+  /** Per CLI call that is not a probe (a sign-in, a turn's own helper). Default 20 s. */
+  cliTimeoutMs: Schema.optionalKey(Millis).annotate({ description: "Per CLI call that is not a probe (a sign-in, a turn's own helper). Default 20 s." }),
   /** For `accounts.login` in interactive mode. Default 15 minutes. */
   loginTimeoutMs: Schema.optionalKey(Millis).annotate({ description: 'For `accounts.login` in interactive mode. Default 15 minutes.' }),
   versionProbeTimeoutMs: Schema.optionalKey(Millis).annotate({
     description:
-      'Per executable or registry request time limit for harness versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds.',
+      'Per executable or registry request time limit for agent CLI versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds.',
   }),
   versionProbeConcurrency: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'How many CLIs `harness.versions` probes at once. Default: 6 (a probe is a child process start, not CPU work; turn it down on a loaded machine).',
   }),
   versionCacheTtlMs: Schema.optionalKey(Millis).annotate({
-    description: 'How long harness versions reuses untrusted public registry metadata in this process. Default: 1 hour.',
+    description: 'How long agent CLI versions reuse untrusted public registry metadata in this process. Default: 1 hour.',
   }),
   managerTimeoutMs: Schema.optionalKey(Millis).annotate({
     description: 'How long `harness.update` lets a CLI installer run before it is stopped and the update reported failed. Default: 10 minutes.',
   }),
   nixFlake: Schema.optionalKey(Schema.String).annotate({
     description:
-      'The Nix flake that configures this machine (a nixfiles checkout). A harness CLI that configuration installs gets a plan naming the package pin or the flake input that owns it, and the lock update to run. Default: $NH_FLAKE; unset keeps the generic rebuild step.',
+      'The Nix flake that configures this machine (a nixfiles checkout). An agent CLI that flake installs gets a plan naming the package pin or the flake input that owns it, and the lock update to run. Default: $NH_FLAKE; unset keeps the generic rebuild step.',
   }),
   updatePlanTtlMs: Schema.optionalKey(Millis).annotate({
     description:
@@ -237,7 +237,7 @@ export const AiAccountsOptions = Schema.Struct({
    */
   updateCheckIntervalMs: Schema.optionalKey(Millis).annotate({
     description:
-      'Look for harness CLI releases in the background every this many milliseconds and notify the installation owner of each new one, with an Update action that plans and runs only after the person confirms. Off by default, and off in tests: no interval, no schedule. Registry metadata is untrusted and cached for `versionCacheTtlMs`.',
+      'Look for agent CLI releases in the background every this many milliseconds and notify the installation owner of each new one, with an Update action that plans and runs only after the person confirms. Off by default, and off in tests: no interval, no schedule. Registry metadata is untrusted and cached for `versionCacheTtlMs`.',
   }),
   signInEndNotice: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -245,10 +245,10 @@ export const AiAccountsOptions = Schema.Struct({
     default: true,
   }),
   signInEndCheckMs: Schema.optionalKey(Millis).annotate({
-    description: 'How often the stored sign-in dates are looked at for a notice to send or close. Default: 10 minutes.',
+    description: 'How often the stored sign-in dates are looked at for a notification to send or close. Default: 10 minutes.',
   }),
   timeZone: Schema.optionalKey(Schema.String.check(isZone)).annotate({
-    description: 'The time zone the days in a sign-in notice are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
+    description: 'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   }),
   /** Override a CLI binary (and leading args) per kind. */
   cli: Schema.optionalKey(CliOverrides).annotate({
@@ -256,7 +256,7 @@ export const AiAccountsOptions = Schema.Struct({
       'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists, `only` is the models that kind may run at all.',
   }),
   vibeAppServer: Schema.optionalKey(CliOverride).annotate({
-    description: 'Override the vibe-app-server binary (and leading args) on the account host for status reads.',
+    description: "Override the vibe-app-server binary (and leading args) on the machine of the account for status reads.",
   }),
   /**
    * How long one profile's model catalog read may take before `agents.list { includeModels: true }` answers with what it

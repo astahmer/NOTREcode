@@ -19,7 +19,7 @@ Decided in [research/code-viewer-2026-12-20.md](../../research/code-viewer-2026-
 | Path opener   | `viewer` (needs `revision`, priority 2)                                                                                                                                        | A file link pinned to a revision opens the viewer at that file and line; a live link stays with the other openers.                        |
 
 `viewer.open` and `viewer.goto` are exposed on every channel: `notre viewer open|goto`, the agent and MCP tools of the
-same names and the web palette. Both change nothing stored and run only when the user asked. On the CLI the source is
+same names and the web palette. Both change nothing stored and run only when the person asked. On the CLI the source is
 its text: `notre viewer open rev:main`, `range:<from>..<to>`, `changeset:<thread>`, `pr:<number>` or
 `file:<revision>:<path>`; text that names no source is refused with these forms.
 
@@ -30,7 +30,7 @@ The panel reads through operations it calls by id, so it has no build dependency
 - `vcs.resolveSource` (workspace) for the file list, base and head; `vcs.source.trust` to trust a fork's head.
 - `vcs.file` (workspace) for each side's text. A side that does not exist (an added or deleted file) is empty.
 - `code.hover`, `code.definition`, `code.references`, `code.outline` (code-intel). Without code-intel the sheet says
-  which plugin answers and how to turn it on; nothing else stops working.
+  which plugin answers and how to enable it; nothing else stops working.
 
 ## Keys
 
@@ -69,7 +69,7 @@ watching before it answers `ViewerNoPage`.
 
 - `test/viewer.effect.test.ts`: the panel's states, tree, filter chips, keys, viewed marks, go to definition and Back,
   navigation without code-intel, `viewer.goto` from an agent, the fork trust banner, the narrow layout and the keys card.
-- `test/viewer-instances.effect.test.ts`: two panels on one change set, on a real kernel, keep their own ids, filter (and
+- `test/viewer-instances.effect.test.ts`: two panels on one set of changes, on a real kernel, keep their own ids, filter (and
   address-bar name) and layout; `viewer.open` without a panel names both.
 - `test/entry-points.test.ts`: the revision, range, pull request, thread header and path-opener entries, and when each
   is left out.

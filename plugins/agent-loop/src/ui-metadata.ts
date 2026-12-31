@@ -425,7 +425,7 @@ export const runningToolItem = {
 
 /**
  * The composer's `@` lists the agents the Agents panel shows (`available` not false: a CLI agent whose CLI this machine
- * lacks is left out of both), minus the ones turned off there; each row wears its agent's glyph. In a thread another
+ * lacks is left out of both), minus the ones disabled there; each row wears its agent's glyph. In a thread another
  * installation hosts and shares to write in, that installation's agents join the list by identity (`scout@<did>`, M54),
  * and a chip naming one reads it back from that installation.
  */
@@ -473,7 +473,7 @@ export const approveCommand = {
   id: 'page.agentloop.approve',
   aliases: ['page.approval.approve'],
   title: 'Approve the pending tool call',
-  description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the user asked.",
+  description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the person asked.",
   input: takesNothing,
   authority: 'human',
   when: 'approval',
@@ -493,7 +493,7 @@ export const rememberCommand = {
   aliases: ['page.approval.remember'],
   title: 'Allow the pending tool for this thread',
   description:
-    "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the user asked.",
+    "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the person asked.",
   input: takesNothing,
   authority: 'human',
   when: 'approval',
@@ -512,7 +512,7 @@ export const rejectCommand = {
   id: 'page.agentloop.reject',
   aliases: ['page.approval.reject'],
   title: 'Reject the pending tool call',
-  description: "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the user asked.",
+  description: "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the person asked.",
   input: takesNothing,
   authority: 'human',
   when: 'approval',
@@ -530,13 +530,13 @@ export const interruptCommand = {
   plugin: 'agent-loop',
   id: 'page.agentloop.interrupt',
   aliases: ['page.run.interrupt'],
-  title: 'Interrupt the turn',
-  description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
+  title: 'Stop the turn',
+  description: "Stops the focused thread's running turn, as Stop does. Run only when the person asked.",
   input: takesNothing,
   authority: 'human',
   when: 'running',
   run: { _tag: 'Operation', operation: 'agent.interrupt', input: { runId: '{run.id}' } },
-  palette: [{ label: 'Interrupt turn', icon: 'stop', keywords: 'stop cancel', input: {} }],
+  palette: [{ label: 'Stop turn', icon: 'stop', keywords: 'stop cancel', input: {} }],
 } satisfies UiContribution
 
 /**
@@ -547,8 +547,8 @@ export const reviewOpenEvent = 'notre:agentloop.review.open'
 
 /** What `page.agentloop.review.open` takes: the thread whose card draws the review, and the question it is about. */
 export const ReviewOpenInput = Schema.Struct({
-  threadId: Schema.String.annotate({ description: 'The thread the question was asked in: its card draws the review over it.' }),
-  questionId: Schema.String.annotate({ description: 'The question to show the review of (`questions.get` answers it in full).' }),
+  threadId: Schema.String.annotate({ description: 'The thread the question was asked in: its card draws the visual review over it.' }),
+  questionId: Schema.String.annotate({ description: 'The question to show the visual review of (`questions.get` answers it in full).' }),
 })
 
 /**
@@ -563,7 +563,7 @@ export const reviewOpenCommand = {
   id: 'page.agentloop.review.open',
   title: 'Open a visual review over its thread',
   description:
-    'Shows a visual review over the thread its question belongs to, at its first change not answered yet, as its own Look does: Back, Close and its last screen come back to that thread, and answers are saved one change at a time (`questions.mark`). A question already answered opens its thread and says so. Runs only when the user asked.',
+    'Shows a visual review over the thread its question belongs to, at its first change not answered yet, as its own Look does: Back, Close and its last page come back to that thread, and answers are saved one change at a time (`questions.mark`). A question already answered opens its thread and says so. Runs only when the person asked.',
   input: PageCommands.input(ReviewOpenInput),
   authority: 'any',
   run: { _tag: 'PageEvent', event: reviewOpenEvent, input: { threadId: '{input.threadId}', questionId: '{input.questionId}' } },

@@ -142,14 +142,14 @@ const runRefused = (reason: RunApprovalRefusalReason): RunApprovalRefused => {
       return {
         _tag: 'RunApprovalRefused',
         reason,
-        hint: 'Connect a notrecode account first: a guest never approves a run. Ask the owner for a chat link and send its code here in a direct message.',
+        hint: 'Link a notrecode account first: a guest never approves a run. Ask the owner for a chat link and send its code here in a direct message.',
       }
     case 'no-approve':
       return { _tag: 'RunApprovalRefused', reason, hint: 'Your account does not hold approve on this thread; ask the owner to answer the run instead.' }
     case 'expired':
-      return { _tag: 'RunApprovalRefused', reason, hint: 'This approval expired; start the turn again to get a new one.' }
+      return { _tag: 'RunApprovalRefused', reason, hint: 'This permission request expired; start the turn again to get a new one.' }
     case 'already-answered':
-      return { _tag: 'RunApprovalRefused', reason, hint: 'This approval was already answered; the run panel in NOTREcode shows the outcome.' }
+      return { _tag: 'RunApprovalRefused', reason, hint: 'This permission request was already answered; the run panel in NOTREcode shows the outcome.' }
   }
 }
 

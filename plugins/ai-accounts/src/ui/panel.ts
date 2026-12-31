@@ -175,8 +175,8 @@ const menuEntries = (model: PanelModel): ReadonlyArray<AccountMenuEntry> => {
       { value: 'refresh', label: 'Refresh accounts', icon: 'refresh' },
       { value: 'add', label: 'Add account', icon: 'plus' },
       model.listOff === 'hide'
-        ? { value: 'show-off', label: 'Show accounts turned off', icon: 'eye' }
-        : { value: 'hide-off', label: 'Hide accounts turned off', icon: 'eyeOff' },
+        ? { value: 'show-off', label: 'Show disabled accounts', icon: 'eye' }
+        : { value: 'hide-off', label: 'Hide disabled accounts', icon: 'eyeOff' },
     ]
   if (target === 'bulk') {
     const allHidden = (model.settings?.models ?? []).every(row => !row.shown)
@@ -503,7 +503,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
   ],
   view: (h, model) => {
     const matching = model.accounts.filter(view => matches(view, model.query))
-    // The accounts turned off that this list leaves out, or draws after its own Show: the line under it counts them.
+    // The disabled accounts that this list leaves out, or draws after its own Show: the line under it counts them.
     const offCount = model.listOff === 'hide' ? matching.filter(view => !view.account.enabled).length : 0
     const shownAccounts = offCount > 0 && !model.revealed ? matching.filter(view => view.account.enabled) : matching
     const selectedAccount = model.accounts.find(view => `account:${view.account.id}` === model.selected)
@@ -534,18 +534,18 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         .attr('data-accounts-retry', '')
         .class(buttonClasses.secondarySm)
         .on('click', PanelMessage.PressedRetry())
-        .children('Try again')
+        .children('Retry')
     const offLine =
       offCount > 0 &&
       h.div
         .class(styles.offLine)
         .attr('data-accounts-off', String(offCount))
         .children(
-          h.span.children(`${offCount} turned off, ${model.revealed ? 'shown' : 'hidden'} ·`),
+          h.span.children(`${offCount} disabled, ${model.revealed ? 'shown' : 'hidden'} ·`),
           h.button
             .attr('type', 'button')
             .attr('data-accounts-off-toggle', '')
-            .attr('aria-label', `${model.revealed ? 'Hide' : 'Show'} accounts turned off`)
+            .attr('aria-label', `${model.revealed ? 'Hide' : 'Show'} disabled accounts`)
             .class(buttonClasses.ghostSm)
             .on('click', PanelMessage.ToggledRevealed())
             .children(model.revealed ? 'Hide' : 'Show'),

@@ -55,7 +55,7 @@ and `notre config set` accept them.
 
 Anyone with `steer` on the thread: its members, its owner, an installation admin. Never a viewer or a non-member, and an agent acting for a viewer has the viewer's rights ([`@notrecode/members`](../members/README.md), `plugins/members/src/policy.ts`). It is in no exposure group (`@default`, `@ui`, `@admin` never resolve it): a paired device or a default client token cannot reach it, while `@tools` resolves it for a UI token. It spends money in the thread's name, like `agent.run`.
 
-## Configuration
+## Settings
 
 `plugins.builtin.advisor.config` (built-in entry [`src/builtin.ts`](src/builtin.ts), **off by default**):
 

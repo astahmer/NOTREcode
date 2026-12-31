@@ -157,7 +157,7 @@ export class ReviewGroup {
                 h.span.class(stackBanner.count).attr('data-question-reviews-count', '').children(String(options.questions.length)),
               ),
             options.all !== null &&
-              h.button.attr('type', 'button').class(stackBanner.button).attr('data-question-reviews-all', '').on('click', options.all).children('Review all'),
+              h.button.attr('type', 'button').class(stackBanner.button).attr('data-question-reviews-all', '').on('click', options.all).children('Open all'),
           ),
         options.open &&
           h.div

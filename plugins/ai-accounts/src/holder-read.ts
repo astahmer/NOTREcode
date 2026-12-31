@@ -57,7 +57,7 @@ class HolderReadRefused extends Schema.TaggedError<HolderReadRefused>()('HolderR
 const HolderAsk = Schema.Struct({
   /** `holderField`: the input field a capability covers, as `holderPeerAccess` declares it. */
   holder: Schema.NonEmptyString.annotate({
-    description: `The holder-owned resource id (\`notre://<the holder key>/${holderKind}/<account id>\`) the peer's grant covers.`,
+    description: `The holder-owned resource id (\`notre://<the holder key>/${holderKind}/<account id>\`) the other installation's grant covers.`,
   }),
 })
 
@@ -273,7 +273,7 @@ const holderStatus = defineOperation({
   id: holderStatusOperationId,
   kind: 'query',
   description:
-    "The auth status of one account of this installation, for the coordinator its owner granted `peers.accounts.holderStatus` on that account's `account-holder` resource. Internal: it answers a peer, projected field by field, and never sends a key, a `secret:` reference or a profile path.",
+    "The auth status of one account of this installation, for the coordinator its owner granted `peers.accounts.holderStatus` on that account's `account-holder` resource. Internal: it answers another installation, projected field by field, and never sends a key, a `secret:` reference or a profile path.",
   input: HolderAsk,
   output: AuthStatus,
   error: HolderReadRefused,
@@ -283,7 +283,7 @@ const holderQuota = defineOperation({
   id: holderQuotaOperationId,
   kind: 'query',
   description:
-    "This installation's own quota reading for one of its accounts (both Mistral billing buckets for an API-key account), for the coordinator its owner granted `peers.accounts.holderQuota` on that account's `account-holder` resource. Internal: it answers a peer, projected field by field, and never sends a key, a `secret:` reference or a profile path.",
+    "This installation's own quota reading for one of its accounts (both Mistral billing buckets for an API-key account), for the coordinator its owner granted `peers.accounts.holderQuota` on that account's `account-holder` resource. Internal: it answers another installation, projected field by field, and never sends a key, a `secret:` reference or a profile path.",
   input: HolderAsk,
   output: Quota,
   error: HolderReadRefused,

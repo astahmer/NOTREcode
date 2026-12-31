@@ -293,7 +293,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       return yield* new AgentModelRequired({
         handle: agent.handle,
         message: `@${agent.handle} names no model, and an agent the native loop runs needs one`,
-        hint: `Name one with --agent.model <provider/model> (\`notre models list\` shows the ids), or a harness that runs it.`,
+        hint: `Name one with --agent.model <provider/model> (\`notre models list\` shows the ids), or an agent CLI that runs it.`,
       })
     const harness = after['harness']
     if (typeof harness === 'string') yield* harnessModel({ handle: agent.handle, harness, model: after['model'] })
@@ -337,7 +337,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       return yield* new AgentBuiltIn({
         handle: input.handle,
         message: 'the built-in @default agent cannot be removed',
-        hint: 'Turn it off with its switch (agents.enable { handle: "default", enabled: false }) instead.',
+        hint: 'Disable it with its switch (agents.enable { handle: "default", enabled: false }) instead.',
       })
     const stored = yield* installationAgents
     if (!stored.some(entry => entry['id'] === input.handle)) return yield* unknownAgent(input.handle, yield* knownHandles)

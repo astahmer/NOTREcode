@@ -13,7 +13,7 @@ lifetime and the number of tools, never the credentials. It removes nothing, not
 
 ## What `notre get-help` does with it
 
-1. **Consent, before anything dials.** The scope as verbs, the lifetime, the approval mode and the audit path are printed
+1. **Consent, before anything dials.** The scope as verbs, the lifetime, the permission mode and the audit path are printed
    first; a piped run without `--yes` starts nothing, so EOF is never mistaken for agreement.
 2. **A scoped, expiring device, with the method you chose.** `--method link` (default) mints a one-time link with
    `devices.pair { expose: AssistScopes.operations(scope), deviceTtlSeconds: minutes, confirm: true }`; `--method code`
@@ -59,10 +59,10 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
    in a `notre-invite-1:` blob and prints one shell line for the host:
    `curl` the `notre` asset for the host's `uname -s -m` into a temp dir, check it against the SHA256 **embedded in the line**
    (all four assets, since the helper cannot see the host's platform), run `notre get-help --join <blob> --temporary-home`,
-   remove the temp directory. `--temporary-home` keeps the session's installation (config, keys, database) in a scoped
+   remove the temp folder. `--temporary-home` keeps the session's installation (config, keys, database) in a scoped
    temporary home deleted when the session ends; a host with NOTREcode installed that runs `notre get-help --join` itself
    keeps its own home. No install, no sudo, and a tampered download is refused instead of run
-   (`plugins/assist/test/invite.test.ts` proves both outcomes against a local file server, and that the line's directory
+   (`plugins/assist/test/invite.test.ts` proves both outcomes against a local file server, and that the line's folder
    is gone afterwards).
 2. **The host delivers its own pairing back.** `notre get-help --join` joins the peer link, mints the host's scoped
    `devices.pair { confirm: true }` link on whichever relay it has (the invite's when it has none) and calls
@@ -70,7 +70,7 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
    code, which the host compares exactly as with `notre join`.
 3. **What the helper keeps is one 0600 file per session**, under `<home>/assist`: the device credentials the pairing handed
    over, the granted scope, the lifetime and the host's tool list. It is never printed, never in the config, written with
-   mode 0600 in a 0700 directory, and removed when the session process ends (or pruned by `notre assist list` once its
+   mode 0600 in a 0700 folder, and removed when the session process ends (or pruned by `notre assist list` once its
    device expiry passed). `notre assist list` shows the live sessions without either secret.
 4. **`notre assist mcp <session>`** serves exactly that tool list as an MCP server on stdin/stdout, each call over the
    session's device credentials with `invokeById`: an operation the host did not grant is not listed, and the host's
@@ -103,7 +103,7 @@ refuses everything; an unanswered change times out. `scopes.test.ts` proves the 
 `audit.test.ts` proves the 160-character line, the JSONL record and the append.
 
 `plugins/assist/test/get-help-cli.system.test.ts` drives the command itself against a loopback relay and a real paired device: the
-printed link, the match code both screens show, a read logged without asking, a write parked until the host answers, `q`
+printed link, the match code both screens show, a read logged without asking, a write waiting until the host answers, `q`
 revoking the device with the next connection refused. It also pins that a closed terminal (EOF) admits nothing before the
 code is compared and stops a live session like `q`, and drives `--method code` end to end with a second installation
 running `notre join`: no device while the request waits, one code on both screens, and one confirmed device after the

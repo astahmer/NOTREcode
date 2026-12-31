@@ -22,7 +22,7 @@ import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, Thr
  * "Add a comment…" is the empty state (Notion). A person who may not comment (`canComment`) reads them and gets no field;
  * with no discussion they get no button at all. A discussion whose anchor changed since reads Outdated (GitHub). Every
  * message and call of a thread follows one shared `comments.watch`. A comment's author edits it in place (Slack's and
- * GitHub's Edit, then an "edited" mark); a person who may write in the thread's message box quotes a comment there as a
+ * GitHub's Edit, then an "edited" mark); a person who may write in the thread's composer quotes a comment there as a
  * markdown blockquote (Slack's and GitHub's Quote reply), which sends nothing. A person's byline wears their profile
  * picture once the open card has read it (M31, as the timeline's author line and Linear's comments do); an agent, a
  * person without one, or a read refused or still under way keeps the name alone.
@@ -54,7 +54,7 @@ export const CommentsMessage = UiSchema.TaggedEnum({
   EditCancelled: {},
   /** The edit was kept: the field closes, and the watch brings the new words and the edited mark. */
   Edited: {},
-  /** Quote pressed: the comment goes into the thread's message box as a blockquote, and the card closes. */
+  /** Quote pressed: the comment goes into the thread's composer as a blockquote, and the card closes. */
   Quoted: { comment: Schema.String },
   /** The open card's people's profile pictures, by `ProfilePictures.keyOf`: only the ones that have one. */
   Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
@@ -159,7 +159,7 @@ const Model = Schema.Struct({
   canComment: Schema.Boolean,
   /** The comments the caller wrote and may still edit, as the server says (`editable`): Edit shows on these only. */
   editable: Schema.Array(Schema.String),
-  /** Whether the caller may write in the thread's message box (`canSend`): Quote shows only then. */
+  /** Whether the caller may write in the thread's composer (`canSend`): Quote shows only then. */
   canSend: Schema.Boolean,
   now: Schema.Number,
   open: Schema.Boolean,
@@ -473,7 +473,7 @@ export const facePeopleOf = (comments: ReadonlyArray<Comment>): ReadonlyArray<Pe
 }
 
 /**
- * A comment as the thread's message box takes it (Quote): a markdown blockquote under its author, a blank line after so
+ * A comment as the thread's composer takes it (Quote): a markdown blockquote under its author, a blank line after so
  * the person writes below it. Nothing about the comment but its words and author: no ids, no link.
  */
 export const quoteOf = (comment: Comment) => {
@@ -574,8 +574,8 @@ const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment,
                 .attr('type', 'button')
                 .class(buttonClasses.ghostXs)
                 .attr('data-comment-quote', comment.id)
-                .attr('aria-label', `Quote ${nameOf(comment)} in the message box`)
-                .attr('data-tip', 'Quote in the message box')
+                .attr('aria-label', `Quote ${nameOf(comment)} in the composer`)
+                .attr('data-tip', 'Quote in the composer')
                 .on('click', CommentsMessage.Quoted({ comment: comment.id }))
                 .children('Quote'),
           ),
@@ -814,7 +814,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     Quoted: ($, { comment }) => {
       const named = $.model.comments?.find(entry => entry.id === comment)
       if (named === undefined || !$.model.canSend) return $.evolve({})
-      // The card closes so the message box, where the quote now stands, is in view; nothing is sent. The box is this
+      // The card closes so the composer, where the quote now stands, is in view; nothing is sent. The box is this
       // thread's (`thread`), never the focused tab's: a Quote pressed in a tab beside it must not cross threads.
       return $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }).emit(
         IslandEvents.RunCommand({ command: 'composer.type', input: { text: quoteOf(named), append: true, paragraph: true, thread: $.model.threadId } }),

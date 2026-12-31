@@ -96,7 +96,7 @@ export const agentsSend = defineOperation({
   asksAs: { does: 'sends a message to another installation', elsewhere: 'to' },
   exposure: ['default'],
   description:
-    'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `notre://…/agent/<name>` of a peer. A thread id and `replyTo` may be shortened to 8 or more characters that name exactly one. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from. A message from a peer names its reply address: an agent passes that as `to` with `replyTo`, and the reply is pushed back to the peer. A shared agent is used two ways: `via: loop` (default) runs its turn over this installation’s thread, `via: peer` sends the mail to the peer’s own mailbox through a plain `peers.call agents.send` carrying a reply address, so the peer’s answer is pushed back here. It answers the mail’s id and state without its body. Follow delivery with agents.mail (queued → delivered → read → answered). Mail exchanges are bounded: too many hops or messages are refused. To name a thread in `body`, write `thread:<id>` (a run: `run:<id>`) draws its chip; a bare id becomes one only when it resolves. Runs only when the user or an agent asked.',
+    'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `notre://…/agent/<name>` of another installation. A thread id and `replyTo` may be shortened to 8 or more characters that name exactly one. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from. A message from another installation names its reply address: an agent passes that as `to` with `replyTo`, and the reply is pushed back to that installation. A shared agent is used two ways: `via: loop` (default) runs its turn over this installation’s thread, `via: peer` sends the mail to the other installation’s own mailbox through a plain `peers.call agents.send` carrying a reply address, so that installation’s answer is pushed back here. It answers the mail’s id and state without its body. Follow delivery with agents.mail (queued → delivered → read → answered). Mail exchanges are bounded: too many hops or messages are refused. To name a thread in `body`, write `thread:<id>` (a run: `run:<id>`) draws its chip; a bare id becomes one only when it resolves. Runs only when the person or an agent asked.',
   input: Schema.Struct({
     to: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'Recipient address; omit when replying (replyTo), except to a message that names an address for its answer.',
@@ -106,10 +106,10 @@ export const agentsSend = defineOperation({
     wake: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Start or steer the recipient’s turn (default true); false only posts it.' }),
     via: Schema.optionalKey(Schema.Literals(['loop', 'peer'])).annotate({
       description:
-        'How a shared agent of a peer is reached: `loop` (default) runs its turn over a thread here; `peer` posts the mail in its own mailbox with a reply address.',
+        'How a shared agent of another installation is reached: `loop` (default) runs its turn over a thread here; `peer` posts the mail in its own mailbox with a reply address.',
     }),
     reply: Schema.optionalKey(ReplyAddress).annotate({
-      description: 'Set by a peer’s installation: where to push the answer to this mail, and which of its mails it answers.',
+      description: 'Set by the calling installation: where to push the answer to this mail, and which of its mails it answers.',
     }),
   }),
   output: SentMail,

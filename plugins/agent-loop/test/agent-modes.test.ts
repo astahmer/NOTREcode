@@ -88,7 +88,7 @@ describe('agent modes, prompt prefix and context inspector', () => {
             assert.include(offered, 'fs_read')
             for (const mutation of ['fs_write', 'fs_edit', 'fs_applyPatch', 'shell_run'])
               assert.notInclude(offered, mutation, `${mutation} is not offered in plan mode`)
-            assert.include(requests[0]?.system ?? '', 'You are in plan mode: read-only.')
+            assert.include(requests[0]?.system ?? '', 'This thread only reads.')
             assert.isFalse(resultsOf(yield* messagesOf(threadId)).find(result => result.callId === 'read-1')?.isError)
             assert.strictEqual((yield* kernel.invoke(agentContext, { threadId })).mode, 'plan')
 
@@ -153,7 +153,7 @@ describe('agent modes, prompt prefix and context inspector', () => {
             const threadId = yield* startThread('nothing yet')
             const missing = yield* Effect.flip(kernel.invoke(agentPlanApprove, { threadId }))
             assert.strictEqual(missing._tag, 'PlanNotFound')
-            assert.include('hint' in missing ? missing.hint : '', 'plan mode')
+            assert.include('hint' in missing ? missing.hint : '', 'only reads')
           }),
         )
       }),

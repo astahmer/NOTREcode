@@ -106,7 +106,7 @@ export const pageCommands = [
     id: 'page.annotations.add',
     title: 'Annotate a passage',
     description:
-      'Quote a passage of the focused thread with a comment: it waits as a draft attachment of the next message, which gives it to the agent. Run only when the user asked.',
+      'Quote a passage of the focused thread with a comment: it waits as a draft attachment of the next message, which gives it to the agent. Run only when the person asked.',
     input: PageCommands.input(
       Schema.Struct({ text: Schema.NonEmptyString, comment: Schema.optionalKey(Schema.String), messageId: Schema.optionalKey(Schema.String) }),
     ),
@@ -123,7 +123,7 @@ export const pageCommands = [
     plugin: 'annotations',
     id: 'page.annotations.edit',
     title: 'Edit an annotation',
-    description: 'Change the comment of one draft annotation of the focused thread. Run only when the user asked.',
+    description: 'Change the comment of one draft annotation of the focused thread. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString, comment: Schema.String })),
     authority: 'human',
     needsThread: true,
@@ -134,7 +134,7 @@ export const pageCommands = [
     plugin: 'annotations',
     id: 'page.annotations.remove',
     title: 'Delete annotations',
-    description: 'Delete one draft annotation of the focused thread (`id`), or all of them. Run only when the user asked.',
+    description: 'Delete one draft annotation of the focused thread (`id`), or all of them. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({ id: Schema.optionalKey(Schema.NonEmptyString) })),
     authority: 'human',
     destructive: true,
@@ -171,7 +171,7 @@ export const pageCommands = [
     id: 'page.annotations.send',
     title: 'Send the annotations',
     description:
-      'Send every draft annotation of the focused thread (passages and comments on file lines) as one message: to this thread, another one (`to`: its id) or a new one (`to: "new"`), and start the agent there. Run only when the user asked.',
+      'Send every draft annotation of the focused thread (passages and comments on file lines) as one message: to this thread, another one (`to`: its id) or a new one (`to: "new"`), and start the agent there. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({ to: Schema.optionalKey(Schema.NonEmptyString) })),
     authority: 'human',
     needsThread: true,
@@ -183,7 +183,7 @@ export const pageCommands = [
     id: 'page.annotations.discuss',
     title: 'Send the annotations to people',
     description:
-      'Turn every draft annotation of the focused thread into a discussion the people sharing it read, on its file line or its message; nothing goes to the agent. Run only when the user asked.',
+      'Turn every draft annotation of the focused thread into a discussion the people sharing it read, on its file line or its message; nothing goes to the agent. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({})),
     authority: 'human',
     needsThread: true,
@@ -195,7 +195,7 @@ export const pageCommands = [
     id: 'page.annotations.sent.toggle',
     title: 'Show or hide sent annotations',
     description:
-      'Set whether the focused thread shows the annotations you already sent, underlined with a dotted line and opening their quote and answer on a press (`annotations.showSent`, a thread setting). Run only when the user asked.',
+      'Set whether the focused thread shows the annotations you already sent, underlined with a dotted line and opening their quote and answer on a press (`annotations.showSent`, a thread setting). Run only when the person asked.',
     input: PageCommands.input(
       Schema.Struct({
         show: Schema.Boolean.annotate({ description: 'true shows your sent annotations in the thread; false hides them.' }),

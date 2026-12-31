@@ -36,8 +36,8 @@ export const guardHookContributions = (store: Pick<Store, 'get'>) => {
         codexHome,
         state: 'unavailable' as const,
         command: null,
-        message: 'no Codex runtime is loaded to ask Codex about its hooks',
-        hint: 'Turn the agent runtimes on: `notre plugins enable agent-runtimes`.',
+        message: 'no Codex agent CLI is loaded to ask Codex about its hooks',
+        hint: 'Turn the agent CLIs on: `notre plugins enable agent-runtimes`.',
       }
     const status = yield* kernel.invoke(agentCodexGuardHook, { codexHome, action }).pipe(
       Effect.catch(error =>

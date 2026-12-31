@@ -207,8 +207,8 @@
     },
     {
       "id": "edit-and-quote",
-      "title": "Edit your own comment; quote a comment into the message box",
-      "summary": "A comment's author, and only them, edits it in place from the popover (Enter saves, Cancel keeps it); it then reads edited, with when on hover, on every page. A viewer never edits, and nobody edits another person's comment, not even the thread's owner. A person who may write in the thread's message box gets Quote on each comment: the comment goes into the box as a markdown blockquote under its author, as its own paragraph after what is there, and nothing is sent. A commenter or viewer gets no Quote.",
+      "title": "Edit your own comment; quote a comment into the composer",
+      "summary": "A comment's author, and only them, edits it in place from the popover (Enter saves, Cancel keeps it); it then reads edited, with when on hover, on every page. A viewer never edits, and nobody edits another person's comment, not even the thread's owner. A person who may write in the thread's composer gets Quote on each comment: the comment goes into the box as a markdown blockquote under its author, as its own paragraph after what is there, and nothing is sent. A commenter or viewer gets no Quote.",
       "surfaces": ["web"],
       "operations": ["comments.edit", "comments.watch"],
       "settings": [],
@@ -226,7 +226,7 @@
         {
           "kind": "system",
           "file": "plugins/comments/test/comments.system.test.ts",
-          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his message box, and nothing is sent"
+          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his composer, and nothing is sent"
         },
         {
           "kind": "screenshot",

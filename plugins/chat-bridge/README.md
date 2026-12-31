@@ -9,7 +9,7 @@ Mirror one notrecode thread into one Discord thread, both ways. Off by default.
    cut at Discord's 2,000 characters. Tool calls, reasoning and attachments are not posted.
 2. What a person types in that Discord thread is added to the NOTREcode thread as a `chat-bridge` bot message
    (`<name> (Discord): <text>` plus a `chat-bridge.inbound` extension part with the Discord ids). The rules below decide
-   whether it also starts a turn. Bots, webhooks, system notices, other channels and other servers are dropped.
+   whether it also starts a turn. Bots, webhooks, system notifications, other channels and other servers are dropped.
 3. Prompting from Discord: `chat-bridge.prompters` says who may start a turn: `owner` (default, the Discord account
    that owns the bot, read from Discord), `all`, or a list of Discord user ids; `chat-bridge.promptChannels` says where:
    `all` bound channels (default) or a list. Their message in a mirrored thread is added the same way, then starts a turn (`agent.run`, as the `chat-bridge` bot)
@@ -35,7 +35,7 @@ Mirror one notrecode thread into one Discord thread, both ways. Off by default.
    GitHub's disable workflow.
 7. On resume and whenever the Gateway connects, the bridge reads Discord history after each mirror's saved message id.
    Recovered messages start no turns. Messages from allowed authors collect into one offer per notrecode thread; Run starts
-   one turn using the saved conversation, and Dismiss leaves the messages without a turn. CLI: `notre chat-bridge thread --thread <id>`
+   one turn using the saved thread, and Dismiss leaves the messages without a turn. CLI: `notre chat-bridge thread --thread <id>`
    then `notre chat-bridge catch-up --thread <id> --through <offer token> --action run` (or `dismiss`). Set `chat-bridge.catchUp`
    to `off` to keep importing without offering a turn (default: `offer`).
 8. `chatBridge.serve` (internal) holds the Discord Gateway connection; `notre serve` runs it, so a one-shot CLI call never opens
@@ -50,7 +50,7 @@ Mirror one notrecode thread into one Discord thread, both ways. Off by default.
     is asked to research and debate each one and record `chatBridge.links.verdict` (`○ idea`, `◐ planned`, `✓ adopted`,
     `✗ rejected`, always with a reason). `chatBridge.links.list` reads them back. Files only: nothing is committed or pushed.
 
-11. Approve from chat: a chat-started turn that parks for an approval posts its line (`notre runs approve <run>`, the web
+11. Approve from chat: a chat-started turn that parks on a permission request posts its line (`notre runs approve <run>`, the web
     app, and what it asks) with **Approve** and **Deny** buttons. A press by someone allowed to prompt in that channel
     (`chat-bridge.prompters`) runs `runs.approve` / `runs.reject` as that person (`chat:discord:<user id>`), and the
     message is rewritten for everyone as `✅ Approved by @sam` (or `❌ Denied by`) with its buttons gone, the way
@@ -70,7 +70,7 @@ The platform sits behind `ChatAdapter` (`src/contracts.ts`); [`@notrecode/chat-d
 ## Enable it
 
 The bot needs View Channels, Send Messages, Send Messages in Threads, Create Public Threads and Read Message History on
-the channel, and the Message Content intent switched on in the developer portal (Bot → Privileged Gateway Intents).
+the channel, and the Message Content intent enabled in the developer portal (Bot → Privileged Gateway Intents).
 
 ```sh
 notre secrets set DISCORD_BOT_TOKEN                               # masked prompt; never a flag
@@ -88,11 +88,11 @@ notre chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints 
 `chat-bridge.platform slack` puts the same bridge on a Slack channel instead ([`@notrecode/chat-slack`](../chat-slack)):
 a mirror is a Slack thread under a root post named after the NOTREcode thread, answers go into that thread, and guests
 are `bridge:slack:<member id>` under the same guests switch (off, comment, queue). Slack pushes events to an HTTPS
-Request URL rather than holding a socket, so the server must be reachable from Slack (a public host or a tunnel); each
+Request URL rather than holding a socket, so the server must be reachable from Slack (a public machine or a tunnel); each
 delivery is checked against the app's signing secret (HMAC-SHA256 over `v0:<timestamp>:<body>`, five minutes at most)
 before anything is read.
 
-Approvals (M59, D144 PROPOSED): a turn waiting in a Slack mirror posts Approve and Deny as Block Kit buttons. A press
+Permission requests (M59, D144 PROPOSED): a turn waiting in a Slack mirror posts Approve and Deny as Block Kit buttons. A press
 arrives signed on the same Request URL and is decided by the Discord rule: a bridge guest never answers, a prompter
 answers as that person, and the message is rewritten to say who (`✅ Approved by <name>`); a refusal is shown only to
 the person who pressed. `/notre` answers privately in the channel: `bridge [title]` opens a new NOTREcode thread
@@ -133,7 +133,7 @@ therefore keeps a lease in Discord, where every machine sees it: one pinned mess
 channel (`🔒 notrecode chat-bridge lock · held by <host> (<home>) · … until <time>`, the time a Discord timestamp each
 reader sees in their own clock). The server that holds it listens and renews it every 30 s by editing that message, so
 renewals, restarts and clean stops notify nobody; any other server on the same bot stays out of the Gateway and reports
-`standby` in `notre chat-bridge status`, naming the holder's host and home. A lock not renewed for 90 s (its holder
+`standby` in `notre chat-bridge status`, naming the holder's machine and home. A lock not renewed for 90 s (its holder
 crashed) is free, a clean stop ends the lease in the same message, and when two servers start together the older lock
 wins. A new message is posted only when the holder changes (`🔒 The notrecode chat-bridge now listens from …, not …`).
 To move the listener on purpose, a person runs, on the server that should listen:
@@ -165,9 +165,9 @@ notre-live chat-bridge bind --thread <thread id> --remote
 ## Design
 
 1. **Approve from the chat, in one press.** After GitHub's and CircleCI's Slack approvals: Approve and Deny buttons
-   under the run's own approval sentence; only someone `chat-bridge.prompters` allows may press (anyone else gets a
+   under the run's own permission request line; only someone `chat-bridge.prompters` allows may press (anyone else gets a
    private line and the run keeps waiting); the same message is rewritten in place to `✅ Approved by @alan` and loses
-   its buttons. A button is bound to one approval wait (`notre:run:<run>:approve:<wait key>`), so a stale press never
+   its buttons. A button is bound to one permission request wait (`notre:run:<run>:approve:<wait key>`), so a stale press never
    approves a later call of the same run; it rewrites the message as answered instead (slack-approval's timeout).
 2. **Several servers on one bot need no lock on the relay transport.** The relay's Durable Object can keep
    `thread → { server, epoch }`, send a mirrored thread's events only to its owner and give a new post to one eligible
@@ -191,10 +191,10 @@ notre-live chat-bridge bind --thread <thread id> --remote
 5. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).
 6. `plugins/chat-discord/test/single-listener.test.ts` and `plugins/chat-bridge/test/takeover.test.ts`: two servers on
    one bot share one fake channel; the second waits in standby naming the holder and `notre chat-bridge takeover`, a
-   takeover moves the listener, rewrites the one pinned lock and posts one notice, an expired lease is reclaimed, a
+   takeover moves the listener, rewrites the one pinned lock and posts one notification, an expired lease is reclaimed, a
    clean stop and a restart reuse the same message, a lock scrolled out of the last 100 messages is found through the
    pins, and an agent's takeover is refused.
-7. `plugins/chat-bridge/test/approve-buttons.test.ts`: a parked chat turn posts Approve and Deny for its wait, a
+7. `plugins/chat-bridge/test/approve-buttons.test.ts`: a waiting chat turn posts Approve and Deny for its permission request, a
    stranger's press changes nothing, a prompter's press approves (or denies) as that person and rewrites the message,
    the resumed turn answers in the mirror, a second press says it was answered. `plugins/chat-discord/test/{rest,relay,
    interactions-gateway}.test.ts`: the action row, the press over the relay and over the Gateway (`UPDATE_MESSAGE`).

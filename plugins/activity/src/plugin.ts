@@ -36,8 +36,8 @@ const truncate = (value: string, limit: number): string => (value.length <= limi
 
 const withheldMessage = (kind: string, read: string | undefined): string =>
   read === undefined
-    ? `Kind ${kind} declares no read in activityKindReads, so your caller grant cannot cover it. Ask an admin, or run \`notre activity\` on the host.`
-    : `Your caller grant does not include ${read}, the read kind ${kind} needs. Ask an admin, or run \`notre activity\` on the host.`
+    ? `Kind ${kind} declares no read in activityKindReads, so your caller grant cannot cover it. Ask an admin, or run \`notre activity\` on the NOTREcode server.`
+    : `Your caller grant does not include ${read}, the read kind ${kind} needs. Ask an admin, or run \`notre activity\` on the NOTREcode server.`
 
 /** A kind the caller's grant does not cover: reported with the read to ask for, and no rows. */
 const withheld = (kind: string, read: string | undefined): KindBucket => ({
@@ -53,7 +53,7 @@ const hostOnly = (kind: string): KindBucket => ({
   kind,
   state: 'withheld',
   count: 0,
-  message: `Kind ${kind} entries name other participants' operations and carry no participant of their own, so a restricted caller cannot prove one is its own. Ask an admin, or run \`notre activity\` on the host.`,
+  message: `Kind ${kind} entries name other participants' operations and carry no participant of their own, so a restricted caller cannot prove one is its own. Ask an admin, or run \`notre activity\` on the NOTREcode server.`,
   entries: [],
 })
 

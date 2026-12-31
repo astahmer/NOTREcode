@@ -40,7 +40,7 @@ export const claudeToolListNames = (policy: PresetToolPolicy): ReadonlyArray<str
 
 /** What the model reads when a call is refused because the agent's tool list leaves it out. */
 export const toolListRefusal = (preset: string) =>
-  `This agent's tool list (preset ${preset}) leaves this tool out, so it was not run. Hand the work to a helper instead (agent.delegate), or ask the user to change the agent's preset.`
+  `This agent's tool list (preset ${preset}) leaves this tool out, so it was not run. Hand the work to a helper instead (agent.delegate), or ask the person to change the agent's preset.`
 
 /**
  * The PreToolUse hook that holds Claude Code to a tool list: refuses every tool that is neither on the list nor one of

@@ -7,7 +7,7 @@ import { BestOfOptions } from './contracts.ts'
  */
 export const bestOfBuiltin = {
   id: 'best-of',
-  description: 'Fan one task out to N attempts, each in its own workspace off one base; compare diffstat, checks and cost side by side, keep one.',
+  description: 'Fan one task out to N attempts, each in its own workspace off one base; compare changed files, checks and cost side by side, keep one.',
   enabledByDefault: false,
   config: BestOfOptions,
   manifest: {

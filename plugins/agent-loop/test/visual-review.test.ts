@@ -410,7 +410,7 @@ describe('a visual review', () => {
 
           return { selected: answer?.selected, custom: answer?.custom, comment: review?.comment }
         })
-        const line = 'Comment on the whole review: Does it work offline too?'
+        const line = 'Comment on the whole visual review: Does it work offline too?'
         const comment = 'Does it work offline too?'
         assert.deepStrictEqual(yield* sentWith('good', `  ${comment}\n`), { selected: ['Good'], custom: line, comment })
         assert.deepStrictEqual(yield* sentWith('change', comment), { selected: ['Change this'], custom: `2. Change 1: More room\n${line}`, comment })

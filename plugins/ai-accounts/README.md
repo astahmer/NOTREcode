@@ -5,8 +5,8 @@ Plus/Pro, OpenCode Go, GitHub Copilot, Mistral Vibe and Google Antigravity subsc
 worker. Each turn or model call picks an account through a strategy, skips signed-out and exhausted ones, and falls back
 to the next account when a provider refuses one for quota.
 
-**Subscriptions are used through the provider's official CLI, or through a sign-in or key the provider officially offers to other programs** (golden rule 7; the offer's source and read date are recorded in [plans/09](../../plans/09-decisions.md)). Claude: the unmodified Claude Code runs its own loop, and we give it tools and instructions; its login never serves our own loop. This plugin does the CLI way: every subscription account
-is an isolated CLI profile directory, selected by environment variables. notrecode never reads, copies or prints the
+**Subscriptions are used through the provider's official CLI, or through a sign-in or key the provider officially offers to other programs** (golden rule 7; the offer's source and read date are recorded in [plans/09](../../plans/09-decisions.md)). Claude: the unmodified Claude Code runs its own loop, and we give it tools and instructions; its sign-in never serves our own loop. This plugin does the CLI way: every subscription account
+is an isolated CLI profile folder, selected by environment variables. notrecode never reads, copies or prints the
 tokens inside it; status and quota come from the CLI's own commands. API-key accounts store a `secret:ALIAS`
 reference, resolved server-side.
 
@@ -25,16 +25,16 @@ reference, resolved server-side.
 | Operation                                                | Kind             | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accounts.list`                                          | query            | Accounts with their last recorded auth status and quota. Runs no CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `accounts.detect`                                        | query            | The official CLI logins already on this machine: each CLI's default profile directory that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`, `VIBE_HOME` or `~/.vibe`, `~/.gemini/antigravity-cli`), and the account using it. Only existence is checked, except for Copilot, whose own record of who signed in is read: a folder naming nobody is not adoptable. The `gh copilot` extension is reported, not adoptable.                                                                                                                                                                                                                                                                                                                                                                     |
-| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `notre setup` and the first-run checklist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `accounts.declare`                                       | mutation         | Creates the accounts the active user profile declares (`accounts` in its home profile), once per process on the first `accounts.list`/`accounts.detect`. A declaration matching an unused official CLI login adopts it; one without gets its own profile directory to sign in to. Never reads a token. A declaration only a person can finish (an API key needs its models provider) comes back with the exact command. An account a person removed stays removed.                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `accounts.detect`                                        | query            | The official CLI sign-ins already on this machine: each CLI's default profile folder that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`, `VIBE_HOME` or `~/.vibe`, `~/.gemini/antigravity-cli`), and the account using it. Only existence is checked, except for Copilot, whose own record of who signed in is read: a folder naming nobody is not adoptable. The `gh copilot` extension is reported, not adoptable.                                                                                                                                                                                                                                                                                                                                                                     |
+| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected sign-in nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `notre setup` and the first-run checklist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `accounts.declare`                                       | mutation         | Creates the accounts the active profile declares (`accounts` in its home profile), once per process on the first `accounts.list`/`accounts.detect`. A declaration matching an unused official CLI sign-in adopts it; one without gets its own profile folder to sign in to. Never reads a token. A declaration only a person can finish (an API key needs its models provider) comes back with the exact command. An account a person removed stays removed.                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `accounts.add`                                           | mutation         | Adds an account. Subscription kinds get `<profilesRoot>/<kind>/<id>` created with mode 0700, or adopt an existing `profileDir`; remote hosts create it through `fleet.run`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status. `device` (codex, copilot): runs the CLI's device flow on this machine, answers the page and the one-time code to the caller and raises the blocking waiting notice in their inbox until it ends.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `accounts.status`                                        | query            | Asks the CLI (`claude auth status --json`, `codex login status`, `opencode auth list --standalone --format json`, `agy login --status`) or resolves the API key's secret. Copilot: the last recorded outcome (its CLI login, or a turn refused as signed out) with its time; Vibe: `unknown` (no status command). `signInEndsAt` is when the CLI says the sign-in ends (`claude auth status --json`); null where the CLI names no date (Codex and the others), which reads as unknown.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status. `device` (codex, copilot): runs the CLI's device flow on this machine, answers the page and the one-time code to the caller and raises the blocking waiting notification in their inbox until it ends.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `accounts.status`                                        | query            | Asks the CLI (`claude auth status --json`, `codex login status`, `opencode auth list --standalone --format json`, `agy login --status`) or resolves the API key's secret. Copilot: the last recorded outcome (its CLI sign-in, or a turn refused as signed out) with its time; Vibe: `unknown` (no status command). `signInEndsAt` is when the CLI says the sign-in ends (`claude auth status --json`); null where the CLI names no date (Codex and the others), which reads as unknown.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `accounts.quota`                                         | query            | Claude: the `get_usage` control request over `claude -p --input-format stream-json` (session, weekly, model-scoped windows, extra usage). Codex: app-server `account/rateLimits/read`. OpenCode Go: `opencode api GET /api/experimental/usage/limits --standalone` (rolling 5 h, weekly and monthly windows; needs opencode 2.2.0+). Antigravity: `agy usage --json` (each group of models, Gemini or Claude and GPT, is a model window of its own; none is the plan). Copilot: `account.getQuota` of the CLI's own server mode (`copilot --headless --stdio`): the monthly allowance used, its limit and the reset date (AI credits, or premium requests on an annual plan from before June 2026; the answer does not say which). Vibe: `unknown` with the reason. Mistral API-key accounts: API credit and Vibe & Studio, when the key can read them. No prompt, no tokens. |
 | `accounts.models`                                        | query            | The model identifiers one enabled account may run, as its official CLI spells them: `opencode models --standalone` runs inside that account's own `XDG_*` home (OpenCode 2 would otherwise ask one background service shared by every profile), so the OpenCode Go (`opencode-go/<model>`) and free (`opencode/<model>-free`) ids that profile is entitled to come back and no other profile's do. Bounded to 200, sorted, unique, and only documented `<provider>/<model>` lines. A listing the CLI cannot answer is a refusal with the command to run by hand, never an empty catalogue. Starts that CLI (no tokens) for the person at this machine or a caller granted `accounts.models`; an agent turn and a guest are refused.                                                                                                                                           |
 | `accounts.enable`                                        | mutation         | Routing may use the account again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `accounts.disable`                                       | mutation         | Routing skips the account; profile, login and history stay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `accounts.disable`                                       | mutation         | Routing skips the account; profile, sign-in and history stay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `accounts.remove`                                        | mutation         | Requires `confirm: true`. `deleteProfile: true` deletes a profile notrecode created (never an adopted one).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `accounts.markRefused`                                   | mutation         | A provider refused the account: `quota` (skipped until the fullest window resets, else the cool-down) or `auth` (skipped until a status check sees it signed in).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `accounts.observeRateLimits`                             | mutation         | Windows a CLI reported during a turn, merged into the last reading as a fresh one: a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime cool-down. No process.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -60,7 +60,7 @@ reference, resolved server-side.
 ai-accounts contributes `statusbar.items` (an island, plugin-first): one chip per enabled account with its initials, a bar
 for its fullest non-model window, the percent and the reset countdown when full, and every window in its tooltip. A press
 opens the account cards (each window's bar and reset, extra usage, the Enable toggle); a chip shows "N
-threads running" from `accounts.working`, the bar's "N running" for that account: a parked thread counts in neither.
+threads running" from `accounts.working`, the bar's "N running" for that account: a waiting thread counts in neither.
 The server reads who works once per change for all open pages, and stops when the last one closes.
 When the status bar has no room for every chip, the rest fold into a "+N" chip: its label says how many accounts have
 no room in the bar, and pressing it opens a list starting with "No room in the bar" that names every folded account with
@@ -83,18 +83,18 @@ A page hears what another server of the installation stored within `followOtherS
 
 ## Importing the accounts DSH already signed in
 
-DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `VIBE_HOME`, the OpenCode XDG dirs, `COPILOT_HOME`) and records only identity and layout in `<DSH_HOME>/plugins/ai-accounts/accounts.json`. notrecode does the same, so the homes DSH already holds are attached rather than signed in twice: `notre accounts import-from dsh` (or **Import from DSH** in Settings › AI accounts) previews, `--apply` (the dialog's **Import**) creates the accounts. It is `accounts.importFrom { source: 'dsh' }`, built into ai-accounts so it works with no other plugin.
+DSH keeps each subscription's sign-in in that CLI's own home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `VIBE_HOME`, the OpenCode XDG dirs, `COPILOT_HOME`) and records only identity and layout in `<DSH_HOME>/plugins/ai-accounts/accounts.json`. notrecode does the same, so the homes DSH already holds are attached rather than signed in twice: `notre accounts import-from dsh` (or **Import from DSH** in Settings › AI accounts) previews, `--apply` (the dialog's **Import**) creates the accounts. It is `accounts.importFrom { source: 'dsh' }`, built into ai-accounts so it works with no other plugin.
 
 | DSH row                                 | What it maps to                                                                                                                                                                                                  | What it needs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `codex`                                 | the row's effective Codex home: the shared `homePath` used directly, a DSH-managed private home (`…/plugins/ai-accounts/homes/<id>`) used directly, or a `shadowHomePath` that already holds its own `auth.json` | the directory must exist; a shadow DSH never materialized is reported with the `CODEX_HOME=<path> codex login` line                                                                                                                                                                                                                                                                                                                                                                                |
+| `codex`                                 | the row's effective Codex home: the shared `homePath` used directly, a DSH-managed private home (`…/plugins/ai-accounts/homes/<id>`) used directly, or a `shadowHomePath` that already holds its own `auth.json` | the folder must exist; a shadow DSH never materialized is reported with the `CODEX_HOME=<path> codex login` line                                                                                                                                                                                                                                                                                                                                                                                |
 | `claude`                                | `CLAUDE_CONFIG_DIR` (`homePath`)                                                                                                                                                                                 | an absolute path; empty in DSH means `~/.claude`, which is never guessed                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `vibe`                                  | `VIBE_HOME` (`homePath`)                                                                                                                                                                                         | the same                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `opencode-go`, `mistral`, `commandcode` | an `api` account with `provider` `opencode-go` / `mistral` / `commandcode` on `secret:<apiKeyEnv>`, enabled or not as in DSH                                                                                     | that name resolves here: notrecode's own secrets, or the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`), which the read-only `dsh` secret backend reads at call time and never copies (`ai-accounts.dshCredentials: false` turns it off); `--secrets` binds another alias; a Mistral or Command Code row with no such name (DSH's `authSource: cli`) binds `secret:DSH_<ROW>`, the key that row's official CLI saved (Vibe's `.env`, `<COMMAND_CODE_HOME>/auth.json`), read the same way |
+| `opencode-go`, `mistral`, `commandcode` | an `api` account with `provider` `opencode-go` / `mistral` / `commandcode` on `secret:<apiKeyEnv>`, enabled or not as in DSH                                                                                     | that name resolves here: notrecode's own secrets, or the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`), which the read-only `dsh` secret backend reads at call time and never copies (`ai-accounts.dshCredentials: false` disables it); `--secrets` binds another alias; a Mistral or Command Code row with no such name (DSH's `authSource: cli`) binds `secret:DSH_<ROW>`, the key that row's official CLI saved (Vibe's `.env`, `<COMMAND_CODE_HOME>/auth.json`), read the same way |
 | `github-copilot`                        | a `copilot` account with its own private profile, signed in with `secret:DSH_<ROW>` (the GitHub token DSH's own Copilot sign-in holds), which the CLI starts with as `COPILOT_GITHUB_TOKEN`                      | the `dsh` backend finds that grant; `--homes` attaches an existing `COPILOT_HOME` instead                                                                                                                                                                                                                                                                                                                                                                                                          |
 | anything else                           | nothing                                                                                                                                                                                                          | reported with the reason and the command to add or sign in a profile of its own                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Maxwell` → `opencode-go-work`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
+A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Maxwell` → `opencode-go-work`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the update renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
 
 `src/import-dsh.ts` adapts the stored account-row fields and Codex effective-home rules of dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts` (MIT); its credential materializer and runtime account API are not carried over, and no dshfiles source is copied.
 
@@ -118,22 +118,22 @@ expects:
 
 The block is references only: a provider (`claude`, `codex`, `opencode`, `copilot` or `api`), the account id, and for an
 API key its `secret:ALIAS`. ai-accounts reconciles it on the first `accounts.list`/`accounts.detect` of a process
-(`accounts.declare`, also a command): the first declaration of a provider with an unused detected login adopts that login
-on the CLI's own profile, and a declaration with none gets its own profile directory (0700) to sign in to, so
+(`accounts.declare`, also a command): the first declaration of a provider with an unused detected sign-in adopts that sign-in
+on the CLI's own profile, and a declaration with none gets its own profile folder (0700) to sign in to, so
 `notre accounts list` shows the ids the profile names. Nothing is read from a CLI's token files, and `notre doctor` warns
 about a declared account nobody created, with the command that finishes it. `provider: "api"` is reported with its exact
 `notre accounts add …` line: an API key needs the models provider it pays for, which a profile does not carry.
-`accounts.remove` is remembered: a declaration never creates that id again, nor adopts the CLI login it held, until
+`accounts.remove` is remembered: a declaration never creates that id again, nor adopts the CLI sign-in it held, until
 `accounts.add` or `accounts.adopt` brings it back. Doctor checks missing names with the internal read
 `accounts.removed`. It returns only matching ids and their removal times. A deliberately removed id needs no action.
 
 ## A second account of the same provider
 
-Two accounts of one provider are two CLI logins, or two API keys. Both ways keep them apart: a subscription account gets
-its own CLI profile directory, an API key is a reference resolved server-side.
+Two accounts of one provider are two CLI sign-ins, or two API keys. Both ways keep them apart: a subscription account gets
+its own CLI profile folder, an API key is a reference resolved server-side.
 
-1. **A CLI login** (what a subscription uses: OpenCode Go, Claude Max, ChatGPT/Codex). Each account has its own profile
-   directory under `<home>/ai-accounts/profiles/<kind>/<id>`, so two logins coexist:
+1. **A CLI sign-in** (what a subscription uses: OpenCode Go, Claude Max, ChatGPT/Codex). Each account has its own profile
+   folder under `<home>/ai-accounts/profiles/<kind>/<id>`, so two sign-ins coexist:
 
 ```sh
 notre accounts add --kind opencode --id opencode-go-work
@@ -146,8 +146,8 @@ notre accounts list                                         # both accounts, eac
 remote owner), `--mode device --remote` runs a Codex or Copilot account's documented device flow on the serving machine instead
 (a one-shot `notre` without `--remote` refuses it, since its exit would stop the CLI before anyone enters the code):
 the answer carries the page and the one-time code, the `ai-accounts` producer raises the blocking
-`accounts.device-login-waiting` notice in the caller's inbox (never with the code), a repeat by the same person reads
-the same login again, anyone else is refused while it waits, and the notice closes once the login ends. An account
+`accounts.device-login-waiting` notification in the caller's inbox (never with the code), a repeat by the same person reads
+the same sign-in again, anyone else is refused while it waits, and the notification closes once the sign-in ends. An account
 already signed in on the CLI's default profile is adopted rather than duplicated: `notre accounts adopt` (or
 `accounts.detect`, which marks the ones nobody uses).
 
@@ -198,7 +198,7 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    Each account gets its own `$XDG_{CONFIG,DATA,STATE,CACHE}_HOME` under
    `<profilesRoot>/opencode/<id>` (`opencode.db` holds that profile's credentials; notrecode never reads it), so two
    subscriptions run side by side and routing picks one per turn. `notre accounts detect` / `notre accounts adopt` find an
-   existing default login (`$XDG_DATA_HOME/opencode`). Quota needs **opencode 2.2.0 or newer** (the usage-limits endpoint
+   existing default sign-in (`$XDG_DATA_HOME/opencode`). Quota needs **opencode 2.2.0 or newer** (the usage-limits endpoint
    landed on 2026-10-27; 2.0.20 answers HTTP 404 and the reading stays `unknown` with a hint naming that version).
    `notre accounts models` lists what that one profile may run, through `opencode models --standalone` in its own XDG
    home: two signed-in profiles answer differently, and a binary too old for `models` is a refusal naming the command,
@@ -220,11 +220,11 @@ OpenCode CLI, and a `--kind opencode` account never bills the API.
 
 ## Subscriptions as the default route (`models.recommend`)
 
-A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@notrecode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `notre setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `notre plugins enable agent-runtimes`) and names the agent a person can pick (`notre chat --agent codex`, the composer's model picker); nothing makes it a default. OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([verification/README.md](../../verification/README.md#dogfooding-a-pass)).
+A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@notrecode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a sign-in never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `notre setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `notre plugins enable agent-runtimes`) and names the agent a person can pick (`notre chat --agent codex`, the composer's model picker); nothing makes it a default. OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([verification/README.md](../../verification/README.md#dogfooding-a-pass)).
 
 ## How routing works
 
-1. `accounts.select` lists the accounts of the kind on the host (`local` by default: a local CLI turn needs a local
+1. `accounts.select` lists the accounts of the kind on the machine (`local` by default: a local CLI turn needs a local
    profile), drops disabled, excluded, signed-out (`auth.state === 'unauthenticated'`) and exhausted ones, and asks
    `accounts.rank` with the configured strategy. A turn's admission (strict or not) never runs a CLI read: it decides on
    the recorded readings (one exception, step 3), and the stale ones are re-read in the background `admissionRefreshDelayMs` (3 s) after the
@@ -234,7 +234,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    Vibe is the exception for sign-in: a Vibe profile with no sign-in of its own falls back to the machine's keyring, so
    its strict lease reads its status first (bounded by `probeDeadlineMs`) and needs a sign-in owned by that profile.
    **Who leads.** The account a person chose for the thread (`accounts.useForThread`), then the one whose prompt cache
-   still holds the conversation (`warmAccount`), then the strategy's order; each only while it may be used. A turn names
+   still holds the thread (`warmAccount`), then the strategy's order; each only while it may be used. A turn names
    its warm account from the session's latest request: same model, and no older than that cache's lifetime (an hour for
    Claude Code, counted from the keep-warm ping when one renewed it). Once it has expired nothing holds the thread, and it
    goes where the strategy sends it. A plugin that wants every turn ranked afresh drops the field with a `prepare` on
@@ -252,9 +252,9 @@ A subscription is not a model route: its turns run through the official CLI as a
    skipped is a thread whose cache had expired. The run's own account is the one that answered: a turn that joins a session
    still open on another account runs there.
 
-2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
+2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and agent CLI refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
-3. An account is exhausted when every lane its reading names is spent, and the user did not allow billed extra usage
+3. An account is exhausted when every lane its reading names is spent, and the person did not allow billed extra usage
    (`allowExtraUsage`, default false), until the last spent window's reset; or when a runtime reported a quota refusal,
    until the fullest window's reset, else `exhaustedCooldownMs` (15 minutes). It lifts by itself. A window may declare the
    routes it gates (`QuotaWindow.gates`), and only those block: Mistral bills `api-credit` (`mistral/*`) and
@@ -270,7 +270,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    `maximumReadingAgeMs` (30 minutes by default). After that a turn stops at its next step if usage is still unknown.
 
    **Inside the plan.** A provider whose extra usage is on does not refuse a turn when a window fills up, it bills it. An
-   account with that switch on at the provider and `allowExtraUsage` off here therefore stops `stopBeforeFullPercent` (2)
+   account with that enable at the provider and `allowExtraUsage` off here therefore stops `stopBeforeFullPercent` (2)
    points before a plan window is full (`plan-guard.ts`). A reading proves room only as long as the window could not have
    filled since (1 point a minute for a session, 0.2 for longer windows; measured on this project's reading history),
    and for 15 minutes at most once a window stood above 80 %: an older one is read again before the turn, and with no answer the turn goes to another account or is refused with the
@@ -280,7 +280,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    with the reset time and keeps its session. One model's full week stops turns on that model, and turns that name no
    model; other models run on. When a reading shows more billed extra usage than the one before, or the CLI says it is
    billing, the account stays out until its shortest plan window resets (`Quota.billedUntil`), and a later reading does
-   not bring it back sooner. Extra usage billed by another app on the same login counts too, since a reading cannot tell
+   not bring it back sooner. Extra usage billed by another app on the same sign-in counts too, since a reading cannot tell
    them apart. A turn's subagents on another model are covered by that amount only. Accounts signed in as the same person fill the same windows, so a report or
    refusal of one counts for all of them.
 
@@ -293,7 +293,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    id under `<profile>/projects/`, land in the same project folder of the new profile (complete records only, through a
    rename; the source stays; on a Mac every copied file is a clone, which takes no disk until one side changes; a copy that already extends the source is kept; its `todos/<session>-*` follow). Other kinds, or a profile on a worker, answer
    `carried: false` and the turn starts a fresh session. With no account of the
-   kind configured the CLI keeps its own default login, as before; so does an external agent the `agents` option does
+   kind configured the CLI keeps its own default sign-in, as before; so does an external agent the `agents` option does
    not map (a custom `externalAgentPlugin` such as `claude-hang`), through a `default`-strength unkeyed impl the keyed
    ones override (`test/accounts.test.ts`; without it the turn failed with `no implementation of agent.external.account
    applies`, `verification/acceptance/test/08`).
@@ -308,20 +308,20 @@ it allows and the command to change the list, and `models.list` marks a model un
 account for its provider has a list that omits it. The list is enforced at routing, not in `accounts.modelSettings`,
 which stays display-only curation.
 
-## Turns on a remote worker
+## Turns that run on a remote worker
 
 An account whose CLI profile lives on a fleet worker (`accounts.add { host: 'w1', profileDir }`) can run the turn there:
 set `remoteTurns: true`. `agent.external.account` then leases the local accounts first and, when none is usable, asks each
-worker host that holds a `kind` account for one; the lease carries `host`, and agent-runtimes streams the CLI on that
+worker machine that holds a `kind` account for one; the lease carries `host`, and agent-runtimes streams the CLI on that
 worker through `fleet.exec` (by id, so neither plugin imports the other). Nothing changes for an installation that leaves
-the option off: a remote account is not leased, and with no local account the CLI keeps its own login.
+the option off: a remote account is not leased, and with no local account the CLI keeps its own sign-in.
 
 The worker must be connected (`fleet.workers`) and run a notrecode with `fleet.exec`; without the fleet plugin, or with a
 worker disconnected, the turn fails with the way out.
 
 Status and quota read on the worker that holds the profile through `fleet.run` for one-shot commands or `fleet.exec`
 for exchanges (Claude's `get_usage`, Codex's app-server, or Vibe 3.1.5+ `setup/status`). Vibe's status read starts no
-session or turn, consumes no key values, and does not treat the host's ambient keyring as a profile sign-in. A probe with no stdin lines starts with its stdin closed, here and on a worker, so a one-reply command that
+session or turn, consumes no key values, and does not treat the machine's ambient keyring as a profile sign-in. A probe with no stdin lines starts with its stdin closed, here and on a worker, so a one-reply command that
 prints once it sees end-of-file answers; `unknown` keeps a real failure's reason and the command to run by hand.
 
 ## Keeping quota fresh
@@ -340,7 +340,7 @@ Cheapest source first ([plans/09-decisions.md](../../plans/09-decisions.md), "Ac
    a status after `statusTtlMs` (5 minutes), an API key that resolved after `keyStatusTtlMs` (6 hours). A reading that
    holds its account spent is stale after `exhaustedQuotaTtlMs` (1 hour, or its reset if sooner): a top-up or a corrected
    verdict reaches the account without waiting for the whole reset window. A reading that predates the lanes its provider
-   now declares is due at once, so an existing home corrects itself after the update. A hold a runtime refusal recorded is
+   now declares is due at once, so an existing home corrects itself after the update. A hold an agent CLI refusal recorded is
    not a reading's and waits for its own end, and a signed-out account gets no quota read.
 3. **Probe on select, bounded (`probeOnSelect`, default on).** `accounts.select` starts the reads its stale candidates
    need, concurrently (at most 4 processes), and waits at most `probeDeadlineMs` (2 s). Past it, routing uses the
@@ -357,25 +357,25 @@ never more than the deadline in latency, and an account used for turns stays fre
 an idle period or a restart is blind: a spent account is found only by a refused turn, which costs a full CLI start too
 and delays the answer. Set `probeOnSelect: false` to route only on recorded readings.
 
-## A notice before a sign-in ends
+## A notification before a sign-in ends
 
 Claude Code names the date a sign-in ends; the last status check stores it. A usage read proves a sign-in but names no
 date, so an account whose date was never asked gets one status check for it: once after a new sign-in, and at most once a
 day while the CLI names none. Every `signInEndCheckMs` (10 minutes) the
-plugin looks at the stored readings, starts no CLI, and keeps one `accounts.sign-in-ends` notice per account, for the
+plugin looks at the stored readings, starts no CLI, and keeps one `accounts.sign-in-ends` notification per account, for the
 installation owner:
 
-| When                               | The notice says                                                  |
+| When                               | The notification says                                                  |
 | ---------------------------------- | ---------------------------------------------------------------- |
 | Seven days before the date         | by when it will be signed out; it still works, could stop sooner |
-| Four days before                   | the same, as a new notice                                        |
+| Four days before                   | the same, as a new notification                                        |
 | Once the CLI says it is signed out | it is signed out, and whether another account can take its work  |
 
 A CLI may end a sign-in up to three days before the date it names, so the text gives it as the latest day. An account no turn used for
-14 days gets no first notice; one never used gets no signed-out notice. The notice closes once a check reads a later date
-or the account is turned off. A check that failed, or a CLI that names no date, proves nothing: it neither sends nor
+14 days gets no first notification; one never used gets no signed-out notification. The notification closes once a check reads a later date
+or the account is disabled. A check that failed, or a CLI that names no date, proves nothing: it neither sends nor
 closes one. Days are written in `timeZone`. The row waits in Notifications under Agents, and its button opens Settings ›
-Accounts, where the account's card offers Sign in from seven days before the date. `signInEndNotice: false` turns it off.
+Accounts, where the account's card offers Sign in from seven days before the date. `signInEndNotice: false` disables it.
 
 ## Provisioning an account onto another machine
 
@@ -386,7 +386,7 @@ provider or a credential kind no row names may not travel at all.
 | Credential        | Provider                                                                  | Travels by | Why                                                                                                                                                                                   |
 | ----------------- | ------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `api-key`         | `anthropic`, `openai`, `deepseek`, `openrouter`, `opencode-go`, `mistral` | `copy`     | A key the person pasted is theirs to copy, including the one a Vibe subscription uses                                                                                                 |
-| `cli-oauth-login` | `claude`, `codex`, `opencode`, `copilot`, `vibe`, `antigravity`           | `relay`    | Golden rule 7: a CLI login is used only through its official CLI, whose terms forbid moving the login. The target signs in there itself; nothing of the login is read, copied or sent |
+| `cli-oauth-login` | `claude`, `codex`, `opencode`, `copilot`, `vibe`, `antigravity`           | `relay`    | Golden rule 7: a CLI sign-in is used only through its official CLI, whose terms forbid moving the sign-in. The target signs in there itself; nothing of the sign-in is read, copied or sent |
 
 A plan names the account, the enrolled machine (a **confirmed** paired device, by the id `devices.list` prints), the
 transfer, the destination (a `secret-store` alias for a copy; `cli-login` for a relay), and a lifetime (default 15 min,
@@ -420,17 +420,17 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
    turn the runtime reports as refused records `unauthenticated` (through `accounts.markRefused`), and `accounts.status`
    returns that reading with the time it was seen instead of overwriting it with `unknown`. Vibe has no such signal at
    all yet, so it stays `unknown` with its recovery path. Only one Copilot account per machine is promised until a
-   second real login proves the keychain is not shared.
+   second real sign-in proves the keychain is not shared.
 5. **One routing contract, strategies as contributions.** `accounts.rank` is matched by strategy name, so a new strategy
    is one `impl`; an unknown name fails with the list of built-ins.
 6. **Seams owned by the consumers.** agent-runtimes defines `agent.external.account(Failed)` and models defines
    `models.account`; this package fills them. Without it both behave exactly as before.
 7. **CLI output never leaves the runner.** Errors carry the binary, exit code and a hint, never stdout or stderr (they
    can hold e-mail addresses or account ids). Spans carry binary, arg count and worker id only.
-8. **An adopted default login keeps its home.** An account whose profile is a CLI's default directory runs the CLI without
+8. **An adopted default sign-in keeps its home.** An account whose profile is a CLI's default folder runs the CLI without
    the variable that would move it (`CLAUDE_CONFIG_DIR`, the XDG roots, `CODEX_HOME`, `COPILOT_HOME`): Claude Code keys its
    macOS keychain entry by `CLAUDE_CONFIG_DIR`, so setting it, even to `~/.claude`, would look signed out, and OpenCode's
-   default spans three XDG roots. Credential variables are still removed. Detection checks directory existence only
+   default spans three XDG roots. Credential variables are still removed. Detection checks folder existence only
    (`src/detect.ts`), so adoption never reads a token.
 9. **Extra usage is read, never toggled.** No CLI offers a sanctioned switch ([plans/09-decisions.md](../../plans/09-decisions.md)).
 10. **A `vibe` account pins `VIBE_HOME` and selects browser authentication.** Vibe 3.1.5+ uses `VIBE_CLI_OIDC_ENABLED=1`
@@ -481,8 +481,8 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     key stops them all; to stop one of several, leave Vibe on and use `notre accounts disable <login>`. Only the owner,
     in person, switches it either way. Two cards are still one account with one key, and each card's switch is its quota's.
 
-11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps notrecode from ever reading it.
-12. **Fleet logins: one grant per machine, never a copied rotating login.** Ranked designs: a long-lived token minted
+11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the person’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the sign-in, and golden rule 7 keeps notrecode from ever reading it.
+12. **Fleet sign-ins: one grant per machine, never a copied rotating sign-in.** Ranked designs: a long-lived token minted
     per machine with the CLI's own command (Claude `setup-token`), sealed to that machine's drop key; a device-code
     relay where the target signs in and the owner taps once (Codex `--device-auth`, Copilot `--device-code`); and every
     machine as a holder, with `remoteTurns` borrowing any connected peer as failover. Rejected: copying an auth home
@@ -493,7 +493,7 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     usable account, best first; an id means that one only; the object covers "Lena or Ben, then any", which four
     named modes missed. `models.routes` expands each route into one attempt per paying account and lists every skipped
     account with its reason and reset; a refused account is not asked again in that call. No string grammar
-    (`a>b|c>*`): shell quoting and id delimiters. Settings › Harnesses stays the one home of a CLI, each row naming its
+    (`a>b|c>*`): shell quoting and id delimiters. Settings › Agent CLIs stays the one home of a CLI, each row naming its
     accounts and profiles as the problem when there is one ("1 signed out").
 14. **The accounts page is a grouped list, one window per column.** After Linear's grouped list and Cloudflare's
     table: the list takes the width with one group per provider, each quota window a column (bar over `74%` and the
@@ -502,8 +502,8 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     and the panel (`quota-window.ts`, after dshfiles' `AccountUsageCard`): label, "N% left", a bar of what is left,
     green, amber at 15 %, red when spent; no bar when the quota is unknown. The usage popover opens from the bar's left
     end with a top-right grip, as DSH's does.
-15. **An `antigravity` account is this machine's agy login.** agy 1.5.32 keeps its Google sign-in in the OS keychain,
-    and no variable moves it: a moved `HOME` hides the login only by hiding the keychain, from agy and from everything its
+15. **An `antigravity` account is this machine's agy sign-in.** agy 1.5.32 keeps its Google sign-in in the OS keychain,
+    and no variable moves it: a moved `HOME` hides the sign-in only by hiding the keychain, from agy and from everything its
     turns run (`gh`, git's credential helper). So agy runs with the person's own home, as every CLI does, and
     `accounts.add --kind antigravity` takes `~/.gemini/antigravity-cli` instead of a private profile; a second one is
     refused, naming the account that holds it. Sign in with the printed `agy login`; the quota is `agy usage --json`,
@@ -528,7 +528,7 @@ NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 
 ## Open
 
-1. **Copilot status and quota.** Status is the last recorded outcome (its CLI login, or a refused turn) because the
+1. **Copilot status and quota.** Status is the last recorded outcome (its CLI sign-in, or a refused turn) because the
    Copilot CLI has no status command. Quota is the CLI's `account.getQuota`, which its schema marks experimental: an
    answer without an allowance stays `unknown` and names github.com/settings/billing.
    Copilot stores its token in the system keychain, possibly shared across `COPILOT_HOME`s: two Copilot accounts on one
@@ -537,12 +537,12 @@ NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
    --standalone`; an older CLI answers HTTP 404 and the reading stays `unknown` with a hint naming that minimum version.
    This machine's opencode is 2.0.20 (wrapped by Nix from `llm-agents.opencode2`), so the Nix input needs bumping before
    the Go windows light up here.
-3. **The relayed device login is not mounted.** `accounts.login --mode device` signs in on the serving machine; the
+3. **The relayed device sign-in is not mounted.** `accounts.login --mode device` signs in on the serving machine; the
    relay that signs a paired machine in for an owner elsewhere (`startRelayedDeviceLogin`, `deviceLoginPeerIngress`)
    still has no surface on either side.
 4. **Codex readings are probe-only.** `codex exec --json` carries no rate limits (its `ThreadEvent`s have none); the
    app-server's `account/rateLimits/updated` notification would, if turns ran through `codex app-server`.
-5. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
+5. **Codex quota against a real sign-in is unverified here.** The app-server framing is verified against codex 0.159.2
    on a fresh profile (it answers `authentication required`); on the signed-in `~/.codex` of the development machine the
    app-server failed to open its state database, independent of notrecode.
 6. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same

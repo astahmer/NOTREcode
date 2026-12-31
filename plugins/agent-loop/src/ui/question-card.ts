@@ -33,7 +33,7 @@ import { ReviewSent } from './review-sent.ts'
 import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
 
 /**
- * The questions of a call that asks the user. In the messages it is the call's own row (`timeline.card:questions.ask`,
+ * The questions of a call that asks the person. In the messages it is the call's own row (`timeline.card:questions.ask`,
  * params `{ threadId, callId, input, output, isError }`): what was asked and where it stands, whole once opened
  * (`question-row.ts`).
  *
@@ -46,7 +46,7 @@ import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
  *
  * A visual review is looked at where it is asked: the card draws the same window the Questions panel does (`visual-review.ts`)
  * over the whole page, from the question it holds, and closing it or finishing it puts the person back on the thread they
- * pressed Look in — on that Look while the review still waits, on the message box once it is answered. Asked for from
+ * pressed Look in — on that Look while the review still waits, on the composer once it is answered. Asked for from
  * elsewhere (an inbox row's Open, a notification: `page.agentloop.review.open`), the page's opener names it in the address
  * bar and this card opens it here, so the same closing leaves the person on that thread (`review-open.ts`).
  *
@@ -97,7 +97,7 @@ const pictureButton = (options: { readonly id: string; readonly index: number; r
   Html.ref(`QuestionCardPicture-${options.large ? 'large-' : ''}${options.id}-${String(options.index)}`, 'button')
 
 /**
- * The thread's message box, by the id focus moves to in a thread panel (`id-scope.ts`, which gives the focused tab the
+ * The thread's composer, by the id focus moves to in a thread panel (`id-scope.ts`, which gives the focused tab the
  * plain one, every other tab a suffix): a review's card is gone once every change is answered, so the focus lands where
  * the person writes next. The window and the card fade with the same draw, which may take the slot this island sits in
  * with it, so the caret is put some frames later by the page itself: a press on their way ends the wait, nothing else.
@@ -686,7 +686,7 @@ const publishDocked = ([panel, id]: readonly [string, string]) => {
   )
 }
 
-/** The files a person added to the message box while it answers this question: each handful once. */
+/** The files a person added to the composer while it answers this question: each handful once. */
 /** After Back, Forward or a view restoring its parameters: what the address names over this thread now. */
 const addressed = () =>
   addressMoves.pipe(

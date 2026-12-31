@@ -300,7 +300,7 @@ const inPromptOrder = (items: ReadonlyArray<ReadEntry>): ReadonlyArray<Entry> =>
 }
 
 const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }, hint: string | undefined) => {
-  const text = `Summary of the earlier conversation (older messages were compacted):\n\n${summary.text}${hint === undefined ? '' : `\n\n${hint}`}`
+  const text = `Summary of the earlier thread (older messages were compacted):\n\n${summary.text}${hint === undefined ? '' : `\n\n${hint}`}`
   if (summary.skills.length === 0) return text
   return `${text}\n\nSkills loaded before this summary (their instructions still apply; call skills.get again only to reread a detail): ${summary.skills.join(', ')}`
 }
@@ -359,7 +359,7 @@ const toModelMessages = (
         const name = toolNameOf(part.tool)
         if (!known(name)) {
           foreign.add(part.callId)
-          assistant.push({ _tag: 'Text', text: `[earlier runtime] called ${part.tool} with ${clip(JSON.stringify(part.input), 2_000)}` })
+          assistant.push({ _tag: 'Text', text: `[earlier agent CLI] called ${part.tool} with ${clip(JSON.stringify(part.input), 2_000)}` })
           continue
         }
         assistant.push({ _tag: 'ToolCall', id: part.callId, name, params: part.input })
@@ -369,7 +369,7 @@ const toModelMessages = (
           const output = typeof part.output === 'string' ? part.output : JSON.stringify(part.output)
           assistant.push({
             _tag: 'Text',
-            text: `[earlier runtime] ${part.isError ? 'error' : 'result'}: ${clip(output, 4_000)}`,
+            text: `[earlier agent CLI] ${part.isError ? 'error' : 'result'}: ${clip(output, 4_000)}`,
           })
           continue
         }

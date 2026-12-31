@@ -11,7 +11,7 @@
  * Chrome DevTools Protocol. In a browser it did not start it touches only the tabs it opened itself.
  *
  * Plain Node and Playwright on purpose — this file runs in a child, before any Effect runtime or kernel exists, which is
- * why it reads `process` directly. It never opens the user's browser profile: the directory is the one it is given.
+ * why it reads `process` directly. It never opens the person's browser profile: the directory is the one it is given.
  */
 import { Match, Schema } from 'effect'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core'

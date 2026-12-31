@@ -41,7 +41,7 @@ export const agentExternalSessionsWake = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Posts a warm Claude Code session's unposted answers on its thread. A session whose keeper still runs gets a wake run from the last line a server read, which posts the next answer and follows the later ones; a keeper that is gone, an ended session or a `spool` file has each unposted answer posted as the agent's message, once, with no new model turn. Runs only when the user asked; without `confirm: true` it answers what it would do and changes nothing.",
+    "Posts a warm Claude Code session's unposted answers on its thread. A session whose keeper still runs gets a wake run from the last line a server read, which posts the next answer and follows the later ones; a keeper that is gone, an ended session or a `spool` file has each unposted answer posted as the agent's message, once, with no new model turn. Runs only when the person asked; without `confirm: true` it answers what it would do and changes nothing.",
   input: Schema.Struct({
     threadId: Schema.String,
     keeperId: Schema.optionalKey(Schema.String).annotate({ description: 'The session keeper (`session-…`); or name its `spool` file instead.' }),

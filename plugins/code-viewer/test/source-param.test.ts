@@ -49,7 +49,7 @@ describe('source link parameter', () => {
     ]
     assert.deepStrictEqual(
       titled.map(source => describeSource(source)),
-      ['Changes', 'main..@', 'PR #12', 'src/a.ts @ main'],
+      ['Changes', 'main..@', 'Pull request #12', 'src/a.ts @ main'],
     )
     assert.strictEqual(describeSource({ _tag: 'ChangeSet', thread: 't1' }, 'Fix the login redirect'), 'Fix the login redirect')
     assert.strictEqual(describeSource({ _tag: 'ChangeSet', thread: 't1' }, '   '), 'Changes')

@@ -1,6 +1,6 @@
 # @notrecode/agent-presets
 
-Agent presets as data (VISION §3.3): a named role (prompt, model, tool policy, stricter approvals, a step cap) that a
+Agent presets as data (VISION §3.3): a named role (prompt, model, tool policy, stricter permissions, a step cap) that a
 thread chooses, or that the installation uses by default. The agent loop asks `agentPresets.resolve` when a turn starts
 and applies the answer; a thread without a preset runs exactly as before. Built, not ported: opencode's agents
 (`.opencode/agent/*.md`) and Claude Code's subagents (`.claude/agents/*.md`) are the same idea as prompt files, but
@@ -34,11 +34,11 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
 | `tags`         | Free labels; `agentPresets.list { tag }` filters by one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Eight presets are seeded as defaults (editable and hidable, below): `reviewer` (read-only tools, `approvals: ask`), `planner` (read-only tools, 30 steps) and `coordinator` (read-only tools plus thread, run, mail, landing and workstream reads, `agent.delegate`, `agent.children`, `agent.steer`, `agent.interrupt`, `agent.timeLimit`, `workflows.run`, mail, questions and wakes), the
-roles the review gates and plan mode name (plans/09); and the restricted roles the agent templates name
+roles the review steps and only reads name (plans/09); and the restricted roles the agent templates name
 ([plugins/agents](../agents/README.md)): `executor` (all tools, but call rules refuse pushing, opening pull requests,
-configuration, plugin and account writes, installs, and secret reads, each naming how to grant it), `designer` (the
+settings, plugin and account writes, installs, and secret reads, each naming how to grant it), `designer` (the
 executor's rules plus no history edits), `qa-tester` (the executor's rules, and file writes only under `plans/`, `.tmp/`
-or an `artifacts/` directory), `researcher` (read-only tools and the web, writes only under `plans/`) and `drawer` (the
+or an `artifacts/` folder), `researcher` (read-only tools and the web, writes only under `plans/`) and `drawer` (the
 read-only tools plus `whiteboard.list|read|create|update|draw|export`, so it can draw and export a board but never
 remove or restore one). None of them
 sets `memory`, so every built-in role stays shared until an eval shows per-role notes pay for themselves. File
@@ -72,11 +72,11 @@ nobody wrote), and `list`/`show` report the layers it shadows:
 
 1. **Home**: `<home>/agents/<id>.json` (`NOTRECODE_HOME`, `~/.notrecode` by default).
 2. **Project**: `<project>/.notrecode/agents/<id>.json`, only while the project is trusted (`notre trust grant`). An untrusted
-   project's directory is listed under `skipped` with how to load it.
+   project's folder is listed under `skipped` with how to load it.
 3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
 4. **Built-in**: `reviewer`, `planner`, `coordinator`, `designer`, `drawer`, `executor`, `qa-tester`, `researcher`.
 
-Why this order: it is the order user profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
+Why this order: it is the order named profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
 comes before what a repository suggests, so a cloned repository cannot redefine a role the person relies on, and a
 project's files load only under the same trust rule as the rest of its `.notrecode/`. Files beat config because a file is
 what `create`/`update` write and what a person edits by hand; config is for presets shipped with a profile or pack. A
@@ -125,8 +125,8 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven by
    Take back puts the earlier choice back unless something changed it since. The settings of this plugin that decide what
    agents may do (`enabled`, `preset`, `presets`, `disabled`) are saved by a person only, or by such a yes.
    The default and the hidden presets are read in each call, so changing them loads no plugin again.
-3. **No loosening by construction.** A preset filters tools and only tightens approvals and steps, so even a person's
-   preset cannot give an agent more than its configuration does.
+3. **No loosening by construction.** A preset filters tools and only tightens permissions and steps, so even a person's
+   preset cannot give an agent more than its settings does.
 4. **Fail closed.** A thread bound to a preset that no longer resolves fails `agent.run` with a hint (choose another or
    clear it) instead of running without the preset's limits.
    A turn on an external CLI that names no agent is refused too when the thread's saved agent was deleted, or runs on

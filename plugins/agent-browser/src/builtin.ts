@@ -27,7 +27,7 @@ const AgentBrowserConfig = Schema.Struct({
     default: true,
   }),
   profileRoot: Schema.optionalKey(Schema.String).annotate({
-    description: 'The directory the per-thread Chromium profiles are made in. System temp by default; a browser people sign in to is refused.',
+    description: 'The folder the per-thread Chromium profiles are made in. System temp by default; a browser people sign in to is refused.',
   }),
 })
 type AgentBrowserConfig = typeof AgentBrowserConfig.Type
@@ -35,7 +35,7 @@ type AgentBrowserConfig = typeof AgentBrowserConfig.Type
 /**
  * The `agent-browser` built-in entry, as data (`browser.*`). Off by default: a browser is a process and machine time
  * this installation chooses to spend, and the isolation the plan owes (OS sandbox, egress and portal grants) is not
- * proven yet. `notre plugins enable agent-browser` turns it on.
+ * proven yet. `notre plugins enable agent-browser` enables it.
  */
 export const agentBrowserBuiltin = {
   id: 'agent-browser',

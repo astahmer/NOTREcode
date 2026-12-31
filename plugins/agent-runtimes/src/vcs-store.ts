@@ -5,7 +5,7 @@ import { Effect, FileSystem, Option, Path } from 'effect'
  *
  * A jj secondary workspace is a checkout beside the main one: its `.jj/repo` is a file holding the path to the store, so
  * every commit takes a lock in that other directory. A git worktree or submodule is the same shape with `.git` a file
- * naming its git dir. Codex's `workspace-write` sandbox allows only the working directory, so such a turn could not commit
+ * naming its git dir. Codex's `workspace-write` sandbox allows only the working folder, so such a turn could not commit
  * and asked to escalate, which a headless turn cannot answer (`approval request failed`, owner r119, proved on a Linux CI host).
  *
  * The pointer files are read directly instead of spawning `jj`: the layout is the store's own, and a turn may start where

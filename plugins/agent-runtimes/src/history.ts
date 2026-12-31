@@ -212,7 +212,7 @@ const attachmentLine = (part: Attachment, images: boolean, options: { readonly c
       ? `inside a program, call \`tools.vision.look({ image: "${part.uri}", question: "your question" })\` to have a model with vision describe it; otherwise ask the person to describe it`
       : `if your tools include notrecode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
     : 'ask the person to describe it or to switch the thread to a notrecode model that reads files'
-  return `[attachment ${label}, ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ${instead}]`
+  return `[attachment ${label}, ${part.uri}: this agent CLI reads text only, so the file is not passed to this runtime; ${instead}]`
 }
 
 /** Says why the thread's input waits (`UnreadNotice`), in words for the person: no agent answers it or is answered by it. */

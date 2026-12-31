@@ -16,7 +16,7 @@ interface S3ArtifactStoreOptions extends S3Target {
   readonly credentials: Effect.Effect<S3Credentials>
   /** The time a request is signed at. Default the wall clock; tests pass a fixed one. */
   readonly now?: (() => Date) | undefined
-  /** What `ArtifactStore.kind` reports: `s3`, or the preset's name (`r2`) so diagnostics name the store the user picked. Default `s3`. */
+  /** What `ArtifactStore.kind` reports: `s3`, or the preset's name (`r2`) so diagnostics name the store the person picked. Default `s3`. */
   readonly kind?: string | undefined
 }
 

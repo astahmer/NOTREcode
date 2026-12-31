@@ -32,11 +32,11 @@ import { codexToolViews } from './tool-views.ts'
  *
  * A turn of this protocol runs through `codexAppServerThread`, which owns one process per thread (an app-server outlives
  * the turn it ran, and `runExternalProcess` waits for its process to exit), while the descriptor below names the CLI and
- * decodes its notifications. Golden rule 7 holds either way: the server is the CLI the user signed into, and this module
+ * decodes its notifications. Golden rule 7 holds either way: the server is the CLI the person signed into, and this module
  * never reads or passes a Codex token.
  *
  * Approvals: a turn that hands `permissions` asks the person about each call the server asks about, on the run's own
- * approval card while the server waits (`ask` mode: `untrusted` and read-only; `auto-edit`: `on-request` and writable).
+ * permission request card while the server waits (`ask` mode: `untrusted` and read-only; `auto-edit`: `on-request` and writable).
  * Without it the thread is opened with the policy that never asks, in a read-only sandbox unless the thread's mode is
  * `full-access`, and a request the server sends anyway is declined rather than left waiting.
  */
@@ -333,7 +333,7 @@ const fileChangeInput = (changes: Schema.Json): Record.ReadonlyRecord<string, Sc
 
 /**
  * A started call as its row, before it runs: the command line or the patch (path, kind and diff per file), so the row
- * and the approval card show what is asked, the way Claude's `tool_use` arrives before its permission prompt.
+ * and the permission request card show what is asked, the way Claude's `tool_use` arrives before its permission prompt.
  */
 const startedCall = (item: typeof CodexItem.Type): ExternalEvent | null => {
   if (item.type === 'commandExecution') return { _tag: 'ToolCall', callId: item.id, tool: 'shell', input: { command: item.command } }
@@ -462,12 +462,12 @@ export interface CodexAppServerOptions {
   /** Continue in a copy of `threadId` that ends with this turn of it (`thread/fork`), never in the thread itself. */
   readonly forkAt?: string | undefined
   /**
-   * The thread's approval mode lets every tool run unasked; only then may the thread open writable. Absent or false opens
+   * The thread's permission mode lets every tool run unasked; only then may the thread open writable. Absent or false opens
    * read-only, because this transport cannot park a write for a person.
    */
   readonly fullAccess?: boolean
   /**
-   * The person answers each call the server asks about, on the run's approval card: the thread opens under a policy that
+   * The person answers each call the server asks about, on the run's permission request card: the thread opens under a policy that
    * asks (`untrusted` and read-only, or `on-request` and writable when `edits` run unasked, t3code's mapping) instead of
    * one that never does. Absent keeps the never-asking, read-only thread.
    */
@@ -513,7 +513,7 @@ export const codexAppServerThread = (
       const couldNotStart = (error: { readonly message: string }) =>
         new ExternalAgentFailure({
           message: `could not start ${options.binary} app-server: ${error.message}`,
-          hint: `Install Codex and make sure "${options.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
+          hint: `Install Codex and make sure "${options.binary}" is on PATH, or point the agent CLI at it with { binary: "/absolute/path" }.`,
         })
       // The program is looked up before anything is spawned, so a name nothing installed fails here, with or without `nice`
       // in front (`LaunchPriority.launch`).

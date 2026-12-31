@@ -37,7 +37,7 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
   }
   const message = Match.valueTags(error, {
     OperationDenied: error => `${operationId} was denied by ${error.by}: ${error.reason}`,
-    ApprovalRequired: error => `${operationId} needs approval: ${error.reason}`,
+    ApprovalRequired: error => `${operationId} needs a person's permission: ${error.reason}`,
     InvalidInput: error => error.message,
     ResolutionError: error => error.message,
     PlanDrift: error => `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`,
@@ -193,7 +193,7 @@ export const makeProgramRunner = (options: {
                   reason: `the program calls ${operationId}: ${error.reason}`,
                   by: error.by,
                   change,
-                  hint: 'Approve the parked code run (runs.approve); the program resumes from its journal and calls the operation with the grant.',
+                  hint: 'Approve the waiting code run (runs.approve); the program resumes from its journal and calls the operation with the grant.',
                 })
               }),
             ),

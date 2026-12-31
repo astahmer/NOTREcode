@@ -25,7 +25,7 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
   record counters and key ratchet run unchanged over it, so QUIC-TLS is an extra layer and never the trust anchor.
 - **The path is reported, both sides.** `Carrier.path.kind` is `iroh-direct` or `iroh-relayed`, `via` the selected
   address or relay URL from `connection.paths()`, so both screens can say `direct (iroh) 127.0.0.1:51358` or
-  `via relay`. iroh upgrades a relayed path to a direct one natively; the channel never re-handshakes for it.
+  `via relay`. iroh updates a relayed path to a direct one natively; the channel never re-handshakes for it.
 - **No n0 unless asked.** `iroh.relays` unset means n0's public relays (hole punching and the last-resort path);
   `iroh.relays: []` means disabled — LAN and address-known direct paths only, which is what the tests run with; a list of
   URLs names a self-hosted `iroh-relay` instead.
@@ -77,7 +77,7 @@ relay.
 
 `pnpm exec vitest run plugins/carrier-iroh`
 
-The transport tests skip hosts without a native prebuild.
+The transport tests skip machines without a native prebuild.
 
 ## Limits (unproven here)
 

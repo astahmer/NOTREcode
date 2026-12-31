@@ -16,17 +16,17 @@ const rewind = Effect.fn('checkpoints rewind')(function* (options: {
   const both = !options.files && !options.conversation
   const files = both || options.files
   const conversation = both || options.conversation
-  const parts = [files ? 'files' : undefined, conversation ? 'conversation' : undefined].filter(part => part !== undefined).join(' and ')
+  const parts = [files ? 'files' : undefined, conversation ? 'messages' : undefined].filter(part => part !== undefined).join(' and ')
   const accepted = yield* confirm({
     yes: options.yes,
-    question: `Rewind the ${parts} to checkpoint ${options.checkpointId}? Files written after it are discarded.`,
+    question: `Rewind the ${parts} to checkpoint ${options.checkpointId}? Files written after it are deleted.`,
     unattended: {
-      message: `rewinding ${options.checkpointId} discards later work and needs confirmation`,
+      message: `rewinding ${options.checkpointId} deletes later work and needs confirmation`,
       hint: `Re-run with --yes, or look first with \`notre checkpoints diff ${options.checkpointId}\`.`,
     },
   })
   if (!accepted)
-    return yield* failure('rewind cancelled; nothing changed', `\`notre checkpoints diff ${options.checkpointId}\` shows what a rewind would undo.`)
+    return yield* failure('rewind stopped; nothing changed', `\`notre checkpoints diff ${options.checkpointId}\` shows what a rewind would restore or delete.`)
   const result = yield* caller.invoke(checkpointsRewind, { checkpointId: options.checkpointId, files, conversation, confirm: true })
   yield* render(
     result,

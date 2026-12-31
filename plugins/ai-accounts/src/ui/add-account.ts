@@ -568,7 +568,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
         kind === null || !keyProviders.has(kind)
           ? null
           : PanelParts.segmented(h, {
-              label: 'Connect with',
+              label: 'Add account with',
               value: model.mode,
               options: [
                 { value: 'subscription', label: `${AccountParts.kindLabels[kind]} account` },

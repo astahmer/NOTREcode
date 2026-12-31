@@ -1709,7 +1709,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     .class(QuestionAnswer.actionClass)
                     .attr('data-questions-retry', '')
                     .on('click', () => QuestionsMessage.ReachedEnd())
-                    .children('Try again'),
+                    .children('Retry'),
                 ),
               ]),
           tally,

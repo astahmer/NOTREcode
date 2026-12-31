@@ -72,7 +72,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
       }),
     ).pipe(
       Effect.mapError((error: PlatformError.PlatformError) =>
-        failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the repository directory exists.'),
+        failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the repository folder exists.'),
       ),
     )
 
@@ -120,7 +120,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
               args,
               result.exitCode,
               result.stderr,
-              'The repository may need a commit, or the directory may not be a working tree; run the command in a terminal for the full output.',
+              'The repository may need a commit, or the folder may not be a working tree; run the command in a terminal for the full output.',
             ),
           )
     })

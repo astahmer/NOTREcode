@@ -9,7 +9,7 @@ import { toolNameOf } from '../tool-name.ts'
 import type { ContributionDomain } from './sources.ts'
 
 /**
- * One configured agent as `agents.list` and `agents.get` publish it: its prompt, model, approval mode and the tools it
+ * One configured agent as `agents.list` and `agents.get` publish it: its prompt, model, permission mode and the tools it
  * may call, each marked available when the operation that serves it is loaded. The loop's own agent shows the model a
  * person's new thread starts on (`startRoute`, owner round 51: one home for it), though no turn falls back to it.
  */

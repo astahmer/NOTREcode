@@ -3,7 +3,7 @@ import { type GithubCliFailed, makeGithubGh } from '@notrecode/host/github-cli'
 import { type TrackerChange, TrackerFailure, type TrackerIssue, type TrackerSource } from '../contracts.ts'
 
 /**
- * GitHub issues through the official `gh` CLI (golden rule 7: the user's own login, never an extracted token). The
+ * GitHub issues through the official `gh` CLI (golden rule 7: the person's own login, never an extracted token). The
  * source names the repository (`repo: owner/repo`); `command` may point at an absolute `gh` (or a fake in tests) and
  * `args` prefixes every call. The runner itself lives in `@notrecode/host/github-cli`, shared with every other GitHub reader.
  */

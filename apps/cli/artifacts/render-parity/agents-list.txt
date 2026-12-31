@@ -4,7 +4,7 @@ designer	(no model)	inherit	33/33 tools	UI, copy and visual polish from screensh
 drawer	(no model)	inherit	33/33 tools	Diagrams on a whiteboard, drawn from the code.
 executor	(no model)	inherit	33/33 tools	Carries out a written plan in its own workspace.
 planner	(no model)	inherit	33/33 tools	Explores the code and answers with a plan.
-qa-tester	(no model)	inherit	33/33 tools	Drives the app like a user and ranks what breaks.
+qa-tester	(no model)	inherit	33/33 tools	Drives the app like a person and ranks what breaks.
 researcher	(no model)	inherit	33/33 tools	Reads code, docs and the web, and writes notes.
 reviewer	(no model)	inherit	33/33 tools	Reads the change and ranks problems by impact.
 didi	opencode-go/deepseek-v4.1-flash	inherit	33/33 tools	The default coding agent on DeepSeek V4.1 Flash for Discord replies.

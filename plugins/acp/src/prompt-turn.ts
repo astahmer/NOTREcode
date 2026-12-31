@@ -148,7 +148,7 @@ const awaitTerminal = (kernel: KernelShape, runId: string) =>
 
 /** Interrupts a run the ACP client cancelled, then reads the state it reached. */
 const cancelRun = Effect.fn('cancel run')(function* (options: AcpPromptOptions, runId: string) {
-  yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'cancelled from the ACP client' }).pipe(Effect.ignore)
+  yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'stopped by the ACP client' }).pipe(Effect.ignore)
   yield* awaitTerminal(options.kernel, runId)
   return yield* options.kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(rpcErrorOf))
 })

@@ -50,7 +50,7 @@ export const spendingIsForAPerson = (account: string | undefined, switches: Spen
     person && owner
       ? Verdict.allow
       : Verdict.deny(
-          `only the owner may switch on spending beyond a plan, in person: ask them to run \`notre accounts update ${named(account)} ${flags.join(' ')}\`. Anything else in this call works without that switch`,
+          `only the owner may enable spending beyond a plan, in person: ask them to run \`notre accounts update ${named(account)} ${flags.join(' ')}\`. Anything else in this call works without that switch`,
         ),
   )
 }
@@ -64,7 +64,7 @@ export const vibeLaneIsForAPerson = (account: string, change: { readonly runVibe
     person && owner
       ? Verdict.allow
       : Verdict.deny(
-          `only the owner may turn an account's Vibe turns on or off, in person: ask them to run \`notre accounts update ${named(account)} ${flag}\`. Anything else in this call works without that switch`,
+          `only the owner may enable or disable an account's Vibe turns, in person: ask them to run \`notre accounts update ${named(account)} ${flag}\`. Anything else in this call works without that switch`,
         ),
   )
 }

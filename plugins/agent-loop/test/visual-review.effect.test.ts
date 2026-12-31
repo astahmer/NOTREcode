@@ -198,7 +198,7 @@ describe('the visual review window', () => {
         .fire(comment, 'keydown', { key: ' ' })
         .expectIgnored()
         .fire(comment, 'keydown', { key: 'Enter', ctrl: true })
-        .expectHas(SendReview.make({ ...sending, custom: 'Comment on the whole review: Does it work offline too?', comment: 'Does it work offline too?' }))
+        .expectHas(SendReview.make({ ...sending, custom: 'Comment on the whole visual review: Does it work offline too?', comment: 'Does it work offline too?' }))
         // Not sent: what was written is still there, and the next press sends it.
         .resolve(SendReview, VisualReviewMessage.SendFailed({ message: 'offline' }))
         .emitted(VisualReviewEvents.Changed({ sent: false }))
@@ -497,7 +497,7 @@ describe('the visual review window', () => {
       const s = yield* HtmlScene.make(VisualReviewNoDeps, { ...props, shell: 'tab', place: { at: 3, of: 10 } })
       s.expectMount(Stage({ view: `${key('a')} reading fit`, spot: null, centre: false }))
         .expect(Locator.attr('data-review-all'))
-        .toHaveText('Review 3 of 10')
+        .toHaveText('Visual review 3 of 10')
         .resolve(HtmlCommand.Focus, { found: true })
         .fire(Locator.attr('data-visual-review'), 'keydown', { key: 'g' })
         .resolve(SaveMark, saved(0, 'a', 'good', '', 10))

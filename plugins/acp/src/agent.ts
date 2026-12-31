@@ -235,7 +235,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       const request = yield* Schema.decodeUnknownEffect(CancelNotification)(params).pipe(Effect.mapError(invalidParams))
       const runId = active.get(request.sessionId)
       if (runId === undefined) return
-      yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'cancelled from the ACP client' }).pipe(Effect.ignore)
+      yield* options.kernel.invoke(agentInterrupt, { runId, reason: 'stopped by the ACP client' }).pipe(Effect.ignore)
     })
 
   return {

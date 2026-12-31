@@ -97,7 +97,7 @@
     {
       "id": "asked-first",
       "title": "Switch on Ask me first, and agents ask before a page and each button",
-      "summary": "Off by default. A card above the message box of the thread shows the button's words and the site, and waits two minutes for your yes, which covers that one press; no answer is a no. On a page with a password, code or card field the agent cannot act and hands you the tab. Meanwhile the thread stands under Needs you, with its count and an inbox row. A yes counts only while the page is unchanged; a page that keeps changing ends in a refusal, not in more questions. What looks like paying or sending is marked, as a best effort, and asks first as a link or a choice in a list too; other links and choices go through without a question.",
+      "summary": "Off by default. A card above the composer of the thread shows the button's words and the site, and waits two minutes for your yes, which covers that one press; no answer is a no. On a page with a password, code or card field the agent cannot act and hands you the tab. Meanwhile the thread stands under Needs you, with its count and an inbox row. A yes counts only while the page is unchanged; a page that keeps changing ends in a refusal, not in more questions. What looks like paying or sending is marked, as a best effort, and asks first as a link or a choice in a list too; other links and choices go through without a question.",
       "surfaces": ["web"],
       "operations": ["chrome.session", "chrome.answer", "chrome.handOver"],
       "evidence": {

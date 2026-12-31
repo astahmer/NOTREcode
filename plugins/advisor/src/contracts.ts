@@ -15,7 +15,7 @@ export const advisorAsk = defineOperation({
   id: 'advisor.ask',
   kind: 'mutation',
   description:
-    'Ask a second model for a review or an opinion on the current step of a thread: it reads a bounded excerpt of the thread and the question, and answers in text. Spends tokens on the configured advisor model (budgets apply); runs only when the user or the agent turn asked.',
+    'Ask a second model for a review or an opinion on the current step of a thread: it reads a bounded excerpt of the thread and the question, and answers in text. Spends tokens on the configured advisor model (budgets apply); runs only when the person or the agent turn asked.',
   input: Schema.Struct({
     threadId: Schema.String,
     question: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)),

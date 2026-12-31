@@ -12,7 +12,7 @@ export const AgentRuntimesConfig = Schema.Struct({
     // registry's JSON Schema read drops them (`notre config search` then shows `agent-runtimes auth.`).
     .annotate({
       description:
-        "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn, and only a spent subscription moves to a Mistral API-key account, and only when that account's `spendCredit` switch is on (off by default); cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
+        "Vibe authentication: oidc (default) bills the subscription's browser sign-in and drops MISTRAL_API_KEY from the turn, and only a spent subscription moves to a Mistral API-key account, and only when that account's `spendCredit` switch is on (off by default); cli keeps the CLI's environment, so an API-key sign-in (and its API credit) is used.",
       default: 'oidc',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc'))),
@@ -21,19 +21,19 @@ export const AgentRuntimesConfig = Schema.Struct({
       'Install a project\'s dependencies on a worker before a turn whose account lives there: e.g. ["pnpm","install","--frozen-lockfile","--prefer-offline"]. A snapshot carries no node_modules, so without it a remote turn starts with none. Off by default.',
   }),
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
-    description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
+    description: 'How long a turn on a fleet worker may run before its process group is stopped. Default 4 h.',
   }),
   remoteStallMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'How long a turn on a fleet worker may stream nothing before its thread shows a stall line with the next step. Default 1 min.',
   }),
   claudeSessions: Schema.Boolean.annotate({
     description:
-      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn; the user’s own Claude settings, including its 1 h prompt cache, stay in effect). Set false to start one CLI per turn. Default true.',
+      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn; the person’s own Claude settings, including its 1 h prompt cache, stay in effect). Set false to start one CLI per turn. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeBuiltinSubagents: Schema.Boolean.annotate({
     description:
-      "Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn. Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a 300–500k-token prompt, while delegation through notrecode's agent.delegate runs a child thread and reports cache use per step. Set true to keep Claude Code's subagents. Default false.",
+      "Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn. Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a 300–500k-token prompt, while delegation through notrecode's agent.delegate runs a subagent thread and reports cache use per step. Set true to keep Claude Code's subagents. Default false.",
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   claudePruneTools: Schema.Boolean.annotate({
@@ -80,7 +80,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      "How long after a Claude Code turn its idle session's prompt cache is kept warm: at 90% of the cache's hour it resumes the session without saving to it, so the next message reads the cached prompt instead of writing it again at 2× input. 0 turns it off. Default 1 h (one ping, about a twentieth of one rewrite).",
+      "How long after a Claude Code turn its idle session's prompt cache is kept warm: at 90% of the cache's hour it resumes the session without saving to it, so the next message reads the cached prompt instead of writing it again at 2× input. 0 disables it. Default 1 h (one ping, about a twentieth of one rewrite).",
   }),
   claudeCacheWarmMinTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'The smallest prompt, in tokens, whose Claude Code session gets a keep-warm ping: below it a rewrite costs less than the ping. Default 50000.',
@@ -126,7 +126,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   backgroundOutputLowDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'With backgroundOutputNotice: when the disk has less than this free, in MB, an output file past backgroundOutputLowDiskFileMb is told too. 0 turns this off. Default 3072.',
+      'With backgroundOutputNotice: when the disk has less than this free, in MB, an output file past backgroundOutputLowDiskFileMb is told too. 0 disables this. Default 3072.',
   }),
   backgroundOutputLowDiskFileMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With backgroundOutputLowDiskMb: the size of an output file, in MB, past which it is told while the disk is that full. Default 200.',
@@ -141,11 +141,11 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
-      "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
+      "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded machine. Default 2 min.",
   }),
   keeperLostMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
-      'The longest a running local turn takes to notice that its keeper process died. The turn then stops what is left of the CLI, withdraws a question or approval nobody can answer any more, and ends so you can retry it. Default 5 s.',
+      'The longest a running local turn takes to notice that its keeper process died. The turn then stops what is left of the CLI, withdraws a question or permission request nobody can answer any more, and ends so you can retry it. Default 5 s.',
   }),
   keeperProgram: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description:
@@ -198,12 +198,12 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a spent plan or an ended sign-in ends a turn (no account could take it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names, or once an account is signed in. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message cancels a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
+      'After a spent plan or an ended sign-in ends a turn (no account could take it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names, or once an account is signed in. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message stops a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
-      'How long a message no turn could be started for (the model of its thread belongs to another runtime, or something refused the start) waits before it is tried again, so it is read without a restart once the cause is fixed. Each refusal for the same reason doubles the wait, up to 15 times this value. Default 2 min.',
+      'How long a message no turn could be started for (the model of its thread belongs to another agent CLI, or something refused the start) waits before it is tried again, so it is read without a restart once the cause is fixed. Each refusal for the same reason doubles the wait, up to 15 times this value. Default 2 min.',
   }),
   unreadMailMaxAgeMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
@@ -211,7 +211,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   unreadMailSkips: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
-      "The runtimes another agent's unread mail alone never starts a turn on (`vibe`, `codex`…): it waits for a turn someone starts. Default `vibe`, whose CLI does not say whether a turn past the plan is billed; an empty list lets every runtime start.",
+      "The agent CLIs another agent's unread mail alone never starts a turn on (`vibe`, `codex`…): it waits for a turn someone starts. Default `vibe`, whose CLI does not say whether a turn past the plan is billed; an empty list lets every agent CLI start.",
   }),
   handoverRetry: Schema.Literals(['manual', 'auto'])
     .annotate({
@@ -233,8 +233,8 @@ export type AgentRuntimesConfig = typeof AgentRuntimesConfig.Type
 
 /**
  * The `agent-runtimes` built-in entry, as data: external CLI agents on the accounts ai-accounts selects. Off by default:
- * a turn through them spends the user's subscription, and a project may load its own runtime for the same agent id from
- * a plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
+ * a turn through them spends the person's subscription, and a project may load its own runtime for the same agent id from
+ * a plugin file. Setup enables it once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
  */
 export const agentRuntimesBuiltin = {
   id: 'agent-runtimes',

@@ -340,7 +340,7 @@ const chipView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
       h.div
         .class(styles.popover)
         .attr('data-annotations', 'popover')
-        // It opens over the row of buttons above the message box, which hides while it is there (`jumps` in the thread panel).
+        // It opens over the row of buttons above the composer, which hides while it is there (`jumps` in the thread panel).
         .attr('data-over-jumps', '')
         .attr('role', 'dialog')
         .attr('aria-label', 'Annotations')

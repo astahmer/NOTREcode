@@ -142,7 +142,7 @@ const namesOf = (writers: ReadonlyArray<Writer>, options: { readonly threadId: s
 
 const unseen = 'A background command started earlier may still be writing.'
 
-const nameOfHold = (report: OnlyReadsReport) => (report.why === 'plan' ? 'Plan mode' : 'Only reads')
+const nameOfHold = (_report: OnlyReadsReport) => 'Only reads'
 
 const pendingText = (report: OnlyReadsReport, now: number) => {
   const { writers } = report
@@ -173,7 +173,7 @@ const contentOf = Def.fragment((h, model: Model) => {
       tone: 'warning',
       marker: 'only-reads',
       text: `${nameOfHold(report)}: unknown. Who can still change files could not be read: ${model.error}`,
-      actions: [{ label: 'Try again', onPress: OnlyReadsMessage.PressedRead() }],
+      actions: [{ label: 'Retry', onPress: OnlyReadsMessage.PressedRead() }],
     })
   if (report.state === 'unknown')
     return Notice.hint(h, {
@@ -189,7 +189,7 @@ const contentOf = Def.fragment((h, model: Model) => {
       tone: 'danger',
       marker: 'only-reads',
       text: `${nameOfHold(report)}: pending. ${countOf(running)} could not be stopped and can still change files: ${namesOf(running, { threadId: report.threadId, now: model.now })}.`,
-      actions: [{ label: 'Try again', onPress: OnlyReadsMessage.PressedStop() }],
+      actions: [{ label: 'Retry', onPress: OnlyReadsMessage.PressedStop() }],
     })
   const count = turns(report.writers).length
 

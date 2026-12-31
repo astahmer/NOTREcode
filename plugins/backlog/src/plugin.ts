@@ -190,7 +190,7 @@ const backlogOperations = [...operations, backlogDispatchOrder] as const
 
 /**
  * The backlog: items on a configurable board, claims so two agents never take the same item, item → thread + workspace
- * + agent run → review gate → done, `b:<id>` references, receipts, and two-way tracker sync (GitHub via `gh`, Linear).
+ * + agent run → review → done, `b:<id>` references, receipts, and two-way tracker sync (GitHub via `gh`, Linear).
  * Setup needs the `SqlClient` the entry point provides; the reviews, threads and runs seams are optional.
  */
 export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
@@ -417,7 +417,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
               ),
           }),
         ),
-        // Item runs always end in a review unless config says `reviewMode: off`: the gate is raised for their threads only.
+        // Item runs always end in a review unless config says `reviewMode: off`: the review is raised for their threads only.
         whenLoaded(
           contribute(reviewsMode).finalize({
             name: 'item-runs',

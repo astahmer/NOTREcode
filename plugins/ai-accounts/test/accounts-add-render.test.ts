@@ -44,6 +44,6 @@ describe('accounts.add tells a person what it added and what to run next', () =>
     assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\twsl-box', 'next: notre accounts login vibe-1'])
     // QA 2026-12-12 #1: a signed-in profile added by hand turned its runtime on and was still told to log in.
     const signedIn = { ...account, runtimesEnabled: true, next: 'notre models list' }
-    assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\twsl-box', 'agent runtimes turned on', 'next: notre models list'])
+    assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\twsl-box', 'agent CLIs enabled', 'next: notre models list'])
   })
 })

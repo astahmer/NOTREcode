@@ -138,7 +138,7 @@ and as a unit file would quote them. Both readings must pass, and a quote left
 open is refused. For each path, and for
 `/usr/bin/systemctl` itself, the helper walks every path component and
 symlink target: each must belong to root and not be writable by group or
-others. A directory writable by its group is allowed only with the sticky
+others. A folder writable by its group is allowed only with the sticky
 bit and a root-owned next entry (the `/nix/store` case). Symlink loops or
 more than 40 links are refused. Folder records compare path, device, inode,
 owner, group and mode; file and link records compare those plus size, mode,
@@ -168,7 +168,7 @@ programs of other units that restart together with this one (`Requires=`,
 with a space cannot be split for certain and a path with a space may be
 missed.
 
-The start uses `os/exec` with no shell, working directory `/`, stdin null,
+The start uses `os/exec` with no shell, working folder `/`, stdin null,
 and exactly the environment above. Output and errors are combined, escaped
 with `\xNN` for control and non-ASCII bytes (decoded text only), at most
 64 KiB is passed on, then a line says it was cut. At most 32 output messages

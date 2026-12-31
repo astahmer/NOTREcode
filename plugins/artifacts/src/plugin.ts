@@ -474,7 +474,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               new ArtifactRejected({
                 reason: 'blocked-url',
                 message: `refused to fetch ${url.href}: DNS validation is unavailable`,
-                hint: 'Provide DNS validation, explicitly allow this host, or send the file as base64 or text.',
+                hint: 'Provide DNS validation, explicitly allow this network name, or send the file as base64 or text.',
               }),
             )
           : settings.allowPrivateUrls
@@ -808,7 +808,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
       /**
        * A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. A
-       * stored file whose entry a cleanup removed, or whose bytes are gone from the store, is none: its handle could only
+       * stored file whose entry a clean-up removed, or whose bytes are gone from the store, is none: its handle could only
        * draw a broken picture.
        */
       const filled = (draft: MediaDraft) =>
@@ -963,7 +963,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 return yield* new FsFailure({
                   path: '.notrecode/uploads',
                   message: 'this installation has no filesystem to write an upload into its thread workspace',
-                  hint: 'Run artifacts on a host with a filesystem workspace (the CLI or a server booted in the project).',
+                  hint: 'Run artifacts on a machine with a filesystem workspace (the CLI or a server booted in the project).',
                 })
               const bytes = yield* readBytes(artifact)
 
@@ -1065,7 +1065,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               if (caller.id !== local.id || caller.kind !== local.kind)
                 return yield* new ArtifactRevealRefused({
                   reason: 'remote-caller',
-                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no file manager opens for it`,
+                  message: `${caller.kind} caller ${caller.id} is not this machine's owner, so no file manager opens for it`,
                   hint: 'Download the image instead; Show in Finder works from the web page or the CLI of the machine notrecode runs on.',
                 })
               const artifact = yield* lookup(yield* resolveId(input.id))
@@ -1079,7 +1079,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               if (Option.isNone(spawner) || Option.isNone(path) || options.platform === undefined)
                 return yield* new ArtifactRevealRefused({
                   reason: 'no-file-manager',
-                  message: 'this host runs no processes, so it cannot open a file manager',
+                  message: 'this machine runs no processes, so it cannot open a file manager',
                   hint: 'Download the image instead.',
                 })
               yield* Reveal.run(spawner.value, Reveal.command({ platform: options.platform, file: file.value, folder: path.value.dirname(file.value) })).pipe(
@@ -1104,7 +1104,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               ? Effect.fail(
                   new ArtifactNamedUnread({
                     message: 'this server copies no pictures a message names (artifacts.namedMedia is off, or it has no filesystem)',
-                    hint: 'Turn it on with `notre config set artifacts.namedMedia.enabled true`.',
+                    hint: 'Enable it with `notre config set artifacts.namedMedia.enabled true`.',
                   }),
                 )
               : namedCopies.copyNamed(input),

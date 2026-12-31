@@ -25,7 +25,7 @@ Claude Opus 5.6 in Claude Code, one fresh session per run, 9 tasks x 3 settings 
 
 **What it does not separate.** Code mode differs from tool search in three ways at once: a shorter prompt, another search and calls merged in a program. The round shows that the whole wins on these tasks, not how much of it the program earns. A tool search with an equally short prompt and answer was not tested.
 
-**What it does not cover.** Claude had no general shell, and real sessions do 78% of their calls there. Approvals were off: one approval covered one program, and a second one in the same program was refused. Sessions were short and fresh, on one model. Code edits are one small task. The tested tool text (1,724 characters, because Claude Code cuts a description at about 2,000) and the one-tool list are in the test setup, not in the product. The sentence on NOTREcode tool names in that text (`tools.agents.send(input)`) was added after the measurement, so the measured text was 1,622 characters. On an installed build the code sandbox did not start at all until 28 December ([IBC1](../../plans/17-verification-debt.md), closed).
+**What it does not cover.** Claude had no general shell, and real sessions do 78% of their calls there. Permission requests were off: one permission request covered one program, and a second one in the same program was refused. Sessions were short and fresh, on one model. Code edits are one small task. The tested tool text (1,724 characters, because Claude Code cuts a description at about 2,000) and the one-tool list are in the test setup, not in the product. The sentence on NOTREcode tool names in that text (`tools.agents.send(input)`) was added after the measurement, so the measured text was 1,622 characters. On an installed build the code sandbox did not start at all until 28 December ([IBC1](../../plans/17-verification-debt.md), closed).
 
 **Set aside, and repeated:** two `create` runs that failed on an ambiguous full stop in the task text; `receipts` in code mode with a cut description; `trigger` in code mode before its search answer was shortened (it passed at $0.165 billed, then $0.092); two runs at a restart of the live server.
 
@@ -86,10 +86,10 @@ The many-call turns are dear because of the shell work inside them, not the NOTR
 1. `codemode.searchInside` ships as a setting, off: the own agent loop's code mode stays opt-in, and the real tasks of 27 and 28 December did not change that. The one-tool list is a second, separate thing, on for the one measured pair (point 3).
 2. Search inside is meant to replace the older code mode, which declares every offered tool in the prompt. That waits for the round in our own loop in January, because only that loop uses it.
 3. **A one-tool list for Claude Opus 5.6 in Claude Code: chosen as the default for that pair.** Every other model and CLI keeps its list, and Vibe too. It comes back as a question for anything wider if a week shows NOTREcode calls in a row worth 3% or more. The conditions it was held to, and where they stand: it starts on an installed build, proven on the fleet by a test that builds the bundle and runs a program through `notre ops run codemode.run` on a scratch home; several approvals in one program work one after another, each on its own card naming the operation and its input, and waiting for the person does not count against the program's time limit; a refused call stops the writes that depend on it, and a program repeats no finished write, because over MCP nothing is replayed; and an operation outside the turn's tool list, outside the caller's grant, or on a thread that only reads is refused both ways, inside a program as in a direct call. Not measured: it costs less over whole sessions with a shell and a warm cache than a tool search with an equally short prompt, and single small calls get no slower.
-4. **Programs that survive a restart: wait.** First a kill-and-resume test, with the crash also between a write and its record, that shows exactly one effect.
-5. **Saving a program as an automation: wait** until people are seen writing the same one again. Then a person picks it, with typed inputs, and the approval is bound to that version, its inputs and its operations.
+4. **Programs that survive a restart: wait.** First a stop-and-resume test, with the crash also between a write and its record, that shows exactly one effect.
+5. **Saving a program as a trigger: wait** until people are seen writing the same one again. Then a person picks it, with typed inputs, and the permission request is bound to that version, its inputs and its operations.
 
-Two council seats, Claude Opus and GPT Astra, attacked this decision and gave it 7 of 10 each. Both agreed, before the real tasks were run, that nothing was switched on then and that the last two wait; most of the tests asked for in point 3 and the limit above are theirs.
+Two council seats, Claude Opus and GPT Astra, attacked this decision and gave it 7 of 10 each. Both agreed, before the real tasks were run, that nothing was enabled then and that the last two wait; most of the tests asked for in point 3 and the limit above are theirs.
 
 ## What others do
 
@@ -103,7 +103,7 @@ Two council seats, Claude Opus and GPT Astra, attacked this decision and gave it
 
 ## Decision rule recorded before the pilot
 
-For each model and agent role separately, compare D with B. Require no lost task passes, no permission or approval differences, at least 15% lower median paired total input including cache reads, at least 10% fewer model turns, and no more than 5% growth in median elapsed time, uncached input or output. Require wins on at least two thirds of tasks and at least three distinct tasks for that role. A general default also needs those conditions on each model and no regression on edits. Keep optional for narrower wins or uncertainty. Drop the experimental variant if every model has fewer passes or saves under 5% in both input and turns across all roles. Stop immediately on any approval difference.
+For each model and agent role separately, compare D with B. Require no lost task passes, no permission differences, at least 15% lower median paired total input including cache reads, at least 10% fewer model turns, and no more than 5% growth in median elapsed time, uncached input or output. Require wins on at least two thirds of tasks and at least three distinct tasks for that role. A general default also needs those conditions on each model and no regression on edits. Keep optional for narrower wins or uncertainty. Drop the experimental variant if every model has fewer passes or saves under 5% in both input and turns across all roles. Stop immediately on any approval difference.
 
 Use identical synthetic repositories, prompts, shell access, limits and validators. A loads all schemas. B defers the catalog, as today. C is the current code mode and D the same with `codemode.searchInside`; both keep today's deferral, so that only the discovery differs. D's search runs on the host, ranks only operations the program may call and answers with their TypeScript declarations. Check actual provider-visible tools before scoring. Rotate the order, isolate homes and threads, pin model versions and effort.
 
@@ -122,7 +122,7 @@ Use identical synthetic repositories, prompts, shell access, limits and validato
 | incidents | many calls   | read 8 incidents, look up the owning team, post to that team's thread |
 | drafts    | many calls   | read 14 threads, archive those whose newest status is done            |
 | nightly   | large result | count failures by cause in 240 messages and name the slowest          |
-| trigger   | few calls    | turn off one of 12 triggers with similar names                        |
+| trigger   | few calls    | disable one of 12 triggers with similar names                        |
 | create    | few calls    | create a thread and post one message                                  |
 | lookup    | few calls    | read one value                                                        |
 
@@ -142,7 +142,7 @@ Use identical synthetic repositories, prompts, shell access, limits and validato
 4. Trace a renamed setting across docs, defaults and fixtures. Check every reference.
 5. Rename a public field across producer and two consumers with untouched fixtures as controls.
 6. Reproduce a sort failure, fix stability and verify duplicate keys.
-7. Follow test output to a missing configuration and verify both enabled and disabled behavior.
+7. Follow test output to a missing settings and verify both enabled and disabled behavior.
 8. Join incident records to deployment owners across 120 scoped tools.
 9. Find the one stale job among similarly named tools and retry only it.
 10. Read a quota, choose the permitted action and verify the resulting audit entry.
@@ -164,4 +164,4 @@ Characters of the request our loop sends with the real CLI catalog, before the t
 
 C sends more than B on every call, because its prompt declares the offered tools. D starts at about a tenth of B, but each lookup added about 10,000 characters that stay in the thread. That was before the search answer got its limit of about 6,000 characters; not measured again.
 
-**Restart and automation, the detail.** Keep approval replay. Its journal replays completed calls after a pause, which cannot establish crash recovery between an external write and its receipt. Require a kill-and-resume test with exactly one effect and revalidated permissions before adopting snapshots. Treat saving a program separately. Require explicit human selection, typed parameters, a preview and fresh authorization on every run. Do not schedule from a model response.
+**Restart and triggers, the detail.** Keep permission-request replay. Its journal replays completed calls after a pause, which cannot establish crash recovery between an external write and its receipt. Require a stop-and-resume test with exactly one effect and revalidated permissions before adopting snapshots. Treat saving a program separately. Require explicit human selection, typed parameters, a preview and fresh authorization on every run. Do not schedule from a model response.

@@ -98,7 +98,7 @@ export const harnessInstallPlan = defineOperation({
   id: 'harness.installPlan',
   kind: 'query',
   description:
-    'Preview installing one harness CLI this machine does not have yet: the official command for this OS, the vendor page that documents it, what it changes and how to undo it, then the CLI’s own sign-in. A package manager step (npm, uv, pipx) is exact argv and no shell; only a vendor that documents its install as a piped script is planned as one, and it says so. Changes nothing and downloads nothing. Pass the printed planId to harness.install.',
+    'Preview installing one agent CLI this machine does not have yet: the official command for this OS, the provider page that documents it, what it changes and how to undo it, then the CLI’s own sign-in. A package manager step (npm, uv, pipx) is exact argv and no shell; only a provider that documents its install as a piped script is planned as one, and it says so. Changes nothing and downloads nothing. Pass the printed planId to `harness.install`.',
   input: Schema.Struct({
     runtime: VersionProvider.annotate({ description: 'The CLI to install, for example `vibe` or `claude`.' }),
   }),
@@ -110,7 +110,7 @@ export const harnessInstall = defineOperation({
   kind: 'mutation',
   asksAs: 'installs a command-line agent',
   description:
-    'Install one missing harness CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and notrecode never reads the token it writes. Runs only when the user asked.',
+    'Install one missing agent CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and notrecode never reads the token it writes. Runs only when the person asked.',
   input: Schema.Struct({
     runtime: VersionProvider.annotate({ description: 'The CLI to install, as the plan named it.' }),
     planId: Schema.String.annotate({ description: 'The planId `harness.installPlan` printed for the command the person approved.' }),

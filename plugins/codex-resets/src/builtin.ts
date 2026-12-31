@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 const config = Schema.Struct({
   savedResets: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Show the saved resets of local Codex accounts and let a person use them, by hand or with the switch on each account. Off by default.',
+    description: 'Show the saved resets of local Codex accounts and let a person use them, by hand or with the enable each account. Off by default.',
   }),
   pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(30))).annotate({
     description: 'Minutes between tracker requests, at least 30. Defaults to 30.',

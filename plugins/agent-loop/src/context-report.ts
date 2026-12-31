@@ -13,7 +13,7 @@ import type { ResolvedCompaction } from './settings.ts'
 const tokensOf = (text: string) => Math.ceil(text.length / 4)
 const percentOf = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 1_000) / 10)
 
-/** Attachment references in the history the prompt keeps: what the user attached, counted apart from the rest. */
+/** Attachment references in the history the prompt keeps: what the person attached, counted apart from the rest. */
 const attachmentTokens = (messages: ReadonlyArray<Message>, prompt: Prompt) => {
   const after = prompt.history.summary?.throughSeq ?? 0
   return messages

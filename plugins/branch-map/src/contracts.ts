@@ -103,10 +103,10 @@ export const branchMapRead = defineOperation({
   description:
     "Every agent's branch in a jj repository as one map: each branch's bookmark or workspace, the branch it is stacked on, its revisions main does not hold yet, its thread, and its state — waiting on a question, conflicted, landing, working, idle or landed — from `vcs.log`, `runs.list`, `questions.list` and `landing.queue`. A source that did not answer is reported, never read as empty. It shows recorded revisions: an edit appears once any jj command records it, and the read itself records nothing. Read-only.",
   input: Schema.Struct({
-    root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
-    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Read the repository of this thread’s project.' }),
+    root: Schema.optionalKey(Schema.String).annotate({ description: 'A project folder; defaults to the thread’s project, else the server’s.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Read the branches of this thread’s project.' }),
     windowDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 90 }))).annotate({
-      description: 'Leave out parked branches untouched for longer than this many days; the configured window (14) by default.',
+      description: 'Leave out inactive branches untouched for longer than this many days; the configured window (14) by default.',
     }),
   }),
   output: BranchMapSnapshot,
@@ -132,10 +132,10 @@ export const branchMapCounts = defineOperation({
   id: 'branchMap.counts',
   kind: 'query',
   description:
-    'How many branches on the Branch map wait on a question, are conflicted, landing or worked on, and how many are parked. Answers from the last read for 30 seconds and reads again behind it. An edit counts once any jj command records it. Read-only.',
+    'How many branches on the Branch map wait on a question, are conflicted, landing or worked on, and how many are inactive. Answers from the last read for 30 seconds and reads again behind it. An edit counts once any jj command records it. Read-only.',
   input: Schema.Struct({
-    root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
-    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Count the repository of this thread’s project.' }),
+    root: Schema.optionalKey(Schema.String).annotate({ description: 'A project folder; defaults to the thread’s project, else the server’s.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Count the branches of this thread’s project.' }),
   }),
   output: BranchMapCounts,
   error: BranchMapUnavailable,

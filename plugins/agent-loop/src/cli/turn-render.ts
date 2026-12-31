@@ -103,7 +103,7 @@ const textRenderer =
       // With --json, stdout holds only the final document; the text still accumulates for it.
       if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
       const diagnostic = prompts && emitted.event.type === 'approval' ? undefined : diagnosticOf(emitted.event)
-      // RESTING states, approvals and failures always print: they are what the user must see, not the run's own trace.
+      // RESTING states, approvals and failures always print: they are what the person must see, not the run's own trace.
       if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
     })
 

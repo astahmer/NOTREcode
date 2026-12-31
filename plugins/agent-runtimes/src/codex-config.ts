@@ -6,7 +6,7 @@ import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reas
 /** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
 const tomlKey = (key: string) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))
 
-/** Codex's `-c mcp_servers.<name>.…` overrides, TOML values: the server for this run only, never the user's config.toml. */
+/** Codex's `-c mcp_servers.<name>.…` overrides, TOML values: the server for this run only, never the person's config.toml. */
 const codexGatewayArgs = (gateway: McpGatewayServer | null | undefined) => {
   if (gateway == null) return []
   const prefix = `mcp_servers.${gateway.name}`

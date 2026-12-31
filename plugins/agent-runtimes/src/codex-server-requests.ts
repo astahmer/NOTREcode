@@ -4,13 +4,13 @@ import { McpForm, McpFormSchema } from './mcp-form.ts'
 import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
- * The person behind a Codex app-server turn, when one can answer: `permission` on the run's approval card, `question`
+ * The person behind a Codex app-server turn, when one can answer: `permission` on the run's permission request card, `question`
  * as a notrecode question. Either is absent when nobody can answer, and the request is then declined, never left waiting.
  */
 interface ServerRequestAnswerers {
   readonly permission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
-  /** Asks about the NOTREcode call parked under an id, on the run's approval card; `undefined` when no call waits under it. */
+  /** Asks about the NOTREcode call parked under an id, on the run's permission request card; `undefined` when no call waits under it. */
   readonly parkedCall?: ((id: string) => Effect.Effect<boolean | undefined>) | undefined
 }
 

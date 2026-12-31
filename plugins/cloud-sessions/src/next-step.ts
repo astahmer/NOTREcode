@@ -12,7 +12,7 @@ export const accountProblem = (session: Pick<CloudSession, 'account'>, accounts:
   if (accounts === null) return `Whether ${session.account} is signed in could not be read: check that the ai-accounts plugin is on. ${only}`
   const view = accounts.find(each => each.account.id === session.account)
   if (view === undefined) return `The account ${session.account} is not on this installation any more: add it again with that id. ${only}`
-  if (!view.account.enabled) return `The account ${session.account} is turned off: turn it on again. ${only}`
+  if (!view.account.enabled) return `The account ${session.account} is disabled: enable it again. ${only}`
   if (view.auth?.state === 'unauthenticated') return `The account ${session.account} is signed out: sign in to it again. ${only}`
 
   return view.auth === null || view.auth.state === 'unknown'

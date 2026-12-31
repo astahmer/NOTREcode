@@ -60,7 +60,7 @@ export const threadsDomain: ContributionDomain = {
                 cause =>
                   new ThreadsStorageFailure({
                     message: `the texts of mentioned files could not be copied to a fork: ${cause.message}`,
-                    hint: 'none of the thread’s messages was deleted; check that the database is writable, then run the purge again',
+                    hint: 'none of the thread’s messages was deleted; check that the database is writable, then delete the thread again',
                   }),
               ),
             ),

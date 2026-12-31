@@ -3,7 +3,7 @@
 `notre acp` serves notrecode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
 Cursor, Goose and anything else that spawns an ACP agent as a subprocess talk to it over JSON-RPC 2.0 (one JSON object
 per line) on the process stdio. Sessions are notrecode threads, prompts are ordinary `messages.send` + `agent.run` turns,
-and each tool-call permission request an editor shows is a `runs.approve` / `runs.reject` on the parked run.
+and each tool-call permission request an editor shows is a `runs.approve` / `runs.reject` on the waiting run.
 
 ACP is a channel, like MCP: this plugin adds no business operation. Everything it does is an existing one.
 
@@ -29,7 +29,7 @@ can use `acpProtocol` from `@notrecode/acp/client` and supply its own binary, ar
 ```
 
 Run it from the project you want served (or set `NOTRECODE_PROJECT`): `session/new` only accepts a `cwd` equal to that
-project or inside it. Diagnostics go to stderr; stdout carries only JSON-RPC lines. Caller provenance, approval policy
+project or inside it. Diagnostics go to stderr; stdout carries only JSON-RPC lines. Caller provenance, permission policy
 and credentials are the installation's own, the same as `notre -p`; stdio is spawned by your editor under your account.
 
 ## Wire mapping
@@ -42,7 +42,7 @@ and credentials are the installation's own, the same as `notre -p`; stdio is spa
 | `session/list {cwd?, cursor?}`       | `threads.list {project, cursor}` → `{sessions: [{sessionId, cwd, title, updatedAt}], nextCursor?}`                                                              |
 | `session/prompt {sessionId, prompt}` | `Text` parts, `resource_link` as `@<uri>`, embedded `resource` text; then `messages.send` + `agent.run {wait:false}`                                            |
 | `agent.events` deltas                | `agent_message_chunk` / `agent_thought_chunk`; `ToolCalled` → `tool_call` (`pending`), `ToolFinished` → `tool_call_update`                                      |
-| Run parked `waitingApproval`         | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                      |
+| Run waiting `waitingApproval`         | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                      |
 | `session/cancel {sessionId}`         | `agent.interrupt` on the session's active run; the prompt then answers `cancelled`                                                                              |
 | Turn end                             | `stop`, `max-steps`, `interrupted`, `rejected` → `end_turn`, `max_turn_requests`, `cancelled`, `end_turn`; a failed run is `-32603` with `notre runs show <id>` |
 
@@ -62,7 +62,7 @@ Tool kinds map from the operation id: `fs.read`/`fs.list`/`fs.glob` → `read`, 
 
 1. **Editor-supplied `mcpServers` are ignored**, with one stderr line per session that names the count. ACP wants
    stdio MCP servers mapped to the agent's own MCP client; notrecode serves its catalog from its own plugins, and adding
-   them would persist installation-wide servers behind the user's back. A session-scoped attach needs a seam in
+   them would persist installation-wide servers behind the person's back. A session-scoped attach needs a seam in
    `plugins/mcp` (follow-up task); `mcpCapabilities` stays unadvertised.
 2. Image and audio prompt blocks are refused `-32602` with a recovery hint, and `promptCapabilities` says so.
 3. `session/set_mode` (modes ↔ `agents.list`), `available_commands_update` (exposed operations as slash commands), plan

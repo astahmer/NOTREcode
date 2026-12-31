@@ -219,7 +219,7 @@ const rewindNotice = (result: RewindResult): string => {
   const parts: Array<string> = []
   if (result.files !== null) {
     parts.push(
-      `Files restored in ${result.files.workspacePath}: ${result.files.restored} put back, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: resolve them in the workspace)' : ''}.`,
+      `Files restored in ${result.files.workspacePath}: ${result.files.restored} restored, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: resolve them in the workspace)' : ''}.`,
     )
   }
   if (result.conversation !== null) parts.push(`Thread forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId}.`)
@@ -268,7 +268,7 @@ const pendingDiffView = CheckpointsDef.fragment((h, checkpointId: string) =>
     .attr('role', 'status')
     .class(styles.diff)
     .children(
-      h.span.class(srOnly).children('Reading the diff…'),
+      h.span.class(srOnly).children('Reading the changes…'),
       h.div
         .attr('aria-hidden', 'true')
         .class(styles.diffPending)
@@ -293,7 +293,7 @@ const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint:
         Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.ClickedDiff({ checkpointId: checkpoint.id }) })
           .attr('data-checkpoint-action', 'diff')
           .class(buttonClasses.secondarySm)
-          .children('Diff'),
+          .children('Changes'),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: CheckpointsMessage.ClickedRewind({ checkpointId: checkpoint.id }) })
           .attr('data-checkpoint-action', 'rewind')
           .class(buttonClasses.danger)
@@ -342,7 +342,7 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
     },
     Rewound: ($, { result }) => {
       const reload = $.evolve({ busy: false, notice: rewindNotice(result), error: '' }).run(LoadCheckpoints.make())
-      // The fork is a new thread: opening its panel is the island's one navigation, and the user continues in it.
+      // The fork is a new thread: opening its panel is the island's one navigation, and the person continues in it.
       return result.conversation === null
         ? reload
         : reload.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: result.conversation.threadId } }))

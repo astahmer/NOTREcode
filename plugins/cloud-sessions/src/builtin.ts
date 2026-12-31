@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 /**
  * The `cloud-sessions` built-in entry, as data. Off by default: it is an experiment, and its later parts send code and
- * messages to a provider's computers. `notre plugins enable cloud-sessions` turns it on.
+ * messages to a provider's computers. `notre plugins enable cloud-sessions` enables it.
  */
 export const cloudSessionsBuiltin = {
   id: 'cloud-sessions',
@@ -13,7 +13,7 @@ export const cloudSessionsBuiltin = {
   config: Schema.Struct({
     verifiedAccess: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
       description:
-        'Codex access confirmed for each repository, environment and account. Remove an entry to ask again on its next start. Reset to forget all confirmations.',
+        'Codex access confirmed for each repository, environment and account. Remove an entry to ask again on its next start. Reset to clear all confirmations.',
     }),
   }),
   manifest: {

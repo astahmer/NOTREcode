@@ -29,7 +29,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountParts } from './parts.ts'
 
 /**
- * Settings › Harnesses as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
+ * Settings › Agent CLIs as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
  * installs it — with "Update all" (one plan, one confirmation) and a per-row update. It reads and writes only through
  * `harness.*`, so a Nix- or manually-installed CLI keeps its row and the step a person runs, never a button notrecode
  * cannot honour, and nothing is updated by opening the view.
@@ -62,7 +62,7 @@ const summaryOf = (plan: HarnessUpdatePlan) => {
     manual > 0 ? `${manual} manual` : '',
     missing > 0 ? `${missing} not installed` : '',
   ].filter(part => part !== '')
-  return parts.length === 0 ? 'No harness CLI is installed on this machine.' : `Nothing to update: ${parts.join(', ')}.`
+  return parts.length === 0 ? 'No agent CLI is installed on this machine.' : `Nothing to update: ${parts.join(', ')}.`
 }
 
 const styles = {
@@ -529,7 +529,7 @@ const refusedState = (h: H, model: typeof HarnessesModel.Type, scope: string) =>
 const sentence = (text: string) => (text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
 
 /** The dialog takes 2000 characters of body: a longer plan keeps its head and says the rest is in the panel. */
-const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1940).trimEnd()}\n… the rest of the plan is in Settings › Harnesses.`)
+const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1940).trimEnd()}\n… the rest of the plan is in Settings › Agent CLIs.`)
 
 export const HarnessesNoDeps = HarnessesDef.make({
   init: $ =>
@@ -600,7 +600,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
     // The confirmation the person just read: that row, or every ready row when the plan lists several.
     ClickedConfirm: $ => {
       const plan = $.model.plan
-      if (plan === null) return $.evolve({ error: 'Preview the update first: reopen Settings › Harnesses.' })
+      if (plan === null) return $.evolve({ error: 'Preview the update first: reopen Settings › Agent CLIs.' })
       const targets = confirmedTargets(plan, $.model.confirming)
       if (targets.length === 0) return $.evolve({ confirming: '', error: '' })
       return $.evolve({ busy: true }).run(
@@ -732,5 +732,5 @@ export const Harnesses = HarnessesNoDeps.pipe(
   Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer, CopyCommand.layer, AskHarnesses.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
-/** Settings › Harnesses as the island its `SettingsSection` loads (`@notrecode/ai-accounts/ui/harnesses`). */
+/** Settings › Agent CLIs as the island its `SettingsSection` loads (`@notrecode/ai-accounts/ui/harnesses`). */
 export default { component: Harnesses, events: HarnessesEvents } satisfies IslandModule<typeof HarnessesEvents.Type>

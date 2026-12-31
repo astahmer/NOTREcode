@@ -299,7 +299,7 @@ const vibeArgs = (input: ExternalProtocolArgs) => [
   'streaming',
   ...(input.exportDir == null ? [] : [vibeReportFile.flag, input.exportDir]),
   // A remote turn runs in a worker run directory no trust list on that machine names: without `--trust` Vibe ignores
-  // the project's AGENTS.md and .agents there. A local turn keeps the user's own trust decision, so this is opt-in.
+  // the project's AGENTS.md and .agents there. A local turn keeps the person's own trust decision, so this is opt-in.
   ...(input.trustWorkspace === true ? ['--trust'] : []),
   // A headless turn has no user to ask, so an unapproved tool is denied. Only a full-access thread approves every call.
   ...(input.fullAccess ? ['--auto-approve'] : []),

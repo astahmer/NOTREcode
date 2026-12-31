@@ -593,7 +593,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             Effect.gen(function* () {
               const parsed = ReplInput.steerLine(line)
               const runId = (yield* Ref.get(session)).runId
-              if (parsed === undefined) return yield* out.status('[type a message to steer the turn, or /now <message> to interrupt it]')
+              if (parsed === undefined) return yield* out.status('[type a message to steer the turn, or /now <message> to stop the step]')
               // A line is steering only once the turn's run is journaled: before that there is nothing to steer, and the
               // turn ends on its own if no run ever appears.
               if (runId === null || Option.isNone(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option)))
@@ -610,7 +610,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 const note = parsed.mode === 'now' && steered.mode === 'next-step' ? '; this turn cannot take a new prompt mid-run' : ''
                 return yield* out.status(`[steer sent: queued as the next turn${note}]`)
               }
-              return yield* out.status(steered.mode === 'now' ? '[steer sent: interrupting the current step]' : '[steer sent: read at the next step]')
+              return yield* out.status(steered.mode === 'now' ? '[steer sent: stopping the current step]' : '[steer sent: read at the next step]')
             }).pipe(Effect.catch(error => out.status(`[steer failed: ${error.message}; hint: ${error.hint}]`)))
           const watcher = yield* Effect.forkChild(
             Effect.gen(function* () {
@@ -646,7 +646,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 if (!(key.value.ctrl && key.value.name === 'c')) continue
                 pressed += 1
                 if (pressed > 1) return yield* Deferred.succeed(leave, undefined)
-                yield* out.status('\n[interrupting the turn… Ctrl-C again to leave the REPL]')
+                yield* out.status('\n[stopping the turn… Ctrl-C again to leave the REPL]')
                 yield* Effect.forkChild(Fiber.interrupt(fiber))
               }
             }),
@@ -725,7 +725,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`} (run ${run.runId})`)
         })
 
-      /** Follows a turn and prints it; returns true when the user asked to leave during it. */
+      /** Follows a turn and prints it; returns true when the person asked to leave during it. */
       const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string): Effect.Effect<boolean, CliFailure, R | ReplPlatform> =>
         Effect.gen(function* () {
           if (start._tag !== 'message') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
@@ -758,7 +758,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             else {
               const failure = Cause.findErrorOption(result.exit.cause)
               if (Option.isSome(failure)) yield* out.status(`error: ${failure.value.message}\nhint: ${failure.value.hint}`)
-              else if (Cause.hasInterruptsOnly(result.exit.cause)) yield* out.status('■ interrupted')
+              else if (Cause.hasInterruptsOnly(result.exit.cause)) yield* out.status('■ stopped')
             }
           }
           const queued = yield* Ref.getAndSet(queuedNext, { count: 0, watch: undefined })
@@ -1053,7 +1053,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             case 'stop':
               if (current.runId === null) yield* out.status('no turn to stop.')
               else {
-                const stopped = yield* calls.invoke(agentInterrupt, { runId: current.runId, reason: 'interrupted from the REPL' })
+                const stopped = yield* calls.invoke(agentInterrupt, { runId: current.runId, reason: 'stopped from the REPL' })
                 yield* out.status(`[run ${stopped.runId}: ${stopped.state}]`)
               }
               return false
@@ -1092,7 +1092,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               const switched = yield* calls.invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
               yield* out.status(
                 switched.mode === 'plan'
-                  ? '[plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]'
+                  ? '[only reads: the agent answers with a plan · /plan approve builds it · /plan off]'
                   : '[build mode: every tool again]',
               )
               return false

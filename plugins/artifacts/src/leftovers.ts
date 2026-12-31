@@ -16,7 +16,7 @@ export const CleanupArtifact = Context.Reference<string | null>('@notrecode/arti
 
 const dayMillis = 86_400_000
 
-/** Rows one scan reads at most: beyond this the installation has other cleanup to run first (`artifacts.prune`). */
+/** Rows one scan reads at most: beyond this the installation has other clean-up to run first (`artifacts.prune`). */
 const maxRows = 1_000
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }

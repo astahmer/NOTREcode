@@ -2,7 +2,7 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The code viewer (`plugins/code-viewer/src/ui/viewer.ts`): a panel with no source yet, reading a source, a source that
- * does not resolve, and a thread's change set of four files with the head of `src/server.ts` beside its base — on desktop
+ * does not resolve, and a thread's changes across four files with the head of `src/server.ts` beside its base — on desktop
  * and on a phone, where the diff is unified, the tree is a drawer and a bottom bar holds the keys.
  *
  * A scene draws the panel without params, so it shows the empty state until the scene runner passes a panel's params
@@ -74,7 +74,7 @@ export default defineScenes({
     { id: 'code-viewer-phone', label: 'The viewer on a phone: unified, the tree a drawer', state: 'phone', viewport: 'phone', fixtures: populated },
     {
       id: 'code-viewer-phone-diff',
-      label: 'A modified file’s unified diff on a phone: deleted lines are red',
+      label: 'A modified file’s unified patch on a phone: deleted lines are red',
       state: 'phone',
       viewport: 'phone',
       fixtures: populated,

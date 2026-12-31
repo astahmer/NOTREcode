@@ -59,7 +59,7 @@ const said = (answer: GivenAnswer) =>
 const line = (answer: GivenAnswer) => {
   const named = `Question ${answer.questionId} (“${answer.question.split('\n')[0] ?? ''}”)`
   if (answer.how === 'recommended') return `[answer] ${named} timed out without an answer, so its recommended option applies: ${said(answer)}.`
-  if (answer.how === 'late') return `[late answer] ${named} expired before the user answered: ${said(answer)}.`
+  if (answer.how === 'late') return `[late answer] ${named} expired before the person answered: ${said(answer)}.`
   if (answer.how === 'ended') return `[answer] ${named}, asked in a turn that ended before the answer: ${said(answer)}.`
   return `[answer] ${named}: ${said(answer)}.`
 }
@@ -77,7 +77,7 @@ const text = (answers: ReadonlyArray<GivenAnswer>) => {
 const oldText = String.raw`^\[(?:late )?answer\] Question \S+ \(\u201c`
 
 const oldLine =
-  /^\[(?<late>late )?answer\] Question (?<id>\S+) \(“(?<question>[\s\S]*?)”\)(?<how>: |, asked in a turn that ended before the answer: | expired before the user answered: | timed out without an answer, so its recommended option applies: )(?<said>[\s\S]*)\.$/u
+  /^\[(?<late>late )?answer\] Question (?<id>\S+) \(“(?<question>[\s\S]*?)”\)(?<how>: |, asked in a turn that ended before the answer: | expired before the person answered: | timed out without an answer, so its recommended option applies: )(?<said>[\s\S]*)\.$/u
 
 const howSaid = (words: string, late: boolean): GivenAnswer['how'] => {
   if (words.includes('recommended')) return 'recommended'

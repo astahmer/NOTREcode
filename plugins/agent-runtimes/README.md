@@ -1,7 +1,7 @@
 # @notrecode/agent-runtimes
 
 Drive an external agent CLI as a notrecode runtime: the same thread, the same isolated workspace, the same durable run
-and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe, pi and Google Antigravity are built in; the spawn/parse core is
+and the same stop. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe, pi and Google Antigravity are built in; the spawn/parse core is
 generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
 [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
@@ -42,7 +42,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                                                      |
 | `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                                           |
 | `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                                               |
-| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                                              |
+| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then stops the CLI's process group. Other runs fall through.                                              |
 | `agent.steer`                  | `around`                                             | For its own runs: `next-step` posts the message and starts the follow-up turn (same CLI session) once this one settles; `now` fails `SteerUnsupported`.          |
 | `notifications.terminal`       | call                                                 | Terminal notification escapes (OSC 9/99/777) on the CLI's stdout/stderr, stripped before parsing, recorded as source `agent`/<id> in the thread.                 |
 | `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                                              |
@@ -76,7 +76,7 @@ Then call the normal contract, with `agent: 'claude-code'` or `agent: 'codex'`:
 ```ts
 const { runId } = yield * kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
 kernel.stream(runsWatch, { runId }) // follow the durable run
-kernel.invoke(agentInterrupt, { runId }) // kills the CLI process group, run ends cancelled
+kernel.invoke(agentInterrupt, { runId }) // stops the CLI process group, run ends cancelled
 kernel.invoke(agentRun, { threadId, agent: 'claude-code', freshSession: true }) // the stored CLI session is gone: start a new one
 kernel.invoke(agentRun, { threadId, agent: 'claude-code', retry: true }) // the turn stopped (spend limit): resume the session, send the last input again
 ```
@@ -107,9 +107,9 @@ then that setting for the project and the installation only for a turn with no r
 repeats only the effort the caller named (`agent.run { reasoningEffort }`, or the `effort` of a route the call stated that
 is not the thread's stored route), so the thread's stored route, setting and saved agent are read again when it runs.
 
-Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
+Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser sign-in, which drops
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
-login and environment. An API-key login needs `cli`: `notre config set agent-runtimes.auth cli` (or
+sign-in and environment. An API-key sign-in needs `cli`: `notre config set agent-runtimes.auth cli` (or
 `vibeRuntime({ auth: 'cli' })`). For the subscription, sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and
 choose browser sign-in. Under `oidc` one lease may still bring a key: the one that names
 `VIBE_AUTH_MECHANISM=api_key`, which `@notrecode/ai-accounts` sends once the subscription is spent and the Mistral
@@ -122,8 +122,8 @@ account allows it (`spendCredit`). Any other key in a lease is dropped.
 2. The claimed run's input is the thread id, the agent, the calling participant, `after` (highest seq the agent itself
    wrote), `through` (highest pending seq) and the stored CLI session id. No prompt text is journaled; the body re-reads
    the thread between those seqs.
-3. The body asks `workspace.root` for the directory, spawns the CLI there with `effect/process` `ChildProcess` (detached,
-   so a kill takes the process group), writes the prompt as one `user` stream-json line (Claude) or as an argument
+3. The body asks `workspace.root` for the folder, spawns the CLI there with `effect/process` `ChildProcess` (detached,
+   so a stop takes the process group), writes the prompt as one `user` stream-json line (Claude) or as an argument
    (Codex), and closes stdin.
 4. Each stdout line is decoded once with an Effect Schema into normalized events:
    - assistant text → a `Text` part on a message authored as `agent:<id>`; reasoning → `Extension agent.reasoning`;
@@ -138,8 +138,8 @@ account allows it (`spendCredit`). Any other key in a lease is dropped.
      sandbox escalation (`item/permissions/requestApproval`) asks on the same card and grants `{ permissions, scope: 'turn' }`,
      a NOTREcode call that a Codex or Claude Code turn made over MCP and that needs a person asks on it too, for that one call only,
      `request_user_input` and an MCP server's one-field form become notrecode questions on the thread (a secret question is
-     left unanswered rather than stored) while the run waits on its own approval card (`waitingApproval`, back to `running`
-     once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@notrecode/runs`): the run
+     left unanswered rather than stored) while the run waits on its own permission request card (`waitingApproval`, back to `running`
+     once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own permission request card (`awaitApproval(…, { live: true })` in `@notrecode/runs`): the run
      shows `waitingApproval`, the server waits, and `runs.approve` / `runs.reject` answers that process; `ask` mode opens
      the thread `untrusted` and read-only, `auto-edit` `on-request` and writable (t3code's mapping);
    - a form an MCP server asks for in a Claude Code turn (`elicitation`, which the CLI waits on without an end) is answered in
@@ -152,7 +152,7 @@ account allows it (`spendCredit`). Any other key in a lease is dropped.
      commands" with NOTREcode's own tools); a tool it does not declare reads generically;
    - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
      informational: **the external CLI executes its own tools**; notrecode does not re-run them and does not apply
-     approvals to them.
+     permission requests to them.
    - `session_id` / `thread_id` → `Extension agent.external.session { agent, sessionId }` (written only when it changes),
      so the next turn can `--resume` / `resume`;
    - `result.usage` / `turn.completed.usage` (and Claude's `total_cost_usd`) → `usage.record`, attributed to the agent,
@@ -183,7 +183,7 @@ makes itself, cut at the last step the copied messages hold, and later turns res
 A stored session that names no thread (written before that field) counts as the source's when it is older than the thread that
 holds it, so a fork never writes into it, also after its source was deleted for good.
 
-A fork that falls back costs one uncached read of the conversation and loses nothing else. Codex names a turn in the session's
+A fork that falls back costs one uncached read of the thread and loses nothing else. Codex names a turn in the session's
 rollout, whose last 256 kB are read after each turn; the name and the session's total ride in the hidden spend marker, so a
 fork counts only its own tokens.
 
@@ -204,17 +204,17 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
 (`src/keeper/keeper-main.ts`; `notre __keeper` from a bundle or a binary), so `notre serve --restart` does not wait for it
 (plans/03-harness.md, zero-downtime restart):
 
-1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment
+1. The turn starts one small detached process per run and hands it the CLI's command, folder and whole environment
    on its stdin (credentials never touch a file). The keeper listens on a loopback port and writes
    `<home>/agent-runtimes/keepers/<run>.json` (pid, port, a token, the account, then the CLI's pid), readable by its
    owner only. It starts the CLI only when an attached server sends `Launch` (which carries the CLI's first stdin, so no
    crash can leave a launched CLI without its prompt; later lines go as `Write` frames from the newest attached server,
    and `EndInput` closes it: a CLI that asks before a call gets each answer that way) (after the turn committed an
    `external-launch` row, so a run without one provably ran no CLI), then numbers every stdout line from 1 and keeps
-   them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded host) never
+   them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded machine) never
    launches it, and that keeper exits without running the CLI instead of answering nobody.
    A keeper that exits before it listens fails the turn at once, with the reason its exit code names.
-   Stop on a warm Claude Code session only interrupts its turn: Claude ends the command of its running step itself, and
+   Stop on a warm Claude Code session only stops its turn: Claude ends the command of its running step itself, and
    the CLI and its background commands go on. Force stop, and Stop on any other CLI, end the CLI and the commands it runs,
    although each has a process group of its own: the keeper notes the groups below the CLI right before it asks the CLI to
    end, and ends those left once it is gone (`tool-groups.ts`). Force stop names on the thread the background commands it
@@ -230,7 +230,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    spool and exits. A server that dies before that leaves the keeper running, and a keeper that then gives up (or
    dies) leaves its spool: the next drive re-attaches to the keeper or settles the turn from the spool, applying only
    the unacknowledged lines. A dead session's spool may serve several turns (the one it was answering, and the wakes
-   of its background tasks): the last of them to settle removes it. A turn whose keeper dies under it notices within
+   of its background tasks): the last of them to settle removes it. A turn whose keeper dies under it notifications within
    `keeperLostMs` (default 5 s), also while it waits on a person, stops what is left of the CLI and withdraws the ask.
    A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`, a boot sweep removes
    the spools of runs that already settled.
@@ -238,9 +238,9 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    the spool, a piece at a time. A line leaves memory only once it is written: while the disk refuses (full, or the
    folder is gone), lines stay in memory without a limit and still reach the server, writing is tried again every 5
    seconds, and the thread says so at the first refusal, each time the amount doubled (from 32 MB on) and once all is
-   written. A keeper whose unwritten lines no server has stops its CLI at its usual limits, or when the session is killed,
+   written. A keeper whose unwritten lines no server has stops its CLI at its usual limits, or when the session is stopped,
    but stays itself: a turn that attaches reads the lines and goes on in the session with a new CLI. It leaves once they
-   are written or read, or once the installation's folder is gone. A spool somebody removed is put back from the open
+   are written or read, or once the installation's folder is gone. A spool somebody removed is revert from the open
    file, never over another file of that name; one somebody cut is continued with what memory still holds, and the
    lines that are gone are said in their place. A read that fails is tried again and never counts as a lost line.
 4. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
@@ -248,14 +248,14 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
    the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
    count and the model), then applies the rest live. A stop that is not a handover
-   still goes through the keeper: Stop interrupts the turn of a warm Claude Code session and leaves its CLI running;
+   still goes through the keeper: Stop stops the turn of a warm Claude Code session and leaves its CLI running;
    Force stop, and Stop on any other CLI, end the CLI.
    An older shared server does the same for a newer `notre serve` (`runs.takeOver`), and `takeBack: true` makes it drive
    its keeper turns again when that server is gone. A CLI a keeper already holds keeps the environment it was started
    with; one started after the move gets the new server's.
 5. Golden rule 13: a keeper is titled `notre keeper <run> for <home>`, exits once its CLI ended and a server said it is
    done (after the turn's receipt), and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
-   directories the turn handed it (pictures, a long message, an instructions scope). The CLI ledger never records a keeper's CLI, so
+   folders the turn handed it (pictures, a long message, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 
 **A native keeper, off by default.** `native/` holds the same keeper written in Blood, a language that compiles to a small
@@ -282,13 +282,13 @@ and small:
   gateway, on by default), which starts a child thread on the native executor and reports cache use per step. Opt in to
   Claude Code's subagents with `notre config set agent-runtimes.claudeBuiltinSubagents true`.
 - **Tools that cannot work in a headless turn are removed** (`ScheduleWakeup`, `CronCreate`, `CronDelete`, `CronList`,
-  `ReportFindings`): their wakeups and schedules live in a CLI process that ends with the turn, and findings need a host
+  `ReportFindings`): their wakeups and schedules live in a CLI process that ends with the turn, and findings need a parent
   that draws them. They cost about 1,900 prompt tokens on every request. Keep them with
   `notre config set agent-runtimes.claudePruneTools false`.
 - **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
   `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
   `notre config set agent-runtimes.claudeNonessentialTraffic true`.
-- **A keep-warm wait survives a server restart** by reading its calls from the `usage` plugin's rows, and a restored call is skipped for a thread that moved on to another account or whose plan is spent; with `usage` switched off, the waits do not survive a restart (they are lost, and no call is sent without a row to count from).
+- **A keep-warm wait survives a server restart** by reading its calls from the `usage` plugin's rows, and a restored call is skipped for a thread that moved on to another account or whose plan is spent; with `usage` disabled, the waits do not survive a restart (they are lost, and no call is sent without a row to count from).
 - **A pattern that matches no file reaches the command**, as in bash. Claude Code's shell on a Mac is zsh, which refuses
   the command instead (`no matches found`), so an unquoted `grep --include=*.ts` never ran and the rest of the line
   answered without it. A turn on this machine starts with `CLAUDE_ENV_FILE` naming `shell/claude-env.sh` under the
@@ -309,7 +309,7 @@ and small:
   request is kept in the session marker, so a session resumed by another server is still compared with its own. A
   subagent's requests are not split: they count as unclassified.
 
-The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
+The person's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
 
 ### A long command does not hold the turn (`agent-runtimes.claudeDetachAfterMs`, default 30 s)
 
@@ -326,8 +326,8 @@ leaves both to the CLI: a command then holds the turn until its own timeout (2 m
 A person's message does not wait the 30 s: once it has waited 2 s behind a command of a warm session, the CLI is asked to
 move that command (its `background_tasks` control request, the same as Ctrl+B), and again while it still holds the message. A CLI too old for that request is asked once per message, and the thread says once why the message waits and how to update.
 "Send now", and a message a person steers in with `now` (Alt+Enter or ⌘/Ctrl+Enter in the composer), ask at once. With no
-command to move the turn is interrupted as soon as the CLI says so; after a move only when the message still waits 2 s later. A message from another agent
-or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
+command to move the turn is stopped as soon as the CLI says so; after a move only when the message still waits 2 s later. A message from another agent
+or a trigger waits for the command. With the setting at 0 nothing is moved, and "Send now" stops.
 
 Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
 Copilot and Vibe are not covered.
@@ -392,14 +392,14 @@ already names that folder, and a failed write are all passed through unchanged. 
 the result, so a result under the cap starts no Node process; the cut itself runs the bundled CLI
 (`notre agent-runtimes output-cap`), the same program the shell guard's fallback runs.
 
-The folder is one of the directories Claude Code may read (`--add-dir`), so the model can search or read the full text.
+The folder is one of the folders Claude Code may read (`--add-dir`), so the model can search or read the full text.
 The counts are kept as numbers only, one letter per event in `output-cap/counts.log` under the installation home: `c` for a
 result cut, `r` for a Bash or Read call that names the folder, counted once per full-text file. Two settings say when the
 trial stops: `agent-runtimes.claudeOutputCapTrialMinCuts` (default 50) is the number of cut results before the check, and
 `agent-runtimes.claudeOutputCapTrialReadShare` (default 35) is the share of those cut results that were read again, in
 percent. Once both are reached, the trial stops: no new draw is made, and every session goes back to no cap at its next
 CLI start, since a kept value counts only while the trial runs. Removing `agent-runtimes.claudeOutputCapTrial` ends the
-trial the same way. The thread gets one notice per installation: all sessions go back to no cap, removing the trial ends
+trial the same way. The thread gets one notification per installation: all sessions go back to no cap, removing the trial ends
 it, and `claudeOutputCap 0` on one thread turns the cap off there. The counts stay after a stop, so a new trial starts
 only after `output-cap/counts.log` and `output-cap/stopped-notice` under the installation home are removed.
 
@@ -432,7 +432,7 @@ message still waits for the running command; stopping the turn is the way in. A 
 Antigravity moves a command to the background after 10 s, but prints nothing more, its answer included, until that command
 ends. Once its agent is done the thread says "A command left running after the answer", with the time. On this machine
 NOTREcode stops the command 30 min after that, and the answer comes out; if Antigravity has still not ended 30 s later, the
-turn fails with the reason, and the next message goes on in the same conversation. The time counts from the agent's end, so
+turn fails with the reason, and the next message goes on in the same thread. The time counts from the agent's end, so
 no work of the agent is cut. `notre config set agent-runtimes.antigravityWaitMs 0` waits for as long as the command runs. A
 turn on a worker has no limit. The words agy prints come from two public reports (1.2.7 to 1.6.1), not from a turn of ours.
 
@@ -449,20 +449,20 @@ waits for an answer (a permission, a question) with nobody attached for `claudeU
 too, since only a server can answer it and none comes back while this plugin is off. That time counts from its request
 when it asks after the last server left. Until then neither a shorter `claudeIdleMs` nor a server making room closes it,
 and it counts towards the cap. One that still works is left to finish. The keeper's end log names the reason, `unanswered`.
-A claude that ends by itself before the result line of its turn (a crash, an out-of-memory kill) is resumed once by the
+A claude that ends by itself before the result line of its turn (a crash, an out-of-memory stop) is resumed once by the
 same run, on the same account: the new claude gets the messages it had not answered, or is asked to go on when its
-session already holds them. A second such end fails the run, and one somebody asked for (Stop, Kill) is never resumed.
+session already holds them. A second such end fails the run, and one somebody asked for (Stop, Stop) is never resumed.
 The run of a background task's report waits for the turn claude started, however long a tool stays silent; when claude
 starts none, it completes with no answer after `claudeWakeIdleMs` (default 10 min). A message sent into that wait is
 answered at once, and the run then completes within seconds unless claude starts its turn for the report after all.
 Before the session is resumed, the keeper ends the commands the dead claude left running, and the new claude is told that
 its last tool call may already have run. A steer still on its way goes to the new claude, with its pictures. The run fails
-instead of resuming when warm sessions were turned off meanwhile, and the run of a report gives way to a newer message.
+instead of resuming when warm sessions were disabled meanwhile, and the run of a report gives way to a newer message.
 `maxWarmIdleSessions` bounds only idle sessions (default one per 2 GB of memory, at most 16): over it, the least
 recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as
 `priority: "next"`, which joins the turn at its next tool boundary or becomes the CLI's next turn, and `now` as an
-interrupt `control_request` followed by the message (a person's `now` moves the command first, see above). The run waits for that message's answer too, an interrupted result
+stop `control_request` followed by the message (a person's `now` moves the command first, see above). The run waits for that message's answer too, a stopped result
 is not a failure, and `SteerDelivery` events on agent.events say `queued`, `delivered` (the CLI started it) and
 `applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
 first sign of their end (a `task_notification`, or a result that answers no message) a wake run (`ExternalTurnInput.wake`)
@@ -497,13 +497,13 @@ Past `backgroundOutputLimitMb` (1 GB), or past `backgroundOutputLowDiskFileMb` (
 command's description, the file and its size, never its content. A command a subagent started counts. After a server restart
 the thread's own commands are followed at once and a subagent's from the thread's next turn on. Commands in the foreground,
 other agents and turns on a remote worker are not watched. Nothing is stopped or deleted; `backgroundOutputNotice: false`
-turns the notice off.
+turns the notification off.
 
 What a session prints is stored once, whoever reads it. The keeper keeps one mark, the last line stored in the thread. Only
 a reader that stores lines moves it, one line at a time without a gap; a watcher reads without moving it, and the next turn
 starts from it. A session with no task running is still watched, quietly: no run shows, the session may end when it idles,
 and a text it prints then starts a wake run, also after a person stopped the turn. The spool is removed only once every
-text in it is stored, also when the session was killed: the turn, wake or boot that finds it stores the rest first.
+text in it is stored, also when the session was stopped: the turn, wake or boot that finds it stores the rest first.
 A subagent's text goes to that subagent's thread, whoever reads it.
 A turn that settles from the file of a dead session writes the mark into that file itself, so the turn that follows a
 failed one stores nothing again.
@@ -517,8 +517,8 @@ answer as the agent's message instead, keyed by its line so a repeat posts nothi
 of subagents stay in the file for the thread's next turn, and the answer says how many. Both
 are `@admin` on a server: they read a file the caller names and post as the agent.
 
-Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
-attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per
+Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a folder the
+attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one NOTREcode server per
 installation with a file control channel and a byte log, made for dev servers a person starts; a CLI turn needs a
 lifetime of its own (it ends with its CLI), numbered lines with acknowledgements, and must work with the processes
 plugin off (golden rule 1).
@@ -549,7 +549,7 @@ session Claude Code reports as `No conversation found`, which runs the turn agai
 `<conversation-context>` brief ([src/history.ts](src/history.ts) `continuationOf`): why the session is new, where to read
 the rest (`messages_list` with `view: "text"`, `threads_search`), the plan it last published, the person's latest
 messages with their quotes, its own latest answers and the tool calls that never got a result. About 15 KB, no model
-call. Without an account plugin nothing changes: the CLI uses its own login. The rate-limit windows a
+call. Without an account plugin nothing changes: the CLI uses its own sign-in. The rate-limit windows a
 leased turn reports go to `agent.external.rateLimits`, so the account plugin keeps its quota current without a probe
 process; a failed report is logged and never fails the turn. A turn whose account has to stop inside its plan
 (`agent.external.planCheck`) is ended while it runs: with nothing produced it goes on as another account, else it fails
@@ -559,7 +559,7 @@ with the reset and keeps its session. A cache-warm ping asks the same question f
 
 `NOTRECODE_EXTERNAL_QUOTA_HOLDS=1` — an installation setting, off by default — makes every external turn strict: before it
 starts a CLI it asks `agent.external.account` for an account whose own reading proves plan headroom, and it never falls
-back to the CLI's ambient login. The flag is frozen on the claimed turn (`strictQuota` in its journaled input), so a
+back to the CLI's ambient sign-in. The flag is frozen on the claimed turn (`strictQuota` in its journaled input), so a
 replay after a restart keeps the mode the turn was claimed in.
 
 The admission is a journaled activity, `quota-check:<n>`, that commits only `{ _tag: 'ready', account, host }`,
@@ -570,7 +570,7 @@ and the runs plugin's timer wakes it here or in the next process. Nothing is spa
 process is spent. One turn waits through at most eight distinct resets, never more than 35 days from its first check (a
 monthly window fits, a yearly one does not), and a reset that comes back already due — or one this turn already waited
 through — is a refusal, so a reading nobody refreshed cannot spin. Immediately before the launch the turn re-leases the
-account it proved, by id (`requiredAccount`), verifies the same host and fails closed if the account moved, went stale or
+account it proved, by id (`requiredAccount`), verifies the same machine and fails closed if the account moved, went stale or
 the account plugin is gone. The profile environment it never journaled is read from that launch lease. A quota refusal
 the CLI reports live is recorded as always (`agent.external.accountFailed`), but a strict turn keeps its pin: it starts no
 second CLI on another account inside the attempt it already began.
@@ -588,7 +588,7 @@ its cooldown), also across a restart. Without a known reset the strict admission
 route names an account waits for that account.
 
 A thread whose own account refills within 15 minutes waits for it, says until when, and keeps its session, even while another
-account has room: moving would read the whole conversation again for a few minutes gained. This covers a refusal before the
+account has room: moving would read the whole thread again for a few minutes gained. This covers a refusal before the
 first output and a stop half way. A reset further away, already past or unknown moves the thread at once. With `quotaResume`
 off for the thread nothing would resume it, so a refused turn goes on on another account as before.
 
@@ -615,7 +615,7 @@ that runs it on another one: a pin on the thread does not move it. A process tha
 
 ## A turn lost to a restart (`delivery uncertain`)
 
-A turn whose CLI may have run but whose receipt never committed (a serve drain past its cap killed a keeperless CLI, a
+A turn whose CLI may have run but whose receipt never committed (a serve drain past its cap stopped a keeperless CLI, a
 keeper died before its CLI) fails as `delivery uncertain`: a re-drive reads the same dispatch intent and starts nothing.
 Retry (`runs.retry`) on such a run resumes it as a new run, `agent.run { retry: true }` on the same thread and agent: the
 thread's stored session is resumed, so the model sees the tool calls that completed, and the latest input is sent again.
@@ -659,10 +659,10 @@ stdin), in the thread's workspace and in the account's own home:
   line). A different account starts fresh: the transcript lives under that account's home.
 - **No permission flag, ever.** Headless runs block file writes, edits and shell commands by default (reads, grep and glob
   stay allowed), which is the read-only policy this runtime runs. `--yolo` / `--dangerously-skip-permissions` are never
-  passed, not even on a full-access thread: a v1 turn cannot inspect notrecode's approvals, so it must not lift the CLI's.
+  passed, not even on a full-access thread: a v1 turn cannot inspect NOTREcode's permission requests, so it must not lift the CLI's.
 - `--max-turns` is left at the CLI's default (100). Exit codes are the documented ones: `0` ok, `1` error, `3` not
   authenticated, `4` permission denied, `5` rate limited, `6` network, `7` server, `8` max turns, `9` no response, `10`
-  insufficient credits, `130` interrupted. A non-zero exit fails the run with the CLI's stderr.
+  insufficient credits, `130` stopped. A non-zero exit fails the run with the CLI's stderr.
 
 **What the stream maps.** Only proven fields: `sessionId` → the thread's session marker, `finalText` → a `Text` message,
 `subtype: "error"` (with `error`) → the run's failure, and the result line itself → a Usage marker so a turn that ends
@@ -686,7 +686,7 @@ inside the child only: the key is not in argv, not in the lease, not in the run'
 message and never on a worker (a worker lease is refused). `COMMANDCODE_API_KEY` is cleared, so a stale export of the
 spelling an earlier port read cannot outrank the account. The child's `HOME` is
 `<installation home>/agent-runtimes/commandcode/<account>` (0700), so the CLI keeps its `auth.json`, settings, transcripts
-and session ids off the user's `~/.commandcode`: no unmanaged login to inherit, no personal allow-list to obey, and the
+and session ids off the person's `~/.commandcode`: no unmanaged sign-in to inherit, no personal allow-list to obey, and the
 session `--resume` names is the one this account created. Nothing here reads a CLI auth file, and there is no fallback to
 one: a missing, disabled, wrong-provider, non-local or secretless account refuses the turn before any process starts.
 
@@ -707,22 +707,22 @@ workspace, with the same arguments, stdin and profile environment, and decodes t
 protocol: messages, usage, rate limits, session markers and terminal notifications behave exactly as on this machine.
 `fleet.exec` is called by id (`ResolutionError` → `ExternalAgentFailure` with the way out), so this package stays
 independent of fleet, and `fleet.exec` is absent the run fails with a hint to load the fleet plugin or move the account.
-`agent.interrupt` interrupts the stream, which sends `fleet.exec`'s cancel and kills the CLI's process group on the
+`agent.interrupt` stops the stream, which sends `fleet.exec`'s cancel and stops the CLI's process group on the
 worker. The turn's output records where it ran (`ranOn`: `local`, or the worker id), and so does its `ExternalProcessResult`.
 
-**A worker starts with no dependencies, and its run directory is untrusted.** A snapshot carries no `node_modules` (and no
+**A worker starts with no dependencies, and its run folder is untrusted.** A snapshot carries no `node_modules` (and no
 `.git`), so a CLI that needs the project's dependencies finds none: an opt-in `remoteSetup` (for example
 `['pnpm', 'install', '--frozen-lockfile', '--prefer-offline']`) runs once in the snapshot before the CLI, under the same
 timeout, with its output arriving as the turn's stderr, and a non-zero exit fails the turn before the CLI starts. It is
-off by default: a turn must not spend minutes installing on the user's behalf unasked. The run directory is also a path
+off by default: a turn must not spend minutes installing on the person's behalf unasked. The run folder is also a path
 on the worker that no trust list there can name, so a remote turn sets `ExternalProtocolArgs.trustWorkspace`; Vibe appends
-`--trust` for it (otherwise it ignores the project's `AGENTS.md` and `.agents/`), and a local turn keeps the user's own
+`--trust` for it (otherwise it ignores the project's `AGENTS.md` and `.agents/`), and a local turn keeps the person's own
 trust decision.
 
 **A remote turn keeps the session and usage its report names.** A protocol that reports in a file rather than on its stream
 (Vibe writes `export.json` under `--output-dir`) is asked for one here too: the runtime passes a relative
 `.notrecode-report` as `ExternalProtocolArgs.exportDir`, `fleet.exec`'s `collect` reads that file back from the run
-directory once the CLI ended on its own, and the turn saves it beside a local turn's report and reads it the same way —
+folder once the CLI ended on its own, and the turn saves it beside a local turn's report and reads it the same way —
 so a worker turn resumes its CLI session and is counted against budgets. A worker built before `collect` sends nothing
 back, and the turn reports the missing report through `agent.external.report` instead of failing. A cancelled or
 timed-out turn collects nothing.
@@ -735,16 +735,16 @@ never overwritten. The apply runs before the exit reaches this package, so a com
 workspace; the conflict list, with the count applied, is in the run's `ExternalProcessResult.edits`. A cancelled turn
 returns nothing: its snapshot is deleted with the run.
 
-**A remote turn has a limit; a local one does not.** Nobody is sitting at the worker to interrupt a turn that wedged, so
-the runtime passes `timeoutMs` to `fleet.exec` and the worker kills the CLI's process group at `agent-runtimes.remoteTurnTimeoutMs`
+**A remote turn has a limit; a local one does not.** Nobody is sitting at the worker to stop a turn that wedged, so
+the runtime passes `timeoutMs` to `fleet.exec` and the worker stops the CLI's process group at `agent-runtimes.remoteTurnTimeoutMs`
 (default 4 h; per runtime, `remoteTurnTimeoutMs` on the definition) instead of leaving it running until the coordinator's
 own `fleet.commandTimeoutMs` (default 2 min) takes the whole command. The run then fails as a timeout, not as a crash:
 its reason reads `the external agent on <worker> timed out after <duration>`, its hint names the setting that raises the
-limit, and `ExternalProcessResult.timedOutAfterMs` carries the limit that killed it. A timed-out turn applies no edits —
+limit, and `ExternalProcessResult.timedOutAfterMs` carries the limit that stopped it. A timed-out turn applies no edits —
 the worker cannot report changes it never got to make — so those edits stay on the worker and are lost.
 
 **A silent remote turn says so.** A turn whose `fleet.exec` stream sends nothing for `agent-runtimes.remoteStallMs`
-(default 1 min) posts one `agent.remote-stall` notice to its thread per silence: "No output from <worker> for 1m: its CLI
+(default 1 min) posts one `agent.remote-stall` notification to its thread per silence: "No output from <worker> for 1m: its CLI
 may be waiting on something, or the link to <worker> stalled. Check the worker with `notre fleet workers`, or stop the
 turn." The web, the TUI and `notre threads show` draw the same line. It only reports: the turn keeps running until it
 answers, is stopped, or hits `remoteTurnTimeoutMs`.
@@ -757,23 +757,23 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    the CLI session when one was stored.
 2. **`agent.interrupt` is an `around`, not an `impl`.** A second `impl` of `agent.interrupt` would replace the native
    one for native turns (the operation has no match key). The external runtime only intercepts runs it can see are
-   its own `agent.external.<id>`, records the cancel and kills the child; everything else (another runtime's runs, native turns)
+   its own `agent.external.<id>`, records the cancel and stops the child; everything else (another runtime's runs, native turns)
    falls through. One run kind per agent is what lets Claude Code and Codex load together: a shared kind would be two
-   `runs.body` impls for one key (`ImplConflict`), and one runtime's interrupt would swallow the other's runs.
-3. **Cancel applies at a boundary after the process.** `runs.cancel` alone cannot cut an activity in flight. Interrupt
-   kills the process group first (Effect's spawner is detached by default on non-Windows), then the run observes the
-   cancel at `settle`. Without an interrupt, cancellation lands after the CLI finishes, like a tool call in the native
+   `runs.body` impls for one key (`ImplConflict`), and one runtime's stop would swallow the other's runs.
+3. **Cancel applies at a boundary after the process.** `runs.cancel` alone cannot cut an activity in flight. Stop
+   stops the process group first (Effect's spawner is detached by default on non-Windows), then the run observes the
+   cancel at `settle`. Without an stop, cancellation lands after the CLI finishes, like a tool call in the native
    loop.
 4. **Resume state lives in the thread.** A marker message is durable, greppable and survives a different process; a
    separate session table would need storage and a migration for one string per thread.
 5. **Tools are informational.** Re-running a CLI's tool calls as kernel operations would duplicate side effects and
    contradict its own permission model. notrecode shows calls/results for the transcript and moves on.
-6. **Usage is measured, cost is a caveat.** Claude reports conversation-level `total_cost_usd`; it is recorded as
+6. **Usage is measured, cost is a caveat.** Claude reports thread-level `total_cost_usd`; it is recorded as
    reported. Codex reports tokens only.
-7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
+7. **The CLI owns its loop and permission requests.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
    decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID`,
-   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, for the person whose turn it is, under the thread's own approval mode. In a Codex thread that asks
+   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, for the person whose turn it is, under the thread's own permission mode. In a Codex thread that asks
    (`ask`, `auto-edit`) that one server carries `default_tools_approval_mode: approve`, so NOTREcode's own card asks
    instead of Codex, whose question is a form without fields that nothing can show. Codex merges two entries of one name
    field by field, so the entry goes in when the thread opens, under a name no Codex settings use (`notrecode`, else
@@ -786,7 +786,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    and Letta's split of a small always-present block from search tools; DSH and Pi keep context by owning the
    transcript, which a CLI runtime cannot.
 9. **Broken Codex state is repaired, not explained.** `codex app-server` exits at initialize when
-   `~/.codex/*.sqlite-{shm,wal}` are empty directories; notrecode creates none (it mirrors no Codex home), and
+   `~/.codex/*.sqlite-{shm,wal}` are empty folders; notrecode creates none (it mirrors no Codex home), and
    `packages/agent-runtime-contracts/src/codex-state-store.ts` removes them before a turn or a quota probe.
 10. **A model that narrates a context limit is routed away, not patched.** `gpt-6.1-terra` stops long multi-phase
     delegation briefs at a few percent of its 500k window and says its context is used up; the same model through Codex
@@ -815,10 +815,10 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     is never written on its own (owner, 2026-12-19): its turns run with the guard off until a person trusts it with
     `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
     `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
-    runs, Codex runs a command when the hook process itself is killed, and a claim a serve grants after the hook gave up
+    runs, Codex runs a command when the hook process itself is stopped, and a claim a serve grants after the hook gave up
     can hold its slot until the lease ends.
 12. **A Claude Code session reaches the gateway without a process of its own** (`mcpGatewayTransport: http`, the
-    default since 2026-12-24; `stdio` turns it off). With `stdio` each session keeps a `notre mcp serve` forwarder alive:
+    default since 2026-12-24; `stdio` disables it). With `stdio` each session keeps a `notre mcp serve` forwarder alive:
     seven warm sessions then take about 1,180 MB in all against about 810 MB, 53 MB more each (three runs per mode,
     [the trial](../../research/blind-council-harness-2026-12-24.md#1-tools-through-the-running-server)). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
     `headersHelper` sends a password and the forwarder's claim (scope, include, exclude, core) when Claude Code
@@ -835,7 +835,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     and never reaches the next server. Nothing is sent while the recorded server's process does not run.
     The owner token is in none of this: the keeper makes one password per session, hands it to its CLI in
     `NOTRECODE_MCP_PASS` and takes nothing else on that address, and sends the server the password that server recorded,
-    once the server has proved that it holds it. A program that takes the port of a killed keeper can read a request and
+    once the server has proved that it holds it. A program that takes the port of a stopped keeper can read a request and
     answer it falsely, but what it reads opens nothing. A keeper that cannot listen leaves the server's own address in place; that session sends the server's
     password itself, and has to reconnect after a restart.
     Sessions started by an older build keep the server's address until they end.
@@ -844,7 +844,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 
 `pnpm exec vitest run plugins/agent-runtimes`
 
-The Codex server test skips hosts without `codex`. Only a live run proves the model reads the handoff.
+The Codex server test skips machines without `codex`. Only a live run proves the model reads the handoff.
 Sign in with the official CLIs first. The switch check uses both subscriptions and requires a scratch repository.
 
 ```sh
@@ -859,9 +859,9 @@ NOTRECODE_SMOKE_SWITCH=1 NOTRECODE_SMOKE_CLAUDE=1 NOTRECODE_SMOKE_CODEX=1 \
 
 ## Open
 
-1. **Same-process interrupt only.** `agent.interrupt` kills the child only when this process owns it. A run resumed or
-   driven in another process cancels at the activity boundary (after the CLI finishes). A cross-process kill needs the
-   daemon/process-registry from [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G22.
+1. **Same-process stop only.** `agent.interrupt` stops the child only when this process owns it. A run resumed or
+   driven in another process cancels at the activity boundary (after the CLI finishes). A cross-process stop needs the
+   server process registry from [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G22.
 2. **External steering is `next-step` only**, except on a warm Claude Code session and on a local OpenCode turn, whose own
    server runs beside its CLI (`keeper/opencode-bridge.ts`) and takes a message while it runs. `claude -p` reads its prompt (`--input-format stream-json` on stdin, closed
    after the prompt) and `codex exec` its argument once, at spawn, so neither accepts input mid-turn: the next safe point
@@ -894,16 +894,16 @@ NOTRECODE_SMOKE_SWITCH=1 NOTRECODE_SMOKE_CLAUDE=1 NOTRECODE_SMOKE_CODEX=1 \
    <store>` under `auto-edit` (the store a jj secondary workspace or a git worktree keeps outside the checkout, so the
    turn can take the lock that commits it), or `--dangerously-bypass-approvals-and-sandbox` on a full-access thread,
    resuming with `exec resume`; a different sandbox/trust profile is passed through `args`. Project trust is whatever
-   `codex` has on this machine. A thread that only reads runs in Codex's read-only sandbox with approvals off, and NOTREcode's
+   `codex` has on this machine. A thread that only reads runs in Codex's read-only sandbox with no permission requests, and NOTREcode's
    hook refuses MCP tools that write; while Codex does not trust that hook the turn is refused. A held full-access thread
    searches the web live, whatever the person's own `web_search` says.
 10. **Claude permissions.** A full-access thread runs `bypassPermissions`; any other thread runs the mode that asks
-    (`default`, or `acceptEdits` under `auto-edit`) and answers each ask on the run's approval card. Without the approvals
+    (`default`, or `acceptEdits` under `auto-edit`) and answers each ask on the run's permission request card. Without the permission
     plugin nothing can answer, so the turn runs `dontAsk` and a call that would prompt is refused.
     A thread that only reads (`approvals.onlyReads`) keeps these modes, so its cached context stays valid, and is held by
     hooks that refuse every tool not known to read and by a sandboxed shell. A `claude` started before the switch is
     replaced on the next turn; while a command it started still runs, the turn is refused and says so.
-    A thread in plan mode (`agent-loop.mode`) is held the same way, on Claude and Codex. Its turn is told to answer with a plan,
+    A thread in only reads (`agent-loop.mode`) is held the same way, on Claude and Codex. Its turn is told to answer with a plan,
     and can still ask the person and write its todos. A CLI that cannot be held (Copilot, Vibe, pi, opencode, any CLI on another machine) does not start, and the thread says why.
     The same holds, on Claude and Codex, for a thread below one that only reads (a subagent, at any depth). A turn already
     running when the switch is made keeps the CLI's own tools (its edits and its shell) until it ends: only NOTREcode's own
@@ -912,9 +912,9 @@ NOTRECODE_SMOKE_SWITCH=1 NOTRECODE_SMOKE_CLAUDE=1 NOTRECODE_SMOKE_CODEX=1 \
     turns. Not listed: a background command of Codex, and one that outlived its CLI.
 11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
     the same thread, and the per-thread lock is process-local.
-12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
+12. **Cost precision.** Claude's cost is the thread total the CLI reports (not just this turn) and Codex's is 0;
     a CLI that reports no usage produces no `usage.record` and no estimate.
-13. **A remote run directory is trusted by flag, not by the CLI's own list.** `trustWorkspace` covers the protocols that
+13. **A remote run folder is trusted by flag, not by the CLI's own list.** `trustWorkspace` covers the protocols that
     read project instructions only in a trusted folder (Vibe's `--trust`); a CLI that keeps its trust elsewhere still
     ignores them on a worker, and `remoteSetup` installs only the command it is given — nothing is inferred from
     `package.json`.

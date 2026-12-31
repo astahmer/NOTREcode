@@ -35,7 +35,7 @@ import { makeProfiles } from './profiles.ts'
  * filesystem access and portal grants are separate problems the plan still owes.
  */
 
-/** The user-data directories of the browsers people sign in to. None of them may become a worker profile. */
+/** The person-data directories of the browsers people sign in to. None of them may become a worker profile. */
 const signedInProfiles = [
   '/Library/Application Support/Google/Chrome',
   '/Library/Application Support/Chromium',
@@ -280,8 +280,8 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           Effect.mapError(
             error =>
               new BrowserRefused({
-                message: `the browser profile directory could not be created: ${describe(error)}`,
-                hint: 'Point agent-browser.profileRoot at a writable directory, or leave it unset to use the system temp directory.',
+                message: `the browser profile folder could not be created: ${describe(error)}`,
+                hint: 'Point agent-browser.profileRoot at a writable folder, or leave it unset to use the system temp folder.',
               }),
           ),
         )

@@ -96,7 +96,7 @@ describe("web: DSH's AI accounts panel from the palette", () => {
             yield* shot('01-before')
             yield* pick(page, 'hide-off')
             yield* seeVisible(page, '[data-accounts-off="2"]')
-            yield* seeText(page, '[data-accounts-off="2"]', '2 turned off, hidden')
+            yield* seeText(page, '[data-accounts-off="2"]', '2 disabled, hidden')
             yield* seeCount(page, '[data-account-row$="-old"]', 0)
             yield* shot('02-hidden')
             yield* Effect.promise(() => page.locator('[data-accounts-off-toggle]').click())

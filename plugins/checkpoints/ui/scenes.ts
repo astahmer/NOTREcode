@@ -139,7 +139,7 @@ export default defineScenes({
     },
     {
       id: 'checkpoints-populated',
-      label: 'Three rewind points — JJ metadata, member repositories, stored files — and the diff since the oldest',
+      label: 'Three rewind points — JJ metadata, member repositories, stored files — and the changes since the oldest',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [

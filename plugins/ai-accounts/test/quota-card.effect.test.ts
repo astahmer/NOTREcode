@@ -118,7 +118,7 @@ describe('the account card', () => {
         .expect(Locator.attr('data-account-enable', 'claude-work'))
         .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('data-account-enable', 'claude-work'))
-        .toHaveAttribute('aria-label', /^Turn off /)
+        .toHaveAttribute('aria-label', /^Disable /)
         .expect(Locator.text('Enable account'))
         .toBeAbsent()
         .click(Locator.attr('data-account-enable', 'claude-work'))

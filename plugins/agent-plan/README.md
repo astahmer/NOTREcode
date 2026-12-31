@@ -22,7 +22,7 @@ A `SlotItem` in `thread.composer.dock` (`contributeUi`, before the goal), source
 A `SlotItem` at `timeline.card:todos.write` (owner 2026-12-12, `dsh-cards`): DSH's plan card drawn under the plan tool's
 own row, so a thread reads the plan where it was written instead of only in a chip. `source: { _tag: 'Island', module:
 '@notrecode/agent-plan/ui/plan-card' }`, and the row above it is the card's header — the body has no title, no frame and no
-radius, because the part of DSH's `ToolCard` that read as a widget sitting in a conversation was the box.
+radius, because the part of DSH's `ToolCard` that read as a widget sitting in a thread was the box.
 
 The body is one row per step: a 14 px status glyph (`StepGlyph`'s check, ring-with-dot and hollow ring as masks), the
 step's title, and how long it took on the right (`TextKit.duration`: `12s`, `2m 01s`), with the step in flight in the
@@ -53,7 +53,7 @@ says why. Proof: [`test/plan-card-rows.test.ts`](test/plan-card-rows.test.ts) pi
 [`test/plan-card.system.test.ts`](test/plan-card.system.test.ts) captures it in the real
 transcript at 1280 and 390 px (screenshots in [`artifacts/`](artifacts/)).
 
-## Configuration (`plugins.builtin.agent-plan.config`)
+## Settings (`plugins.builtin.agent-plan.config`)
 
 The DSH settings `dshfiles-agent-plan` that still have a target:
 
@@ -64,7 +64,7 @@ The DSH settings `dshfiles-agent-plan` that still have a target:
 | `progressChip` | `false` | The plan's "3/7 done" at the start of the top bar.    |
 | `historyLimit` | `200`   | Newest writes a plan's timing can reach back through. |
 
-On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`notre plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `notre --version` or `notre ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
+On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`notre plugins disable agent-plan` disables it): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `notre --version` or `notre ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
 
 ## Design decisions and deltas from upstream
 

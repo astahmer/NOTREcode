@@ -28,7 +28,7 @@ export type AgentApprovalMode = typeof AgentApprovalMode.Type
 
 /**
  * `build`: every allowed tool. `plan`: read-only: the model is offered queries only, any mutation it still calls is
- * refused with a hint, and it answers with a plan the user approves (`agent.plan.approve`) to switch back to `build`.
+ * refused with a hint, and it answers with a plan the person approves (`agent.plan.approve`) to switch back to `build`.
  */
 export const AgentMode = Schema.Literals(['build', 'plan'])
 export type AgentMode = typeof AgentMode.Type
@@ -90,7 +90,7 @@ export const AgentRoute = Schema.Struct({
   account: Schema.optionalKey(AccountChoice),
   /** `false` keeps the route in the list but skips it. Default true. */
   enabled: Schema.optionalKey(Schema.Boolean),
-  /** The CLI runtime (`vibe`, `codex`…) that runs this route, for an agent on the native loop; absent: the native loop. */
+  /** The agent CLI (`vibe`, `codex`…) that runs this route, for an agent on the native loop; absent: the native loop. */
   harness: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type AgentRoute = typeof AgentRoute.Type
@@ -98,7 +98,7 @@ export type AgentRoute = typeof AgentRoute.Type
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
   /**
-   * Identity, as the agent directory shows it. The native loop always answers them; an agent another runtime serves may
+   * Identity, as the agent directory shows it. The native loop always answers them; an agent another agent CLI serves may
    * leave them out, and a reader then falls back to the id, its first letter, the id's hashed tone and on.
    */
   name: Schema.optionalKey(Schema.String),
@@ -111,7 +111,7 @@ export const AgentInfo = Schema.Struct({
   reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
   /** The agent preset its threads run with when the thread chose none. */
   preset: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /** The external runtime (`codex`, `claude-code`…) that runs its turns; null: the native loop. */
+  /** The agent CLI (`codex`, `claude-code`…) that runs its turns; null: the native loop. */
   harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
@@ -196,7 +196,7 @@ export const ThreadErrors = [ThreadNotFound, ThreadArchived, ThreadsStorageFailu
 
 /**
  * The executor a turn must run as: the fleet worker whose CLI profile holds `account`, that account, and the model that
- * profile runs. A bound turn is served by an external runtime alone — the native loop has no CLI profile and no worker —
+ * profile runs. A bound turn is served by an agent CLI alone — the native loop has no CLI profile and no worker —
  * and it never falls back to another account, another worker or the CLI's ambient login.
  */
 const ExecutionBinding = Schema.Struct({
@@ -206,7 +206,7 @@ const ExecutionBinding = Schema.Struct({
 })
 
 export const ThreadModelRoute = Schema.Struct({
-  model: ModelId.annotate({ description: 'The model id the automation runs, as `notre models list` prints it.' }),
+  model: ModelId.annotate({ description: 'The model id the goal, trigger or plan runs, as `notre models list` prints it.' }),
   account: Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account id to run as; `null` lets routing pick.' }),
   effort: Schema.NullOr(ReasoningEffort).annotate({
     description: "Reasoning effort; `null` leaves it to the thread's or the saved agent's own, else the model default.",
@@ -224,7 +224,7 @@ export const agentRun = defineOperation({
   asksAs: { does: 'starts a turn in a thread of another installation', elsewhere: 'threadId' },
   exposure: ['ui', 'guest'],
   description:
-    "Runs the agent on a thread's pending messages as a durable run and returns its id; follow it with agent.events or runs.watch. An active turn returns its own run and takes new messages at its next model call. `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
+    "Runs the agent on a thread's pending messages as a durable run and returns its id; follow it with agent.events or runs.watch. An active turn returns its own run and takes new messages at its next model call. `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the person asked.",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -243,12 +243,12 @@ export const agentRun = defineOperation({
       description: "Set by agent.run: the agent's own model, and why this CLI runs it.",
     }),
     /**
-     * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
+     * The account and worker this turn must run as. Only an agent CLI serves a binding, and it leases exactly
      * that account on exactly that worker or refuses before the CLI starts.
      */
     execution: Schema.optionalKey(ExecutionBinding).annotate({
       description:
-        'Run the turn as one account on the fleet worker that holds it (`{ workerId, account, model }`). External CLIs only: the native loop, another account or worker and the CLI’s own login are refused.',
+        'Run the turn as one account on the fleet worker that holds it (`{ workerId, account, model }`). External CLIs only: the native loop, another account or worker and the CLI’s own sign-in are refused.',
     }),
     isolation: Schema.optionalKey(TurnIsolation).annotate({
       description:
@@ -305,7 +305,7 @@ export const agentRun = defineOperation({
     eventsFrom: Schema.optionalKey(Schema.Int),
   }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, TurnRouteMissing, TurnRouteLost, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
-  // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
+  // Agent CLIs (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
   idempotencyKey: input => input.idempotencyKey,
 })
@@ -328,7 +328,7 @@ export const agentSteer = defineOperation({
   asksAs: { does: 'sends a message to a turn of another installation', elsewhere: 'runId' },
   exposure: ['ui', 'guest'],
   description:
-    'Posts a user message to the thread of a turn. `mode: "next-step"` (default): a running turn reads it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) and starts the next step with it. If the turn ended, a new one starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read mid-turn queues it for the next turn (`delivered: "queued"`, `queuedId`; see agent.queue.list). agent.events reports its delivery. Runs only when the user asked. `attachments` (pictures, files, annotations, as in agent.queue.add) go with the text.',
+    'Posts a message from the person to the thread of a turn. `mode: "next-step"` (default): a running turn reads it at its next model call; `mode: "now"` stops the model call (and a tool that can be stopped) and starts the next step with it. If the turn ended, a new one starts with the same agent and model (`delivered: "new-run"`). An agent CLI that cannot read mid-turn queues it for the next turn (`delivered: "queued"`, `queuedId`; see agent.queue.list). agent.events reports its delivery. Runs only when the person asked. `attachments` (pictures, files, annotations, as in agent.queue.add) go with the text.',
   input: Schema.Struct({
     runId: Schema.String,
     text: Schema.String,
@@ -373,9 +373,9 @@ export const steerParts = (input: { readonly text: string; readonly attachments?
 
 /**
  * Takes a steering message the running turn already holds now (owner 2026-12-22: a steer said "queued for the next
- * step" for an hour beside a long command, and nothing could move it). A runtime that holds a live session moves the
+ * step" for an hour beside a long command, and nothing could move it). An agent CLI that holds a live session moves the
  * command it is in to the background, or interrupts it when it cannot be moved, so the message it already waits with is the one it reads next: nothing is posted twice, and the
- * delivery still arrives on agent.events. `delivered: false` when that runtime holds no live session for the turn (its
+ * delivery still arrives on agent.events. `delivered: false` when that agent CLI holds no live session for the turn (its
  * turns read a message only when the turn ends): the message then goes when the command does, and stopping the turn is
  * the way to send it sooner. Only a press interrupts: a command may be doing real work, and on its own it is only moved.
  */
@@ -384,16 +384,16 @@ export const agentSteerDeliver = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Makes a running turn read a steering message it already holds now, not at the end of its command, which goes on in the background or is interrupted when it cannot be moved. `messageId` is the one agent.steer answered with (`delivered: "next-step"`); it is never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends; agent.interrupt sends it sooner. Runs only when the user asked.',
+    'Makes a running turn read a steering message it already holds now, not at the end of its command, which goes on in the background or is stopped when it cannot be moved. `messageId` is the one agent.steer answered with (`delivered: "next-step"`); it is never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s agent CLI holds no live session for it: the message goes when the command ends; agent.interrupt sends it sooner. Runs only when the person asked.',
   input: Schema.Struct({
     runId: Schema.String.annotate({ description: 'The running turn that holds the message (`agent.steer`’s `runId`).' }),
     messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),
   }),
   output: Schema.Struct({
-    /** Whether the runtime took the message now; false when it reads one only later, as `reason` says. */
+    /** Whether the agent CLI took the message now; false when it reads one only later, as `reason` says. */
     delivered: Schema.Boolean,
     /**
-     * Why not: `step-end`, the loop reads it at its next step, once the step in flight ends; `turn-end`, its runtime reads a message only when the turn ends; `not-answering`, the runtime was asked
+     * Why not: `step-end`, the loop reads it at its next step, once the step in flight ends; `turn-end`, its agent CLI reads a message only when the turn ends; `not-answering`, the agent CLI was asked
      * and has not answered yet, so the message goes as soon as it does.
      */
     reason: Schema.optionalKey(Schema.Literals(['step-end', 'turn-end', 'not-answering'])),
@@ -406,7 +406,7 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call, read or command is cut at once, any other started change finishes first, and the run ends `cancelled`. `force` ends a turn that never reaches a step boundary, and the background commands the thread started, which otherwise go on (agent.backgroundCommands lists them). `force` is a person’s to use, and an agent’s only in full access. Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call, read or command is cut at once, any other started change finishes first, and the run ends `cancelled`. `force` ends a turn that never reaches a step boundary, and the background commands the thread started, which otherwise go on (agent.backgroundCommands lists them). `force` is a person’s to use, and an agent’s only in full access. Runs only when the person asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
@@ -450,7 +450,7 @@ export const agentStopBackgroundCommand = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Stops one command an agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the user or agent asked: an agent stops only a command it started itself, in its own thread; a person any.',
+    'Stops one command an agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the person or agent asked: an agent stops only a command it started itself, in its own thread; a person any.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose agent started the command.' }),
     id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),
@@ -469,7 +469,7 @@ export const agentsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The configured agents with model, system prompt, tools and approval mode. `includeModels: true` adds each agent CLI's recorded models (`modelChoices`); `readModels: true` starts each stale CLI profile once to read them, without tokens. `model` answers only the CLI agents that run that model id.",
+    "The configured agents with model, system prompt, tools and permission mode. `includeModels: true` adds each agent CLI's recorded models (`modelChoices`); `readModels: true` starts each stale CLI profile once to read them, without tokens. `model` answers only the CLI agents that run that model id.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Also return each agent CLI's recorded model catalog in `modelChoices`; no CLI starts. Off by default.",
@@ -546,7 +546,7 @@ export const contextCompact = defineOperation({
   id: 'context.compact',
   kind: 'mutation',
   description:
-    "Shrinks a thread's agent prompt: prunes large old tool results, then summarizes older turns; recent turns and stored messages stay as they are. Below the threshold it needs `force`. Spends model tokens: runs only when the user asked or a turn needs it.",
+    "Shrinks a thread's agent prompt: prunes large old tool results, then summarizes older turns; recent turns and stored messages stay as they are. Below the threshold it needs `force`. Spends model tokens: runs only when the person asked or a turn needs it.",
   input: Schema.Struct({
     threadId: Schema.String,
     agent: Schema.optionalKey(Schema.String),
@@ -618,7 +618,7 @@ export const agentEvents = defineOperation({
   kind: 'subscription',
   exposure: ['ui', 'guest'],
   description:
-    'Progress of agent turns (deltas, tool calls, approvals, compaction) by run or thread. A delivery’s `cursor` as `after` resumes there. `Lagged`: the watcher fell behind; with `restarted`, read the thread again.',
+    'Progress of agent turns (deltas, tool calls, permission requests, compaction) by run or thread. A delivery’s `cursor` as `after` resumes there. `Lagged`: the watcher fell behind; with `restarted`, read the thread again.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
@@ -683,9 +683,9 @@ export const agentThreadRoute = defineOperation({
   id: 'agent.threadRoute',
   kind: 'mutation',
   description:
-    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when given, else the thread's own, else its creator's (a person's Use for new threads, the route of an agent's turn). An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves. Runs only when a goal, a trigger or a plan is being created for the thread.",
+    "Gives a thread the route a goal, a trigger or a plan runs on, before it is created: `route` when given, else the thread's own, else its creator's (a person's Use for new threads, the route of an agent's turn). An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves. Runs only when a goal, a trigger or a plan is being created for the thread.",
   input: Schema.Struct({
-    threadId: Schema.String.annotate({ description: 'Thread id the automation belongs to.' }),
+    threadId: Schema.String.annotate({ description: 'Thread id the goal, trigger or plan belongs to.' }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'The route to record; omitted keeps the thread’s own or its creator’s.' }),
   }),
   output: Schema.Struct({

@@ -52,7 +52,7 @@ type SlashCommandName = (typeof slashCommands)[number]
 const maxContent = 2_000
 
 /**
- * A chat command could not run: `message` says what happened and `hint` names the one next step, in the user's words.
+ * A chat command could not run: `message` says what happened and `hint` names the one next step, in the person's words.
  * The route posts both, so a Discord user is never left with a dead end.
  */
 export class ChatRefusal extends Schema.TaggedError<ChatRefusal>()('ChatRefusal', {
@@ -227,18 +227,18 @@ const runCommand = Effect.fn('command run')(function* (options: DiscordInteracti
  */
 const runButton = Effect.fn('button run')(function* (options: DiscordInteractionsOptions, payload: Interaction) {
   const customId = payload.data?.custom_id
-  if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in notrecode.')
+  if (customId === undefined) return privately('This button carries no permission request. Run `notre inbox` to answer it in notrecode.')
   const separator = customId.lastIndexOf(':')
   const suffix = customId.slice(separator + 1)
   const decision = suffix === 'deny' ? 'deny' : 'allow'
   const approvalId = suffix === 'allow' || suffix === 'deny' ? customId.slice(0, separator) : customId
   const actor = actorOf(payload)
   const token = payload.token
-  if (actor === undefined) return privately('Discord sent no user with this click. Answer the approval with `notre inbox` instead.')
-  if (token === undefined) return privately('Discord sent no follow-up token. Answer the approval with `notre inbox`.')
+  if (actor === undefined) return privately('Discord sent no user with this click. Answer the permission request with `notre inbox` instead.')
+  if (token === undefined) return privately('Discord sent no follow-up token. Answer the permission request with `notre inbox`.')
   const approval = yield* options.chat.approval(approvalId)
   if (approval === undefined || approval.status !== 'pending') {
-    return privately(`That approval is no longer waiting. Run \`notre inbox\` to see what is.`)
+    return privately(`That permission request is no longer waiting. Run \`notre inbox\` to see what is.`)
   }
   if (approval.requester !== actor) {
     return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in notrecode.`)

@@ -34,7 +34,7 @@ Channels: `notre artifacts put|get|list|remove|prune` are generated from the exp
 
 ### Page and diagram cards
 
-An agent shows the user a page or a diagram by storing it: `artifacts.put { text, mediaType: "text/html" | "text/vnd.mermaid", thread }` (or a `.html` / `.mmd` name). The web timeline draws it under that tool row (`timeline.card:artifacts.put`, the Effect UI island `src/ui/render-card.ts`): the card reads the call's tool result from `messages.list`, then the text with `artifacts.get`. A page renders in an `<iframe sandbox="allow-scripts">` (`SandboxedPage` of `@notrecode/web-plugin/sandboxed-page`, which Deliverables previews use too; it loads the server's `/ui/frame/page`, so the page's scripts also run in the served app), an opaque origin that cannot reach the page, the kernel or the cookies, under a CSP with no network (`default-src 'none'`, inline styles and scripts, `data:` images). A diagram draws through the `markdown.code:mermaid` slot, the diagrams plugin's local renderer, so the card fetches no script from anywhere; with that plugin off it shows the diagram's source. Any other artifact draws nothing. `cards: false` removes the card. Ported from `@dshfiles/html-render` and `@dshfiles/mermaid-diagrams` 0.1.0 (MIT): no new operation, the existing `artifacts.put` is the "show" call. Tests: `test/render-card.test.ts` (the slot item and `cards: false`), `test/render-card.effect.test.ts` (page frame, diagram through the slot or as source, nothing for other artifacts, two cards with their own full-screen state). Unproven in a real browser: [plans/17](../../plans/17-verification-debt.md) AD3.
+An agent shows the person a page or a diagram by storing it: `artifacts.put { text, mediaType: "text/html" | "text/vnd.mermaid", thread }` (or a `.html` / `.mmd` name). The web timeline draws it under that tool row (`timeline.card:artifacts.put`, the Effect UI island `src/ui/render-card.ts`): the card reads the call's tool result from `messages.list`, then the text with `artifacts.get`. A page renders in an `<iframe sandbox="allow-scripts">` (`SandboxedPage` of `@notrecode/web-plugin/sandboxed-page`, which Deliverables previews use too; it loads the server's `/ui/frame/page`, so the page's scripts also run in the served app), an opaque origin that cannot reach the page, the kernel or the cookies, under a CSP with no network (`default-src 'none'`, inline styles and scripts, `data:` images). A diagram draws through the `markdown.code:mermaid` slot, the diagrams plugin's local renderer, so the card fetches no script from anywhere; with that plugin off it shows the diagram's source. Any other artifact draws nothing. `cards: false` removes the card. Ported from `@dshfiles/html-render` and `@dshfiles/mermaid-diagrams` 0.1.0 (MIT): no new operation, the existing `artifacts.put` is the "show" call. Tests: `test/render-card.test.ts` (the slot item and `cards: false`), `test/render-card.effect.test.ts` (page frame, diagram through the slot or as source, nothing for other artifacts, two cards with their own full-screen state). Unproven in a real browser: [plans/17](../../plans/17-verification-debt.md) AD3.
 
 ### Delivered files
 
@@ -51,7 +51,7 @@ An agent hands finished files over with `artifacts.deliver { files: [{ path | te
 
 Research, references and council: [research/chat-file-delivery-2026-12-24.md](../../research/chat-file-delivery-2026-12-24.md). Tests: `test/deliver.test.ts`, `test/file-card.effect.test.ts`, `test/http-mount.test.ts`, `test/delimited.test.ts`, `test/delimited-table.effect.test.ts`, `test/csv-table.system.test.ts`, `test/table-block.effect.test.ts`, `test/table-block.system.test.ts`. Not built: [plans/31](../../plans/31-deferred.md#files-handed-over-in-a-thread-2026-12-24).
 
-## Configuration
+## Settings
 
 `plugins.builtin.artifacts.config` (on by default; the plugin spends nothing on its own: one migration and an expiry sweep at start):
 
@@ -68,7 +68,7 @@ Research, references and council: [research/chat-file-delivery-2026-12-24.md](..
 | `maxInlineTextChars`  | 400 000    | text attachment characters inlined into a prompt                                                                                                                       |
 | `maxImagesPerRequest` | 8          | images sent per model request (newest first); older ones are described                                                                                                 |
 | `allowPrivateUrls`    | false      | let `url` sources reach loopback, link-local, private and unique-local addresses                                                                                       |
-| `allowHosts`          | []         | host names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                                                               |
+| `allowHosts`          | []         | network names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                                                               |
 | `maxRedirects`        | 5          | redirects a `url` source follows; each hop passes the address guard                                                                                                    |
 | `allowRemotePaths`    | false      | let remote callers (MCP, transport tokens, relay devices) attach files by `path`, inside the workspace root only (Design 8)                                            |
 | `fetchTimeoutSeconds` | 15         | download deadline for a `url` source                                                                                                                                   |
@@ -170,7 +170,7 @@ replicating Google Photos' and Apple Photos' sticky day library, Figma's file ca
 Slack Files' and Linear attachments' source context, and ChatGPT's library search/filters in the URL. Cards show an image
 thumbnail (`artifacts.get include: "thumbnail"`), the rendered start of a Markdown note (the shared
 `@notrecode/web-plugin/markdown` renderer), or a compact icon card for pages, text and other files; the filename and one
-source line (conversation title · `#turn`, from `artifacts.media` joined on the artifact URI) sit under the preview.
+source line (thread title · `#turn`, from `artifacts.media` joined on the artifact URI) sit under the preview.
 Clicking the source runs `page.thread.open` + `page.timeline.message.reveal`; Cmd/Ctrl-click or middle-click opens a new
 tab. The lightbox (`Dialog`) steps the filtered grid with ← / →, closes on Escape, renders Markdown and text on the
 page's surface, keeps HTML pages in the `sandbox="allow-scripts"` frame and offers Open raw and Jump to message. Type,
@@ -193,4 +193,4 @@ and swipe between items on a phone; see [plans/31](../../plans/31-deferred.md).
 3. Tool-produced images show in the web timeline only through the tool row's JSON; a thumbnail for tool results is not drawn yet.
 4. Thumbnails in the web app are fetched as base64 through `artifacts.get` (works over the relay too) in the store's own grids; a thread draws its pictures from the HTTP route.
 5. A transport token configured with the same participant id and kind as the installation's own identity counts as local for `path` sources: give tokens their own ids.
-6. Orphan blobs (a crash between the blob write and the catalog insert) are not swept.
+6. Leftover blobs (a crash between the blob write and the catalog insert) are not swept.

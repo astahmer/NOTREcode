@@ -12,7 +12,7 @@ const claudeLeaves = ['your message, through the official `claude` command']
 
 const names = { codex: 'Codex', claude: 'Claude Code' } as const
 
-/** The account a session belongs to: the one that was named, or the only one of that provider that is turned on here. */
+/** The account a session belongs to: the one that was named, or the only one of that provider that is enabled here. */
 export const chooseAccount = Effect.fnUntraced(function* (
   accounts: ReadonlyArray<AccountView> | null,
   provider: 'codex' | 'claude',
@@ -30,8 +30,8 @@ export const chooseAccount = Effect.fnUntraced(function* (
   if (account === undefined)
     return yield* new CloudSessionRefused(
       ids.length === 0
-        ? { message: `No ${label} account is turned on for this machine.`, hint: `Add one with \`notre accounts add --kind ${provider}\`.` }
-        : { message: `Several ${label} accounts are turned on: ${ids.join(', ')}.`, hint: 'Name the one that keeps this session with `--account <id>`.' },
+        ? { message: `No ${label} account is enabled for this machine.`, hint: `Add one with \`notre accounts add --kind ${provider}\`.` }
+        : { message: `Several ${label} accounts are enabled: ${ids.join(', ')}.`, hint: 'Name the one that keeps this session with `--account <id>`.' },
     )
   const problem = accountProblem({ account }, here)
   if (problem !== null) return yield* new CloudSessionRefused({ message: `No session is started as ${account}.`, hint: problem })

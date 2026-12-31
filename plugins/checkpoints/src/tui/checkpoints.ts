@@ -45,7 +45,7 @@ const RowKey = Schema.Struct({ checkpointId: Schema.String })
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).checkpointId
 
-/** What a checkpoint is, in the user's words: a turn's start, or a manual save point with its label. */
+/** What a checkpoint is, in the person's words: a turn's start, or a manual save point with its label. */
 const nameOf = (checkpoint: Schema.Schema.Type<typeof Checkpoint>) => checkpoint.label ?? (checkpoint.runId === null ? 'manual checkpoint' : 'turn start')
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
@@ -98,8 +98,8 @@ const rewindText = (output: Schema.Json): string => {
       : `files: ${rewind.files.restored} restored, ${rewind.files.removed} removed${rewind.files.conflicted ? ' · conflicted: resolve it with jj status' : ''}`
   const conversation =
     rewind.conversation === null
-      ? 'conversation: unchanged'
-      : `conversation: forked into ${rewind.conversation.threadId} at seq ${rewind.conversation.messageSeq}`
+      ? 'messages: unchanged'
+      : `messages: forked into ${rewind.conversation.threadId} at seq ${rewind.conversation.messageSeq}`
   return [files, conversation].join('\n')
 }
 
@@ -113,7 +113,7 @@ const checkpointsScreen: ScreenSpec = {
   actions: [
     {
       key: 'd',
-      label: 'Diff',
+      label: 'Changes',
       operation: 'checkpoints.diff',
       input: row => ({ checkpointId: keyOf(row) }),
       confirm: false,

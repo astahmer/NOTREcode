@@ -1,6 +1,6 @@
 import type { AgentPreset, CallRule } from './contracts.ts'
 
-/** Reads and lookups a read-only role keeps: files, code intelligence, notes, its own catalog search and the user. */
+/** Reads and lookups a read-only role keeps: files, code intelligence, notes, its own catalog search and the person. */
 const readOnlyTools = [
   'fs.read',
   'fs.glob',
@@ -48,7 +48,7 @@ const executorRules: ReadonlyArray<CallRule> = [
   ...installationWrites.map((tool): CallRule => ({
     tool,
     match: '',
-    reason: 'executors never change the installation configuration, plugins or accounts',
+    reason: 'executors never change the installation settings, plugins or accounts',
     grant: `make the change yourself (\`notre config set\`, \`notre plugins …\`), or ${widen}`,
   })),
   shellRule(
@@ -266,7 +266,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     icon: 'pen',
     instructions: [
       'You are designing: change the UI, its copy and its polish, and prove each change with desktop and phone screenshots you look at.',
-      'Borrow from good software before inventing, and name what you took. Leave pushing, installs and history edits to the user.',
+      'Borrow from good software before inventing, and name what you took. Leave pushing, installs and history edits to the person.',
     ].join(' '),
     tools: { rules: [...executorRules, ...historyRules] },
     tags: ['design', 'restricted'],
@@ -274,12 +274,12 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
   {
     id: 'executor',
     name: 'Executor',
-    description: 'Carries out a written plan in its own workspace; never pushes, changes configuration, installs or reads secrets.',
+    description: 'Carries out a written plan in its own workspace; never pushes, changes settings, installs or reads secrets.',
     icon: 'terminal',
     instructions: [
       'You are executing a written plan in your own workspace: follow it step by step and touch only what it names, write the',
       'failing test first when the change has behaviour a test can pin, and stop to ask when the plan is wrong. A refused call',
-      'says how the user can allow it: tell them, do not work around it.',
+      'says how the person can allow it: tell them, do not work around it.',
     ].join(' '),
     tools: { rules: executorRules },
     tags: ['execute', 'restricted'],
@@ -287,10 +287,10 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
   {
     id: 'qa-tester',
     name: 'QA tester',
-    description: 'Drives the real app and CLI like a user and writes ranked findings; never edits product code.',
+    description: 'Drives the real app and CLI as a person and writes ranked findings; never edits product code.',
     icon: 'flask',
     instructions: [
-      'You are testing like a user: drive the real app and CLI on a scratch home, take screenshots, and write ranked findings',
+      'You are testing like a person: drive the real app and CLI on a scratch home, take screenshots, and write ranked findings',
       'with how to reproduce each under plans/ or next to the feature in artifacts/. Do not change product code.',
     ].join(' '),
     tools: {
@@ -313,7 +313,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     description: 'Draws a diagram on a whiteboard from the code that answers the question; reads files, changes none.',
     icon: 'ruler',
     instructions: [
-      'You are drawing a diagram, not changing the code: read what the user named (`fs.read`, `fs.grep`, `code.symbols`), then',
+      'You are drawing a diagram, not changing the code: read what the person named (`fs.read`, `fs.grep`, `code.symbols`), then',
       'draw it on a whiteboard with `whiteboard.create` then `whiteboard.draw` (or `whiteboard.update` for their existing board),',
       'and `whiteboard.export` an SVG when they asked for a file. You never remove or restore a board, and you never change a',
       'file or run a command that does.',

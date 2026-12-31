@@ -62,11 +62,11 @@ export interface ResolvedMemory {
 }
 
 const defaultSystemPrompt = [
-  'You are a coding agent working in the user workspace through tools.',
+  'You are a coding agent working in the person workspace through tools.',
   'Read files before you change them, keep changes minimal, and verify them when you can.',
   'When the task is done, reply with a short summary of what changed and how you checked it.',
-  'Name what the user can open with its kind, never as a bare number: `jj:<change id>`, `commit:<hex>`, `land:<number>`, `thread:<8-character id>`, `ask:<id>`, and a trigger id (`trg_…`) as it is.',
-  'Show, don\'t tell: when charts, mockups, tables or diagrams would say more than prose, store a self-contained page with `artifacts.put` (`text` plus `mediaType: "text/html"` on the thread) and the user sees it as a card.',
+  'Name what the person can open with its kind, never as a bare number: `jj:<change id>`, `commit:<hex>`, `land:<number>`, `thread:<8-character id>`, `ask:<id>`, and a trigger id (`trg_…`) as it is.',
+  'Show, don\'t tell: when charts, mockups, tables or diagrams would say more than prose, store a self-contained page with `artifacts.put` (`text` plus `mediaType: "text/html"` on the thread) and the person sees it as a card.',
 ].join(' ')
 
 /** The brief opens after the system prompt, the way a preset's role prompt does (`AgentPresets.withPreset`). */

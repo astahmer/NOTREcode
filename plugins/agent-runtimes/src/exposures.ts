@@ -23,6 +23,6 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'agent.codex.guardHook',
     reason:
-      'seam: the Codex runtime reads, trusts or revokes its guard hook in one Codex home; accounts.guardHook and its trust and revoke are the exposed person-only actions',
+      'seam: the Codex agent CLI reads, trusts or revokes its guard hook in one Codex home; accounts.guardHook and its trust and revoke are the exposed person-only actions',
   },
 ]

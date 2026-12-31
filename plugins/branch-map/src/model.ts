@@ -219,7 +219,7 @@ export const countsOf = (snapshot: BranchMapSnapshot): BranchMapCounts => {
     { label: 'Conflicted', mark: 'failed', branches: count('conflict') },
     { label: 'Landing', mark: 'running', branches: count('landing') },
     { label: 'Working', mark: 'running', branches: count('working') },
-    { label: 'Parked', mark: 'idle', branches: parked },
+    { label: 'Inactive', mark: 'idle', branches: parked },
   ] as const
   return {
     root: snapshot.root,

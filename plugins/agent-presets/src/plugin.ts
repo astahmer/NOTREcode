@@ -319,7 +319,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               new PresetNotFound({
                 preset: id,
                 known: loaded.presets.filter(preset => preset.active === 'active').map(preset => preset.id),
-                hint: `${id} is disabled: enable it with notre presets enable ${id} (or turn it on in the Agents panel's Tool presets tab).`,
+                hint: `${id} is disabled: enable it with notre presets enable ${id} (or enable it in the Agents panel's Tool presets tab).`,
               }),
             )
           return Effect.succeed({ found, loaded })
@@ -679,7 +679,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           const { found, loaded } = yield* find(input.id)
           const after = updatedPreset(found, input)
           if (after.model !== found.model)
-            return `only a person picks the model of a preset. Leave \`model\` out to ask for the rest, or ask the user to run \`notre presets update ${input.id} --model <provider/model>\`.`
+            return `only a person picks the model of a preset. Leave \`model\` out to ask for the rest, or ask the person to run \`notre presets update ${input.id} --model <provider/model>\`.`
           const where = updateTarget(found, input)
           const place = placeOf(where, input.id, loaded.locations)
 

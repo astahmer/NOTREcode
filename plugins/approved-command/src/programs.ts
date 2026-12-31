@@ -80,7 +80,7 @@ export const pathsOf = (programs: ApprovedCommandPrograms) => ({
 
 export type ProgramPaths = ReturnType<typeof pathsOf>
 
-/** The folder `prepare` copies the files into on the machine: private to the user, one per attempt. */
+/** The folder `prepare` copies the files into on the machine: private to the person, one per attempt. */
 export const remoteFolderName = 'notrecode-approved-command-install'
 
 /** What one machine's helper is installed as, on that machine. */

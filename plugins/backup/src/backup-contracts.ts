@@ -129,7 +129,7 @@ export const installationBackup = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Write one archive (.tar.gz) of this installation: a checked copy of the database as of one moment, config.json, the plugin lockfile, installed plugins, packs, skills, trust and onboarding state, thread settings and hot plugin history, optionally the stored artifacts, with a manifest of SHA-256 checksums. Secrets stay references (`secret:ALIAS` and env var names); CLI logins and caches are never copied. Runs only when the user asked.',
+    'Write one archive (.tar.gz) of this installation: a checked copy of the database as of one moment, config.json, the plugin lockfile, installed plugins, packs, skills, trust and onboarding state, thread settings and hot plugin history, optionally the stored artifacts, with a manifest of SHA-256 checksums. Secrets stay references (`secret:ALIAS` and env var names); CLI sign-ins and caches are never copied. Runs only when the person asked.',
   input: BackupInput,
   output: BackupResult,
   error: BackupError,
@@ -140,7 +140,7 @@ export const installationRestorePreview = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Show what restoring a backup archive would do to a home (this one by default, or a fresh directory): checksums verified, each file added, changed, unchanged or removed, the database added or replaced. Changes nothing; installation.restore applies it.',
+    'Show what restoring a backup archive would do to a home (this one by default, or a fresh folder): checksums verified, each file added, changed, unchanged or removed, the database added or replaced. Changes nothing; installation.restore applies it.',
   input: RestorePreviewInput,
   output: RestorePlan,
   error: BackupError,
@@ -152,7 +152,7 @@ export const installationRestore = defineOperation({
   personOnly: 'run `notre backup restore <archive>`',
   exposure: ['admin'],
   description:
-    "Restore a backup archive into a home (this one by default, or a fresh directory) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay, except the kept sharing answer (sharing-recognised.json), removed when the archive has none so the restored database is recognised at the next start. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the user asked.",
+    "Restore a backup archive into a home (this one by default, or a fresh folder) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay, except the kept sharing answer (sharing-recognised.json), removed when the archive has none so the restored database is recognised at the next start. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the person asked.",
   input: RestoreInput,
   output: RestorePlan,
   error: BackupError,
@@ -163,7 +163,7 @@ export const installationRecentBackup = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'The newest backup archive in <home>/backups when its checksums verify, its database passed SQLite’s check and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the user asked or such a pass needs it.',
+    'The newest backup archive in <home>/backups when its checksums verify, its database passed SQLite’s check and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the person asked or such a pass needs it.',
   input: Schema.Struct({
     maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })).annotate({
       description: 'Reuse a verified backup younger than this many hours; otherwise take and verify a new one (1 to 720).',

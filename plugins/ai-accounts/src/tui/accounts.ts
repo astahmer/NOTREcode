@@ -68,7 +68,7 @@ const authOf = (auth: Schema.Schema.Type<typeof AuthStatus> | null) => {
   return { glyph: '?', text: 'status unknown' }
 }
 
-/** Signed in, signed out, not checked yet, or switched off: the one thing an account row is read for. */
+/** Signed in, signed out, not checked yet, or disabled: the one thing an account row is read for. */
 const stateOf = (view: Schema.Schema.Type<typeof AccountView>) => (view.account.enabled ? authOf(view.auth) : { glyph: '○', text: 'disabled' })
 
 /** What the last quota read said, in one phrase: the fullest plan window's remaining share. */
@@ -166,7 +166,7 @@ const accountsScreen: ScreenSpec = {
     },
     {
       key: 'l',
-      label: 'Login',
+      label: 'Sign in',
       operation: 'accounts.login',
       input: row => ({ account: accountOf(row), mode: 'instructions' }),
       confirm: false,
@@ -175,7 +175,7 @@ const accountsScreen: ScreenSpec = {
     },
     {
       key: 'a',
-      label: 'Adopt logins',
+      label: 'Adopt sign-ins',
       operation: 'accounts.adopt',
       input: () => ({}),
       confirm: true,

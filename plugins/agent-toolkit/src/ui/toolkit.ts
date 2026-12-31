@@ -161,13 +161,13 @@ type ToolkitModel = typeof ToolkitModel.Type
 
 const tabLabel = { all: 'All', native: 'Native', plugin: 'Plugins', mcp: 'MCP', memory: 'Memory', skills: 'Skills' } satisfies Record<ToolkitTab, string>
 const sourceTip = {
-  native: 'The harness’s own tools: files, shell, the agent loop and the runtime',
+  native: 'The harness’s own tools: files, shell and the agent loop',
   plugin: 'A plugin’s operation, offered as a tool',
   mcp: 'A tool of a connected MCP server',
   memory: 'The memory plugin’s notes',
 } satisfies Record<ToolSource, string>
 const readOnlyTip = 'Changes nothing: a query, or a mutation its plugin declares read-only'
-const writesTip = 'May change something: it runs only when the user asked, behind the thread’s approvals'
+const writesTip = 'May change something: it runs only when the person asked, behind the thread’s approvals'
 
 const outlineChip = {
   display: 'inline-flex',

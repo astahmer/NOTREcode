@@ -168,7 +168,7 @@ export const harnessGrants = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    "This installation's maintenance consent, read as plain rows: the machine id a grant is valid on, and every grant another machine's owner issued here, revoked ones included. A peer reads it to see whether its request is covered; nothing is updated by reading.",
+    "This installation's maintenance consent, read as plain rows: the machine id a grant is valid on, and every grant another machine's owner issued here, revoked ones included. Another installation reads it to see whether its request is covered; nothing is updated by reading.",
   input: Schema.Struct({}),
   output: Schema.Struct({ machineId: Schema.String, grants: Schema.Array(MaintenanceGrant) }),
   error: MaintenanceConsentError,
@@ -180,7 +180,7 @@ export const harnessGrant = defineOperation({
   asksAs: 'lets another machine update the command-line agents here',
   exposure: ['admin'],
   description:
-    'Owner only: let one other machine ask this installation to preview and update its harness CLIs. The grant names the recipient principal, expires on its own, may cover only some CLIs, and is revocable at any time (harness.grantRevoke). Runs only when the user asked: it needs confirm:true.',
+    'Owner only: let one other machine ask this installation to preview and update its agent CLIs. The grant names the recipient principal, expires on its own, may cover only some CLIs, and is revocable at any time (`harness.grantRevoke`). Runs only when the person asked: it needs confirm:true.',
   input: Schema.Struct({
     recipient: Schema.String.annotate({
       description: 'The principal the other machine authenticates as, for example `installation:did:key:…` or `agent:<id>`.',
@@ -201,7 +201,7 @@ export const harnessGrantRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Owner only: revoke a maintenance grant at once, so a queued or in-flight remote update is refused from its next check. Runs only when the user asked: it needs confirm:true.',
+    'Owner only: revoke a maintenance grant at once, so a queued or in-flight remote update is refused from its next check. Runs only when the person asked: it needs confirm:true.',
   input: Schema.Struct({
     grantId: Schema.String.annotate({ description: 'The grant `notre harness grants` prints.' }),
     confirm: Confirm,
@@ -215,7 +215,7 @@ export const harnessReceipts = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'What each machine did for each fleet update batch, newest first: the peer, the state, the versions it moved and the batch it belongs to. A durable record read after a restart or a dropped connection, so an unknown outcome is reconciled instead of replayed.',
+    'What each machine did for each fleet update batch, newest first: the installation, the state, the versions it moved and the batch it belongs to. A durable record read after a restart or a dropped connection, so an unknown outcome is reconciled instead of replayed.',
   input: Schema.Struct({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({ description: 'How many receipts. Default: 20.' }),
   }),
@@ -240,12 +240,12 @@ export const harnessPeerEnroll = defineOperation({
   asksAs: 'adds a machine to update from here',
   exposure: ['admin'],
   description:
-    'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `notre serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.',
+    'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `notre serve`. Enrollment records who answers there; the machine still has to grant this installation (`harness.grant` on that machine). Runs only when the person asked: it needs confirm:true.',
   input: Schema.Struct({
-    peerId: Schema.String.annotate({ description: 'The peer id the fleet or pairing surface lists.' }),
+    peerId: Schema.String.annotate({ description: 'The installation id the fleet or pairing surface lists.' }),
     kind: MaintenancePeer.fields.kind,
     principal: Schema.String.annotate({ description: 'The principal this installation is known as there, as its channel authenticates it.' }),
-    machineId: Schema.String.annotate({ description: 'The peer installation id (`notre harness grants --json` on that machine prints it).' }),
+    machineId: Schema.String.annotate({ description: 'The other installation’s id (`notre harness grants --json` on that machine prints it).' }),
     url: Schema.optionalKey(Schema.String).annotate({
       description:
         'The address its `notre serve` listens on (`ws://host:port`, as `notre serve` prints it). Without it the machine is enrolled but unreachable.',
@@ -265,9 +265,9 @@ export const harnessPeerRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Owner only: stop coordinating one enrolled machine here, so no fleet plan lists it. The grant on that machine is that owner's to revoke (harness.grantRevoke there). Runs only when the user asked: it needs confirm:true.",
+    "Owner only: stop coordinating one enrolled machine here, so no fleet plan lists it. The grant on that machine is that owner's to revoke (`harness.grantRevoke` there). Runs only when the person asked: it needs confirm:true.",
   input: Schema.Struct({
-    peerId: Schema.String.annotate({ description: 'The enrolled peer this installation no longer coordinates.' }),
+    peerId: Schema.String.annotate({ description: 'The enrolled installation this installation no longer coordinates.' }),
     confirm: Confirm,
   }),
   output: Schema.Struct({ removed: Schema.Boolean }),
@@ -279,7 +279,7 @@ export const harnessFleetPlan = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    "Preview updating the harness CLIs of every enrolled machine, in one plan: each machine's reachability, its own preview and whether its owner granted this installation. Changes nothing and installs nothing anywhere; an unreachable machine or a missing grant stays a visible row with the step that fixes it. Pass the printed planId to harness.fleetUpdate.",
+    "Preview updating the agent CLIs of every enrolled machine, in one plan: each machine's reachability, its own preview and whether its owner granted this installation. Changes nothing and installs nothing anywhere; an unreachable machine or a missing grant stays a visible row with the step that fixes it. Pass the printed planId to `harness.fleetUpdate`.",
   input: Schema.Struct({
     providers: Schema.optionalKey(Providers).annotate({ description: 'Only these CLIs, on every machine. Default: every CLI each machine reports.' }),
     targetVersion: Schema.optionalKey(Schema.String).annotate({ description: 'The version to install everywhere, when the registries are not the answer.' }),
@@ -297,7 +297,7 @@ export const harnessFleetUpdate = defineOperation({
   asksAs: 'updates command-line agents on other machines',
   exposure: ['admin'],
   description:
-    'Run an approved fleet plan: ask each enrolled machine, one at a time, to run its own harness update after re-checking the grant its owner issued here, and keep a durable receipt per machine. This installation never ships a credential and never runs an installer elsewhere; a refusal, an unreachable machine or a lost connection is reported as what it is. Runs only when the user asked: it needs the planId `harness.fleetPlan` printed and confirm:true.',
+    'Run an approved fleet plan: ask each enrolled machine, one at a time, to run its own agent CLI update after re-checking the grant its owner issued here, and keep a durable receipt per machine. This installation never ships a credential and never runs an installer elsewhere; a refusal, an unreachable machine or a lost connection is reported as what it is. Runs only when the person asked: it needs the planId `harness.fleetPlan` printed and confirm:true.',
   input: Schema.Struct({
     planId: Schema.String.annotate({ description: 'The planId `harness.fleetPlan` printed for the changes the person approved.' }),
     peers: Schema.optionalKey(Schema.Array(Schema.String)).annotate({

@@ -158,7 +158,7 @@ export const codexResetsPlugin = (pollMinutes: number, windowHours: number, enab
               if (!(yield* callerDecides)) return 'Only a person can do this, in AI accounts, Usage.'
               if (action === 'cancel') return yield* store.cancel(t)
               const local = yield* profile(t.account)
-              if (!local) return 'Not used: this account is off or on another machine. Turn it on, then try again.'
+              if (!local) return 'Not used: this account is off or on another machine. Enable it, then try again.'
               const { left, answer } = yield* Effect.gen(function* () {
                 return yield* store.use(t, yield* openSession(local.directory, 'codex'))
               }).pipe(

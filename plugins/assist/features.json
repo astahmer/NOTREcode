@@ -41,7 +41,7 @@
     {
       "id": "consent-and-scopes",
       "title": "The host sees what it hands over",
-      "summary": "Before anything dials, notre get-help prints the scope in verbs, the lifetime, the approval mode and the audit path; a piped run without --yes starts nothing, so EOF is never consent. Scopes nest read into files into shell, every query and subscription counts as a read whatever its family, and process logs need shell because they can print tokens.",
+      "summary": "Before anything dials, notre get-help prints the scope in verbs, the lifetime, the permission mode and the audit path; a piped run without --yes starts nothing, so EOF is never consent. Scopes nest read into files into shell, every query and subscription counts as a read whatever its family, and process logs need shell because they can print tokens.",
       "surfaces": ["cli", "server", "agent"],
       "operations": [],
       "proof": [

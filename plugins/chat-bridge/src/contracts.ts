@@ -7,7 +7,7 @@ import type { RoutedHub } from '@notrecode/chat-relay/routed-hub'
 import { contributionPoint } from '@notrecode/runtime-contracts/contributions'
 import { Effect, type Redacted, Schema, type Scope, Stream } from 'effect'
 
-/** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */
+/** A chat request this installation will not do as asked; `hint` is the one next step, in the person's words. */
 export class ChatBridgeRefused extends Schema.TaggedError<ChatBridgeRefused>()('ChatBridgeRefused', {
   message: Schema.String,
   hint: Schema.String,
@@ -406,7 +406,7 @@ export const chatBridgeBind = defineOperation({
   asksAs: 'mirrors a thread into a chat channel',
   exposure: ['admin'],
   description:
-    'Mirror a notrecode thread into a new thread of a chat channel (Discord; the configured channel and server unless `channel`/`guild` name others): its messages are posted there, and what people write there is added to the NOTREcode thread as a message; only the people chat-bridge.prompters allows start a turn from there. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
+    'Mirror a notrecode thread into a new thread of a chat channel (Discord; the configured channel and server unless `channel`/`guild` name others): its messages are posted there, and what people write there is added to the NOTREcode thread as a message; only the people chat-bridge.prompters allows start a turn from there. Idempotent: a thread already mirrored returns its binding. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread to mirror.' }),
     name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The chat thread’s name; defaults to the NOTREcode thread’s title.' })),
@@ -439,7 +439,7 @@ export const chatBridgeUnbind = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Stop mirroring a notrecode thread: nothing more is posted either way, and the chat thread keeps its history. Without `confirm: true` it only previews which binding it would end. Runs only when the user asked.',
+    'Stop mirroring a notrecode thread: nothing more is posted either way, and the chat thread keeps its history. Without `confirm: true` it only previews which binding it would end. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True ends the mirror; absent or false previews it.' })),
@@ -508,7 +508,7 @@ export const chatBridgeCatchUp = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Run one turn for the pending Discord catch-up offer, or dismiss it without running. A stale offer changes nothing. Runs only when the user asked.',
+    'Run one turn for the pending Discord catch-up offer, or dismiss it without running. A stale offer changes nothing. Runs only when the person asked.',
   input: ChatCatchUpInput,
   output: Schema.Struct({ decided: Schema.Boolean }),
   error: errors,
@@ -542,7 +542,7 @@ export const chatBridgeMove = defineOperation({
   asksAs: { does: 'moves a thread to another chat channel', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
-    'Move a mirror to another chat channel (or server): open a new thread there, leave a line in the old one pointing to it, and listen in the new one only; the old thread keeps its history. Without `confirm: true` it only previews. Runs only when the user asked.',
+    'Move a mirror to another chat channel (or server): open a new thread there, leave a line in the old one pointing to it, and listen in the new one only; the old thread keeps its history. Without `confirm: true` it only previews. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     channel: Schema.NonEmptyString.annotate({ description: 'The Discord channel id to move it to.' }),
@@ -557,7 +557,7 @@ export const chatBridgeRoute = defineOperation({
   id: 'chatBridge.route',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Set what the turns the owner starts from a mirrored chat thread run on: \`model\` (a \`models.list\` id), \`effort\` (${reasoningEfforts.join(', ')}; a model that takes fewer runs at its nearest level) and \`agent\` (an \`agents.list\` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.`,
+  description: `Set what the turns the owner starts from a mirrored chat thread run on: \`model\` (a \`models.list\` id), \`effort\` (${reasoningEfforts.join(', ')}; a model that takes fewer runs at its nearest level) and \`agent\` (an \`agents.list\` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the person asked.`,
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `notre models list`; empty clears it.' })),
@@ -633,7 +633,7 @@ export const chatBridgeChannelsAdd = defineOperation({
   asksAs: 'listens to a chat channel',
   exposure: ['admin'],
   description:
-    'Let the bot listen in more chat channels: a post there by someone chat-bridge.prompters allows opens a mirrored thread (or, in links mode, tracks its links). Only channels `chatBridge.channels.available` lists are accepted, all or none; one already added is left as it is. Runs only when the user asked.',
+    'Let the bot listen in more chat channels: a post there by someone chat-bridge.prompters allows opens a mirrored thread (or, in links mode, tracks its links). Only channels `chatBridge.channels.available` lists are accepted, all or none; one already added is left as it is. Runs only when the person asked.',
   input: Schema.Struct({
     channels: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)).annotate({ description: 'The Discord channel ids to add.' }),
     ...channelSettings,
@@ -647,7 +647,7 @@ export const chatBridgeChannelsRemove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Stop listening for new posts in chat channels a person added; mirrors already open there keep running. Without `confirm: true` it only previews which channels it would remove. Runs only when the user asked.',
+    'Stop listening for new posts in chat channels a person added; mirrors already open there keep running. Without `confirm: true` it only previews which channels it would remove. Runs only when the person asked.',
   input: Schema.Struct({
     channels: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)).annotate({ description: 'The Discord channel ids to remove.' }),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True removes them; absent or false previews.' })),
@@ -662,12 +662,12 @@ export const chatBridgeChannelsSet = defineOperation({
   asksAs: 'changes a chat channel',
   exposure: ['admin'],
   description:
-    'Change one listened chat channel: the agent profile its new threads run as, its mode (`threads` or `links`) and the project its threads work in. An omitted field keeps its value; an empty string clears it. Runs only when the user asked.',
+    'Change one listened chat channel: the agent profile its new threads run as, its mode (`threads` or `links`) and the project its threads work in. An omitted field keeps its value; an empty string clears it. Runs only when the person asked.',
   input: Schema.Struct({
     channel: Schema.NonEmptyString.annotate({ description: 'A channel id from `notre chat-bridge channels list`.' }),
     ...channelSettings,
     project: Schema.optionalKey(
-      Schema.String.annotate({ description: 'An absolute path to the repository its threads work in and links are recorded in; empty clears it.' }),
+      Schema.String.annotate({ description: 'An absolute path to the project folder its threads work in and links are recorded in; empty clears it.' }),
     ),
   }),
   output: Schema.Struct({ channel: ChatChannel }),
@@ -715,7 +715,7 @@ export const chatBridgeLinksVerdict = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the repository, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the user asked. Runs only when the user asked.',
+    'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the project, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the person asked. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread the link was posted in.' }),
     entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed, such as `2026-12-05-github-com-owner-repo`.' }),
@@ -733,7 +733,7 @@ export const chatBridgeGuests = defineOperation({
   asksAs: 'lets people in a chat channel talk to a thread',
   exposure: ['admin'],
   description:
-    'Let people who post in a mirrored Discord thread talk to its notrecode thread without an account (off by default): `comment` adds their posts as comments, `queue` as messages the agent answers in the same Discord thread. Each one becomes the guest `bridge:discord:<user>`, shared this thread only with read and that right, on behalf of the person who turned it on; never steer, approve or manage. `off` stops admitting new people (revoke one with `notre threads unshare`). Needs sharing on. Only a person runs it. Runs only when the user asked.',
+    'Let people who post in a mirrored Discord thread talk to its notrecode thread without an account (off by default): `comment` adds their posts as comments, `queue` as messages the agent answers in the same Discord thread. Each one becomes the guest `bridge:discord:<user>`, shared this thread only with read and that right, on behalf of the person who turned it on; never steer, approve or manage. `off` stops admitting new people (revoke one with `notre threads unshare`). Needs sharing on. Only a person runs it. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     rights: ChatGuestRights.annotate({ description: 'off, comment or queue.' }),
@@ -756,7 +756,7 @@ export const chatBridgeLinksPlan = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Draft a plan from one tracked link whose verdict is planned or adopted: writes `plans/inbox/<entry>.md` in its project (the goal, the steps, the link and the verdict) and names it in the link entry, for a person to review and land. Nothing is committed, branched or pushed; the answer names the commands a person runs to land it. Called by the agent a links-mode chat post started, or when the user asked. Runs only when the user asked.',
+    'Draft a plan from one tracked link whose verdict is planned or adopted: writes `plans/inbox/<entry>.md` in its project (the goal, the steps, the link and the verdict) and names it in the link entry, for a person to review and land. Nothing is committed, branched or pushed; the answer names the commands a person runs to land it. Called by the agent a links-mode chat post started, or when the person asked. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread the link was posted in.' }),
     entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed.' }),
@@ -783,7 +783,7 @@ export const chatBridgePause = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Pause the chat bridge’s answers for one mirrored thread (`thread`), every mirror in a channel (`channel`), or everything (neither), until resumed or for a while (`for`, such as `1 hour`). While paused, people’s chat messages are still added to the NOTREcode thread but start no turn, and nothing is posted to chat; each paused mirror gets one line saying who paused it. Pausing again replaces the end time. Runs only when the user asked.',
+    'Pause the chat bridge’s answers for one mirrored thread (`thread`), every mirror in a channel (`channel`), or everything (neither), until resumed or for a while (`for`, such as `1 hour`). While paused, people’s chat messages are still added to the NOTREcode thread but start no turn, and nothing is posted to chat; each paused mirror gets one line saying who paused it. Pausing again replaces the end time. Runs only when the person asked.',
   input: Schema.Struct({
     ...pauseTarget,
     for: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'How long, such as `30 minutes`, `1 hour` or `2d`; omitted pauses until resumed.' })),
@@ -797,7 +797,7 @@ export const chatBridgeResume = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'End a pause of the chat bridge’s answers: the one on `thread`, on `channel`, or the one on everything (neither). Each mirror it covered gets one line saying who resumed it. A pause on a wider scope still holds. Runs only when the user asked.',
+    'End a pause of the chat bridge’s answers: the one on `thread`, on `channel`, or the one on everything (neither). Each mirror it covered gets one line saying who resumed it. A pause on a wider scope still holds. Runs only when the person asked.',
   input: Schema.Struct(pauseTarget),
   output: Schema.Struct({ resumed: Schema.NullOr(ChatPause), mirrors: Schema.Int }),
   error: errors,
@@ -809,7 +809,7 @@ export const chatBridgeTakeover = defineOperation({
   asksAs: { does: 'takes over a chat bot', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
-    'Make this NOTREcode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it. Runs only when the user asked.',
+    'Make this NOTREcode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it. Runs only when the person asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True takes the bot over; absent or false previews who holds it.' })),
   }),
@@ -862,7 +862,7 @@ export const chatBridgeServe = defineOperation({
   id: 'chatBridge.serve',
   kind: 'stream',
   description:
-    'Hold the chat platform connection and add replies from mirrored chat threads to their notrecode threads until interrupted. Internal: the server profile runs it.',
+    'Hold the chat platform connection and add replies from mirrored chat threads to their notrecode threads until stopped. Internal: the server profile runs it.',
   input: Schema.Struct({}),
   output: ChatConnection,
 })

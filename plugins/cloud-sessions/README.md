@@ -14,7 +14,7 @@ An experiment, **off by default**: `notre plugins enable cloud-sessions`. It als
 | `cloud.check`    | mutation | the same, a person only     | `session`, `found` (`running`, `ended`, `not-there`): what a person saw at the provider. It sends nothing                                         |
 | `cloud.start`    | mutation | person confirms             | Preview a Codex turn and follow it with `--confirm`                                                                                               |
 | `cloud.send`     | mutation | person confirms             | Follow up on the same account and remote thread (Codex), or queue a message to a Claude Code session with `--confirm`                             |
-| `cloud.stop`     | mutation | owner                       | Request an interrupt and wait for evidence of the outcome (Codex); a Claude Code session is stopped on its page                                   |
+| `cloud.stop`     | mutation | owner                       | Request an stop and wait for evidence of the outcome (Codex); a Claude Code session is stopped on its page                                   |
 
 ## Starting Codex
 
@@ -22,9 +22,9 @@ Run `notre cloud start "<message>" --environment <id> --path <absolute-clone-pat
 
 Check that access in Codex once and add `--verified-access owner/repository` on the first confirmed start for that repository, environment and account. A new commit needs no new access confirmation. Remove an entry from **Settings → Cloud sessions → Verified access** to forget it, or reset the list to forget all entries.
 
-Every message still requires `--confirm`. Before starting, Git reads the live branch tip from origin without a password prompt. A mismatch, missing branch or failed read stops the start. The CLI receives the message over stdin in a disposable empty directory. Usage counts against the selected account.
+Every message still requires `--confirm`. Before starting, Git reads the live branch tip from origin without a password prompt. A mismatch, missing branch or failed read stops the start. The CLI receives the message over stdin in a disposable empty folder. Usage counts against the selected account.
 
-Keep the command open to follow the turn. Use `notre cloud sessions` to see the result and `notre cloud send <id> "<message>"` to preview a follow-up. Add `--confirm` to send. From another terminal, `notre cloud stop <id>` requests an interrupt.
+Keep the command open to follow the turn. Use `notre cloud sessions` to see the result and `notre cloud send <id> "<message>"` to preview a follow-up. Add `--confirm` to send. From another terminal, `notre cloud stop <id>` requests an stop.
 
 ## Claude Code sessions
 
@@ -38,7 +38,7 @@ Claude Code cannot be stopped from here: `notre cloud stop` names the session's 
 
 1. The folder through `git`, because both CLIs do. "On the remote" means at the last fetch: nothing is fetched. A jj workspace git cannot see is refused with the folder to pass instead.
 2. Files and branches by name only. A name like `.env`, `server.pem` or `prod.tfvars` is flagged; no content is read. A key deleted in an older commit is not looked for, and the answer says so.
-3. The address of `origin` as host and repository, without the user name or token it may hold.
+3. The address of `origin` as server address and repository, without the account name or token it may hold.
 4. `harness.versions` (which runs `<cli> --version`) and `accounts.list` (stored state). When one is off or closed to the caller, the answer is "unknown" with the reason.
 
 The owner, acting for themselves, names any folder. Everyone else, an agent or an MCP client included, reads inside the workspace only, and not at all when the repository is larger than that workspace.
@@ -53,7 +53,7 @@ A plain `claude --cloud` can upload a copy of the repository, with the history o
 | ------------ | --------------- | -------------------------------------------------------------------- |
 | No remote    | `yes`           | Nothing to clone from                                                |
 | `github.com` | `maybe`         | When the Claude GitHub App has no access, which is not readable here |
-| Another host | `only-if-asked` | Needs `CCR_FORCE_BUNDLE=1`                                           |
+| Another machine | `only-if-asked` | Needs `CCR_FORCE_BUNDLE=1`                                           |
 | No commit    | `no`            | Nothing to work on                                                   |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` before the command stops the upload ([documented](https://code.claude.com/docs/en/env-vars)); every command shown here carries it.
@@ -75,7 +75,7 @@ One row per session: provider, account, the provider's session id, the id of a d
 A Claude Code session moves between `unfollowed`, `queued`, `unsure`, `failed` and `not-sent`; it has no `finished`, because Claude Code does not report one here.
 
 1. **Nothing is sent again by itself**, after a restart either. An `unsure` session offers one action: open it at the provider, then `notre cloud check <session> --found <running|ended|not-there>`.
-2. **The account stays with the session.** Missing, signed out or turned off, it stops the next message and the next step says so. No other account is used.
+2. **The account stays with the session.** Missing, signed out or disabled, it stops the next message and the next step says so. No other account is used.
 3. **A restart** is noticed by time, not by a start-up, because a `notre` command and the server share the database: a follower renews a 60 second lease, and a session whose lease ran out is `unsure` or `unfollowed`.
 4. **Tokens** Codex reports as zero for a cloud turn (openai/codex#68605) are shown as unknown.
 

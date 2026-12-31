@@ -30,7 +30,7 @@ export const branchMapCard = {
   icon: 'branch',
   rank: 720,
   query: { operation: 'branchMap.counts', input: { thread: '{threadId}' } },
-  summary: ['{live} live · {parked} parked'],
+  summary: ['{live} live · {parked} inactive'],
   // One row per state that holds a branch: its mark, its name, its count at the line's end (owner 2026-12-18: the
   // label-and-value grid wrapped "Waiting on you" and left the counts adrift mid-card).
   rows: { list: 'states', label: ['{label}'], state: 'mark', value: ['{branches}'], open: openMap },

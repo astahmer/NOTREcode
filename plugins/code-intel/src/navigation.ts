@@ -248,7 +248,7 @@ const projectTrusted = Effect.fn('project trust')(function* (project: string): E
   return Option.match(decodeTrustVerdict(report.value), { onNone: () => false, onSome: verdict => verdict.status === 'trusted' })
 })
 
-/** The thread a snapshot owner names: the change set's own thread, else the caller's. */
+/** The thread a snapshot owner names: the changes' own thread, else the caller's. */
 const ownerThread = Effect.fn('snapshot owner read')(function* (source: CodeSource) {
   const invocation = yield* CurrentInvocation
 
@@ -275,8 +275,8 @@ export class Navigation {
           commitId: '',
           partial: false,
           servers: [],
-          note: 'language-server navigation is turned off',
-          hint: 'Turn it on with `navigation.enabled: true` in the code-intel settings (`notre config edit`).',
+          note: 'language-server navigation is disabled',
+          hint: 'Enable it with `navigation.enabled: true` in the code-intel settings (`notre config edit`).',
         })
       const thread = yield* ownerThread(input.source)
       const owner = { thread, by: ownerName }

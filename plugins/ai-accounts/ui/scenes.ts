@@ -3,7 +3,7 @@ import type { AccountView, DetectedLogin } from '../src/contracts.ts'
 import type { FleetMachine, FleetPlan, HarnessUpdatePlan, HarnessUpdateTarget } from '../src/harness.ts'
 
 /**
- * Settings › Harnesses as scenes (`plugins/ai-accounts/src/ui/harnesses.ts`): no harness CLI on the machine, the first
+ * Settings › Agent CLIs as scenes (`plugins/ai-accounts/src/ui/harnesses.ts`): no harness CLI on the machine, the first
  * read in flight, the read a browser with no grant gets refused (the panel's empty shape with the owner's command), and a
  * machine with a CLI to update, one up to date, one Nix owns and one missing, beside an enrolled worker. A scene answers
  * `harness.updatePlan` and `harness.fleetPlan` with the outputs they send, so the screenshot runner renders the same
@@ -184,7 +184,7 @@ const adoptable: DetectedLogin = {
   profileDir: '/home/sandbox/.codex',
   adoptable: true,
   account: null,
-  hint: 'Add it to route Codex turns through this login.',
+  hint: 'Add it to route Codex turns through this sign-in.',
 }
 
 /** `accounts.detect`'s answer: the logins found, and how many of them no account uses yet. */
@@ -206,7 +206,7 @@ export default defineScenes({
   scenes: [
     {
       id: 'ai-accounts-empty-harnesses',
-      label: 'No harness CLI on this machine',
+      label: 'No agent CLI on this machine',
       state: 'empty',
       viewport: 'desktop',
       fixtures: [
@@ -245,13 +245,13 @@ export default defineScenes({
     { id: 'ai-accounts-phone-status', label: 'The account chips on a phone', state: 'phone', viewport: 'phone', fixtures: chips },
     {
       id: 'ai-accounts-empty-accounts',
-      label: 'No login found and no account yet',
+      label: 'No sign-in found and no account yet',
       state: 'empty',
       viewport: 'desktop',
       fixtures: [detected([]), { operation: 'accounts.list', reply: ok([]) }],
     },
     // No fixture on purpose: `accounts.detect` never settles, so the scene shows the first read in flight.
-    { id: 'ai-accounts-loading-accounts', label: 'Reading the logins on this machine', state: 'loading', viewport: 'desktop', fixtures: [] },
+    { id: 'ai-accounts-loading-accounts', label: 'Reading the sign-ins on this machine', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'ai-accounts-error-accounts',
       label: 'The detection failed, so the section names why',
@@ -265,8 +265,8 @@ export default defineScenes({
         { operation: 'accounts.list', reply: ok([]) },
       ],
     },
-    { id: 'ai-accounts-populated-accounts', label: 'One signed-in account, and one login to add', state: 'populated', viewport: 'desktop', fixtures: found },
-    { id: 'ai-accounts-phone-accounts', label: 'An account and a login to add on a phone', state: 'phone', viewport: 'phone', fixtures: found },
+    { id: 'ai-accounts-populated-accounts', label: 'One signed-in account, and one sign-in to add', state: 'populated', viewport: 'desktop', fixtures: found },
+    { id: 'ai-accounts-phone-accounts', label: 'An account and a sign-in to add on a phone', state: 'phone', viewport: 'phone', fixtures: found },
     {
       id: 'ai-accounts-phone-harnesses',
       label: 'The refused read on a phone',

@@ -7,9 +7,9 @@ import { Schema } from 'effect'
  * the end-to-end channel, its keys and the match code are the same either way.
  */
 export const LanOptions = Schema.Struct({
-  /** Local address the listener binds. Default `0.0.0.0:0`: every interface (what a LAN peer needs), an ephemeral port. */
+  /** Local address the listener binds. Default `0.0.0.0:0`: every interface (what a machine on the LAN needs), an ephemeral port. */
   bindAddr: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[^\s:]+:\d{1,5}$/u))).annotate({
-    description: 'Local address the listener binds. Default `0.0.0.0:0`: every interface (what a LAN peer needs), an ephemeral port.',
+    description: 'Local address the listener binds. Default `0.0.0.0:0`: every interface (what a machine on the LAN needs), an ephemeral port.',
   }),
   /** Bound the direct dial and an incoming preface. Default 1.5 s. */
   dialTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 30_000 }))).annotate({

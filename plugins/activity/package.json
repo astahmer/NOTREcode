@@ -37,7 +37,7 @@
         "path": [
           "activity"
         ],
-        "summary": "One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.",
+        "summary": "One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger runs, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.",
         "module": "./cli/activity",
         "export": "activityCommand",
         "operations": [

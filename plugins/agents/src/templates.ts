@@ -95,7 +95,7 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     id: 'reviewer',
     name: 'Reviewer',
     glyph: 'shield',
-    description: 'Ranks the findings in a diff; never edits.',
+    description: 'Ranks the findings in the changes; never edits.',
     instructions: 'Review the diff: rank findings by impact, cite file and line, say how to fix each.',
     preset: 'reviewer',
     reasoningEffort: 'high',
@@ -115,9 +115,9 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     id: 'qa-tester',
     name: 'QA tester',
     glyph: 'flask',
-    description: 'Drives the real app and CLI like a user, then writes ranked findings; never edits product code.',
+    description: 'Drives the real app and CLI as a person, then writes ranked findings; never edits product code.',
     instructions:
-      'Test like a user: drive the real app and CLI on a scratch home (the verify-notrecode and quality-session skills), take the screenshots, and write ranked findings with how to reproduce each. Do not change product code.',
+      'Test like a person: drive the real app and CLI on a scratch home (the verify-notrecode and quality-session skills), take the screenshots, and write ranked findings with how to reproduce each. Do not change product code.',
     preset: 'qa-tester',
     reasoningEffort: 'medium',
     routes: [...flash, terra],
@@ -128,7 +128,7 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     glyph: 'ruler',
     description: 'Draws the diagram you ask for on a whiteboard, reading the code first; changes no file.',
     instructions:
-      'Draw the diagram the user asks for on a whiteboard: read the code it must reflect first, then draw it with the whiteboard tools and export an SVG when they want a file. Change no file and run no command that does.',
+      'Draw the diagram the person asks for on a whiteboard: read the code it must reflect first, then draw it with the whiteboard tools and export an SVG when they want a file. Change no file and run no command that does.',
     preset: 'drawer',
     reasoningEffort: 'medium',
     routes: [terra, ...flash],
@@ -151,7 +151,7 @@ const fillSlot = (slot: string) => `notre config set plugins.builtin.agents.conf
 
 /**
  * The templates with each route checked against this install: a model is ready when `models.list` offers it with an
- * account, and a named account when `accounts.list` has it switched on (without the accounts plugin the model's own
+ * account, and a named account when `accounts.list` has it enabled (without the accounts plugin the model's own
  * check stands).
  */
 const resolveTemplates = (options: AgentsOptions) =>

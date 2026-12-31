@@ -32,7 +32,7 @@ const ProvisionPolicyRow = Schema.Struct({
   provider: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)),
   credentialKind: CredentialKind,
   transfer: CredentialTransfer,
-  /** Why, in the user's words: the receipt records it and a refusal repeats it. */
+  /** Why, in the person's words: the receipt records it and a refusal repeats it. */
   note: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(240)),
 })
 type ProvisionPolicyRow = typeof ProvisionPolicyRow.Type
@@ -135,7 +135,7 @@ export const provisionPolicy: ProvisionPolicy = Schema.decodeUnknownSync(Provisi
 export const credentialOf = (account: Account): { readonly provider: string; readonly credentialKind: CredentialKind } =>
   account.kind === 'api' ? { provider: account.provider ?? 'api', credentialKind: 'api-key' } : { provider: account.kind, credentialKind: 'cli-oauth-login' }
 
-/** The policy's decision for one pair: what may happen to that credential, and why in the user's words. */
+/** The policy's decision for one pair: what may happen to that credential, and why in the person's words. */
 export interface ProvisionRule {
   readonly decision: CredentialDecision
   readonly note: string

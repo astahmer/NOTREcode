@@ -71,11 +71,11 @@ phone too. Drafts survive a reload. DSH's
 
 ## Design: comments on code lines
 
-Annotations are the one way to comment on lines, in a diff or a plain file (golden rule 15): a code comment is the same
+Annotations are the one way to comment on lines, in a change or a plain file (golden rule 15): a code comment is the same
 draft as a quote, with a `path` and lines; the comments plugin is people-only discussion the agent never reads. After
 GitHub's review: a line-number press selects, Shift-press extends a range, the box opens under the last line, pending
 comments stay as cards under their lines, and one foot bar (Graphite's submit bar) counts them and sends them all to a
-chosen thread. The agent reads `path:start-end` and the fenced code before the remark, as Cursor's and VS Code's "Add to
+chosen thread. The agent reads `path:start-end` and the fenced code before the comment, as Cursor's and VS Code's "Add to
 chat" send it. "Comment on lines 4–5" stays visible under a selection, since a phone has no hover.
 
 A code comment is anchored by its `revision` (the change or commit id it was made on), `path`, line, `side` and

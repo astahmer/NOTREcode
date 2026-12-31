@@ -29,7 +29,7 @@ type ActivityConfig = typeof ActivityConfig.Type
 export const activityBuiltin = {
   id: 'activity',
   description:
-    'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read.',
+    'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger runs, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read.',
   enabledByDefault: true,
   config: ActivityConfig,
   manifest: {

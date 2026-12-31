@@ -39,7 +39,7 @@ export const agentPrompt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Posts a message to a thread as the caller and starts the turn that answers it (messages.send, then agent.run), in one call. The message stays when the turn cannot start: `TurnNotStarted` names it and says why, and agent.run starts the turn later. The same call again with its `idempotencyKey` posts nothing twice and starts no second turn. Spends model tokens: runs only when the user asked.',
+    'Posts a message to a thread as the caller and starts the turn that answers it (messages.send, then agent.run), in one call. The message stays when the turn cannot start: `TurnNotStarted` names it and says why, and agent.run starts the turn later. The same call again with its `idempotencyKey` posts nothing twice and starts no second turn. Spends model tokens: runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.String,
     parts: PromptParts,
@@ -47,7 +47,7 @@ export const agentPrompt = defineOperation({
       description: "Ids of the caller's own draft annotations the message carries as quotes, as in messages.send.",
     }),
     agent: Schema.optionalKey(Schema.String),
-    model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'provider/model, or a bare id one CLI runtime lists, as in agent.run.' }),
+    model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'provider/model, or a bare id one agent CLI lists, as in agent.run.' }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'Run this model on this exact account with this effort, as in agent.run.' }),
     reasoningEffort: Schema.optionalKey(ReasoningEffort),
     idempotencyKey: idempotencyKeyField,

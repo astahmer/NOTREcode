@@ -61,7 +61,7 @@ What it does not do: a native `<select>` opens a list the picture does not show 
 4. The check looks at where the page is, so the request that led there was already sent. What a page loads by itself
    (images, frames, scripts) is not checked.
 
-It never falls back to the browser you are signed into: the profile is a fresh directory under the system temp directory (or
+It never falls back to the browser you are signed into: the profile is a fresh folder under the system temp folder (or
 `profileRoot`), and a browser it cannot start is a refusal that names the fix.
 
 ## How it runs
@@ -209,7 +209,7 @@ the rest beside it. It inspects the tab in front, its frames and its workers.
 2. `agent-browser.adapter`: what drives the browser. One adapter today: `playwright`.
 3. `agent-browser.idleMinutes`: how long a browser nobody uses stays open. 30 by default; 0 keeps it until the thread is
    archived.
-4. `agent-browser.profileRoot`: the directory the per-thread profiles are made in. System temp by default; a directory of a
+4. `agent-browser.profileRoot`: the folder the per-thread profiles are made in. System temp by default; a folder of a
    browser people sign in to is refused.
 
 5. `agent-browser.searchUrl`: where the address bar looks words up, with `%s` for them. Google by default;

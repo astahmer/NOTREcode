@@ -234,7 +234,7 @@ const accountOf = (account: string | null) => (account === null ? {} : { account
 const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 /**
- * Where a turn on a worker asks its CLI to write its report, relative to the CLI's own working directory: `fleet.exec`
+ * Where a turn on a worker asks its CLI to write its report, relative to the CLI's own working folder: `fleet.exec`
  * reads that path back from the run directory once the program ended, and the turn saves it here.
  */
 const remoteReportDirectory = '.notrecode-report'
@@ -263,18 +263,18 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 /**
  * The way out of a refused guarded action on a CLI that cannot park a call for a person (no permission prompt, no
  * app-server): it runs without a way to ask and the write is denied, not queued. A CLI that asks (Claude Code's piped
- * prompt, Codex's app-server) waits on the approval card instead, so this is never said of it. The hint names the native agent, never a wider mode:
- * widening permissions is the person's own decision, made on the approval-mode panel, not a fix a failure suggests.
+ * prompt, Codex's app-server) waits on the permission request card instead, so this is never said of it. The hint names the native agent, never a wider mode:
+ * widening permissions is the person's own decision, made on the permission mode panel, not a fix a failure suggests.
  */
 const guardedActionRoute =
-  ' A CLI turn cannot ask a person, so a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the approval card, and runs once you approve it.'
+  ' A CLI turn cannot ask a person, so a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the permission request card, and runs once you approve it.'
 
 const failureHint = (input: {
   readonly binary: string
   readonly threadId: string
   readonly agent: string
   readonly fullAccess: boolean
-  /** The turn asked a person before a guarded call, on the run's approval card. */
+  /** The turn asked a person before a guarded call, on the run's permission request card. */
   readonly asks: boolean
   readonly protocolHint: string | undefined
 }) =>
@@ -287,7 +287,7 @@ const failureHint = (input: {
 const quotaHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
   input.goesOn
     ? `${capitalized(spentPlans(input))}. It ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
-    : `${capitalized(spentPlans(input))}. With Auto-retry on (under the message box) it continues by itself at the reset. To go on before that, ${switchRoute(input)}`
+    : `${capitalized(spentPlans(input))}. With Auto-retry on (under the composer) it continues by itself at the reset. To go on before that, ${switchRoute(input)}`
 
 /** What a turn stopped by quota does next when its thread lets it go on: nobody has to restart it. */
 const goesOnText = (input: SpentTurn) =>
@@ -307,7 +307,7 @@ const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
  * The way out of a turn whose CLI moved its own session onto a model this installation does not allow its account. The
  * move is the CLI's (Claude Code's fast mode switches a model that takes no fast mode to one that does, and its
  * `switchModelsOnFlag` moves a turn its safety check flags onto an older fallback model), so the turn ends on it: turn
- * the switch off, or bless the model in the installation's list for that CLI. The session is kept, so running the turn
+ * the disable, or bless the model in the installation's list for that CLI. The session is kept, so running the turn
  * again resumes it on the model the thread asked for.
  */
 const modelStopHint = (input: SpentTurn & { readonly account: string | null }) =>
@@ -653,7 +653,7 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
     Effect.mapError(
       error =>
         new ExternalAgentFailure({
-          message: `could not create the plain chat's own directory: ${error.message}`,
+          message: `could not create the plain chat's own folder: ${error.message}`,
           hint: 'Check that the installation home is writable, or pick a folder for this thread (its folder chip, or notre threads set-project).',
         }),
     ),
@@ -680,7 +680,7 @@ const goalsBrief = (threadId: string, as: Invocation) =>
     return Option.getOrNull(Option.flatMap(decodeGoalsBrief(answer), brief => Option.fromNullishOr(brief.text)))
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: goals.brief failed; the prompt carries no goals`, cause), null)))
 
-/** `codemode.cliTurns`: whether Claude Code turns of Claude Opus 5.6 get the one-tool code mode, `measured` unless turned off. */
+/** `codemode.cliTurns`: whether Claude Code turns of Claude Opus 5.6 get the one-tool code mode, `measured` unless disabled. */
 const cliTurns = (threadId: string) =>
   resolveSetting({ key: 'codemode.cliTurns', threadId, schema: CodemodeCliTurns }).pipe(
     Effect.map(setting => Option.getOrElse(setting, (): CodemodeCliTurns => 'measured')),
@@ -718,12 +718,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (asked !== undefined && Option.isNone(cli))
       return yield* new ExternalAgentFailure({
         message: `${input.agent} cannot run ${asked}: it is another provider's model id`,
-        hint: `Run it on the runtime its id names: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}","wait":true}', or pick a ${input.agent} model (notre models list shows the ones this installation can reach).`,
+        hint: `Run it on the agent CLI its id names: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}","wait":true}', or pick a ${input.agent} model (notre models list shows the ones this installation can reach).`,
       })
     if (asked !== undefined && deps.protocol.takesModel === false)
       return yield* new ExternalAgentFailure({
         message: `${deps.protocol.id} has no way to take a model, so the turn cannot run ${asked}`,
-        hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on a runtime whose CLI takes one (notre models list names them).`,
+        hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on an agent CLI whose CLI takes one (notre models list names them).`,
       })
     /**
      * The alias this turn runs. An explicit request wins; else the alias the session was opened with, because a CLI that
@@ -790,7 +790,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const chatDirectory = yield* plainChatDirectory(deps, input.threadId, as)
     const root = chatDirectory === undefined ? yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as)) : { root: chatDirectory }
     /**
-     * The folders a person added to NOTREcode, which this CLI may reach beside the thread's own working directory: a CLI's
+     * The folders a person added to NOTREcode, which this CLI may reach beside the thread's own working folder: a CLI's
      * tools start confined to the directory it runs in, so a restricted thread could not even read a sibling project the
      * person added, and an agent had to be handed every file by hand (a file written in one project could not be read,
      * copied or shown from a thread in another). The person's own list decides — a folder never added to NOTREcode is
@@ -820,7 +820,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return ApprovalModes.stricter(installed.mode, set.mode)
         })
       : 'restricted'
-    /** The thread, or one above it, only reads, whatever its approval mode says, or it is in plan mode; an isolated turn without tools has nothing to write with. */
+    /** The thread, or one above it, only reads, whatever its permission mode says, or it is in plan mode; an isolated turn without tools has nothing to write with. */
     const hold = yield* OnlyReads.holdOf(input.threadId, lockedThreads)
     const held = isolation !== 'no-tools' && hold.state !== 'free'
     const writes = isolation !== 'no-tools' && !held
@@ -874,7 +874,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const announceApproval = (callId: string, reason: string) =>
       Effect.flatMap(Ref.get(step), current => deps.publish({ _tag: 'ApprovalNeeded', runId, threadId: input.threadId, step: current + 1, callId, reason }))
     /**
-     * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
+     * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own permission request card, live: its process
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
      * twice. A cancel while it waits answers no.
      */
@@ -994,7 +994,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       (deps.protocol.permissionPrompt !== undefined || deps.protocol.promptOnSession === true || deps.protocol.id === codexProtocolId)
     /**
      * A question the CLI asks mid-turn (Codex's `request_user_input`, an MCP server's one-field form) is a notrecode question
-     * on this thread, and while it is open the run waits on its own approval card, live, like a call the CLI asks
+     * on this thread, and while it is open the run waits on its own permission request card, live, like a call the CLI asks
      * about: the run shows `waitingApproval` ("needs you") and goes back to `running` once the question is answered,
      * which approves that wait. Deciding the card instead withdraws the question and the CLI gets an empty answer.
      * Without the questions plugin nothing answers, and the CLI gets an empty answer instead of waiting.
@@ -1457,7 +1457,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           })
         if (deps.requiresAccountPlugin)
           return yield* new ExternalAgentFailure({
-            message: `${input.agent} needs an account plugin that answers accounts.list, and none is loaded, so it does not run on the CLI's own login`,
+            message: `${input.agent} needs an account plugin that answers accounts.list, and none is loaded, so it does not run on the CLI's own sign-in`,
             hint: 'Load the account plugin (`notre plugins enable ai-accounts`), add an account (`notre accounts add`), then call agent.run again.',
           })
 
@@ -2058,7 +2058,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               kernel.invokeEncoded('improve.record', { kind: 'failure', key: shellFailure.key, excerpt: shellFailure.label, operationId: 'shell' }).pipe(
                 withInvocation(as),
                 Effect.asVoid,
-                // Self-improve can be switched off, and a count that was not kept must never touch the turn.
+                // Self-improve can be disabled, and a count that was not kept must never touch the turn.
                 Effect.catch(error => Effect.logDebug('a shell failure was not counted', { key: shellFailure.key, error: String(error) })),
               ),
             )
@@ -2164,7 +2164,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * the whole run, so an escape printed again after a retried account does not reuse the key of the first attempt.
      */
     let escapeIndex = 0
-    /** The CLI asked for attention with a terminal escape: one neutral event for the user, sourced to this agent and thread. */
+    /** The CLI asked for attention with a terminal escape: one neutral event for the person, sourced to this agent and thread. */
     const onNotifications = (found: ReadonlyArray<TerminalNotification>) => {
       if (found.length === 0) return Effect.void
       const recipient = input.user.kind === 'human' ? input.user : null
@@ -2207,14 +2207,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return yield* reportHealth({
             source: 'agent.external.report',
             problem: 'the external agent CLI wrote no report, so this turn kept no session to resume and its usage was not counted',
-            hint: `Check that ${deps.binary} is version 3 or later and that the ${report.flag} directory is writable, then retry the turn.`,
+            hint: `Check that ${deps.binary} is version 3 or later and that the ${report.flag} folder is writable, then retry the turn.`,
           })
         const decoded = decodeReport(text.value)
         if (Option.isNone(decoded))
           return yield* reportHealth({
             source: 'agent.external.report',
-            problem: `the external agent CLI wrote a report this runtime cannot read (${report.file})`,
-            hint: 'Update NOTREcode and the CLI together: the report format is part of the version this runtime was written for.',
+            problem: `the external agent CLI wrote a report this agent CLI cannot read (${report.file})`,
+            hint: 'Update NOTREcode and the CLI together: the report format is part of the version this agent CLI was written for.',
           })
         yield* onEvents(report.read(decoded.value))
       })
@@ -2301,7 +2301,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             Effect.mapError(
               error =>
                 new ExternalAgentFailure({
-                  message: `could not create a directory for the CLI's report: ${error.message}`,
+                  message: `could not create a folder for the CLI's report: ${error.message}`,
                   hint: 'Check that the installation home is writable, then retry agent.run.',
                 }),
             ),
@@ -2320,8 +2320,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           Effect.mapError(
             error =>
               new ExternalAgentFailure({
-                message: `could not create a directory for the CLI's report: ${error.message}`,
-                hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
+                message: `could not create a folder for the CLI's report: ${error.message}`,
+                hint: 'Check that the system temporary folder is writable (TMPDIR), then retry agent.run.',
               }),
           ),
         ),
@@ -2355,8 +2355,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.mapError(
                 error =>
                   new ExternalAgentFailure({
-                    message: `could not create a directory to run the CLI without global instructions: ${error.message}`,
-                    hint: 'Check that the system temporary directory is writable (TMPDIR), or run `notre config set plugins.builtin.agent-runtimes.config.globalInstructions true`, then retry agent.run.',
+                    message: `could not create a folder to run the CLI without global instructions: ${error.message}`,
+                    hint: 'Check that the system temporary folder is writable (TMPDIR), or run `notre config set plugins.builtin.agent-runtimes.config.globalInstructions true`, then retry agent.run.',
                   }),
               ),
             ),
@@ -2412,7 +2412,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * Whether this attempt runs on the thread's Codex app-server: a profile that names it, or a `codex exec` turn whose
      * mode asks. `codex exec` has no channel to ask mid-turn, so in `ask` and `auto-edit` its sandbox refusals and
      * escalation asks died inside the CLI and the run completed with nothing to approve (quality session 2026-12-09 #2);
-     * the app-server parks each ask on this run's approval card. Only on this machine: the app-server runner keeps a
+     * the app-server parks each ask on this run's permission request card. Only on this machine: the app-server runner keeps a
      * process per thread, and a worker turn whose mode asks is refused before it starts. The turn that opens a copied
      * session runs there too: `codex exec fork` copies the whole session, never up to a turn.
      */
@@ -3059,7 +3059,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const codeMode = yield* codeModeFor(local, runModel)
         /** The session whose CLI ended by itself, and the lines that ask it to go on. */
         const resumes = cut?.cut === undefined ? null : { keeper: cut.cut.keeper, lines: yield* cutLines(cut.cut) }
-        // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers turned off across a restart)
+        // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers disabled across a restart)
         // a plain CLI would get the whole prompt again: the turn ends as its CLI left it.
         const warmHere = warmSessions !== null && deps.keeperHome !== null && keptLocally(local)
         if (cut !== null && (!warmHere || resumes === null)) return cut
@@ -3282,14 +3282,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
                 message: `${deps.protocol.id} requires a local session, which a worker cannot run for this turn (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Run this account on the machine that serves notrecode, or name the codex runtime (codex exec) for an account that lives on a worker.',
+                hint: 'Run this account on the machine that serves notrecode, or name the codex agent CLI (codex exec) for an account that lives on a worker.',
               })
             // `codex exec` on a worker has no way to ask either: under a mode that asks it would refuse every write and settle
             // the turn `completed` with nothing to approve, so nothing starts there.
             if (!local && deps.protocol.id === codexProtocolId && askPermission !== undefined)
               return yield* new ExternalAgentFailure({
                 message: `${input.agent} cannot ask you about a call from a worker, so this ${mode} turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
+                hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its permission request card.',
               })
             if (!local && isolation !== undefined)
               return yield* new ExternalAgentFailure({
@@ -3861,7 +3861,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
     if (outcome.timedOutAfterMs !== undefined)
       return yield* new ExternalAgentFailure({
-        message: `the external agent on ${outcome.ranOn ?? 'the worker'} timed out after ${Duration.format(Duration.millis(outcome.timedOutAfterMs))}; the worker killed it and its edits there were not applied`,
+        message: `the external agent on ${outcome.ranOn ?? 'the worker'} timed out after ${Duration.format(Duration.millis(outcome.timedOutAfterMs))}; the worker stopped it and its edits there were not applied`,
         hint: 'Raise the limit with `notre config set plugins.builtin.agent-runtimes.config.remoteTurnTimeoutMs <ms>`, then call agent.run again.',
       })
     // An API-key login needs its key in the environment, and `oidc` (the built-in default) removes it: name the setting
@@ -3869,7 +3869,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' && /Missing MISTRAL_API_KEY/i.test(outcome.stderr))
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
-        hint: 'This Vibe login has no browser sign-in, and `agent-runtimes.auth` oidc (the default) removes its API key from the turn. For the subscription, run `notre accounts login <account>` (or `VIBE_CLI_OIDC_ENABLED=1 vibe --setup`) and choose browser sign-in; to keep paying with the CLI’s own API key, run `notre config set agent-runtimes.auth cli`. Then call agent.run again.',
+        hint: 'This Vibe sign-in has no browser sign-in, and `agent-runtimes.auth` oidc (the default) removes its API key from the turn. For the subscription, run `notre accounts login <account>` (or `VIBE_CLI_OIDC_ENABLED=1 vibe --setup`) and choose browser sign-in; to keep paying with the CLI’s own API key, run `notre config set agent-runtimes.auth cli`. Then call agent.run again.',
       })
     // A CLI that traps the signal that stopped it ends the turn itself: it says so on its stderr and exits non-zero
     // (Vibe's `Stopped: terminated`, exit 3), so its exit code alone is not a failure. The report it wrote named no

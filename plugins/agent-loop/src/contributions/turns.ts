@@ -347,7 +347,7 @@ const runtimeOfModel = Effect.fnUntraced(function* (sources: AgentLoopSources, m
 })
 
 /**
- * The CLI runtimes whose catalog lists a bare model id (`gpt-6.1-sol`, the label a picker shows), as the namespaced id
+ * The agent CLIs whose catalog lists a bare model id (`gpt-6.1-sol`, the label a picker shows), as the namespaced id
  * each runs it under. The catalogs the runtimes already know first; when none lists it, each CLI is read once (no
  * tokens), since this process may never have read one and the turn fails without it.
  */
@@ -545,7 +545,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     if (input.execution !== undefined)
       return yield* new AgentLoopFailure({
         message: `the native loop cannot run a turn bound to ${input.execution.account} on worker ${input.execution.workerId}`,
-        hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
+        hint: `Name the agent CLI that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
       })
     const agent = yield* settings.agent(named)
     // Owner 2026-12-16 (Q-B): the route a thread remembers is never swapped once it cannot run (its account removed, its

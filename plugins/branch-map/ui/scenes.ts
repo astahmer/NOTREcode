@@ -95,7 +95,7 @@ export default defineScenes({
   scenes: [
     {
       id: 'branch-map-empty',
-      label: 'Nothing in the repository is ahead of main',
+      label: 'Nothing in the project is ahead of main',
       state: 'empty',
       viewport: 'desktop',
       fixtures: [read({ ...morning, branches: [] })],
@@ -103,7 +103,7 @@ export default defineScenes({
     { id: 'branch-map-loading', label: 'Reading the branches', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'branch-map-error',
-      label: 'The project is not a jj repository',
+      label: 'This project does not use jj',
       state: 'error',
       viewport: 'desktop',
       fixtures: [{ operation: 'branchMap.read', reply: { ok: false, error: 'BranchMapUnavailable: /Users/me/dev/site is a git repository' } }],

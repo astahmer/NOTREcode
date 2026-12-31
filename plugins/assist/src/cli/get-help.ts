@@ -646,7 +646,7 @@ export const getHelpCommand = defineCliCommand({
     join: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          'The `notre-invite-1:` line a helper printed with `notre assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
+          'The `notre-invite-1:` line a helper printed with `notre assist`: join through its pairing link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
       }),
     ),
     temporaryHome: toggle(

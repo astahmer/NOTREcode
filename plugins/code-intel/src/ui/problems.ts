@@ -282,7 +282,7 @@ const styles = {
 const ProblemsModel = Schema.Struct({
   /** The thread the page had focused at the last read. */
   followed: Schema.String,
-  /** The thread whose change set was read; `''` when no thread is in view. */
+  /** The thread whose changes were read; `''` when no thread is in view. */
   threadId: Schema.String,
   /** The thread is the panel's own param; else the panel follows the page's focused thread. */
   pinned: Schema.Boolean,
@@ -420,7 +420,7 @@ const bodyView = ProblemsDef.fragment((h, model: ProblemsModel) => {
     return PanelParts.empty(h, {
       marker: 'data-problems-no-thread',
       icon: panelIcons.list,
-      title: 'No thread in view',
+      title: 'No thread shown',
       text: 'Open a thread to see the problems in the files it changed.',
     })
   if (model.files.length === 0)
@@ -605,7 +605,7 @@ export class ProblemRows {
 /** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const ProblemsEvents = IslandEvents
 
-/** The URL parameters this view owns: the thread whose change set it checks, so a link to it is shareable. */
+/** The URL parameters this view owns: the thread whose changes it checks, so a link to it is shareable. */
 export const urlParams = PluginUrl.declare({ threadId: Schema.optionalKey(Schema.String) })
 
 /** The Problems panel on Effect UI: its reads run through the page's own connection. */

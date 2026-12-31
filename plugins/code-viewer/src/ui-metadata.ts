@@ -60,7 +60,7 @@ const viewerPageCommands = [
     id: viewerPageCommandIds.open,
     title: 'Open in viewer',
     description:
-      "Shows a source in the code viewer of this page: a thread's changes, a revision, a range, a pull request or a file at a revision, at a file, side and line when given. Focuses the viewer already showing it or opens one. Runs only when the user asked.",
+      "Shows a source in the code viewer of this page: a thread's changes, a revision, a range, a pull request or a file at a revision, at a file, side and line when given. Focuses the viewer already showing it or opens one. Runs only when the person asked.",
     input: PageCommands.input(ViewerOpenCommandInput),
     authority: 'any',
     run: {
@@ -81,7 +81,7 @@ const viewerPageCommands = [
     plugin: 'code-viewer',
     id: viewerPageCommandIds.changeSet,
     title: "Open this thread's changes in viewer",
-    description: "Shows the focused thread's changes in the code viewer of this page, as GitHub's Files changed. Runs only when the user asked.",
+    description: "Shows the focused thread's changes in the code viewer of this page, as GitHub's Files changed. Runs only when the person asked.",
     input: PageCommands.input(Schema.Struct({})),
     authority: 'any',
     needsThread: true,
@@ -94,7 +94,7 @@ const viewerPageCommands = [
     id: viewerPageCommandIds.pullRequest,
     title: 'Open a pull request in viewer',
     description:
-      "Shows a pull request of the focused thread's repository in the code viewer of this page, by number; the palette lists the thread's pull requests. Runs only when the user asked.",
+      "Shows a pull request of the focused thread's repository in the code viewer of this page, by number; the palette lists the thread's pull requests. Runs only when the person asked.",
     input: PageCommands.input(ViewerPullRequestCommandInput),
     authority: 'any',
     needsThread: true,
@@ -114,7 +114,7 @@ const viewerPageCommands = [
     id: viewerPageCommandIds.goto,
     title: 'Go to a place in the viewer',
     description:
-      'Moves the open viewer panel (or `panel`) to a file, side and line of the source it shows (`viewer.goto`); Back returns. Runs only when the user asked.',
+      'Moves the open viewer panel (or `panel`) to a file, side and line of the source it shows (`viewer.goto`); Back returns. Runs only when the person asked.',
     input: PageCommands.input(ViewerGotoCommandInput),
     authority: 'any',
     run: {
@@ -138,7 +138,7 @@ const openChangeSetEntry = {
   input: { source: { _tag: 'ChangeSet', thread: '{threadId}' } },
 } satisfies UiContribution
 
-/** A changed or produced file of a thread, at its place in the thread's change set. */
+/** A changed or produced file of a thread, at its place in the thread's changes. */
 const openFileEntry = {
   _tag: 'MenuItem',
   plugin: 'code-viewer',

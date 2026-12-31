@@ -26,7 +26,7 @@ interface HeadlessOptions {
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly yes: boolean
-  /** Sets the thread's approval mode (`approvals.setMode`) before the turn. */
+  /** Sets the thread's permission mode (`approvals.setMode`) before the turn. */
   readonly permissionMode: (typeof permissionModes)[number] | undefined
   readonly workspace: boolean
   /** A JSON Schema the final answer must match; the decoded value is `structured_output`. */
@@ -487,10 +487,10 @@ export const headless = defineCliCommand({
     ),
     agent: Schema.optionalKey(Schema.String.annotate({ description: 'Agent id (default: the configured default agent).' })),
     model: Schema.optionalKey(Schema.String.annotate({ description: 'Model id, e.g. anthropic/claude-sonnet-4-5 (`notre models list` shows the ids).' })),
-    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every parked tool call without asking.' })),
+    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every waiting tool call without asking.' })),
     permissionMode: Schema.optionalKey(
       Schema.Literals(permissionModes).annotate({
-        description: "Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name).",
+        description: "Set the thread's permission mode first (the `approvals.setMode` operation): ask | auto-edit | full-access (full-auto is its old name).",
       }),
     ),
     workspace: Schema.optionalKey(Schema.Boolean.annotate({ description: "Create the new thread's JJ workspace together with it." })),

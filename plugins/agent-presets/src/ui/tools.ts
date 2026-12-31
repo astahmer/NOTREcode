@@ -236,7 +236,7 @@ const styles = {
     composerBare: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
     composerTouchFull: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
     // A side chat's narrow column draws the icon alone too, so its row's other controls keep their size. Only there: the
-    // container is the message box's own row, and a desk thread beside its context column has one as narrow.
+    // container is the composer's own row, and a desk thread beside its context column has one as narrow.
     '@container (inline-size < 30rem)': {
       '[data-part="side-chat"] &': { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
     },

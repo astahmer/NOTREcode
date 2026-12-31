@@ -142,15 +142,15 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
             Effect.mapError(
               error =>
                 new BranchMapUnavailable({
-                  message: `The repository's revisions could not be read: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
-                  hint: 'Open the map from a thread whose project is a jj repository, or turn on the workspace plugin.',
+                  message: `The project's revisions could not be read: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
+                  hint: 'Open the map from a thread whose project uses jj, or turn on the workspace plugin.',
                 }),
             ),
           )
         if (log.vcs !== 'jj')
           return yield* new BranchMapUnavailable({
-            message: `${log.root} is a ${log.vcs} repository; the branch map reads jj bookmarks and workspaces.`,
-            hint: 'Open the map from a thread whose project is a jj repository, or use the VCS graph for git.',
+            message: `${log.root} uses ${log.vcs}; the branch map reads jj bookmarks and workspaces.`,
+            hint: 'Open the map from a thread whose project uses jj, or use the VCS graph for git.',
           })
         sources.push({ source: 'vcs', state: 'ok', message: null })
 

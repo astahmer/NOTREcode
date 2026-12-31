@@ -470,7 +470,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           return yield* refused(
             'busy',
             `account ${input.account} already has a login waiting for its owner`,
-            `Approve or cancel that one first (\`notre accounts login ${input.account}\` names it), then start this one.`,
+            `Allow or stop that one first (\`notre accounts login ${input.account}\` names it), then start this one.`,
           )
       }
       const account = yield* accountOf(input.account, input.provider)
@@ -521,8 +521,8 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       if (session === undefined)
         return yield* refused(
           'lost',
-          `no login for receipt ${input.receipt} waits here any more`,
-          'A login lives in the target’s memory only: a restart loses it, so ask the owner to approve the provisioning again and start a new login.',
+          `no sign-in for receipt ${input.receipt} waits here any more`,
+          'A sign-in lives in the target’s memory only: a restart loses it, so ask the owner to approve the provisioning again and start a new sign-in.',
         )
 
       return viewOf(session)
@@ -537,8 +537,8 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       if (session === undefined)
         return yield* refused(
           'lost',
-          `no login for receipt ${input.receipt} waits here any more`,
-          'A login lives in the target’s memory only: a restart loses it, so start a new one if it is still needed.',
+          `no sign-in for receipt ${input.receipt} waits here any more`,
+          'A sign-in lives in the target’s memory only: a restart loses it, so start a new one if it is still needed.',
         )
       const fiber = session.fiber
       yield* finish(session, 'cancelled', null)
@@ -551,7 +551,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
     id: startOperationId,
     kind: 'mutation',
     description:
-      "One machine's half of a relayed device login: start the sign-in its own official CLI documents for one of its accounts, on the plan receipt a grant names, and answer where it got to. The calling installation must hold the grant this machine's owner issued for this verb on this `account-provision` resource; the ask names no argv, binary or profile path. One login per receipt, one waiting login per account, in memory only. Internal: people never call it, and no code is ever persisted or notified. Runs only when a peer the owner granted asks.",
+      "One machine's half of a relayed device sign-in: start the sign-in its own official CLI documents for one of its accounts, on the plan receipt a grant names, and answer where it got to. The calling installation must hold the grant this machine's owner issued for this verb on this `account-provision` resource; the ask names no argv, binary or profile path. One sign-in per receipt, one waiting sign-in per account, in memory only. Internal: people never call it, and no code is ever persisted or notified. Runs only when an installation the owner granted asks.",
     input: DeviceLoginStartAsk,
     output: DeviceLoginView,
     error: DeviceLoginRefused,
@@ -561,7 +561,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
     id: readOperationId,
     kind: 'query',
     description:
-      'The state of one relayed device login of this machine, and — only while it waits — the provider-validated one-time page and code its CLI printed, for the installation owner its grant names. The same signed principal and the same receipt that started it; it never starts a login and never answers one that stopped. Internal: a peer reads it, a person does not.',
+      'The state of one relayed device sign-in of this machine, and — only while it waits — the provider-validated one-time page and code its CLI printed, for the installation owner its grant names. The same signed principal and the same receipt that started it; it never starts a sign-in and never answers one that stopped. Internal: another installation reads it, a person does not.',
     input: DeviceLoginAsk,
     output: DeviceLoginView,
     error: DeviceLoginRefused,
@@ -571,7 +571,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
     id: cancelOperationId,
     kind: 'mutation',
     description:
-      'Cancel one relayed device login of this machine: the child stops, the challenge stops being readable and the session answers `cancelled`. The same signed principal and receipt a start used. Internal: a peer cancels it, a person runs the cancel on that machine.',
+      'Stop one relayed device sign-in of this machine: the child process stops, the challenge stops being readable and the session answers `cancelled`. The same signed principal and receipt a start used. Internal: another installation cancels it, a person runs the stop on that machine.',
     input: DeviceLoginAsk,
     output: DeviceLoginView,
     error: DeviceLoginRefused,
@@ -609,7 +609,7 @@ const relayFailure = (resource: string, error: unknown): DeviceLoginRelayFailed 
   const words = wordsOf(error, 0)
   return new DeviceLoginRelayFailed({
     resource,
-    message: words.message ?? 'the login could not be carried to that machine',
+    message: words.message ?? 'the sign-in could not be carried to that machine',
     hint: words.hint ?? 'Run `notre doctor` on both machines, then retry.',
   })
 }
@@ -628,8 +628,8 @@ const call = Effect.fn('accounts device login peer call')(function* (options: {
       () =>
         new DeviceLoginRelayFailed({
           resource: options.resource,
-          message: 'the target answered a login shape this version cannot read.',
-          hint: 'Update NOTREcode on this installation and on that machine, then read the login again.',
+          message: 'the target answered a sign-in shape this version cannot read.',
+          hint: 'Update NOTREcode on this installation and on that machine, then read the sign-in again.',
         }),
     ),
   )

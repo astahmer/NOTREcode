@@ -19,7 +19,7 @@ const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$
   description: 'The agent’s @handle without the @: lowercase letters, digits and dashes (`notre agents list` names them).',
 })
 
-/** The loop's own agent, always present; it may be edited and switched off, never removed. */
+/** The loop's own agent, always present; it may be edited and disabled, never removed. */
 export const builtInHandle = 'default'
 
 export const AgentGlyph = Schema.Literals(['', ...agentGlyphNames])
@@ -46,14 +46,14 @@ export const AgentDraft = Schema.Struct({
   /** What lists, the `@` menu and mention cards show; default: the handle. */
   name: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(agentLimits.name)).annotate({
-      description: 'The name shown in the directory and the @ menu.',
+      description: 'The name shown in the agent list and the @ menu.',
     }),
   ),
   glyph: Schema.optionalKey(AgentGlyph.annotate({ description: 'The icon on the agent’s tile; empty draws its first letter.' })),
   /** One of six identity slots the theme paints; `null` follows the slot the handle hashes to. */
   tone: Schema.optionalKey(Schema.NullOr(AgentTone).annotate({ description: 'The tile’s colour, 1 to 6; null returns to the default for the handle.' })),
   description: Schema.optionalKey(
-    Schema.String.check(Schema.isMaxLength(agentLimits.description)).annotate({ description: 'One line under the name in the directory.' }),
+    Schema.String.check(Schema.isMaxLength(agentLimits.description)).annotate({ description: 'One line under the name in the agent list.' }),
   ),
   /** The standing brief: it follows the system prompt of every turn the agent runs. */
   instructions: Schema.optionalKey(
@@ -65,7 +65,7 @@ export const AgentDraft = Schema.Struct({
   model: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({
       description:
-        'The model it runs on (`provider/model`, `notre models list`); an agent the native loop runs needs one, so null is refused unless a harness runs it.',
+        'The model it runs on (`provider/model`, `notre models list`); an agent the native loop runs needs one, so null is refused unless an agent CLI runs it.',
     }),
   ),
   /** Who pays for `model` (`notre accounts list`): an id, or several as `{ ids, order, rest }`; `null` is any account. */
@@ -79,7 +79,7 @@ export const AgentDraft = Schema.Struct({
   fallbacks: Schema.optionalKey(
     Schema.Array(AgentRoute).annotate({
       description:
-        'Models its turns move to in order when its own model is rate-limited, down or its accounts are spent: [{"model":…,"account":id or {"ids":[…],"order","rest"},"harness":runtime id}]; enabled: false skips one. A harness route runs on that CLI once no native route before it can.',
+        'Models its turns move to in order when its own model is rate-limited, down or its accounts are spent: a list of fallback routes, each with `model`, `account` and the `harness` (an agent CLI id), and `enabled: false` skips one. A route naming an agent CLI runs on that CLI once no native route before it can.',
     }),
   ),
   /** `null` asks the provider for its own default effort. */
@@ -88,12 +88,12 @@ export const AgentDraft = Schema.Struct({
   ),
   /** An agent preset id (`agentPresets.list`); `null` runs the host default. */
   preset: Schema.optionalKey(
-    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`notre presets list`); null uses the host default.' }),
+    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`notre presets list`); null uses the installation default.' }),
   ),
   /** The external runtime that runs its turns; `null` returns it to the native loop. */
   harness: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({
-      description: 'The harness that runs its turns: an external CLI runtime id (`claude-code`, `codex`, `opencode`…); null runs it on NOTREcode’s own loop.',
+      description: 'The agent CLI that runs its turns (`claude-code`, `codex`, `opencode`…); null runs it on NOTREcode’s own loop.',
     }),
   ),
   /** `false`: the `@` menu and mentions leave it out. */
@@ -179,7 +179,7 @@ export const agentsSave = defineOperation({
   kind: 'mutation',
   asksAs: 'changes a saved agent',
   description:
-    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, policy (tool preset), the harness that runs it and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. An agent the native loop runs is refused without a model. Runs only when the user asked.',
+    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, policy (tool preset), the agent CLI that runs it and whether mentions reach it. Writes `agent-loop.agents` in the installation settings, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. An agent the native loop runs is refused without a model. Runs only when the person asked.',
   input: Schema.Struct({
     agent: AgentDraft,
     create: Schema.optionalKey(
@@ -231,10 +231,10 @@ export const agentsRemove = defineOperation({
   kind: 'mutation',
   asksAs: 'removes a saved agent',
   description:
-    'Removes a saved agent from `agent-loop.agents` and its list of threads; the threads themselves stay, and `@handle` mentions stop reaching it. The built-in `default` agent cannot be removed (turn it off with agents.enable). Runs only when the user asked; `confirm: true` is required.',
+    'Removes a saved agent from `agent-loop.agents` and its list of threads; the threads themselves stay, and `@handle` mentions stop reaching it. The built-in `default` agent cannot be removed (disable it with agents.enable). Runs only when the person asked; `confirm: true` is required.',
   input: Schema.Struct({
     handle: AgentHandle,
-    confirm: Schema.Literal(true).annotate({ description: 'Required: removing deletes the agent and its thread list.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: removing it clears its saved record and thread list; the threads stay.' }),
   }),
   output: Schema.Struct({ handle: Schema.String, removed: Schema.Literal(true) }),
   error: Schema.Union([AgentUnknown, AgentBuiltIn, AgentDirectoryFailure]),
@@ -245,8 +245,8 @@ export const agentsEnable = defineOperation({
   kind: 'mutation',
   asksAs: 'switches a saved agent on or off',
   description:
-    'Turns a saved agent on or off. An agent that is off is left out of the `@` menu and mentions; a turn that names it explicitly still runs. Runs only when the user asked.',
-  input: Schema.Struct({ handle: AgentHandle, enabled: Schema.Boolean.annotate({ description: 'true turns it on, false off.' }) }),
+    'Turns a saved agent on or off. An agent that is off is left out of the `@` menu and mentions; a turn that names it explicitly still runs. Runs only when the person asked.',
+  input: Schema.Struct({ handle: AgentHandle, enabled: Schema.Boolean.annotate({ description: 'true enables it, false off.' }) }),
   output: Schema.Struct({ handle: Schema.String, enabled: Schema.Boolean }),
   error: Schema.Union([AgentUnknown, AgentDirectoryFailure]),
 })
@@ -269,7 +269,7 @@ export const agentsEvents = defineOperation({
   id: 'agents.events',
   kind: 'query',
   description:
-    'An agent’s history, newest first: created, edited (which fields), turned on or off, removed, and each thread it started. At most 200 are kept per agent. Read-only.',
+    'An agent’s history, newest first: created, edited (which fields), enabled or off, removed, and each thread it started. At most 200 are kept per agent. Read-only.',
   input: Schema.Struct({
     handle: AgentHandle,
     limit: Schema.optionalKey(

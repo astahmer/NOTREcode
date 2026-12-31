@@ -17,7 +17,7 @@ import { type ChildStarter, databaseCopy } from './database-copy.ts'
 import { defaultRetry, Gate, type GateAttempt, type GateRetry, type GateState, recordName } from './gate-backup.ts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-// `sharing-joined.json` is what a team join turned on (plugin-manager, multiplayer M64): kept out of config.json so an
+// `sharing-joined.json` is what a team join enabled (plugin-manager, multiplayer M64): kept out of config.json so an
 // older binary still boots, it must still travel with it, or a restored home's back to solo keeps the join's switches.
 // `sharing-recognised.json` is whether the home shares, decided once (PR #82 review 2, point 2): without it a restore
 // would decide again from the restored rows.
@@ -67,7 +67,7 @@ const walk = Effect.fn('backup walk')(function* (root: string) {
       Effect.mapError(error =>
         error._tag === 'BackupFailed'
           ? error
-          : failed(`could not read ${relative || root}: ${error.message}`, 'Check the permissions of the home directory, then retry.'),
+          : failed(`could not read ${relative || root}: ${error.message}`, 'Check the permissions of the home folder, then retry.'),
       ),
     )
   if (yield* fs.exists(root).pipe(Effect.orElseSucceed(() => false))) yield* visit('')
@@ -81,7 +81,7 @@ const decodeMigrations = Schema.decodeUnknownEffect(Schema.Array(Migration))
 const readError = (what: string) => (reason: ArchiveInvalid | PlatformError.PlatformError) =>
   reason._tag === 'ArchiveInvalid'
     ? reason
-    : failed(`could not ${what}: ${reason.message}`, 'Check the permissions and free space of the target directory, then retry.')
+    : failed(`could not ${what}: ${reason.message}`, 'Check the permissions and free space of the target folder, then retry.')
 
 /**
  * What a check of an archive answers: when it was made, its sha256, and SQLite's own check of the database inside.
@@ -126,11 +126,11 @@ const trusted = Effect.fn('archive trusted')(function* (archive: string) {
 })
 
 /**
- * A working directory this attempt owns: a fresh one beside `directory` when nobody named it, else the name its owner
+ * A working folder this attempt owns: a fresh one beside `directory` when nobody named it, else the name its owner
  * recorded (`backup-main.ts` writes both in the gate's record first, so a kill leaves copies the next server can reap).
  * Either way the scope removes it, so a finished attempt leaves nothing behind.
  */
-const ownedDirectory = Effect.fn('owned working directory')(function* (input: {
+const ownedDirectory = Effect.fn('owned working folder')(function* (input: {
   readonly directory: string
   readonly prefix: string
   readonly given: string | undefined
@@ -329,7 +329,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const createdAt = yield* Clock.currentTimeMillis
   const minFreeBytes = options.minFreeBytes ?? 0
   const io = (what: string) => (error: { readonly message: string }) =>
-    failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target directory, then retry.')
+    failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target folder, then retry.')
   const hashOf = (file: string) => BackupArchive.hash(fs.stream(file, { chunkSize: BackupArchive.chunkSize }))
   const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `notrecode-${timestamp(createdAt)}.tar.gz`))
   const destination = path.dirname(archive)
@@ -339,7 +339,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
       return yield* failed(`${archive} exists already; nothing was changed`, 'Pass a file name that does not exist yet.')
   })
   yield* nameIsFree
-  yield* fs.makeDirectory(destination, { recursive: true, mode: 0o700 }).pipe(Effect.mapError(io('could not create the backup directory')))
+  yield* fs.makeDirectory(destination, { recursive: true, mode: 0o700 }).pipe(Effect.mapError(io('could not create the backup folder')))
   // Older archives in the gate's folder are removed by age. One a person asked for must not lie among them.
   const idOf = (folder: string) => Effect.option(identityOf(folder))
   const [here, gate] = yield* Effect.all([idOf(destination), idOf(path.join(options.home, 'backups', 'gate'))])
@@ -349,7 +349,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
       'Pass a file in another folder, or leave the file name out.',
     )
   const scratch = yield* ownedDirectory({ directory: destination, prefix: 'notrecode-backup-', given: options.paths?.scratch }).pipe(
-    Effect.mapError(io('could not create a scratch directory')),
+    Effect.mapError(io('could not create a scratch folder')),
   )
   const copy = yield* snapshotOf({
     home: options.home,
@@ -418,7 +418,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   // A staging directory of this attempt's own, beside the destination: the rename stays on one filesystem, two attempts
   // never share a path, and the scope removes the stage when the backup fails or is interrupted.
   const stage = yield* ownedDirectory({ directory: destination, prefix: '.notrecode-backup-', given: options.paths?.stage }).pipe(
-    Effect.mapError(io('could not create a staging directory')),
+    Effect.mapError(io('could not create a staging folder')),
   )
   const staged = path.join(stage, path.basename(archive))
   const writing = BackupArchive.write({
@@ -847,7 +847,7 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
   )
   yield* fs
     .makeDirectory(gate, { recursive: true, mode: 0o700 })
-    .pipe(Effect.mapError(error => failed(`could not create ${gate}: ${error.message}`, 'Check the permissions of the home directory.')))
+    .pipe(Effect.mapError(error => failed(`could not create ${gate}: ${error.message}`, 'Check the permissions of the home folder.')))
   // An archive that verifies ends the gate's pacing: the next ask wants its own archive, not this one's cut.
   const finished = (archive: string, taken: boolean) =>
     Effect.gen(function* () {
@@ -874,7 +874,7 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     })
   // A record the gate cannot write is its own refusal, never a platform error leaking into the operation's error type.
   const unrecorded = (error: { readonly message: string }) =>
-    failed(`the gate's record could not be written: ${error.message}`, 'Check the permissions and free space of the backups directory, then retry.')
+    failed(`the gate's record could not be written: ${error.message}`, 'Check the permissions and free space of the backups folder, then retry.')
   const attemptOf = (state: GateState | undefined) => state?.attempt
   const current = yield* Gate.readState(stateFile)
   const alive = attemptOf(current) === undefined ? false : aliveOf === undefined ? true : yield* aliveOf(attemptOf(current)?.pid ?? 0)
@@ -1010,7 +1010,7 @@ const recent = (options: Parameters<typeof recentBackup>[0]) =>
     Effect.mapError(error =>
       'hint' in error
         ? error
-        : failed(`the gate backup could not run: ${error.message}`, 'Check the permissions and free space of the backups directory, then retry.'),
+        : failed(`the gate backup could not run: ${error.message}`, 'Check the permissions and free space of the backups folder, then retry.'),
     ),
   )
 

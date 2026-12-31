@@ -277,7 +277,7 @@ const batchFacts = (batch: BestOfBatch): string => {
     `base ${batch.base === null ? 'shared' : batch.base.slice(0, 8)}`,
     moment(batch.createdAt),
   ]
-  if (batch.cancelledAt !== null) parts.push('cancelled')
+  if (batch.cancelledAt !== null) parts.push('stopped')
   return parts.join(' · ')
 }
 
@@ -454,11 +454,11 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         ? h.p
             .attr('data-best-of-cancelled', '')
             .class(styles.line)
-            .children(`Cancelled ${moment(opened.cancelledAt)}: nothing of this batch still runs.`)
+            .children(`Stopped ${moment(opened.cancelledAt)}: nothing of this batch still runs.`)
         : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BestOfMessage.ClickedCancel() })
             .attr('data-best-of-action', 'cancel')
             .class(buttonClasses.ghostSm)
-            .children('Cancel this fan-out'),
+            .children('Stop this fan-out'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: BestOfMessage.Closed() })
           .attr('data-best-of-action', 'close')
@@ -510,7 +510,7 @@ export const BestOfNoDeps = BestOfDef.make({
           kind: 'discard',
           batch: opened.id,
           keep: index,
-          title: `Keep candidate ${index + 1} and discard the others?`,
+          title: `Keep candidate ${index + 1} and remove the others?`,
           body:
             losers.length === 0
               ? 'Nothing else is removed.'
@@ -548,12 +548,12 @@ export const BestOfNoDeps = BestOfDef.make({
           kind: 'cancel',
           batch: opened.id,
           keep: 0,
-          title: `Cancel ${TextKit.plural({ count: running.length, one: 'attempt' })}?`,
+          title: `Stop ${TextKit.plural({ count: running.length, one: 'attempt' })}?`,
           body: [
             'They stop now; their threads, runs and workspaces stay as evidence:',
             ...running.map(attempt => `${attempt.index + 1}. ${attempt.threadId}`),
           ].join('\n'),
-          confirmLabel: 'Cancel the attempts',
+          confirmLabel: 'Stop the attempts',
         }),
       )
     },
@@ -563,7 +563,7 @@ export const BestOfNoDeps = BestOfDef.make({
       $.evolve({
         busy: false,
         cancelling: false,
-        notice: `Cancelled ${TextKit.plural({ count: cancelled.length, one: 'attempt' })}: their threads and workspaces stay as evidence.`,
+        notice: `Stopped ${TextKit.plural({ count: cancelled.length, one: 'attempt' })}: their threads and workspaces stay as evidence.`,
         opened: batch,
         batches: $.model.batches.map(row => (row.id === batch.id ? batch : row)),
       }),

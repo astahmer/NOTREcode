@@ -216,7 +216,7 @@ export const AccountView = Schema.Struct({
   quota: Schema.NullOr(Quota),
   /**
    * When `accounts.refresh` would next re-read this account through its CLI (a past time: due now); null while it reads
-   * nothing (turned off, or spent with no known end). A view refreshes then instead of on a timer.
+   * nothing (disabled, or spent with no known end). A view refreshes then instead of on a timer.
    */
   readDueAt: Schema.NullOr(Millis),
   /** The session and weekly windows of `quota` as what is left; the reads that list accounts set it. */
@@ -322,7 +322,7 @@ export const AccountsAddInput = Schema.Struct({
   host: Schema.optionalKey(AccountHost),
   profileDir: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))).annotate({
     description:
-      'An existing CLI profile to adopt, as an absolute path left as is (e.g. <home>/.claude); omitted makes a private 0700 directory under the profiles root.',
+      'An existing CLI profile to adopt, as an absolute path left as is (e.g. <home>/.claude); omitted makes a private 0700 folder under the profiles root.',
   }),
   secret: Schema.optionalKey(SecretReference).annotate({
     description:
@@ -334,7 +334,7 @@ export const AccountsAddInput = Schema.Struct({
   allowExtraUsage: Schema.optionalKey(Schema.Boolean),
   expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))).annotate({
     description:
-      'The identity the account must be signed in as: an email, an organization or a provider login. A login reporting another identity fails with IdentityMismatch.',
+      'The identity the account must be signed in as: an email, an organization or a provider sign-in. A sign-in reporting another identity fails with IdentityMismatch.',
   }),
   enabled: Schema.optionalKey(Schema.Boolean),
   idempotencyKey: idempotencyKeyField,
@@ -355,7 +355,7 @@ export const accountsAdd = defineOperation({
   asksAs: 'adds an account',
   exposure: ['admin'],
   description:
-    "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked.",
+    "Adds an AI account. Subscription kinds get an isolated CLI profile folder (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the person asked.",
   input: AccountsAddInput,
   output: AddedAccount,
   error: AccountsError,
@@ -402,7 +402,7 @@ export const accountsLogin = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notice in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
+    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notification in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the person asked.",
   input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive', 'device'])) }),
   output: LoginInstructions,
   error: AccountsError,
@@ -443,7 +443,7 @@ export const accountsQuota = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing, each window naming the routes it gates. Spends no tokens.',
+    'Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing, each window naming the routes it applies to. Spends no tokens.',
   input: AccountRef,
   output: Quota,
   error: AccountsError,
@@ -454,7 +454,7 @@ export const accountsEnable = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Lets routing use an account again. Does not sign in or start work. `verify: true` first checks the sign-in the way accounts.status does and refuses, with the next step, unless the account is signed in: the add-account flow adds a disabled account, then enables it only once verified. Runs only when the user asked.',
+    'Lets routing use an account again. Does not sign in or start work. `verify: true` first checks the sign-in the way accounts.status does and refuses, with the next step, unless the account is signed in: the add-account flow adds a disabled account, then enables it only once verified. Runs only when the person asked.',
   input: Schema.Struct({
     ...AccountRef.fields,
     verify: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Check the sign-in first and enable only an authenticated account.' }),
@@ -467,7 +467,7 @@ export const accountsDisable = defineOperation({
   id: 'accounts.disable',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Stops routing to an account; its profile, login and quota history stay. Reverse with accounts.enable. Runs only when the user asked.',
+  description: 'Stops routing to an account; its profile, sign-in and quota history stay. Reverse with accounts.enable. Runs only when the person asked.',
   input: AccountRef,
   output: Account,
   error: AccountsError,
@@ -478,7 +478,7 @@ export const accountsRemove = defineOperation({
   kind: 'mutation',
   asksAs: 'removes an account',
   description:
-    'Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory notrecode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.',
+    'Removes an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile folder notrecode created (never an adopted one), which signs that CLI profile out for good. Runs only when the person asked.',
   input: Schema.Struct({ account: AccountId, confirm: Schema.Literal(true), deleteProfile: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ account: AccountId, profileDeleted: Schema.Boolean }),
   error: AccountsError,
@@ -490,7 +490,7 @@ export const accountsMarkRefused = defineOperation({
   id: 'accounts.markRefused',
   kind: 'mutation',
   description:
-    'Records that a provider refused an account, so routing skips it. `quota`: until `until` (default: the reset of its fullest plan window, else the configured cool-down). `auth`: until a status check (accounts.status) sees it signed in. Runs only when a runtime reports a refusal or the user asked.',
+    'Records that a provider refused an account, so routing skips it. `quota`: until `until` (default: the reset of its fullest plan window, else the configured cool-down). `auth`: until a status check (accounts.status) sees it signed in. Runs only when an agent CLI reports a refusal or the person asked.',
   input: Schema.Struct({
     account: AccountId,
     refusal: Refusal,
@@ -520,7 +520,7 @@ export const accountsObserveRateLimits = defineOperation({
   id: 'accounts.observeRateLimits',
   kind: 'mutation',
   description:
-    "Records rate-limit windows an account's CLI reported on its own during a turn (Claude Code's rate_limit_event) as a fresh quota reading: merged into the last one, a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime exhaustion. Starts no process, spends no tokens. Runs only when a runtime reports a reading or the user asked.",
+    "Records rate-limit windows an account's CLI reported on its own during a turn (Claude Code's rate_limit_event) as a fresh quota reading: merged into the last one, a rejected plan window exhausts the account until its reset, an admitted turn lifts an agent CLI exhaustion. Starts no process, spends no tokens. Runs only when an agent CLI reports a reading or the person asked.",
   input: Schema.Struct({ account: AccountId, windows: Schema.Array(ObservedWindow) }),
   output: Quota,
   error: AccountsError,
@@ -697,7 +697,7 @@ export const accountsDetect = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "The official CLI logins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data directory, the Copilot CLI's ~/.copilot, Mistral Vibe's ~/.vibe) and whether an account uses each. Checks unclaimed profiles through the CLI's status command when available; never reads tokens.",
+    "The official CLI sign-ins already on this machine (Claude Code's ~/.claude, Codex's ~/.codex, OpenCode's data folder, the Copilot CLI's ~/.copilot, Mistral Vibe's ~/.vibe) and whether an account uses each. Checks unclaimed profiles through the CLI's status command when available; never reads tokens.",
   input: Schema.Struct({}),
   output: Detection,
   error: AccountsError,
@@ -709,7 +709,7 @@ export const accountsAdopt = defineOperation({
   asksAs: 'adds accounts',
   exposure: ['admin'],
   description:
-    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
+    "Adds an account for each detected CLI sign-in no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted sign-in's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the person asked.",
   input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']))) }),
   output: Schema.Struct({
     adopted: Schema.Array(Account),
@@ -734,7 +734,7 @@ export const accountsMergeHomes = defineOperation({
   asksAs: { does: 'merges accounts', onlyWith: ['apply'] },
   exposure: ['admin'],
   description:
-    "Folds the account ids that share one CLI home into one account, since a CLI home is one login. Lists the ids sharing a home (from before accounts.add refused a second id on a home). Without `apply: true` it changes nothing. With it, each group keeps its oldest id, which takes the others' thread pins, usage and every stored reference (runs, threads, config files); a folded id stays an alias of the kept one. Runs only when the user asked.",
+    "Folds the account ids that share one CLI home into one account, since a CLI home is one sign-in. Lists the ids sharing a home (from before accounts.add refused a second id on a home). Without `apply: true` it changes nothing. With it, each group keeps its oldest id, which takes the others' thread pins, usage and every stored reference (runs, threads, config files); a folded id stays an alias of the kept one. Runs only when the person asked.",
   input: Schema.Struct({
     apply: Schema.optionalKey(ConfirmOptIn).annotate({ description: 'Fold each group into its oldest id; without it, only the preview.' }),
   }),
@@ -786,7 +786,7 @@ export const accountsDeclare = defineOperation({
   asksAs: 'adds the accounts of a profile',
   exposure: ['admin'],
   description:
-    "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. An account a person removed stays removed. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
+    "Creates the accounts the active profile declares, with the ids it names: a declaration matching an unused official CLI sign-in adopts it on the CLI's own profile, and one with none gets its own profile folder (0700) to sign in to. An account a person removed stays removed. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the person asked.",
   input: Schema.Struct({ declarations: Schema.optionalKey(Schema.Array(DeclaredAccount)) }),
   output: DeclareResult,
   error: AccountsError,
@@ -802,7 +802,7 @@ export const accountsWorking = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The threads running on each account now: the ones the thread list shows as running (a parked or waiting thread is not), each under the account its going turn was routed to. Read-only; spends nothing.',
+    'The threads running on each account now: the ones the thread list shows as running (a waiting thread is not), each under the account its going turn was routed to. Read-only; spends nothing.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ account: AccountId, threads: Schema.Array(Schema.String) })),
   error: AccountsError,
@@ -836,7 +836,7 @@ export const accountsUseForThread = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; refused when the agent of the thread may not use that account; `release: true` with the same account lets routing choose again. Runs only when the user asked.',
+    'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; refused when the agent of the thread may not use that account; `release: true` with the same account lets routing choose again. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id the account is pinned on.' }),
     account: AccountId,
@@ -871,7 +871,7 @@ export const accountsWatch = defineOperation({
   onGenerationChange: 'restart',
   exposure: ['ui'],
   description:
-    'Every change to an account, as it happens (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading, a reading that only moved its time, the threads it works for): what a live view follows to read `accounts.list` or `accounts.working` again. A write that changes nothing is not sent. Read-only.',
+    'Every change to an account, as it happens (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading, a reading that only moved its time, the threads it works for): what an open panel follows to read `accounts.list` or `accounts.working` again. A write that changes nothing is not sent. Read-only.',
   input: Schema.Struct({}),
   output: AccountChange,
 })

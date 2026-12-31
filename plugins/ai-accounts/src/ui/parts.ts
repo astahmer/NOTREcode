@@ -91,7 +91,7 @@ const accountStatus = (view: AccountView): AccountStatus => {
   const auth = view.auth
   const method = auth?.method ?? null
   const detail = auth?.detail ?? null
-  // Nothing to probe on this machine: the account offers to adopt the login here instead (`Adopt this login`).
+  // Nothing to probe on this machine: the account offers to adopt the login here instead (`Adopt this sign-in`).
   if (method === noLocalProfile) return { health: 'unchecked', label: 'No local profile', identity: 'No local profile', detail }
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
   const readQuota = auth === null && view.quota?.state === 'known' && view.quota.windows.length > 0

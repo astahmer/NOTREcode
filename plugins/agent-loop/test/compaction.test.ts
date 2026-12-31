@@ -94,7 +94,7 @@ describe('context compaction', () => {
           assert.include(transcript?.role === 'user' ? transcript.content : '', 'FIRST-TURN')
           assert.include(transcript?.role === 'user' ? transcript.content : '', 'Assistant: answer one')
           assert.deepStrictEqual(answered[0]?.messages, [
-            { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-ONE\n\nsecond question' },
+            { role: 'user', content: 'Summary of the earlier thread (older messages were compacted):\n\nSUMMARY-ONE\n\nsecond question' },
           ])
 
           const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
@@ -151,7 +151,7 @@ describe('context compaction', () => {
           assert.deepStrictEqual(answered[0]?.messages, [
             {
               role: 'user',
-              content: `Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-ONE\n\n${historyHint(thread.id)}\n\nsecond question`,
+              content: `Summary of the earlier thread (older messages were compacted):\n\nSUMMARY-ONE\n\n${historyHint(thread.id)}\n\nsecond question`,
             },
           ])
           assert.include(historyHint(thread.id), 'Tool calls and their output are found too when no message holds the words')
@@ -351,7 +351,7 @@ describe('context compaction', () => {
           assert.notInclude(text, 'Output removed to save context; call the tool again if you need it.')
           assert.isAtLeast(text.length, 4_000)
           assert.deepStrictEqual(answered[0]?.messages, [
-            { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-KEEP\n\nnext' },
+            { role: 'user', content: 'Summary of the earlier thread (older messages were compacted):\n\nSUMMARY-KEEP\n\nnext' },
           ])
         }),
       )

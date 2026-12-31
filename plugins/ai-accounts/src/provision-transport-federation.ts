@@ -142,7 +142,7 @@ export const peersAccountsProvisionCopy = defineOperation({
   id: peersAccountsProvisionCopyId,
   kind: 'mutation',
   description:
-    "One machine's half of a provisioning copy: the sealed envelope an installation delivers onto this machine's own `account-provision` resource, opened here and written to this machine's secret store under the alias the plan named. The calling installation must hold the grant this machine's owner issued for that one verb on that resource; the delivery must be bound to this machine's device id and to its receipt. Internal: a `ProvisionTransport` reaches it over the signed federation channel; people never call it. Runs only when a peer delivers.",
+    "One machine's half of a provisioning copy: the sealed envelope an installation delivers onto this machine's own `account-provision` resource, opened here and written to this machine's secret store under the alias the plan named. The calling installation must hold the grant this machine's owner issued for that one verb on that resource; the delivery must be bound to this machine's device id and to its receipt. Internal: a `ProvisionTransport` reaches it over the signed federation channel; people never call it. Runs only when another installation delivers.",
   input: Schema.Struct({ target: AccountProvisionResource, delivery: ProvisionDelivery }),
   output: ProvisionCopyReceipt,
   error: ProvisionFailure,

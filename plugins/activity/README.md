@@ -44,7 +44,7 @@ read it needs (`activityKindReads`), and before scanning a kind `activity.list` 
 3. A kind absent from `activityKindReads`: `withheld` too. A new kind is never readable by a restricted caller by
    forgetting to declare its read.
 
-The `withheld` message names the read and says how to get it: ask an admin, or run `notre activity` on the host.
+The `withheld` message names the read and says how to get it: ask an admin, or run `notre activity` on the NOTREcode server.
 
 ## Entry shape
 

@@ -174,7 +174,7 @@ const stopCheckContributed = (invocation: Invocation) =>
 const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 
-/** Who an agent acts as: itself, for the user who started the turn, scoped to the thread. */
+/** Who an agent acts as: itself, for the person who started the turn, scoped to the thread. */
 const agentInvocation = (input: {
   readonly agent: ResolvedAgent
   readonly user: Participant
@@ -235,8 +235,8 @@ const cutReason = (cause: CutCause, started: boolean) => {
   if (cause._tag === 'Stop')
     return started ? `stopped: ${stopperName(cause.by)} stopped the turn while this call ran` : 'skipped: the turn was stopped before this call started'
   return started
-    ? 'interrupted: the user sent a message that interrupts this call; read it, then decide whether to call again'
-    : 'skipped: the user sent a message before this call started; read it, then decide whether to call it'
+    ? 'interrupted: the person sent a message that interrupts this call; read it, then decide whether to call again'
+    : 'skipped: the person sent a message before this call started; read it, then decide whether to call it'
 }
 
 /** What a call that never started becomes: a result the model reads before the message. */
@@ -469,7 +469,7 @@ const canonicalJson = (value: typeof Schema.Json.Type): string => {
 }
 
 /**
- * Where a parked call runs, for the approval card and the request digest (multiplayer M6): the call's own `cwd`
+ * Where a parked call runs, for the permission request card and the request digest (multiplayer M6): the call's own `cwd`
  * argument, else the thread's workspace root, else none (a thread with no folder, or no workspace plugin).
  */
 const callDirectory = Effect.fn('agent approval directory')(function* (input: typeof Schema.Json.Type, as: Invocation) {
@@ -586,7 +586,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     let firstUseDescriptions = new Map<string, string>()
     // The previous step's provider-reported prompt tokens and message count: the next step adds only its new tail.
     let lastUsage: { readonly inputTokens: number; readonly messages: number } | undefined
-    // The account the latest model call was paid by, so an approval card can name who the run spends.
+    // The account the latest model call was paid by, so an permission request card can name who the run spends.
     const accountUsed = yield* Ref.make<string | null>(null)
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {
@@ -980,7 +980,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const answered = new Map<string, ApprovalDecision>()
 
     /**
-     * The later calls of the step the card of `call` asks about too: the same operation, where the thread's approval mode or
+     * The later calls of the step the card of `call` asks about too: the same operation, where the thread's permission mode or
      * the operation itself makes every call ask, whatever its input is.
      * A call whose question depends on what it was given, or that sets up another one, keeps a card of its own.
      */
@@ -1019,7 +1019,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         // repeated failures by activity). It is the tool's operation when the kernel knows one, its name otherwise.
         const name = `step:${step}:tool:${index}:${call.operationId ?? call.toolName}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
-        // Plan mode refuses mutations outright, so asking for approval first would only make the user answer for nothing.
+        // Plan mode refuses mutations outright, so asking for approval first would only make the person answer for nothing.
         // A call the preset refuses is refused at once: a person is never asked to approve what cannot run.
         const asksFirst =
           mode === 'build' &&
@@ -1128,7 +1128,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               error:
                 approval.by === WaitRequests.lapsed.by
                   ? `nobody answered ${operation.id}${reason}`
-                  : `the user rejected ${operation.id}${reason}; do not retry this call unless the user asks`,
+                  : `the person rejected ${operation.id}${reason}; do not retry this call unless the person asks`,
               rejectedBy: approval.by,
             }
             return { _tag: 'Done' as const, output, isError: true } satisfies ToolOutcome
@@ -1319,7 +1319,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           key: `step:${step}:limit`,
           label: 'Step limit reached',
           detail: `Reached the configured ${stepCap} model calls (maxSteps); the summary above says what is done, what is left and what comes next.`,
-          hint: 'Continue resumes on its results; Stop cancels this turn.',
+          hint: 'Continue resumes on its results; Stop stops this turn.',
         })
         stepLimit += stepCap
         continue
@@ -1478,13 +1478,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           key: `step:${step}:loop-guard`,
           label: 'Unknown tool loop',
           detail: notice,
-          hint: 'Continue resumes the run on its results; Stop cancels this turn.',
+          hint: 'Continue resumes the run on its results; Stop stops this turn.',
         })
         unknownToolStreak = 0
         lastUnknownTool = ''
       }
       if (identicalLimit > 0 && identicalStreak >= identicalLimit) {
-        const notice = `The model called ${lastCallTool} with the same input ${identicalStreak} times in a row. Parked the turn as resumable; Continue to keep working on its results, or Stop to cancel.`
+        const notice = `The model called ${lastCallTool} with the same input ${identicalStreak} times in a row. Parked the turn as resumable; Continue to keep working on its results, or Stop.`
         yield* activity(
           `step:${step}:identical-calls`,
           ({ idempotencyKey }) =>
@@ -1500,7 +1500,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           key: `step:${step}:identical-calls`,
           label: 'Repeated identical calls',
           detail: notice,
-          hint: 'Continue resumes the run on its results; Stop cancels this turn.',
+          hint: 'Continue resumes the run on its results; Stop stops this turn.',
         })
         identicalStreak = 0
         lastCallSignature = undefined

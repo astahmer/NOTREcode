@@ -10,7 +10,7 @@ export { AgentsOptions }
  */
 export const agentsBuiltin = {
   id: 'agents',
-  description: 'The agent directory: saved @handles with a name, glyph, colour, brief, model and tool preset, and the threads each one ran in.',
+  description: 'The agent list: saved @handles with a name, glyph, colour, brief, model and tool preset, and the threads each one ran in.',
   enabledByDefault: true,
   config: AgentsOptions,
   manifest: {

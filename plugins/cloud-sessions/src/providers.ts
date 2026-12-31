@@ -194,7 +194,7 @@ export const previewOf = (provider: CloudProvider, code: CodeState, facts: Provi
     accountsDetail:
       accounts.length > 0
         ? null
-        : (facts.accountsDetail ?? `No ${provider} account is turned on for this machine: add one with \`notre accounts add --kind ${provider}\`.`),
+        : (facts.accountsDetail ?? `No ${provider} account is enabled for this machine: add one with \`notre accounts add --kind ${provider}\`.`),
     ...(provider === 'codex' ? codexPreview(code) : claudePreview(code)),
   }
 }

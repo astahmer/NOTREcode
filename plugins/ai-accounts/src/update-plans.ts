@@ -38,7 +38,7 @@ export interface StoredPlan {
 
 const storeFailure = (what: string) => () =>
   new HarnessUpdateUnavailable({
-    message: `could not ${what} in the harness update plan table`,
+    message: `could not ${what} in the agent CLI update plan table`,
     hint: 'Check that the NOTREcode database is writable and migrated (notre doctor), then preview the update again.',
   })
 

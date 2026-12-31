@@ -102,7 +102,7 @@ const agentBlock = Effect.fn('agent block')(function* (target: string) {
 
   const agent = agents.find(candidate => candidate.id === handle)
   if (agent === undefined) return `${token} — no agent with this id; list them with agents.list.`
-  if (agent.enabled === false) return `${token} — this agent is turned off, so mentions do not reach it; turn it on in the Agents panel (agents.enable).`
+  if (agent.enabled === false) return `${token} — this agent is disabled, so mentions do not reach it; enable it in the Agents panel (agents.enable).`
   const model = agent.model === null ? '' : ` (model ${agent.model})`
   const named = identity === undefined ? '' : `, identity ${identity}`
   const live = (yield* registered('agents.send')) ? ` To reach whichever of its runs is live, call agents.send with to: "agent:${agent.id}".` : ''

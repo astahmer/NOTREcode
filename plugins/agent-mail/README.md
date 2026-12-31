@@ -97,7 +97,7 @@ resource, the sender-signed `capabilities.grant` invitation for that thread (fed
 the sender's mail the answer belongs to, and the hop depth of that message. The receiving installation accepts the
 invitation (only from a peer, only for that thread, only if it verifies) and keeps `{ thread, mail }` on the row
 (`mail.reply`); answering that message pushes the answer there. The claimed depth is bounded by the receiver's own
-`maxDepth`, so a peer cannot carry a conversation past this installation's limit, and a local send carrying `reply` is
+`maxDepth`, so a peer cannot carry a thread past this installation's limit, and a local send carrying `reply` is
 refused (`notAllowed`): a reply address is a peer's, a local answer uses `replyTo`.
 `agents.send { via: 'peer' }` uses this for a shared agent: `loop` (default) runs its turn over a thread here, `peer`
 posts the mail in the peer's own mailbox and keeps the answer path.
@@ -111,7 +111,7 @@ A run that pushed its own answer does not get a second, synthesized one.
 ## Budgets
 
 A mail-started turn runs with the sender's correlation id, so budgets' run-tree link puts it under the sender's root run:
-a whole conversation is one `scope: 'run'` subject. A steer into a turn that is still running stays in that turn's own
+a whole thread is one `scope: 'run'` subject. A steer into a turn that is still running stays in that turn's own
 tree.
 
 ## Loop guard and rate limit
@@ -123,7 +123,7 @@ tree.
    more parties, or a depth a peer carried from hops this installation never saw, stops past `maxDepth` (default 6).
    Past its limit the send is refused (`MailRefused` `loop`) and recorded as a `refused` row, so the history shows where
    the loop stopped. This is the triggers rule (depth from correlation, refuse beyond a maximum) applied to
-   conversations: mail chains are not trigger fires, so it lives here rather than in `triggers.*`.
+   threads: mail chains are not trigger runs, so it lives here rather than in `triggers.*`.
 2. **Repeats.** A sender whose message has the same words (case and spacing aside) as one it already sent in the same
    chain is refused `loop` at any depth: two agents bouncing the same answer add nothing new.
 3. **Burst.** At most `rateLimit.max` messages from one sending thread to one address per `rateLimit.perSeconds`
@@ -134,7 +134,7 @@ tree.
    peer cannot flood the mailbox thread it answers into. A further answer is refused `notAllowed` and recorded as a
    `refused` row, with the fix in the hint.
 
-## Configuration (`plugins.builtin.agent-mail.config`)
+## Settings (`plugins.builtin.agent-mail.config`)
 
 | Key            | Default                       | Meaning                                                                |
 | -------------- | ----------------------------- | ---------------------------------------------------------------------- |

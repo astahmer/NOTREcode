@@ -28,7 +28,7 @@ const Held = Schema.Struct({
   level: Level,
   /** The `checkedAt` of the reading behind `level`. */
   checkedAt: Schema.optionalKey(Millis),
-  /** The runtime refusal's own horizon at that reading, when it named one. Nothing resumes on this clock alone. */
+  /** The agent CLI refusal's own horizon at that reading, when it named one. Nothing resumes on this clock alone. */
   exhaustedUntil: Schema.optionalKey(Millis),
   /** `resetsAt` of the spent windows still running at that reading: a recovery must be read after they reset. */
   windows: Schema.optionalKey(Schema.Array(Millis)),
@@ -73,7 +73,7 @@ const checkpoint = (tracks: Record.ReadonlyRecord<string, Track>): SourceEvent =
 
 /**
  * The level a reading shows, or null when it says nothing: `accounts.list` already evaluated the refusal's horizon, so a
- * runtime refusal holds the account even though the quota itself is unknown. A failed or unread quota (`unknown`, a null
+ * agent CLI refusal holds the account even though the quota itself is unknown. A failed or unread quota (`unknown`, a null
  * remaining) is not evidence of anything, least of all that the plan is back.
  */
 const levelOf = (quota: Quota, belowPercent: number): Level | null => {

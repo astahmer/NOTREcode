@@ -62,7 +62,7 @@ const humansOnly = Effect.fn('humans only')(function* (what: string) {
   if (Participants.actsAsPerson(invocation.participant)) return
   return yield* new BudgetsRefused({
     message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-    hint: 'Ask the user to run `notre budgets …` or change it in the Budgets panel.',
+    hint: 'Ask the person to run `notre budgets …` or change it in the Budgets panel.',
   })
 })
 
@@ -143,7 +143,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           const paid = yield* PaidCredit.reached(entry.budget)
           if (paid !== undefined)
             return Verdict.deny(
-              `an agent cannot ask to raise budget ${entry.budget.id}: ${paid}, and only a person decides about money beyond a subscription. Ask the user to change it in the Budgets panel.`,
+              `an agent cannot ask to raise budget ${entry.budget.id}: ${paid}, and only a person decides about money beyond a subscription. Ask the person to change it in the Budgets panel.`,
             )
           const subjects = yield* engine.subjectsOf(entry.budget, undefined)
           const statuses = yield* Effect.forEach(subjects, key => engine.statusOf(entry.budget, key))
@@ -329,7 +329,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               {
                 _tag: 'Internal',
                 operation: budgetsWatch.id,
-                reason: 'subscription: a live view follows it to read budgets.status again; budgets.status is the exposed read',
+                reason: 'subscription: an open panel follows it to read budgets.status again; budgets.status is the exposed read',
               },
               {
                 _tag: 'Internal',

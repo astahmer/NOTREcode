@@ -24,14 +24,14 @@ Rights: with the members plugin, `comments.list` and `comments.watch` need `read
 `comments.resolve` and `comments.edit` need `comment`, which commenters (an invitation's default for a named person, D17)
 and members hold and viewers do not. `canComment` in every answer says which, so a page draws Comment only for someone
 who may use it; `editable` names the caller's own comments, the only ones they may edit (not even the thread's owner
-edits another person's, `CommentNotYours`); `canSend` says whether they may write in the thread's message box (`queue`),
+edits another person's, `CommentNotYours`); `canSend` says whether they may write in the thread's composer (`queue`),
 so only then does a comment offer Quote (D85): the comment goes into that box as a markdown blockquote under its author
 through the page's `composer.type`, and nothing is sent.
 Without the members plugin nobody is refused. The anchored message is read through `messages.list` as the caller, so a
 caller who cannot read the thread cannot comment on it either way.
 
 Mentions: `@notrecode/comments/mentions` is an observer of `comments.add` the runtime hands the inbox (`mentionObservers`),
-so neither plugin imports the other; the inbox gives every participant a comment mentions (`@id` or a directory name,
+so neither plugin imports the other; the inbox gives every participant a comment mentions (`@id` or a folder name,
 resolved like a message's mentions) a `mentioned` row on that thread titled "Lee mentioned you in a comment"; the commenter
 never gets one. A reply also tells the people already in its discussion (multiplayer M27): the first comment's author
 ("Sam replied to your comment") and everyone who replied before ("Sam replied in a discussion you are in") each get a
@@ -61,10 +61,10 @@ A file line stays `current` at its original position or follows a unique match f
 line or ambiguous move reads `outdated`. The stored excerpt stays with the discussion in every state.
 
 On the page, a tool row's meta (`timeline.tool.meta`) carries the same Comment island as a message, shown on hover
-until the call has a discussion. Line comments have no page entry yet: the diff's line comments arrive with annotations
+until the call has a discussion. Line comments have no page entry yet: the line comments of the changes arrive with annotations
 (M14/M15), the one line-comment system.
 
-Not yet: line comments from the diff view, the watch refreshing when a file changes (only a comment change does),
+Not yet: line comments from the changes panel, the watch refreshing when a file changes (only a comment change does),
 notifications for replies, "Quote in message", editing a comment.
 
 ## Design

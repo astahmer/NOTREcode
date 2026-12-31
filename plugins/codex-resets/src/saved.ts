@@ -10,7 +10,7 @@ export const savedReset = defineOperation({
   id: 'codexResets.saved',
   kind: 'mutation',
   description:
-    'Ask for one saved Codex reset, or read what became of it. Only a person can use one or cancel the request; a used reset cannot be given back. Runs only when the user asked.',
+    'Ask for one saved Codex reset, or read what became of it. Only a person can use one or cancel the request; a used reset cannot be given back. Runs only when the person asked.',
   input: Schema.Struct({ ...target, action: Schema.Literals(['request', 'status', 'use', 'cancel']) }),
   output: Schema.String,
   error: Schema.Never,
@@ -28,7 +28,7 @@ export const automaticResets = defineOperation({
   kind: 'mutation',
   personOnly: 'change automatic use of saved resets in account Usage',
   description:
-    "Use this account's saved resets by itself while NOTREcode runs: when the week, or the account's own maximum, is used up and no free reset is near, or shortly before a reset expires, whatever the usage. Runs only when the user asked.",
+    "Use this account's saved resets by itself while NOTREcode runs: when the week, or the account's own maximum, is used up and no free reset is near, or shortly before a reset expires, whatever the usage. Runs only when the person asked.",
   input: AutomaticResets,
   output: Schema.Boolean,
   error: Schema.Never,
@@ -209,7 +209,7 @@ export const makeSaved = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const { use, why } = ResetRule.decide({ ...seen, ...reading, now, minutes: rule.minutes, awaitingDrop: awaiting.length > 0 })
     if (!use || now < start || now - start >= fresh) return { used: null, dropped }
-    // The switch is read again inside the claim: turned off in between, nothing is sent.
+    // The switch is read again inside the claim: disabled in between, nothing is sent.
     const claim = sql`INSERT INTO codex_saved(account,identity,credit,at,state)
       SELECT account,identity,${use.credit},${now},${uncertain} FROM codex_automatic
       WHERE account=${rule.account} AND identity=${rule.identity} AND minutes=${rule.minutes}

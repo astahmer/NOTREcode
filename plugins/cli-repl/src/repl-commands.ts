@@ -32,21 +32,21 @@ export const replCommands: ReadonlyArray<ReplCommand> = [
   {
     name: 'steer',
     usage: '/steer [--now] <message>',
-    summary: 'Steer the current turn: read at its next step, or with --now interrupt the step in flight. Typing while a turn runs does the same.',
+    summary: 'Steer the current turn: read at its next step, or with --now stop the step in flight. Typing while a turn runs does the same.',
     target: ops('agent.steer'),
   },
-  { name: 'now', usage: '/now <message>', summary: 'Interrupt the step in flight and continue with this message.', target: ops('agent.steer') },
-  { name: 'tree', usage: '/tree', summary: "This thread's branches: forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
+  { name: 'now', usage: '/now <message>', summary: 'Stop the step in flight and continue with this message.', target: ops('agent.steer') },
+  { name: 'tree', usage: '/tree', summary: "This thread's forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
   {
     name: 'diff',
     usage: '/diff [otherThreadId]',
-    summary: 'What this branch and its parent (or another thread) each have after the fork point.',
+    summary: 'What this fork and its parent (or another thread) each have after the fork point.',
     target: ops('threads.diff'),
   },
   {
     name: 'plan',
     usage: '/plan [off|approve]',
-    summary: 'Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
+    summary: 'Only reads: the agent answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
     target: ops('agent.mode', 'agent.plan.approve'),
   },
   {
@@ -55,11 +55,11 @@ export const replCommands: ReadonlyArray<ReplCommand> = [
     summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.",
     target: ops('agent.context'),
   },
-  { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
+  { name: 'status', usage: '/status', summary: 'Server, thread, run, model and agent of this session.', target: ops('runtime.info') },
   {
     name: 'project',
     usage: '/project [path]',
-    summary: 'The projects the shared server hosts, or switch this REPL to one (a thin terminal only).',
+    summary: 'The projects the shared server serves, or switch this REPL to one (a thin terminal only).',
     target: local('switch the session’s project on the shared server'),
   },
   {

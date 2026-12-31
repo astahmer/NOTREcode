@@ -342,7 +342,7 @@ const decodeExecEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecE
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInnerFailure = Schema.decodeUnknownOption(InnerFailure)
 
-/** A by-id call wraps fleet's own error in `OperationFailed`: its message and hint are the ones a user can act on. */
+/** A by-id call wraps fleet's own error in `OperationFailed`: its message and hint are the ones a person can act on. */
 const exchangeFailure = (workerId: string, error: WireError, binary: string): CliUnavailable => {
   if (error._tag === 'ResolutionError')
     return new CliUnavailable({
@@ -427,7 +427,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
               () =>
                 new CliUnavailable({
                   message: 'the worker streamed a frame this plugin does not understand',
-                  hint: 'Upgrade NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry.',
+                  hint: 'Update NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry.',
                 }),
             ),
           ),

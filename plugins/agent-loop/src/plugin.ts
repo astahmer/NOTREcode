@@ -136,7 +136,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           ),
         markEnded: runId => Effect.sync(() => ended.add(runId)),
         remembered: yield* makeApprovalGrants,
-        // Nothing is made while warming is off: an install that never turns it on pays no fiber map.
+        // Nothing is made while warming is off: an install that never enables it pays no fiber map.
         warmer: settings.promptCache.warmOn ? yield* makeCacheWarmer(settings.promptCache.warmConcurrency) : undefined,
         // The pre-expiry compaction runs as the turn that armed it, on the thread's own agent and model.
         compactor: settings.promptCache.preExpiryOn

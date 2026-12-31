@@ -86,7 +86,7 @@ export const panelStyles = {
     phone: { height: 'tap', fontSize: 'md' },
   }),
   emptyRail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }),
-  /** Under the list while accounts turned off are left out: how many, and the way back to them. */
+  /** Under the list while accounts disabled are left out: how many, and the way back to them. */
   offLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: '28px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'xs' }),
   // The detail scrolls as one column: its header, tabs and sections keep their height instead of sharing the pane's.
   // On a phone its last line scrolls clear of the round New button over the page.

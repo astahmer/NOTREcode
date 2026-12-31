@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 import { AskOutcome } from '../question-contracts.ts'
 
 /**
- * A call that asks the user, as its row in the messages holds it: what was asked and what came back. It is all there is
+ * A call that asks the person, as its row in the messages holds it: what was asked and what came back. It is all there is
  * for a call whose questions nothing stores any more (an old one, or one read from a CLI's own transcript).
  */
 

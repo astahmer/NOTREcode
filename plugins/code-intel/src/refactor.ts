@@ -520,7 +520,7 @@ export class Refactor {
         )
       const deletes = input.planned.preview.deletes
       if (deletes && input.allowDelete !== true)
-        return yield* refusalReason('deletes', 'the edit deletes a file', 'Confirm the user wants the file gone, then pass allowDelete: true.')
+        return yield* refusalReason('deletes', 'the edit deletes a file', 'Confirm the person wants the file gone, then pass allowDelete: true.')
       const patch = WorkspaceEdits.patchOf(input.planned.changes, input.planned.fullFile)
       const patchInput = yield* Effect.orDie(Schema.decodeUnknownEffect(fsApplyPatch.input)(deletes ? { patch, allowDelete: true } : { patch }))
       const grant = yield* CurrentApproval

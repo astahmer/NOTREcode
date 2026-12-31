@@ -203,7 +203,7 @@ export const modelsAttachments = (options: {
             notes.push(`[attachment ${label} is also a file in this workspace at \`${workspacePath}\`; shell.run and fs.read reach the same bytes]`)
           const found = loaded.get(attachment.uri)
           if (found === undefined || typeof found === 'string') {
-            notes.push(`[attachment ${label} (${attachment.mediaType}) unavailable: ${found ?? 'it could not be read'}; ask the user to attach it again]`)
+            notes.push(`[attachment ${label} (${attachment.mediaType}) unavailable: ${found ?? 'it could not be read'}; ask the person to attach it again]`)
             continue
           }
           const artifact = found.artifact

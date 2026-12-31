@@ -14,14 +14,14 @@ const liveSettings = ['preset', 'disabled'] as const
  */
 export const agentPresetsBuiltin = {
   id: 'agent-presets',
-  description: 'Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.',
+  description: 'Agent presets: named roles (prompt, model, tool policy, stricter permissions) chosen per thread or as the default.',
   enabledByDefault: true,
   config: AgentPresetsOptions,
   personSettings: ['enabled', 'preset', 'presets', 'disabled'],
   personAsks: {
-    preset: 'Ask for it with agentPresets.set: the user sees the change on a card and answers there.',
-    presets: 'Ask for it with agentPresets.create, agentPresets.update or agentPresets.remove: the user sees the change on a card and answers there.',
-    disabled: 'Ask for it with agentPresets.disable or agentPresets.enable: the user sees the change on a card and answers there.',
+    preset: 'Ask for it with agentPresets.set: the person sees the change on a card and answers there.',
+    presets: 'Ask for it with agentPresets.create, agentPresets.update or agentPresets.remove: the person sees the change on a card and answers there.',
+    disabled: 'Ask for it with agentPresets.disable or agentPresets.enable: the person sees the change on a card and answers there.',
   },
   threadSettings: ['preset'],
   liveSettings,

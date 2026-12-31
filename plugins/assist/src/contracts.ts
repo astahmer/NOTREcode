@@ -51,7 +51,7 @@ export const assistDeliver = defineOperation({
   id: 'assist.deliver',
   kind: 'mutation',
   description:
-    "Hands the host's pairing link to the running `notre assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the user asked: the host's consent screen is what starts the session.",
+    "Hands the host's pairing link to the running `notre assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the person asked: the host's consent screen is what starts the session.",
   input: AssistDelivery,
   output: Schema.Struct({ accepted: Schema.Boolean }),
   error: AssistDeliverRefused,

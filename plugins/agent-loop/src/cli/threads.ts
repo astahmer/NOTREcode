@@ -84,7 +84,7 @@ export const steerTurn = defineCliCommand({
   flags: Schema.Struct({
     now: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: 'Interrupt the model call (and an interruptible tool) in flight and start the next step with the message.',
+        description: 'Stop the model call (and a tool that can be stopped) in flight and start the next step with the message.',
       }),
     ),
   }),
@@ -93,7 +93,7 @@ export const steerTurn = defineCliCommand({
 
 export const interruptTurn = defineCliCommand({
   args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID).' }) }),
-  flags: Schema.Struct({ reason: Schema.optionalKey(Schema.String.annotate({ description: 'Why, recorded on the cancelled run.' })) }),
+  flags: Schema.Struct({ reason: Schema.optionalKey(Schema.String.annotate({ description: 'Why, recorded on the stopped run.' })) }),
   env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args, flags }) => interrupt({ thread: args.thread, reason: flags.reason }),
 })

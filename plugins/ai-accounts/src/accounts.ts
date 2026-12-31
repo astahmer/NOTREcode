@@ -91,7 +91,7 @@ export interface AccountsSettings {
   readonly vibeAppServer?: CliOverride | undefined
   /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
   readonly defaultProfiles: DefaultProfiles
-  /** The accounts the active user profile declares (`accounts.declare`), reconciled on first use. */
+  /** The accounts the active profile declares (`accounts.declare`), reconciled on first use. */
   readonly declarations: ReadonlyArray<DeclaredAccount>
 }
 
@@ -161,7 +161,7 @@ type ChooseInput = Omit<SelectInput, 'kind' | 'thread'> & {
 
 /**
  * The stored quota evaluated at `now`, with the runtime's own exhaustion folded in. A spent window holds the account
- * until the reset it names, and a runtime refusal holds it on its own: the later of the two wins, so a shorter refusal
+ * until the reset it names, and a agent CLI refusal holds it on its own: the later of the two wins, so a shorter refusal
  * never shortens a known reset, and a cool-down recorded for an unknown reset keeps holding as far as it reaches. A
  * window whose reset passed is spent no more, and the headroom left is the one of the windows still running.
  *
@@ -360,7 +360,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       yield* deps.fs.chmod(directory, 0o700)
     })
 
-  /** A profile under this root is notrecode's to recreate; one outside it was adopted from a CLI and belongs to the user. */
+  /** A profile under this root is notrecode's to recreate; one outside it was adopted from a CLI and belongs to the person. */
   const underProfilesRoot = (directory: string) => {
     const root = deps.path.resolve(deps.settings.profilesRoot)
     return deps.path.resolve(directory).startsWith(`${root}${deps.path.sep}`)
@@ -382,7 +382,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   /**
    * `accounts.login` can run long after the account was added, and a profile directory can disappear in between: the
    * printed command would then create the CLI's default profile instead of signing in to this account. Recreate the
-   * private profile; an adopted external one is the user's, so report the way back rather than re-create it.
+   * private profile; an adopted external one is the person's, so report the way back rather than re-create it.
    */
   const ensureProfileDirectory = (stored: StoredAccount) =>
     Effect.gen(function* () {
@@ -399,7 +399,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         Effect.mapError(
           () =>
             new InvalidAccount({
-              message: `could not create the private profile directory ${directory}`,
+              message: `could not create the private profile folder ${directory}`,
               hint: 'Check that the profiles root is writable, or set the plugin option profilesRoot.',
             }),
         ),
@@ -424,7 +424,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (tokenSignIn && host !== localHost)
       return yield* new InvalidAccount({
         message: `a copilot account that signs in with a token reference runs on this machine, not on worker ${host}`,
-        hint: `Sign it in on that worker with accounts.login instead, or add it here without host.`,
+        hint: `Sign it in on that worker with accounts.login instead, or add it here without a host.`,
       })
     if (kind === 'api' && input.profileDir !== undefined)
       return yield* new InvalidAccount({ message: 'an API-key account has no CLI profile', hint: 'Drop profileDir.' })
@@ -481,7 +481,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (kind !== 'api' && host === localHost && requestedProfile !== undefined) {
       if (!(yield* deps.fs.exists(requestedProfile).pipe(Effect.orElseSucceed(() => false))))
         return yield* new InvalidAccount({
-          message: `the profile directory ${requestedProfile} does not exist`,
+          message: `the profile folder ${requestedProfile} does not exist`,
           hint: 'Pass an existing CLI config home to adopt it, or omit profileDir to get a new private one.',
         })
       profileDir = requestedProfile
@@ -497,7 +497,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         Effect.mapError(
           () =>
             new InvalidAccount({
-              message: `could not create the private profile directory under ${deps.settings.profilesRoot}`,
+              message: `could not create the private profile folder under ${deps.settings.profilesRoot}`,
               hint: 'Check that the profiles root is writable, or set the plugin option profilesRoot.',
             }),
         ),
@@ -1291,7 +1291,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       .pipe(
         Effect.mapError(
           () =>
-            new InvalidAccount({ message: `the account is removed but its profile ${directory} could not be deleted`, hint: 'Delete the directory by hand.' }),
+            new InvalidAccount({ message: `the account is removed but its profile ${directory} could not be deleted`, hint: 'Delete the folder by hand.' }),
         ),
       )
 
@@ -1430,7 +1430,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const grant = yield* CallerGrant
       if (grant !== undefined)
         return yield* new InvalidAccount({
-          message: 'interactive login runs only in the terminal of the process that serves the account',
+          message: 'interactive sign-in runs only in the terminal of the process that serves the account',
           hint: "This call came over the transport: use mode: 'instructions' and run its shell line where the CLI lives.",
         })
     }
@@ -1486,7 +1486,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     if (account.host !== localHost)
       return yield* new InvalidAccount({
-        message: 'interactive login runs only on this machine',
+        message: 'interactive sign-in runs only on this machine',
         hint: `Use mode: 'instructions' and run the command on worker ${account.host}.`,
       })
     if (pendingLogins.has(account.id) || deviceSignIns.waiting(account.id))
@@ -1624,7 +1624,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     )
     const admitted = !input.windows.some(window => window.status === 'rejected')
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
-    // The CLI just admitted a turn: a cool-down a runtime refusal set no longer holds.
+    // The CLI just admitted a turn: a cool-down a agent CLI refusal set no longer holds.
     else if (admitted && state.exhaustedUntil !== null) yield* deps.store.markExhausted(account.id, null, null)
     yield* saveReading(account, value)
     // Only a signed-in subscription session reports plan windows.
@@ -1927,7 +1927,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * Why routing skips an account for `route` (the model, its provider's lane, or the kind a CLI turn runs as), or null
-   * while it serves it. A hold recorded without a lane (a runtime's refusal) skips the account as before; a reading that
+   * while it serves it. A hold recorded without a lane (a agent CLI's refusal) skips the account as before; a reading that
    * names lanes skips only the ones spent, so a spent API credit never takes the Vibe lane with it.
    */
   const quotaRefusal = (input: {

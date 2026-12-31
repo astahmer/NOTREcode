@@ -62,7 +62,7 @@ const ThreadId = Schema.optionalKey(
 export const todosWrite = defineOperation({
   id: 'todos.write',
   kind: 'mutation',
-  description: `Record the thread's plan: the whole list of steps each time, with exactly one in_progress while working (at most ${String(maxSteps)} steps). People see it as "Step 2 of 5" with how long each step took. It changes nothing but this plan. Runs only when the user asked for the work or the agent is tracking a multi-step task it was given.`,
+  description: `Record the thread's plan: the whole list of steps each time, with exactly one in_progress while working (at most ${String(maxSteps)} steps). People see it as "Step 2 of 5" with how long each step took. It changes nothing but this plan. Runs only when the person asked for the work or the agent is tracking a multi-step task it was given.`,
   input: Schema.Struct({ threadId: ThreadId, todos: Schema.Array(PlanItem).check(Schema.isMaxLength(maxSteps)) }),
   output: PlanView,
   error: Schema.Union([NoThread, PlanStorageFailure]),

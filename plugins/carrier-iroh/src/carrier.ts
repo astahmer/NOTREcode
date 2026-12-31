@@ -38,7 +38,7 @@ const acceptHint = 'Start a new session: the endpoint closed while waiting, or t
 const dialHint = (relays: IrohRelaySetting) =>
   relays === 'off'
     ? '`iroh.relays: []` disables n0: give the reach the peer addresses it bound, or name a relay in `iroh.relays`.'
-    : 'Check that the peer is listening and that `iroh.relays` names a reachable relay; the path ladder falls back to LAN direct and the relay.'
+    : 'Check that the other installation is listening and that `iroh.relays` names a reachable relay; the path ladder falls back to LAN direct and the relay.'
 
 /** What a peer needs to dial this endpoint: the did (whose key is the endpoint id) and where to reach it. */
 export interface IrohReach {
@@ -191,7 +191,7 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
             try: () => bound.endpoint.acceptNext(),
             catch: cause => failed('iroh could not accept a connection', cause, acceptHint),
           })
-          if (incoming === null) return yield* new IrohCarrierFailed({ message: 'the iroh endpoint closed before a peer connected', hint: acceptHint })
+          if (incoming === null) return yield* new IrohCarrierFailed({ message: 'the iroh endpoint closed before the other side connected', hint: acceptHint })
           const connection = yield* Effect.tryPromise({
             try: async () => (await incoming.accept()).connect(),
             catch: cause => failed('iroh refused the incoming connection', cause, acceptHint),
