@@ -22,6 +22,7 @@
   "test/marketplace-subdir.system.test.ts": ["health.list","mcp.servers.config","runs.recover"],
   "test/missing-import.system.test.ts": [],
   "test/npm.system.test.ts": [],
+  "test/notreclaude-pack.test.ts": ["accounts.detect","accounts.importFrom","accounts.list","health.list","integrations.watch","mcp.servers.config","models.list","models.recommend","runs.list","runs.recover","runs.watch","sessions.sources","threads.list","threads.unlistedKinds","ui.contributions"],
   "test/onboarding-commands.test.ts": [],
   "test/onboarding-person-only.test.ts": [],
   "test/pack-repository.test.ts": ["mcp.servers.config","skills.add","skills.get"],

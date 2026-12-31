@@ -7,6 +7,7 @@ import { Effect, Exit, Schema } from 'effect'
 import { approvalDigest } from '../src/approval-digest.ts'
 import { awaitApproval, runKind } from '../src/authoring.ts'
 import { runsApprove, runsGet, runsReject, runsStart } from '../src/index.ts'
+import { WaitRequests } from '../src/wait-requests.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**
@@ -49,6 +50,14 @@ describe('an approval binds to the request it was asked for', () => {
     assert.notStrictEqual(approvalDigest({ ...shown, alike }), approvalDigest({ ...shown, alike: [{ input: { command: 'rm -rf /' } }] }))
     assert.strictEqual(approvalDigest({ ...shown, alike: [] }), base)
     assert.strictEqual(approvalDigest({ tool: 't', input: { a: 1, b: 2 }, cwd: null }), approvalDigest({ tool: 't', input: { b: 2, a: 1 }, cwd: null }))
+  })
+
+  it('the wait names the file a call works on by its last name, and nothing for a call that names none', () => {
+    const of = (input: Schema.Json) => WaitRequests.requestOf({ tool: 'fs.edit', input, cwd: '/work/app', agent: 'builder' }, 0).subject
+    assert.strictEqual(of({ path: 'src/settings/theme.ts', old: 'a', new: 'b' }), 'theme.ts')
+    assert.strictEqual(of({ file_path: '/work/app/README.md' }), 'README.md')
+    assert.isUndefined(of({ command: 'rm -rf build' }))
+    assert.isUndefined(of({ path: '  ' }))
   })
 
   it.effect('the wait shows tool, agent and directory; an approval of a changed request is refused, the shown one approves', () =>

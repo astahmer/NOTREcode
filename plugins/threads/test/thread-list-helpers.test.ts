@@ -151,3 +151,12 @@ describe('who started a row, for Started by (multiplayer M77)', () => {
     })
   })
 })
+
+describe('ThreadRow.wantsWords', () => {
+  it('says what a waiting run wants in words, never the raw tool id', () => {
+    expect(ThreadRow.wantsWords('fs.edit', 'theme.ts')).toBe('Wants to edit theme.ts')
+    expect(ThreadRow.wantsWords('shell.run', '')).toBe('Wants to run')
+    expect(ThreadRow.wantsWords('web.fetchPage', '')).toBe('Wants to fetch page')
+    expect(ThreadRow.wantsWords('mcp:github:create_issue', '')).toBe('Wants to create issue')
+  })
+})

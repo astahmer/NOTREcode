@@ -92,7 +92,10 @@ const firstScreen = (look: string | undefined, setting?: string) =>
     )
 
     const kept = yield* fs.readFileString(path.join(home, 'repl-look')).pipe(Effect.orElseSucceed(() => ''))
-    return { written: yield* Ref.get(written), calls: yield* Ref.get(log), kept: kept.trim() }
+    const writtenRows = yield* Ref.get(written)
+    const calls = yield* Ref.get(log)
+
+    return { written: writtenRows, calls, kept: kept.trim() }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
 
 describe('the REPL look', () => {

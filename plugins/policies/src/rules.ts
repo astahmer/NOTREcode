@@ -53,37 +53,37 @@ const serialize = (input: Schema.Json): string => {
  * Whether a rule matches a call under its effect. A pattern that cannot compile fails closed for deny and ask (`true`,
  * with the compile error as its reason); an allow rule that cannot compile allows nothing.
  */
-const matches = <Rule extends PolicyRule>(
-  rule: Rule,
+const matches = Effect.fn('policies match rule')(function* (
+  rule: PolicyRule,
   call: { readonly tool: string; readonly input: Schema.Json },
   effect: PolicyEffect,
   toolName: string,
-  serialized: { current: string | undefined },
-): Effect.Effect<Rule | undefined> =>
-  Effect.gen(function* () {
-    if (!rule.enabled) return undefined
+) {
+  if (!rule.enabled) return undefined
+
+  return yield* Effect.gen(function* () {
     const operation = yield* compiled(toolPattern(rule.tool))
     if (!operation.test(call.tool)) {
       const tool = yield* compiled(toolPattern(toolGlobOf(rule.tool)))
       if (!tool.test(toolName)) return undefined
     }
     if (rule.match === '') return rule
-    serialized.current ??= serialize(call.input)
     const pattern = yield* compiled(rule.match)
 
-    return pattern.test(serialized.current) ? rule : undefined
+    return pattern.test(serialize(call.input)) ? rule : undefined
   }).pipe(
     Effect.catch(error =>
-      Effect.succeed(effect === 'allow' ? undefined : ({ ...rule, reason: `${error.message} ${error.hint}` } as Rule)),
+      Effect.succeed(effect === 'allow' ? undefined : { ...rule, reason: `${error.message} ${error.hint}` }),
     ),
     Effect.catchDefect(() =>
       Effect.succeed(
         effect === 'allow'
           ? undefined
-          : ({ ...rule, reason: 'The pattern could not run. Check the policy and simplify its pattern.' } as Rule),
+          : { ...rule, reason: 'The pattern could not run. Check the policy and simplify its pattern.' },
       ),
     ),
   )
+})
 
 const refusal = (rule: PolicyRule): string =>
   `Denied by policy “${rule.name}”${rule.reason === '' ? '' : `: ${rule.reason}`}. Policies are fixed by a person (\`notre policies list\`); no approval or retry can allow this call, so choose another approach or ask a person to change the policy.`
@@ -109,47 +109,45 @@ const precedences = ['deny', 'ask', 'allow'] as const
 
 const effectOf = (rule: PolicyRule): PolicyEffect => rule.effect ?? 'deny'
 
-const decideUnderRules = <Rule extends PolicyRule>(
-  rules: ReadonlyArray<Rule>,
+const decideUnderRules = Effect.fn('policies decide under rules')(function* (
+  rules: ReadonlyArray<PolicyRule>,
   call: { readonly tool: string; readonly input: Schema.Json },
-): Effect.Effect<{ readonly verdict: PolicyEffect; readonly rule: Rule } | undefined> =>
-  Effect.gen(function* () {
-    const toolName = toolNameOf(call.tool)
-    const serialized: { current: string | undefined } = { current: undefined }
-    for (const effect of precedences) {
-      for (const candidate of rules) {
-        if (effectOf(candidate) !== effect) continue
-        const rule = yield* matches(candidate, call, effect, toolName, serialized)
-        if (rule !== undefined) return { verdict: effect, rule }
-      }
+) {
+  const toolName = toolNameOf(call.tool)
+  for (const effect of precedences) {
+    for (const candidate of rules) {
+      if (effectOf(candidate) !== effect) continue
+      const rule = yield* matches(candidate, call, effect, toolName)
+      if (rule !== undefined) return { verdict: effect, rule }
     }
+  }
 
-    return undefined
-  })
+  return undefined
+})
 
 /**
  * What the rules say for one call, before the approval mode: deny > ask > allow; `allow` with no rule when none matched.
  * `dontAsk` turns a matching ask into a denial and reports `wouldAsk` calls that no allow rule covered as denials.
  */
-const decide = <Rule extends PolicyRule>(
-  rules: ReadonlyArray<Rule>,
+const decide = Effect.fn('policies decide')(function* (
+  rules: ReadonlyArray<PolicyRule>,
   call: { readonly tool: string; readonly input: Schema.Json },
   options?: { readonly dontAsk?: boolean; readonly wouldAsk?: boolean },
-): Effect.Effect<PolicyDecision<Rule>> =>
-  Effect.gen(function* () {
-    const matched = yield* decideUnderRules(rules, call)
-    const dontAsk = options?.dontAsk === true
-    if (matched !== undefined) {
-      if (matched.verdict === 'deny') return { verdict: 'deny', rule: matched.rule, reason: refusal(matched.rule) }
-      if (matched.verdict === 'ask') {
-        if (dontAsk) return { verdict: 'deny', rule: matched.rule, reason: askDeniedInDontAsk(matched.rule) }
-        return { verdict: 'ask', rule: matched.rule, reason: askReason(matched.rule) }
-      }
-      return { verdict: 'allow', rule: matched.rule }
+) {
+  const matched = yield* decideUnderRules(rules, call)
+  const dontAsk = options?.dontAsk === true
+  if (matched !== undefined) {
+    if (matched.verdict === 'deny') return { verdict: 'deny' as const, rule: matched.rule, reason: refusal(matched.rule) }
+    if (matched.verdict === 'ask') {
+      if (dontAsk) return { verdict: 'deny' as const, rule: matched.rule, reason: askDeniedInDontAsk(matched.rule) }
+      return { verdict: 'ask' as const, rule: matched.rule, reason: askReason(matched.rule) }
     }
-    if (dontAsk && options?.wouldAsk === true) return { verdict: 'deny', reason: dontAskRefusal }
-    return { verdict: 'allow' }
-  })
+    return { verdict: 'allow' as const, rule: matched.rule }
+  }
+  if (dontAsk && options?.wouldAsk === true) return { verdict: 'deny' as const, reason: dontAskRefusal }
+
+  return { verdict: 'allow' as const }
+})
 
 /** Rules matched against one call. */
 export class PolicyMatch {

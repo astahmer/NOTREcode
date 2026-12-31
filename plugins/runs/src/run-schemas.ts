@@ -42,6 +42,8 @@ export const ApprovalRequest = Schema.Struct({
   once: Schema.optionalKey(Schema.Literal(true)),
   /** What a yes would change, as the guard described it: the card draws it and the digest covers it. */
   change: Schema.optionalKey(ProposedChange),
+  /** The file the call works on, by its last name (`theme.ts`), as the card's title shows it; absent when the call names no file. */
+  subject: Schema.optionalKey(Schema.String),
   /** When the request ends by itself, in epoch ms: a change asked for yesterday is not made by a yes today. */
   until: Schema.optionalKey(Schema.Int),
 })

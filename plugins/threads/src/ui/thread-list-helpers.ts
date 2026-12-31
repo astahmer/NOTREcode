@@ -342,8 +342,21 @@ const wakeWords = (wake: { readonly on: string; readonly at: number | null; read
 /** A row whose run only a person can go on with, in its own project (`waitingOn: 'held'`): its settings are not applied here. */
 const heldWords = (untrusted: boolean | undefined): string => (untrusted ? 'Waits for you: project not trusted' : 'Waits for you: run it in its project')
 
+/**
+ * A row whose run waits on the person's yes to a tool, in words: the tool's verb (the last part of its id, `fs.edit` →
+ * `edit`) and what it would change when the guard named it (`Wants to edit theme.ts`), never the raw tool id.
+ */
+const wantsWords = (tool: string, what: string): string => {
+  const verb = (tool.split(/[./:]/).findLast(part => part !== '') ?? tool)
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replaceAll(/[_-]+/g, ' ')
+    .toLowerCase()
+  return what === '' ? `Wants to ${verb}` : `Wants to ${verb} ${what}`
+}
+
 export class ThreadRow {
   static readonly heldWords = heldWords
+  static readonly wantsWords = wantsWords
   static readonly wakeWords = wakeWords
   static readonly quotaWords = quotaWords
   static readonly backgroundWords = backgroundWords
