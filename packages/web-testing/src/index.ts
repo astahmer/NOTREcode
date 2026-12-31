@@ -33,7 +33,7 @@ export { callsOf, onCalls, onFrames, type Sent, watchesCalls } from './page-call
 export { callerAt, pageCaller, pairedTools, pairingTools, pairingWithdrawn, servedPairedTools } from './paired.ts'
 export { standsForAPerson } from './person-page.ts'
 export { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
-export { builtCli, Lock, runNotre, servedBundle, spawnNode } from '@notrecode/cli-testing/served'
+export { builtCli, bundleCopy, Lock, runNotre, servedBundle, spawnNode } from '@notrecode/cli-testing/served'
 export { startOwnedServe } from '@notrecode/serve-testing/owned-serve'
 export { shootInto, writeScreenshotReported } from './screenshot-write.ts'
 export { buildWeb, mintOwnerLink, servedSession, setupLeft, startServe, startServeThroughLauncher } from './served.ts'
