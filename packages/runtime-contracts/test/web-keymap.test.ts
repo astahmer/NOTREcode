@@ -59,8 +59,7 @@ describe('keymap presets', () => {
       ],
     }
     const resolved = resolveKeymap({
-      // SAFETY: `builtinKeymapPresets` is declared with the first built-in preset; this project's tests read it as one.
-      presets: [builtinKeymapPresets[0] as KeymapPreset, custom],
+      presets: [...builtinKeymapPresets.slice(0, 1), custom],
       active: { web: 'custom', tui: 'custom' },
       overrides: [
         { key: 'mod+shift+b', command: 'page.sidebar.collapse', surface: 'web' },
@@ -107,9 +106,7 @@ describe('keymap presets', () => {
   })
 
   it('finds a binding by any key spelling only when its when holds', () => {
-    const keymap = [
-      { key: 'Mod+Shift+A', command: 'page.composer.where', when: 'composerFocus', surface: 'web' as const, input: { mode: 'folder' } },
-    ]
+    const keymap = [{ key: 'Mod+Shift+A', command: 'page.composer.where', when: 'composerFocus', surface: 'web' as const, input: { mode: 'folder' } }]
     assert.strictEqual(keymapEntryFor(keymap, 'mod+shift+a', { composerFocus: true })?.command, 'page.composer.where')
     assert.isUndefined(keymapEntryFor(keymap, 'mod+shift+a', { composerFocus: false }))
   })
@@ -136,11 +133,14 @@ describe('keymap presets', () => {
       }
     }
     assert.strictEqual(new Set(first?.bindings.map(binding => normalizeWebKey(binding.key))).size, first?.bindings.length, 'no key is bound twice')
-    assert.deepStrictEqual(first?.bindings.find(binding => binding.key === 'mod+s'), {
-      key: 'mod+s',
-      command: 'page.notret3stash.stash',
-      when: '!terminalFocus',
-      surface: 'web',
-    })
+    assert.deepStrictEqual(
+      first?.bindings.find(binding => binding.key === 'mod+s'),
+      {
+        key: 'mod+s',
+        command: 'page.notret3stash.stash',
+        when: '!terminalFocus',
+        surface: 'web',
+      },
+    )
   })
 })
