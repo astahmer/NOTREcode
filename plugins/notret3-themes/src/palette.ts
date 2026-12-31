@@ -105,6 +105,8 @@ export const loadPaletteThemes = (options: {
   readonly palettes: ReadonlyArray<readonly [id: string, document: unknown]>
   readonly source: string
   readonly license: string
+  /** The radii and type every theme of the set wears (t3code's are global, not per palette). */
+  readonly shape?: ThemeContribution['shape']
 }): ReadonlyArray<ThemeContribution> => {
   const themes: Array<ThemeContribution> = []
   for (const [id, raw] of options.palettes) {
@@ -127,6 +129,7 @@ export const loadPaletteThemes = (options: {
       title: document.name,
       provenance: { source: `${options.source} (${id})`, license: options.license },
       ...schemes,
+      ...(options.shape === undefined ? {} : { shape: options.shape }),
       ...(document.syntax === undefined ? {} : { syntax: document.syntax }),
     })
   }

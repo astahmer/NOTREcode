@@ -106,4 +106,19 @@ describe('@notrecode/design theme', () => {
   it('refuses an id that would break out of the selector', () => {
     expect(() => ThemeColors.css({ id: 'x"]{}*{', dark: warmStone.dark })).toThrow()
   })
+
+  it("gives a theme's radii and type to the design tokens in both schemes, and only the ones it names", () => {
+    const css = ThemeColors.css({
+      id: 'round-ink',
+      dark: warmStone.dark,
+      shape: { radii: { lg: '8px', xl: '16px' }, fonts: { sans: 'system-ui, sans-serif' }, fontSizes: { sm: '14px' } },
+    })
+    expect(css).toContain(':root[data-theme="round-ink"]{--notre-radius-lg:8px;--notre-radius-xl:16px;--notre-font-sans:system-ui, sans-serif;--notre-text-sm:14px;}')
+    expect(css).not.toContain('--notre-radius-md')
+    expect(ThemeColors.css({ id: 'flat-ink', dark: warmStone.dark })).not.toContain('--notre-radius')
+  })
+
+  it('refuses a shape value that would close its declaration', () => {
+    expect(() => ThemeColors.css({ id: 'x', dark: warmStone.dark, shape: { radii: { lg: '8px;}*{color:red' } } })).toThrow()
+  })
 })
