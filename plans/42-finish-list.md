@@ -10,7 +10,8 @@ design and the evidence stay in the source. When a row is finished, tick it in i
 the work file) and delete it here; when this list is empty, delete the file.
 
 **Resume here:** §1 and §2 are ranked by hand; §3–§8 are one row per source line, grouped by area, areas in order of how
-visible they are to a person. Next step: the orchestrator reviews §1, then turns each top row into a work item.
+visible they are to a person. Next step: the orchestrator reviews §1, then turns each top row into a work item. §9 orders every row quickest to longest and plans the
+phases that finish them; its own resume line is at its end.
 
 ## Legend
 
@@ -3267,3 +3268,120 @@ are in §3–§5; this section lists where to find them.
 | Id       | Stage of its unticked lines                                                    | Work file | What is left                                 | Size | Source                |
 | -------- | ------------------------------------------------------------------------------ | --------- | -------------------------------------------- | ---- | --------------------- |
 | mjd9z49d | queued 104 · built, not on main 6 · landed or closed but unticked 77 · no id 2 | Asks      | tick the landed lines; build the queued ones | L    | plans/work/asks.md:16 |
+
+## 9. Order: quickest to longest, and the plan to finish it
+
+Owner ask `07s6xn1e` (30 Dec): "lets look at everything that is not 100% finished in the repo and make an exhaustive
+list; then order it by the quickest to longest stuff & then make a plan to 100% finish them all". §1–§8 are the list;
+this section orders it and plans its end. It also counts what §1–§8 do not read: the workstream board's items and
+asks, unlanded jj heads, `keep/` bookmarks and the quarantine deadlines.
+
+### 9.1 The generated inventory
+
+Generated, not hand-written: `python3 -I .tmp/finish-all/2026-12-30/extract.py` from the repository root writes
+`inventory.md` (grouped by tier, then area) and `inventory.tsv` (one row per item) next to it. It reads `board.json`
+(`notre workstream board --json`), `backlog.json` (`notre ops run backlog.list '{"limit":1000}'`),
+`unlanded-heads.txt` and `keep-bookmarks.txt` (jj), and the files below. Re-run it at every phase end; the counts are the
+burndown.
+
+| Source                                                  | Open rows on 2026-12-30 |
+| ------------------------------------------------------- | ----------------------: |
+| Workstream board: work-file items (`plans/work/*.md`)   |                    1261 |
+| Workstream board: asks (`asks.md` and captured asks)    |                     166 |
+| VISION.md `◐` (half) and `○` (not started)              |                349 + 68 |
+| plans/31 deferred / candidate / open rows               |                     619 |
+| plans/17 unproven claims (not struck through)           |                     265 |
+| Other plans' OPEN / CANDIDATE / DEFERRED rows, plans/33 |                     104 |
+| Unlanded jj heads with a description, `keep/` bookmarks |                85+5, 23 |
+| Quarantined tests                                       |                      14 |
+| Upstream bugs waiting on a release                      |                       3 |
+| Backlog board (inbox, todo)                             |                       6 |
+| Code `TODO`/`FIXME` comments                            |  0 (only test fixtures) |
+| **Total (with overlap, see below)**                     |                **2968** |
+
+Overlap: a `◐` VISION line, its work-file items and its plans/17 claim are often the same work counted three times.
+The tiers are a keyword heuristic (`extract.py`, `tier()`), not an estimate anyone measured: spot checks put roughly one
+row in five in the wrong tier.
+
+### 9.2 Tiers, quickest to longest
+
+| Tier | Size             | Rows | What sits there                                                                                                             |
+| ---- | ---------------- | ---: | --------------------------------------------------------------------------------------------------------------------------- |
+| T0   | minutes          |  145 | 54 board items `built` (only check, land, tick), 6 "left: land it", 85 unlanded jj heads to land or abandon                 |
+| T1   | under an hour    |   77 | small edits, screenshots / recorded CLI output owed, 23 `keep/` bookmarks, 6 backlog inbox rows                             |
+| T2   | half a day       |  329 | focused changes, 46 in-progress items, 55 plans/17 rows a normal test proves, 14 quarantined tests, 15 claims false on main |
+| T3   | one to two days  |  571 | measure-then-fix, decide-then-build, 161 periodic-check proofs                                                              |
+| T4   | several days     | 1059 | multi-step items, 349 half-built VISION lines                                                                               |
+| T5   | a week or more   |  164 | system work (federation, cloud, sync engine, native keeper), manual proofs on a second machine                              |
+| T6   | parked by design |  623 | DEFERRED / CANDIDATE rows, "Not now" items, upstream releases: only their trigger is checked                                |
+
+### 9.3 The phases
+
+"100 %" cannot mean building all 2968 rows: at the tier sizes above that is tens of thousands of agent-hours, much of it
+counted twice. It means every row ends in one of three states: **landed with its proof**, **dropped** (moved to
+[dropped/](dropped/README.md) with a reason) or **parked with a named trigger** in plans/31. The phases go cheapest
+first, and phase 2 shrinks the list before any big build starts.
+
+#### Phase 0 — deadlines and free wins (this week)
+
+1. **Quarantine expiry, 2027-01-05.** Seven entries dated 2026-12-22 pass the 14-day limit that day and turn the unit
+   suite red (Toolchain 8). Fix each root cause or renew it with a new reason; three are deterministic reds, not flakes
+   (`load-steady`, `scene-layout-probes`, `theme-preview-shell`).
+2. **T0 built items (60).** For each: run its proving check, land it in one enqueue, tick it with the proof,
+   `workstream.asks.built` for the asks.
+3. **Unlanded heads (90) and `keep/` bookmarks (23).** One pass over `unlanded-heads.txt`: land what is green, hand over
+   what is half done to its plan as an item, abandon scratch (never an ancestor of main, rule 9). Exit: no described head
+   older than 7 days without a line in a work file.
+4. **Asks triage (166).** `workstream.asks.merge` the duplicates, mark built what landed, link the rest to the item
+   that covers it.
+
+#### Phase 1 — small and false (one to two weeks)
+
+1. T1 rows (77): small edits, owed screenshots and CLI recordings, backlog inbox.
+2. The 15 plans/17 claims that are **false on main** (AWK1, ARR1, CW1, RIG3, Q13, Q21, Q23, Q27, Q29, RB1, RED4,
+   RED7, RP1, WB2, WB6): fix the code or reword the claim. A false claim is worse than an open one.
+3. The 46 in-progress items: finish or hand back; nothing stays "in progress" without a live thread.
+
+#### Phase 2 — prune before building (one week, mostly reading)
+
+1. **T6 (623).** For each DEFERRED / CANDIDATE row: is its trigger met? Promote, drop to `dropped/`, or keep with the
+   trigger written as a checkable condition. Batched by plans/31 section, one read-only agent each.
+2. **Dedupe across sources.** Join VISION `◐`/`○` lines, work items and plans/17 claims that name the same work; keep
+   one row, link the others. Expect the 2968 to fall well below 2000 before phase 3.
+3. **Re-tier what survives** by reading each row (replacing the keyword heuristic), and re-run `extract.py`.
+
+#### Phase 3 — close whole plan files, smallest first (ongoing)
+
+Plans rule 7: finish partial plans before new ones. Close the work files with the fewest open rows first, so a file
+leaves `plans/work/` each time: the 1–3-row files (chat bots, agent profiles, themes v2, space copy, TUI parity,
+meeting-notes summary, solo and team, thread board, notice wakes, OS sandbox, second tab, web search follow-ups, cloud
+sessions), then the 4–10-row files, then the large ones. One executor per plan file in its own workspace
+(`agent_delegate`, executor agent), one integrator per batch, every ready line in one enqueue.
+
+The large files then run in parallel by area, each with its own owner:
+
+| Area               | Work files (open items)                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Web thread UX      | web-thread-ux (173), web-sync-engine (31), pages-that-remember, web-load-and-fetch                          |
+| Storage speed      | database-speed (146), disk-writes (57), db-space                                                            |
+| Runtime            | runtime-hardening (124), claude-runtime (29), native-keeper                                                 |
+| Gate and test cost | verification-speed (69), test-cost (54), land-rebuild (25)                                                  |
+| Fleet waste        | repeated-work (57), fleet-repeats (28), responsive (27)                                                     |
+| Product rest       | weekly-friction (36), account-budgets (31), workstream-backends (22), plugin-cut, composition-audit-disable |
+
+#### Phase 4 — T3 decisions and measurements
+
+Decision rows go through `megacook` in batches by area (rule 10), not one by one; measurement rows get their bench in
+`verification/bench/` first. The owner sees only verdicts and vetoes.
+
+#### Phase 5 — proofs that need another machine (plans/17 (b) and (c))
+
+Group the 210 periodic and manual proofs by the resource they need (second machine, cloud account, WebKit, phone, real
+provider key) and run each group once on the fleet, instead of row by row.
+
+#### Phase 6 — T5 system work
+
+Federation, cloud deploys, multiplayer, marketplace, the sync engine's last part: each gets its own plan update first
+(kernel rule 4) and is scheduled only after phases 0–3 leave the board under a few hundred rows.
+
+**Resume here (§9):** phase 0 not started. Next step: the seven quarantine entries of 2026-12-22, before 2027-01-05.
