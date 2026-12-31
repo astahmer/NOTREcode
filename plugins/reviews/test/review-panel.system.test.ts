@@ -198,6 +198,31 @@ const visible = (page: Page, selector: string) =>
     return box !== null && box.width > 0 && box.height > 0
   })
 
+/**
+ * Whether a reader sees a hunk's `@@` header: the topmost element at its middle is the header itself, not the sticky
+ * summary bar or file head drawn over it, nor whatever lies past the lane's edge. It waits up to two seconds, so a reveal
+ * still being drawn counts once it lands.
+ */
+const seesHunkHeader = (page: Page, path: string, index: number) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(
+        selector => {
+          const header = document.querySelector(selector)
+          if (header === null) return false
+          const box = header.getBoundingClientRect()
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          return hit !== null && header.contains(hit)
+        },
+        `[data-review-file="${path}"] [data-code-hunk][data-hunk="${index}"]`,
+        { timeout: 2_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  )
+
 /** A phone lifts every control to the 44 px touch target (`phone: { minHeight: 'tap' }` on the panel's own rows). */
 const seeTouchTarget = (page: Page, selector: string) =>
   Effect.gen(function* () {
@@ -356,8 +381,29 @@ describe('web: review island', () => {
             yield* Effect.promise(() => page.locator(`[data-review-file="${hunkFile.path}"] [data-review-hunks]`).focus())
             yield* pressKey(page, 'n')
             yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="1"][data-active="true"]`)
+            assert.isTrue(yield* seesHunkHeader(page, hunkFile.path, 1), 'n shows the @@ header of the hunk it walked to')
+            // A reader who scrolled the second hunk to the top of the lane no longer sees the first one's header (room
+            // below the last file lets the short fixture scroll that far). Shift+N walks back to it and shows it: its
+            // header, not only its changed lines under the sticky heads (claude-code's repair ask of 27/12).
+            yield* Effect.promise(() =>
+              page.evaluate(path => {
+                const room = document.createElement('div')
+                room.setAttribute('data-hunk-room', '')
+                room.style.height = '2000px'
+                document.querySelector('[data-review-files]')?.append(room)
+                const header = document.querySelector(`[data-review-file="${path}"] [data-code-hunk][data-hunk="1"]`)
+                let lane = header?.parentElement ?? null
+                while (lane !== null && !(['auto', 'scroll'].includes(getComputedStyle(lane).overflowY) && lane.scrollHeight > lane.clientHeight + 1))
+                  lane = lane.parentElement
+                if (header !== null && lane !== null) lane.scrollTop += header.getBoundingClientRect().top - lane.getBoundingClientRect().top
+              }, hunkFile.path),
+            )
+            assert.isFalse(yield* seesHunkHeader(page, hunkFile.path, 0), 'scrolled to the second hunk, the first header is out of sight')
             yield* pressKey(page, 'Shift+N')
             yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="0"][data-active="true"]`)
+            yield* shoot('01-hunk-back')
+            assert.isTrue(yield* seesHunkHeader(page, hunkFile.path, 0), 'Shift+N shows the @@ header of the hunk it walked back to')
+            yield* Effect.promise(() => page.evaluate(() => document.querySelector('[data-hunk-room]')?.remove()))
 
             // Owner 2026-12-11: the summary bar scrolled away. Scrolled into a file, the bar sticks at the top of the
             // lane and the file's head right under it (GitHub's Files changed).

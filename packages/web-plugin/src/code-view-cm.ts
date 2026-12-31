@@ -724,6 +724,48 @@ const laneOf = (parent: HTMLElement): HTMLElement | null => {
 }
 
 /**
+ * Where the lane's visible part starts for a line inside `editor`: below its top edge and below every sticky element
+ * that precedes the editor on its way up to the lane (the Review panel's summary bar and the file's own head), measured
+ * where each one is drawn now.
+ */
+const uncoveredTop = (lane: HTMLElement, editor: HTMLElement) => {
+  let top = lane.getBoundingClientRect().top
+  for (let branch: HTMLElement | null = editor; branch !== null && branch !== lane; branch = branch.parentElement) {
+    for (let sibling = branch.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling) {
+      if (getComputedStyle(sibling).position === 'sticky') top = Math.max(top, sibling.getBoundingClientRect().bottom)
+    }
+  }
+  return top
+}
+
+/**
+ * After a hunk step, shows the hunk from its `@@` header down, below whatever sticks over the lane's top. The editor's own
+ * scroll brings the changed line in but knows neither the header widget above it nor the sticky heads, so `Shift+N` left
+ * the header it walked back to hidden. This runs before that scroll in the same frame; a hunk the editor had not drawn
+ * yet is measured again on the next frame, once that scroll drew it.
+ */
+const revealHunk = (view: EditorView, lane: HTMLElement, attempt: number): void =>
+  view.requestMeasure({
+    key: 'code-view-hunk-reveal',
+    read: () => {
+      const header = view.dom.querySelector<HTMLElement>('[data-code-hunk][data-active="true"]')
+      const cursor = view.coordsAtPos(view.state.selection.main.head)
+      if (header === null || cursor === null) return undefined
+      const top = uncoveredTop(lane, view.dom)
+      const from = header.getBoundingClientRect().top
+      // Seen whole already: nothing moves. Otherwise the header goes to the top of what the reader sees.
+      return from >= top && cursor.bottom <= lane.getBoundingClientRect().bottom ? 0 : from - top
+    },
+    write: move => {
+      if (move === undefined) {
+        if (attempt < 2) view.win.requestAnimationFrame(() => revealHunk(view, lane, attempt + 1))
+        return
+      }
+      if (move !== 0) lane.scrollTop += move
+    },
+  })
+
+/**
  * Draws `doc` into `parent`: a split merge view, a unified one (the head with the base's deleted lines between), or one
  * editor when a side is missing. `callbacks` hear every click and every `c`.
  */
@@ -868,6 +910,8 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
       }
       const command = delta > 0 ? goToNextChunk : goToPreviousChunk
       command({ state: view.state, dispatch: transaction => view.dispatch(transaction) })
+      const lane = laneOf(parent)
+      if (lane !== null) revealHunk(view, lane, 0)
     },
     openSearch: () => {
       const editor = editorOf('head')
