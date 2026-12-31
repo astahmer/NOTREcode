@@ -69,7 +69,7 @@ const copiedMessageOf = (data: PastedData | null | undefined): CopiedMessage | n
 
 /**
  * The copied-message format: its clipboard bytes, and what a paste carries back. Apart from `clipboard.ts` because the
- * message box reads a paste with the first load, while what writes the clipboard loads with the views that copy.
+ * composer reads a paste with the first load, while what writes the clipboard loads with the views that copy.
  */
 export class CopiedMessages {
   static readonly encode = encodeCopiedMessage

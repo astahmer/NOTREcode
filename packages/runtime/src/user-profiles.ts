@@ -83,7 +83,7 @@ const minimal: UserProfileFile = {
   version: 1,
   name: 'minimal',
   description:
-    'The defaults: only what every installation runs (threads, runs, the inbox, MCP, goals, reviews…), solo until the first Share turns on the people plugins. Changes nothing.',
+    'The defaults: only what every installation runs (threads, runs, the inbox, MCP, goals, reviews…), solo until the first Share enables the people plugins. Changes nothing.',
 }
 
 /**

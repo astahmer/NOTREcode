@@ -121,7 +121,7 @@ describe('project trust', () => {
 
           const agentGrant = yield* Effect.flip(withInvocation(agent)(kernel.invoke(trustGrant, { confirm: true })))
           assert.strictEqual(agentGrant._tag, 'OperationDenied')
-          assert.include(JSON.stringify(agentGrant), 'Ask the user to run `notre trust`')
+          assert.include(JSON.stringify(agentGrant), 'Ask the person to run `notre trust`')
           assert.strictEqual((yield* kernel.invoke(trustStatus, {})).status, 'untrusted', 'an agent cannot grant trust')
 
           const granted = yield* kernel.invoke(trustGrant, { confirm: true })

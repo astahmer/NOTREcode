@@ -33,7 +33,7 @@ const refusal = (cause: Cause.Cause<ProjectRefused>) =>
     onNone: () =>
       respond(500, {
         error: 'the shared server could not start that project',
-        hint: 'Run `notre` in the project directory to see the configuration error, or set cli.sharedServer off to run in-process.',
+        hint: 'Run `notre` in the project folder to see the configuration error, or set cli.sharedServer off to run in-process.',
       }),
     onSome: error => respond(statusOf(error), { error: error.message, hint: error.hint }),
   })
@@ -49,12 +49,12 @@ const canonicalProject = Effect.fn('canonical project')(function* (requested: st
     new ProjectRefused({
       reason: 'invalid-project',
       message,
-      hint: 'Send ?project=<absolute path of a directory>; the shared server boots a runtime per project it hosts.',
+      hint: 'Send ?project=<absolute path of a folder>; the shared server boots a runtime per project it hosts.',
     })
   if (!path.isAbsolute(requested)) return yield* refuse(`${requested} is not an absolute path`)
   const resolved = yield* fs.realPath(requested).pipe(Effect.mapError(() => refuse(`${requested} does not exist`)))
   const info = yield* fs.stat(resolved).pipe(Effect.mapError(() => refuse(`${requested} cannot be read`)))
-  if (info.type !== 'Directory') return yield* refuse(`${requested} is a ${info.type}, not a directory`)
+  if (info.type !== 'Directory') return yield* refuse(`${requested} is a ${info.type}, not a folder`)
 
   return resolved
 })
@@ -76,7 +76,7 @@ const bodyOf = (request: HttpServerRequest.HttpServerRequest) =>
 const invalidBody = (operation: string) =>
   respond(400, {
     error: `${operation} needs a JSON body`,
-    hint: 'Send { "project": "<absolute path>" } (and "now": true for a reload that interrupts its runs).',
+    hint: 'Send { "project": "<absolute path>" } (and "now": true for a reload that stops its runs).',
   })
 
 interface SharedServerDaemon {

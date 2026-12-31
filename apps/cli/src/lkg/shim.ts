@@ -30,7 +30,7 @@ fi
 DIR="$ROOT/versions/$ID"
 if [ ! -f "$DIR/manifest.json" ]; then
   echo "notre-lkg: $DIR is missing; the store is inconsistent" >&2
-  echo "hint: write the name of another directory under $ROOT/versions into $ROOT/current, or promote again: notre lkg promote" >&2
+  echo "hint: write the name of another folder under $ROOT/versions into $ROOT/current, or promote again: notre lkg promote" >&2
   exit 1
 fi
 

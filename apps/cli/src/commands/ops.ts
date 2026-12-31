@@ -81,8 +81,8 @@ const offOwnerOf = (id: string) =>
  */
 const offHint = (off: { readonly plugin: string; readonly reason?: { readonly why: string; readonly command: string } }, id: string) =>
   off.reason === undefined
-    ? `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`
-    : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: turn it on alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which turns it on with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
+    ? `The ${off.plugin} plugin serves ${id} and is disabled: enable it with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`
+    : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: enable it alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which enables it with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
 
 const findOperation = Effect.fn('operation find')(function* (id: string) {
   const operations = yield* registry

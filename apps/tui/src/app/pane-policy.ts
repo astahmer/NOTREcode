@@ -9,7 +9,7 @@ import type { Focus } from './model.ts'
 type PaneMode = 'split' | 'threads' | 'transcript'
 
 /**
- * What the user asked for: `auto` follows the width, `split` a pair, `threads` the list alone, `transcript` the thread
+ * What the person asked for: `auto` follows the width, `split` a pair, `threads` the list alone, `transcript` the thread
  * alone. An explicit `split` below the threshold falls back to `transcript`; only `threads` hides the transcript.
  */
 export type PaneIntent = 'auto' | 'split' | 'threads' | 'transcript'

@@ -412,7 +412,7 @@ describe('mouse (SGR 1006 reports)', () => {
     assert.deepInclude(tui.commands, { _tag: 'Approve', runId: 'r1', key: 'k1', request: 'digest-1' }, 'bound to the call the card showed (multiplayer M6)')
 
     const other = pending('composer')
-    const card = other.find('Approval needed')
+    const card = other.find('Permission needed')
     other.mouse(0, card.x, card.y)
     assert.strictEqual(other.model.focus, 'card', 'a click on the card focuses it and shows its buttons')
     const reject = other.find('[r] reject')

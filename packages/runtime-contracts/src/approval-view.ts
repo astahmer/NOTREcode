@@ -45,13 +45,13 @@ export const ApprovalView = Schema.TaggedStruct('ApprovalView', {
     const unknown = view.actions
       .flatMap(action => [...approvalFactNames(action.input), ...approvalFactNames(action.cli ?? '')])
       .filter(name => !approvalFacts.includes(name))
-    return unknown.length === 0 ? undefined : `an approval view fills $runId and $threadId, not $${[...new Set(unknown)].join(', $')}`
+    return unknown.length === 0 ? undefined : `a permission request view fills $runId and $threadId, not $${[...new Set(unknown)].join(', $')}`
   }),
   Schema.makeFilter(view =>
-    view.actions.filter(action => action.primary === true).length > 1 ? 'an approval view has one primary action at most' : undefined,
+    view.actions.filter(action => action.primary === true).length > 1 ? 'a permission request view has one primary action at most' : undefined,
   ),
   Schema.makeFilter(view =>
-    view.actions.some(action => action.primary === true && action.quiet === true) ? 'an approval action is primary or quiet, not both' : undefined,
+    view.actions.some(action => action.primary === true && action.quiet === true) ? 'a permission request action is primary or quiet, not both' : undefined,
   ),
 )
 export type ApprovalView = typeof ApprovalView.Type

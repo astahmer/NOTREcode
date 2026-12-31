@@ -65,7 +65,7 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'reject', argument: 'none', summary: 'Reject the call the run waits for', when: model => model.pending !== null },
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
-  { name: 'now', argument: 'required', summary: 'Interrupt the step in flight and continue with this message', when: model => model.run !== null },
+  { name: 'now', argument: 'required', summary: 'Stop the step in flight and continue with this message', when: model => model.run !== null },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },

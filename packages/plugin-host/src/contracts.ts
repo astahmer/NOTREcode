@@ -75,7 +75,7 @@ export const pluginsForget = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Forget the plugin versions that were rejected: content that never served, so nothing can revert to it. Runs only when the user asked. The versions that served stay, and so does any content a revert refuses.',
+    'Remove the plugin versions that were rejected: content that never served, so nothing can revert to it. Runs only when the person asked. The versions that served stay, and so does any content a revert refuses.',
   input: Schema.Struct({}),
   output: ForgottenVersions,
 })
@@ -86,7 +86,7 @@ export const pluginsRevert = defineOperation({
   asksAs: 'serves another version of the plugins',
   exposure: ['admin'],
   description:
-    'Serve a previous plugin version again. Runs only when the user asked. restoreFiles: true overwrites the plugin files on disk with that version, and under plugins.imports closure the helper files they import, which changes every plugin of the version that shares one; if the restored files fail to load, the previous files are written back. restoreFiles: false leaves the disk alone, and needs plugins.imports closure after a restart.',
+    'Serve a previous plugin version again. Runs only when the person asked. restoreFiles: true overwrites the plugin files on disk with that version, and under plugins.imports closure the helper files they import, which changes every plugin of the version that shares one; if the restored files fail to load, the previous files are written back. restoreFiles: false leaves the disk alone, and needs plugins.imports closure after a restart.',
   input: Schema.Struct({ to: Schema.Number, restoreFiles: Schema.Boolean }),
   output: Schema.Union([Reverted, Kept]),
   error: RevertUnavailable,

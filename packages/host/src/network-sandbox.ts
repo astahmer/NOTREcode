@@ -35,7 +35,7 @@ export class NetworkSandboxRefused extends Schema.TaggedError<NetworkSandboxRefu
 
 /** The two ways a host lets the wrapper run, in the user's words: the sysctl, or an AppArmor profile that grants it. */
 const restrictedHint = (binary: string) =>
-  `This host restricts unprivileged user namespaces (Ubuntu 23.10 and later ship kernel.apparmor_restrict_unprivileged_userns=1). ` +
+  `This machine restricts unprivileged user namespaces (Ubuntu 23.10 and later ship kernel.apparmor_restrict_unprivileged_userns=1). ` +
   `Either let them in system-wide: \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\`, kept across boots by a file in /etc/sysctl.d; ` +
   `or give ${binary} an AppArmor profile that grants userns (/etc/apparmor.d/${binary.replaceAll('/', '.')} with \`userns,\` in its rules, then \`sudo apparmor_parser -r\` on it). ` +
   `To keep isolating plugins meanwhile: grant them the network (notre plugins enable <id> --grant net), run them in-process instead (notre plugins enable <id> --grant trusted), point plugins.isolationNetwork.denyWrapper at a prefix that denies the network another way, or set plugins.isolationNetwork.allowUnenforced to true to run them with the network anyway.`
@@ -52,7 +52,7 @@ const probeCommand = ['/bin/sh', '-c', ':']
 
 export const refusedWrapper = (binary: string, symptom: string) =>
   new NetworkSandboxRefused({
-    reason: `${binary} exists on this host and cannot create a user namespace here: ${symptom}`,
+    reason: `${binary} exists on this machine and cannot create a user namespace here: ${symptom}`,
     hint: restrictedHint(binary),
   })
 

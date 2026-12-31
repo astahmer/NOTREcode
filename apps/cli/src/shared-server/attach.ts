@@ -379,7 +379,7 @@ export const sharedServer = Effect.fn('shared server')(function* (
       if (options.mode === 'off') return Option.none<SharedServerAttached>()
       if (Option.isNone(project))
         return yield* Effect.andThen(
-          warn(`${options.project} is not a directory`, 'Run `notre` from the project you want the shared server to host.'),
+          warn(`${options.project} is not a folder`, 'Run `notre` from the project you want the shared server to host.'),
           Effect.succeed(Option.none<SharedServerAttached>()),
         )
       const home = installationHomeOf({ env, path })
@@ -387,7 +387,7 @@ export const sharedServer = Effect.fn('shared server')(function* (
         return yield* Effect.andThen(
           warn(
             'neither NOTRECODE_HOME nor HOME is set',
-            'Set NOTRECODE_HOME to the installation directory, or set cli.sharedServer off to always run in-process.',
+            'Set NOTRECODE_HOME to the installation folder, or set cli.sharedServer off to always run in-process.',
           ),
           Effect.succeed(Option.none<SharedServerAttached>()),
         )
@@ -430,7 +430,7 @@ export const sharedServer = Effect.fn('shared server')(function* (
           )
         }
         return yield* Effect.andThen(
-          warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
+          warn(probed.reason, `The server (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
           Effect.succeed(Option.none<SharedServerAttached>()),
         )
       }
@@ -486,7 +486,7 @@ export const sharedServer = Effect.fn('shared server')(function* (
           const started = yield* Effect.exit(spawnDaemon({ paths, home, env, daemonEnv: options.daemonEnv }))
           if (started._tag === 'Failure')
             return yield* Effect.andThen(
-              warn('could not start the daemon', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+              warn('could not start the server', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
               Effect.succeed(Option.none<SharedServerAttached>()),
             )
         }

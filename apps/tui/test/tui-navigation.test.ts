@@ -202,11 +202,11 @@ describe('tui navigation', () => {
       }),
     )
     tui.press('pageup', 'pageup')
-    assert.include(tui.screen, '⏸ approval · end latest', 'the chip says where the card went')
-    assert.notInclude(tui.screen, 'Approval needed', 'the card itself is below the window')
-    const chip = tui.find('⏸ approval · end latest')
+    assert.include(tui.screen, '⏸ permission · end latest', 'the chip says where the card went')
+    assert.notInclude(tui.screen, 'Permission needed', 'the card itself is below the window')
+    const chip = tui.find('⏸ permission · end latest')
     tui.click(chip.x + 4, chip.y)
-    assert.include(tui.screen, 'Approval needed', 'the chip takes the reader to the card')
+    assert.include(tui.screen, 'Permission needed', 'the chip takes the reader to the card')
     assert.strictEqual(tui.model.focus, 'card')
   })
 

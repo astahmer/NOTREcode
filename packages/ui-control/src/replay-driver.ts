@@ -57,7 +57,7 @@ export const writeLog = (
           reason: 'unwritable',
           line: null,
           message: `could not write the replay log ${file}: ${error.message}`,
-          hint: 'Write the log somewhere the process may create files, or point the replay at a directory that exists.',
+          hint: 'Write the log somewhere the process may create files, or point the replay at a folder that exists.',
         }),
     ),
   )

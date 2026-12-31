@@ -71,7 +71,7 @@ describe('overlays, the inbox screen and mouse', () => {
           yield* frames.until(seen => seen.model.overlay._tag === 'None' && seen.model.focus === 'card')
           yield* term.type('r')
           const rejected = yield* frames.until(seen => seen.model.run === null && seen.model.lastRun !== null)
-          assert.notInclude(rejected.text, 'Approval needed')
+          assert.notInclude(rejected.text, 'Permission needed')
 
           // The picker: agents and models from agents.list and models.list; the choice goes to the status bar.
           yield* term.press('ctrl+o')

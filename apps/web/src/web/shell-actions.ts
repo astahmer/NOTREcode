@@ -202,7 +202,7 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
   }
 }
 
-const layoutWords = 'layout layouts arrangement workspace'
+const layoutWords = 'layout layouts workspace'
 
 /** The plugin whose bubbles read the layout's project scope (`page.layout.projectscope`). */
 const bubblifyPlugin = 'bubblify'
@@ -234,7 +234,7 @@ const answerDialog = (call: ActionCall & { readonly input: typeof dialogAnswer.T
   if (open === null || open.id !== call.input.id)
     return `unknown-dialog: no dialog ${call.input.id} is open${open === null ? '' : `; the page shows ${open.id}`}. Read the snapshot's dialog overlay and answer the one it names.`
   if (by === 'agent' && open.request.decidedBy === 'human')
-    return `authority: "${open.request.title}" is for a person to answer. Ask the user to answer it on the page, or to run page.dialog.answer.`
+    return `authority: "${open.request.title}" is for a person to answer. Ask the person to answer it on the page, or to run page.dialog.answer.`
   if (call.input.choice !== 'cancel' && !open.request.choices.some(choice => choice.id === call.input.choice))
     return `invalid-choice: "${open.request.title}" offers no choice ${call.input.choice}. Answer with one of ${[...open.request.choices.map(choice => choice.id), 'cancel'].join(', ')}.`
   return [call.m.AnsweredDialog({ id: open.id, choice: call.input.choice, by })]
@@ -331,7 +331,7 @@ const imageVerbs = {
     paletteless: 'it needs a stored image: a right click on the image opens its menu, whose Show in Finder runs it',
     title: 'Show an image in Finder',
     description:
-      "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine notrecode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the user asked.",
+      "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine notrecode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the person asked.",
   },
 } as const
 
@@ -540,7 +540,7 @@ const folderInput = Schema.Struct({
 /** The rail edit a `page.rail.*` command sends, or why it would change nothing. */
 const railEdit = (call: ActionCall, edit: RailEdit): ReadonlyArray<ShellMessage> | string =>
   Rails.apply(call.model.panels.layout, edit) === call.model.panels.layout
-    ? `Nothing to change: page.state lists the rail's views (layout.docks.left.group) and folders (layout.docks.left.folders).`
+    ? `Nothing to change: page.state lists the rail's panels (layout.docks.left.group) and folders (layout.docks.left.folders).`
     : [call.m.GotPanelsMessage({ message: LayoutMessage.EditedRail({ edit }) })]
 
 /** A `page.rail.folder.*` command on a folder the rail holds, or why there is none. */
@@ -800,7 +800,7 @@ const openSide = (model: ShellModel, named: string | undefined): (SideChatPlace 
 
 /** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
 const refusal = (entry: PluginOwned): string =>
-  `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run notre plugins enable ${entry.plugin}.`
+  `${entry.label} is off: enable the ${entry.plugin} plugin in Settings › Plugins, or run notre plugins enable ${entry.plugin}.`
 
 /**
  * The kinds a built-in action already lists: the generic opener would add a second row for them. Settings has its dialog
@@ -833,13 +833,13 @@ export const panelOpenAction = action({
   webmcpLocal: true,
   title: 'Open a panel',
   description:
-    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead. `to` picks the place (`main`, `beside` the focused tab, `left` or `right` sidebar, `bottom` panel), moves an open instance there and is remembered for the kind on this device; left out, it opens where this device last put the kind, else where the view declares (page.panel.place.reset clears that).',
+    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead. `to` picks the place (`main`, `beside` the focused tab, `left` or `right` sidebar, `bottom` panel), moves an open instance there and is remembered for the kind on this device; left out, it opens where this device last put the kind, else where the panel kind declares (page.panel.place.reset clears that).',
   input: Schema.Struct({
     kind: Schema.String,
     params: Schema.optionalKey(JsonObject),
     to: Schema.optionalKey(
       Schema.Literals(['main', 'left', 'right', 'beside', 'bottom']).annotate({
-        description: 'Where it opens: main, beside, left, right or bottom. Default: where the view declares.',
+        description: 'Where it opens: main, beside, left, right or bottom. Default: where the panel kind declares.',
       }),
     ),
     background: Schema.optionalKey(Schema.Boolean).annotate({
@@ -888,17 +888,17 @@ export const panelOpenAction = action({
 
 /**
  * Reset to default place (the places chevron's last row): a kind forgets where this device last put it, so its next open
- * lands where its view declares. The picker, a key and an agent run the same command; nothing else is stored.
+ * lands where its panel kind declares. The picker, a key and an agent run the same command; nothing else is stored.
  */
 const panelPlaceReset = action({
   name: 'panel.place.reset',
-  // Reset to default place: the next open of that kind goes where its view declares again (this device's memory only).
+  // Reset to default place: the next open of that kind goes where its panel kind declares again (this device's memory only).
   affects: ['layout.panels'],
   paletteless: "it needs a kind: a panel action's places chevron lists Reset to default place",
   webmcpLocal: true,
   title: 'Reset a panel to its default place',
   description:
-    "Forgets where this device last put a panel kind (`kind`), so it opens where its view declares again, as the places chevron's Reset to default place does. The memory is this browser's, never the installation's configuration, and a kind with no remembered place changes nothing. Run only when the user asked.",
+    "Removes the remembered place of a panel kind on this device (`kind`), so it opens where its panel kind declares again, as the places chevron's Reset to default place does. The memory is this browser's, never the installation's configuration, and a kind with no remembered place changes nothing. Run only when the person asked.",
   input: Schema.Struct({ kind: Schema.String }),
   run: call => {
     // The places live in this browser and nothing on the page draws them: the command's effect is the write itself.
@@ -1036,7 +1036,7 @@ const runFactsOf = (call: ActionCall, command: PageCommand): Record.ReadonlyReco
   if (command.when === 'running')
     return thread.threadView.busy && runId !== '' ? { id: runId, intent: Intent.of(verb, runId) } : 'The focused thread runs no turn.'
   const pending = thread.runControl.pendingApproval
-  if (pending === null || runId === '') return "The focused thread's run waits on no approval."
+  if (pending === null || runId === '') return "The focused thread's run waits on no permission request."
   const digest = pending.request?.digest
   return { id: runId, approval: pending.key, intent: Intent.of(verb, runId, pending.key), ...(digest === undefined ? {} : { request: digest }) }
 }
@@ -1231,7 +1231,7 @@ const contributedOf = (command: PageCommand): ShellAction | undefined => {
 const startWalkthrough = (call: ActionCall & { readonly input: { readonly id: string } }): ReadonlyArray<ShellMessage> | string => {
   const walkthrough = registry.walkthroughs().find(each => each.id === call.input.id)
   if (walkthrough === undefined)
-    return `No walkthrough “${call.input.id}” is declared: its plugin may be off (turn it on in Settings › Plugins), or name one that is declared.`
+    return `No walkthrough “${call.input.id}” is declared: its plugin may be off (enable it in Settings › Plugins), or name one that is declared.`
   const kind = registry.kind(walkthrough.panel)
   if (kind === undefined)
     return `${walkthrough.title} points at the ${walkthrough.panel} view, which no plugin registers now: turn its plugin on in Settings › Plugins.`
@@ -1259,7 +1259,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New thread',
     description:
-      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does. `folder` (threads.folders.list): a new tab whose thread goes into that folder of the thread list, as a folder's `+` there does; it does not change where the thread runs. `draft`: text written in the new-thread page's message box, unsent (the palette's Ask the agent); only without `group`, `agent`, `project` or `folder`.",
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does. `folder` (threads.folders.list): a new tab whose thread goes into that folder of the thread list, as a folder's `+` there does; it does not change where the thread runs. `draft`: text written in the new-thread page's composer, unsent (the palette's Ask the agent); only without `group`, `agent`, `project` or `folder`.",
     input: Schema.Struct({
       group: Schema.optionalKey(Schema.String),
       agent: Schema.optionalKey(Schema.NonEmptyString),
@@ -1311,7 +1311,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the phone corner button; the palette lists each action itself',
     title: 'Run a quick action',
     description:
-      "Runs one of the phone corner button's quick actions (`action`: `new-thread`, `search`, `inbox`, `threads`, `settings`, or any palette command's id `page.<name>` such as `page.backlog.compose`), as picking it in the fan does, and remembers it on this device for the next tap. Run only when the user asked.",
+      "Runs one of the phone corner button's quick actions (`action`: `new-thread`, `search`, `inbox`, `threads`, `settings`, or any palette command's id `page.<name>` such as `page.backlog.compose`), as picking it in the fan does, and remembers it on this device for the next tap. Run only when the person asked.",
     input: Schema.Struct({ action: QuickAction }),
     run: call => [call.m.RanQuickAction({ action: call.input.action })],
   }),
@@ -1336,7 +1336,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Add to quick actions',
     description:
-      "Adds one action to the phone corner button's quick actions (`web.quickActions`): `command` is a built-in id (`new-thread`, `search`, `inbox`, `threads`, `settings`) or a palette command id (`page.<name>`, whose input asks nothing). Already bound changes nothing; fewer than four appends it; four opens the replace sheet with the least recently used pre-selected. Run only when the user asked.",
+      "Adds one action to the phone corner button's quick actions (`web.quickActions`): `command` is a built-in id (`new-thread`, `search`, `inbox`, `threads`, `settings`) or a palette command id (`page.<name>`, whose input asks nothing). Already bound changes nothing; fewer than four appends it; four opens the replace sheet with the least recently used pre-selected. Run only when the person asked.",
     input: Schema.Struct({
       command: Schema.String.annotate({
         description: 'A built-in quick action id (new-thread, search, inbox, threads, settings) or a palette command id (page.backlog.compose).',
@@ -1366,7 +1366,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New tab',
     description:
-      "Opens a new tab at the end of a group's strip (`group`, a group id from page.state), as its `+` does: the view a plugin offers for a new tab (the launcher of views), else the new-thread page. A sidebar's group opens its rail's add list instead (`layout.menu` `add:<side>`).",
+      "Opens a new tab at the end of a group's strip (`group`, a group id from page.state), as its `+` does: the panel a plugin offers for a new tab (the launcher of panels), else the new-thread page. A sidebar's group opens its rail's add list instead (`layout.menu` `add:<side>`).",
     input: Schema.Struct({ group: Schema.String }),
     run: call => {
       const group = call.input.group
@@ -1392,20 +1392,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Open the agent and model picker',
-    description: "Opens the picker of the focused thread's agent and model; the choice itself is the user's.",
+    description: "Opens the picker of the focused thread's agent and model; the choice itself is the person's.",
     input: noInput,
     run: call => [call.m.PaletteRan({ action: { _tag: 'ChangeModel' } })],
     palette: () => [{ label: 'Change agent or model', icon: 'bot', keywords: 'model agent picker switch', input: empty }],
   }),
   action({
     name: 'composer.popover',
-    // A plugin's popover above the message box: the new-thread page's composer hangs one too.
+    // A plugin's popover above the composer: the new-thread page's composer hangs one too.
     affects: [WebPaths.overlays],
     paletteless: "it needs a popover item: the composer's / and + rows that hang one (MCP servers) run it, and the item's own close",
     webmcpLocal: true,
-    title: 'Open a popover above the message box',
+    title: 'Open a popover above the composer',
     description:
-      "Opens the plugin popover `item` names (a `thread.composer.popover` slot item's id, such as mcp.servers) above the focused message box, as its slash command does; the draft stays as it is. `item: ''` closes it.",
+      "Opens the plugin popover `item` names (a `thread.composer.popover` slot item's id, such as mcp.servers) above the focused composer, as its slash command does; the draft stays as it is. `item: ''` closes it.",
     input: Schema.Struct({ item: Schema.String }),
     run: call => [call.m.OpenedComposerPopover({ item: call.input.item })],
   }),
@@ -1416,7 +1416,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "it needs an agent: the composer's agent select, right of +, lists the agent profiles",
     title: 'Run the thread as another agent',
     description:
-      "Makes the focused thread's next turns run as the agent profile `agent` names (`notre agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the user asked.",
+      "Makes the focused thread's next turns run as the agent profile `agent` names (`notre agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the person asked.",
     input: Schema.Struct({ agent: Schema.String.annotate({ description: "The agent profile’s handle, without the @; `''` runs the default profile." }) }),
     run: call => [call.m.PickerAgent({ agent: call.input.agent })],
   }),
@@ -1437,7 +1437,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the browser offers an install only now and then: the rail’s Install button shows while it does',
     title: 'Install NOTREcode as an app',
     description:
-      "Asks the browser to install the page as an app, as the rail's Install button does; the person answers the browser's prompt. Run only when the user asked.",
+      "Asks the browser to install the page as an app, as the rail's Install button does; the person answers the browser's prompt. Run only when the person asked.",
     input: noInput,
     run: call =>
       call.model.installable ? [call.m.PressedInstall()] : "This browser offers no install right now: use its own menu's Install app or Add to Home Screen.",
@@ -1447,7 +1447,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.items(WebItems.webmcp)],
     title: 'Pair this tab with WebMCP',
     description:
-      "Shows this tab's WebMCP pairing, as the rail's Pair WebMCP button does: an agent holding its pairing id drives the page through the page tools. Run only when the user asked.",
+      "Shows this tab's WebMCP pairing, as the rail's Pair WebMCP button does: an agent holding its pairing id drives the page through the page tools. Run only when the person asked.",
     input: noInput,
     run: call => (pluginOff(webmcp, call.model) ? refusal(webmcp) : [call.m.WebMcpPairRequested()]),
     palette: query =>
@@ -1457,11 +1457,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'composer.type',
     affects: [WebPaths.composer],
     when: WebWhen.focused,
-    paletteless: 'the palette has no text of its own; the message box is where typing happens',
+    paletteless: 'the palette has no text of its own; the composer is where typing happens',
     webmcpLocal: true,
-    title: 'Type into the message box',
+    title: 'Type into the composer',
     description:
-      "Writes `text` into the focused thread's message box, or the box of the open tab showing `thread` (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
+      "Writes `text` into the focused thread's composer, or the box of the open tab showing `thread` (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
     input: Schema.Struct({
       text: Schema.String.check(Schema.isMaxLength(100_000)),
       append: Schema.optionalKey(Schema.Boolean),
@@ -1497,13 +1497,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Reuse your last message',
     description:
-      'Puts the last message you sent in the focused thread back into its message box, to edit and send again (DSH\'s "Reuse a message from this thread"); nothing is sent.',
+      'Puts the last message you sent in the focused thread back into its composer, to edit and send again (DSH\'s "Reuse a message from this thread"); nothing is sent.',
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       const last = PromptRecall.prompts(thread.threadView.messages)[0]
-      if (last === undefined) return 'This thread has no message of yours yet: type one in the message box.'
+      if (last === undefined) return 'This thread has no message of yours yet: type one in the composer.'
       return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: last })])
     },
     palette: query =>
@@ -1515,11 +1515,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'composer.recall',
     affects: [WebPaths.composer],
     when: WebWhen.focused,
-    paletteless: '↑ in the empty message box recalls; the palette lists Reuse your last message',
+    paletteless: '↑ in the empty composer recalls; the palette lists Reuse your last message',
     webmcpLocal: true,
     title: 'Recall an earlier message',
     description:
-      "Walks the focused thread's earlier messages in its message box, as ↑, ↓ and Escape do there (DSH's prompt recall): `older` from an empty box shows your last message and then the ones before it, `newer` walks forward and past the newest empties the box, `leave` empties it at once. Editing the recalled text ends the recall. Nothing is sent.",
+      "Walks the focused thread's earlier messages in its composer, as ↑, ↓ and Escape do there (DSH's prompt recall): `older` from an empty box shows your last message and then the ones before it, `newer` walks forward and past the newest empties the box, `leave` empties it at once. Editing the recalled text ends the recall. Nothing is sent.",
     input: Schema.Struct({ step: RecallStep }),
     run: call => {
       const thread = currentThread(call.model)
@@ -1527,10 +1527,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const view = thread.threadView
       const next = PromptRecall.step({ draft: view.draft, recall: view.recall, step: call.input.step, prompts: PromptRecall.prompts(view.messages) })
       if (next === null) {
-        if (PromptRecall.prompts(view.messages).length === 0) return 'This thread has no message of yours yet: type one in the message box.'
+        if (PromptRecall.prompts(view.messages).length === 0) return 'This thread has no message of yours yet: type one in the composer.'
         return PromptRecall.showing(view.recall, view.draft)
           ? `There is no ${call.input.step === 'older' ? 'earlier' : 'later'} message to recall.`
-          : 'Recall starts from an empty message box: empty it with page.composer.type { text: "" } first.'
+          : 'Recall starts from an empty composer: empty it with page.composer.type { text: "" } first.'
       }
       return toThreadView(call, [ThreadViewMessage.Recalled({ step: call.input.step })])
     },
@@ -1578,7 +1578,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Pick a folder for this thread',
     description:
-      "Gives the focused thread, a plain chat started with no folder, the folder its file and shell tools work in (threads.setProject), as its folder chip's Pick a folder does: `project` is a folder's absolute path on the server. A thread that already works in a folder never moves. Run only when the user asked.",
+      "Gives the focused thread, a plain chat started with no folder, the folder its file and shell tools work in (threads.setProject), as its folder chip's Pick a folder does: `project` is a folder's absolute path on the server. A thread that already works in a folder never moves. Run only when the person asked.",
     input: Schema.Struct({ project: Schema.Trimmed.check(Schema.isNonEmpty()) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -1692,13 +1692,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.composer, WebPaths.attachments, WebPaths.items(WebItems.runs)],
     title: 'Send the message',
     description:
-      "Sends the focused thread's message box (set to `text` first when given) with its attached files, as Send or Enter does: on the new-thread page it creates the thread, during a turn it steers that turn, under an Answering chip it answers the question. Run only when the user asked.",
+      "Sends the focused thread's composer (set to `text` first when given) with its attached files, as Send or Enter does: on the new-thread page it creates the thread, during a turn it steers that turn, under an Answering chip it answers the question. Run only when the person asked.",
     input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       const draft = call.input.text ?? thread.threadView.draft
-      if (draft.trim() === '' && thread.threadView.pending.length === 0) return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      if (draft.trim() === '' && thread.threadView.pending.length === 0) return 'The composer is empty: pass `text`, or run page.composer.type first.'
       const answered = sendAnswer({ panel: call.model.currentPanel, custom: draft })
       if (answered === 'held') return composerAnswers.of(call.model.currentPanel).current().held
       if (answered === 'sent') return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: '' })])
@@ -1713,15 +1713,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'composer.answering.close',
     affects: [WebPaths.items(WebItems.answering)],
     when: WebWhen.listed(WebItems.answering),
-    paletteless: 'the Answering chip above the message box has its own × button',
+    paletteless: 'the Answering chip above the composer has its own × button',
     title: 'Write a message instead',
-    description: "Closes the focused thread's Answering chip: Send writes a message, not the waiting question's answer. Run only when the user asked.",
+    description: "Closes the focused thread's Answering chip: Send writes a message, not the waiting question's answer. Run only when the person asked.",
     input: Schema.Struct({}),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       const channel = composerAnswers.of(call.model.currentPanel)
-      if (channel.current().as === '') return "The focused thread's message box answers no question."
+      if (channel.current().as === '') return "The focused thread's composer answers no question."
       channel.publish({ ...channel.current(), dismissed: channel.current().question })
       return []
     },
@@ -1729,16 +1729,16 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'composer.answering.open',
     affects: [WebPaths.items(WebItems.answering)],
-    paletteless: 'the closed Answering chip has its own button above the message box',
+    paletteless: 'the closed Answering chip has its own button above the composer',
     title: 'Answer the question instead',
     description:
-      "Opens the focused thread's closed Answering chip: Send gives what the message box holds as the waiting question's answer. Run only when the user asked.",
+      "Opens the focused thread's closed Answering chip: Send gives what the composer holds as the waiting question's answer. Run only when the person asked.",
     input: Schema.Struct({}),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       const channel = composerAnswers.of(call.model.currentPanel)
-      if (channel.current().closed === '') return 'No closed Answering chip: no question waits, or the message box answers it already.'
+      if (channel.current().closed === '') return 'No closed Answering chip: no question waits, or the composer answers it already.'
       channel.publish({ ...channel.current(), dismissed: '' })
       return []
     },
@@ -1748,17 +1748,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     // "Send now" interrupts the running turn and sends the draft: it needs a run to interrupt and text to send.
     affects: [WebPaths.composer, WebPaths.attachments, WebPaths.items(WebItems.runs)],
     when: WebWhen.both(WebWhen.listed(WebItems.runs), snapshot => snapshot.composerLength > 0),
-    paletteless: 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
-    title: 'Interrupt the turn and send now',
+    paletteless: 'the composer has its own stop-and-send button, and ⌘/Ctrl+Enter',
+    title: 'Stop the turn and send now',
     description:
-      "Sends the focused thread's message box at once: it interrupts the running turn and posts the draft to it (⌘/Ctrl+Enter, the lightning button beside the seat). Run only when the user asked.",
+      "Sends the focused thread's composer at once: it stops the running turn and posts the draft to it (⌘/Ctrl+Enter, the lightning button beside the seat). Run only when the person asked.",
     input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn: page.composer.send posts the draft instead.'
       const draft = call.input.text ?? thread.threadView.draft
-      if (draft.trim() === '') return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      if (draft.trim() === '') return 'The composer is empty: pass `text`, or run page.composer.type first.'
       return toThreadView(call, [
         ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
         ThreadViewMessage.SubmittedNow(),
@@ -1772,14 +1772,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.both(WebWhen.listed(WebItems.runs), snapshot => snapshot.composerLength > 0),
     title: 'Queue the message for after this turn',
     description:
-      "Queues the focused thread's message box to be sent as the next turn once the running turn completes (Alt+Enter, the clock button beside the seat); it waits unposted in the dock's queue. Run only when the user asked.",
+      "Queues the focused thread's composer to be sent as the next turn once the running turn completes (Alt+Enter, the clock button beside the seat); it waits unposted in the dock's queue. Run only when the person asked.",
     input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (!thread.threadView.busy) return 'The focused thread runs no turn: page.composer.send posts the draft now.'
       const draft = call.input.text ?? thread.threadView.draft
-      if (draft.trim() === '') return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      if (draft.trim() === '') return 'The composer is empty: pass `text`, or run page.composer.type first.'
       return toThreadView(call, [
         ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
         ThreadViewMessage.SubmittedQueue(),
@@ -1795,7 +1795,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.attachments],
     when: WebWhen.focused,
     title: 'Attach files',
-    description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",
+    description: "Opens the browser's file chooser for the focused thread's composer, as Attach files does; the files are the person's choice.",
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
@@ -1810,7 +1810,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
     title: 'Attach files with their content',
     description:
-      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, `artifacts.maxBytes` each, 200 MB by default). Nothing is sent.",
+      "Attaches files to the focused thread's composer, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, `artifacts.maxBytes` each, 200 MB by default). Nothing is sent.",
     input: Schema.Struct({ files: Schema.Array(AttachedFile).check(Schema.isMinLength(1), Schema.isMaxLength(16)) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -1832,7 +1832,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'each attached file has its own × button in the tray',
     webmcpLocal: true,
     title: 'Remove an attached file',
-    description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's message box, as its × button does.",
+    description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's composer, as its × button does.",
     input: Schema.Struct({ index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2027,7 +2027,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Replay this thread',
     description:
-      "Opens the focused thread's Replay mode at the marker `at` (a `threads.replay` marker id; the end when omitted), or moves an open one there: the transcript as it was there, read-only, with a scrubber in the composer's place. Nothing is sent.",
+      "Opens the focused thread's Replay mode at the marker `at` (a `threads.replay` marker id; the end when omitted), or moves an open one there: the transcript as it was there, only reads, with a scrubber in the composer's place. Nothing is sent.",
     input: Schema.Struct({ at: Schema.optionalKey(Schema.String) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2071,7 +2071,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Show or hide Status',
     description:
-      "Shows the focused thread's Status over the end of its messages (`open: true`), or hides it (`false`; left out, it flips), as its one line and the Status button do: what runs, waits or is queued in the thread, one row per band (goals, automations, processes, queued messages; ui.threadBands lists them). Nothing is sent.",
+      "Shows the focused thread's Status over the end of its messages (`open: true`), or hides it (`false`; left out, it flips), as its one line and the Status button do: what runs, waits or is queued in the thread, one row per band (goals, triggers, processes, queued messages; ui.threadBands lists them). Nothing is sent.",
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2100,7 +2100,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a side chat',
     description:
-      "Opens a side chat beside the thread `threadId` (left out, the current tab's; it must be open in a tab) and puts the cursor in its message box: a thread of its own that knows this one up to its last completed step. Without more it is the one already open, else the latest, else a new one. `side` names one by its thread id and restores it when it was discarded; `new: true` starts another. `question` starts a new one and sends the question there; `keepDraft: true` takes the text of the open side chat's message box along. The thread itself gets no message. Run only when the user asked.",
+      "Opens a side chat beside the thread `threadId` (left out, the current tab's; it must be open in a tab) and puts the cursor in its composer: a thread of its own that knows this one up to its last completed step. Without more it is the one already open, else the latest, else a new one. `side` names one by its thread id and restores it when it was archived; `new: true` starts another. `question` starts a new one and sends the question there; `keepDraft: true` takes the text of the open side chat's composer along. The thread itself gets no message. Run only when the person asked.",
     input: Schema.Struct({
       threadId: Schema.optionalKey(ThreadId),
       side: Schema.optionalKey(ThreadId),
@@ -2132,7 +2132,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Go to the side chat, or back to its thread',
     description:
-      "Moves the cursor between the current thread's message box and its side chat's. With no side chat open it opens the latest one, or a new one when the thread has none.",
+      "Moves the cursor between the current thread's composer and its side chat's. With no side chat open it opens the latest one, or a new one when the thread has none.",
     input: Schema.Struct({}),
     run: call => {
       const place = sidePlace(call.model, undefined)
@@ -2209,9 +2209,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [sideChatPath],
     paletteless: 'its ⋯ runs it; page.thread.rename names a thread at once',
     webmcpLocal: true,
-    title: 'Edit the side chat’s title',
+    title: 'Rename the side chat',
     description:
-      "Turns the open side chat's title into a field, as its ⋯ does; Enter saves. page.thread.rename sets a title without the field. `threadId` is the thread it belongs to, the current tab's when left out.",
+      "Renames the open side chat, as its ⋯ does: Enter saves. page.thread.rename sets a title without the field. `threadId` is the thread it belongs to, the current tab's when left out.",
     input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
     run: call => {
       const place = openSide(call.model, call.input.threadId)
@@ -2224,9 +2224,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [sideChatPath],
     paletteless: 'it needs the side chat it is about: its ⋯ runs it',
     webmcpLocal: true,
-    title: 'Discard the side chat',
+    title: 'Archive the side chat',
     description:
-      "Archives the side chat open beside the thread `threadId` (left out, the current tab's) and closes it; Undo, or page.thread.side.open with its id, brings it back. Run only when the user asked.",
+      "Archives the side chat open beside the thread `threadId` (left out, the current tab's) and closes it; Undo, or page.thread.side.open with its id, brings it back. Run only when the person asked.",
     input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
     run: call => {
       const place = openSide(call.model, call.input.threadId)
@@ -2273,7 +2273,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     keys: [{ keys: 'Escape', when: WebWhen.both(WebWhen.listed(WebItems.replay), snapshot => snapshot.overlays.length === 0) }],
     webmcpLocal: true,
     title: 'Back to live',
-    description: "Leaves the focused thread's Replay mode: the live thread and its message box come back, as Escape and Back to live do.",
+    description: "Leaves the focused thread's Replay mode: the live thread and its composer come back, as Escape and Back to live do.",
     input: noInput,
     run: call => replayTo(call, ScrubberEvents.Closed()),
     palette: query => (query.replaying === true ? [{ label: 'Back to live', icon: 'play', keywords: 'replay live exit leave stop', input: empty }] : []),
@@ -2371,7 +2371,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
     title: 'Choose in dialog',
     description:
-      'Answers the page dialog for an agent, when the question lets anyone answer it; a question only a person may settle is refused with code `authority`. Run only when the user asked.',
+      'Answers the page dialog for an agent, when the question lets anyone answer it; a question only a person may settle is refused with code `authority`. Run only when the person asked.',
     input: dialogAnswer,
     webmcpLocal: true,
     run: call => answerDialog(call, 'agent'),
@@ -2381,7 +2381,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.items(WebItems.turnScope), WebPaths.items(WebItems.timeline)],
     when: WebWhen.listed(WebItems.turnScope),
     title: 'Filter thread turns',
-    description: 'Shows only user messages or scopes the focused thread’s turn rail to questions, errors or file edits. Choose all to reset.',
+    description: 'Shows only your messages or scopes the focused thread’s turn rail to questions, errors or file edits. Choose all to reset.',
     input: Schema.Struct({ scope: TurnScope }),
     webmcpLocal: true,
     run: call => toThreadPanel(call, panel => ThreadPanelMessage.PickedTurnScope({ panel, scope: call.input.scope })),
@@ -2439,7 +2439,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.items(WebItems.column)],
     when: WebWhen.focused,
     title: 'Set the message column width',
-    description: "Sets the focused thread's message column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
+    description: "Sets the focused thread's message column to `width` px (480 to 2400), as dragging its edge does, or reset to the default with `default`.",
     input: Schema.Struct({ width: Schema.Union([Schema.Literal('default'), Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 2400 }))]) }),
     webmcpLocal: true,
     run: call => {
@@ -2474,13 +2474,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.queue',
-    // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
+    // A queued message's row: the dock's queue part reads the queue again, and an edit fills the composer.
     affects: ['thread.queue', WebPaths.composer],
     when: WebWhen.focused,
     paletteless: 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
     title: 'Change a queued message',
     description:
-      "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in line while a turn runs, sent at once otherwise), `Edit` (taken out of the queue and put back in the message box), `Retry` (a failed one sent now), `SendAgain` (an uncertain one, sent after the person confirms it in the page dialog), `StopAndSend` with `runId` (the row's `heldBy`: that running turn refused it, so it is stopped and the message sent as the next turn) or `Transfer` to `toThreadId` (another thread: busy gets it last in its queue, idle gets it in its composer draft and nothing runs until the person sends). Run only when the user asked.",
+      "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in the queue while a turn runs, sent at once otherwise), `Edit` (taken out of the queue and moved back into the composer), `Retry` (a failed one sent now), `SendAgain` (an uncertain one, sent after the person confirms it in the page dialog), `StopAndSend` with `runId` (the row's `heldBy`: that running turn refused it, so it is stopped and the message sent as the next turn) or `Transfer` to `toThreadId` (another thread: busy gets it last in its queue, idle gets it in its composer draft and nothing runs until the person sends). Run only when the person asked.",
     input: Schema.Struct({ id: Schema.String, change: QueueChange }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2499,7 +2499,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'it needs the pause or the resume: the queue card’s header button above the composer runs it',
     title: 'Pause or resume the queue',
     description:
-      "Pauses or resumes the focused thread's queue: while paused, a completed turn, the boot recovery and an add leave it alone, while Send now still sends. Run only when the user asked.",
+      "Pauses or resumes the focused thread's queue: while paused, a completed turn, the boot recovery and an add leave it alone, while Send now still sends. Run only when the person asked.",
     input: Schema.Struct({ paused: Schema.Boolean }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2515,7 +2515,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.focused,
     title: 'Merge all or send now',
     description:
-      "Merge all (mode next) sends the waiting messages together in the next turn. Split restores separate turns. Without a mode, sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty message box does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
+      "Merge all (mode next) sends the waiting messages together in the next turn. Split restores separate turns. Without a mode, sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty composer does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the person asked.",
     input: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) }),
     palette: query =>
       query.queueAction === undefined
@@ -2542,7 +2542,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.listed(WebItems.runs),
     title: 'Force stop the turn',
     description:
-      "Takes the focused thread's turn from its drive and cancels it now, as Force stop does once a turn ran on past Stop. Run only when the user asked.",
+      "Takes the focused thread's turn from its drive and stops it now, as Force stop does once a turn ran on past Stop. Run only when the person asked.",
     input: noInput,
     paletteless: "it answers only a turn that ran on past Stop, which the palette's query does not know: the composer's Stop becomes Force stop then",
     run: call => {
@@ -2561,7 +2561,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.focused,
     title: 'Retry the failed turn',
     description:
-      "Runs the focused thread's failed turn again, as Retry on its failure line does: steps that finished are kept, the one that failed runs again. Spends model tokens: run only when the user asked.",
+      "Runs the focused thread's failed turn again, as Retry on its failure line does: steps that finished are kept, the one that failed runs again. Spends model tokens: run only when the person asked.",
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
@@ -2583,7 +2583,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'Retry now sits on the waiting turn’s own line, beside its countdown',
     title: 'Retry the waiting turn now',
     description:
-      "Ends the wait of the focused thread's turn at once, as Retry now on its rate-limit line does: the model step that a rate limit, an overload or a quota stopped runs again now instead of when the countdown ends. Spends model tokens: run only when the user asked.",
+      "Ends the wait of the focused thread's turn at once, as Retry now on its rate-limit line does: the model step that a rate limit, an overload or a quota stopped runs again now instead of when the countdown ends. Spends model tokens: run only when the person asked.",
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
@@ -2604,7 +2604,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       affects: ['theme'],
       title: 'Choose the theme',
       description:
-        "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move and `fps` caps its frame rate. Saved as the installation's web.theme. Run only when the user asked.",
+        "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move and `fps` caps its frame rate. Saved as the installation's web.theme. Run only when the person asked.",
       input: Schema.Struct({
         mode: Schema.optionalKey(Schema.Literals(themeModes)),
         name: Schema.optionalKey(WebTheme.fields.name),
@@ -2631,7 +2631,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "it needs a plugin id: Settings › Plugins lists each plugin's switch, and Inspect's card names the plugin",
     title: 'Turn a plugin off from Settings',
     description:
-      'Opens Settings on Plugins for one plugin, where its switch turns it off: when other plugins need it, the impact dialog says what goes with it and asks first; the page then names what changed and offers Undo. Runs only when the user asked.',
+      'Opens Settings on Plugins for one plugin, where its switch disables it: when other plugins need it, the impact dialog says what goes with it and asks first; the page then names what changed and offers Undo. Runs only when the person asked.',
     input: Schema.Struct({ id: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'The plugin id, as `notre plugins list` prints it.' }) }),
     run: call => [
       call.m.OpenedSettings(),
@@ -2701,7 +2701,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'it takes the step a warning or error names, which its own button carries (`HintActions.buttons`)',
     title: 'Take the step a warning names',
     description:
-      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` turns the plugin on (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting, `RetryParts` loads again the parts of the page that could not load. The page says what changed. Run only when the user asked.',
+      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` enables the plugin (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting, `RetryParts` loads again the parts of the page that could not load. The page says what changed. Run only when the person asked.',
     input: Schema.Struct({ action: HintActions.HintAction }),
     run: call =>
       call.input.action._tag === 'OpenSetting'
@@ -2760,7 +2760,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       webmcpLocal: true,
       title: 'Switch to a saved layout',
       description:
-        'Switches to a saved layout (`docklayout.presets.list` names them; Ctrl+Alt+1…9 switches by place in name order). The arrangement shown is saved into the named layout it leaves first, so nothing is lost; with no named layout shown it is replaced.',
+        'Switches to a saved layout (`docklayout.presets.list` names them; Ctrl+Alt+1…9 switches by place in name order). The layout shown is saved into the named layout it leaves first, so nothing is lost; with no named layout shown it is replaced.',
       input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
       run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: call.input.name }) })],
     }),
@@ -2789,7 +2789,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Save the layout under a name',
     description:
-      'Saves the arrangement shown as a named layout, replacing one of the same name, and shows it (JetBrains’ Save Current Layout as New). Runs only when the user asked.',
+      'Saves the layout shown as a named layout, replacing one of the same name, and shows it (JetBrains’ Save Current Layout as New). Runs only when the person asked.',
     input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SavedPresetAs({ name: call.input.name }) })],
     // The name is what follows "save layout (as)" in the query: `save layout as Review`.
@@ -2804,7 +2804,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Revert the layout to saved',
     description:
-      'Puts back the named layout shown as it was last saved, dropping the changes made since (switching away would have kept them). Does nothing while no named layout is shown. Runs only when the user asked.',
+      'Reverts the named layout shown to its last saved state, dropping the changes made since (switching away would have kept them). Does nothing while no named layout is shown. Runs only when the person asked.',
     input: Schema.Struct({}),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.RevertedPreset() })],
     palette: () => [{ label: 'Revert layout to saved', icon: 'history', keywords: `revert undo discard ${layoutWords}`, input: {}, onQuery: true }],
@@ -2815,7 +2815,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "it needs a name: the layout chip's Rename… in the status bar runs it",
     webmcpLocal: true,
     title: 'Rename the layout shown',
-    description: 'Renames the named layout shown. Does nothing while no named layout is shown. Runs only when the user asked.',
+    description: 'Renames the named layout shown. Does nothing while no named layout is shown. Runs only when the person asked.',
     input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.RenamedPreset({ name: call.input.name }) })],
   }),
@@ -2827,7 +2827,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     destructive: true,
     title: 'Delete the layout shown',
     description:
-      'Deletes the named layout shown; the arrangement stays on screen, unnamed. Destructive: call it only when the user asked, with `confirm: true`.',
+      'Deletes the named layout shown; the layout stays on screen, unnamed. Destructive: call it only when the person asked, with `confirm: true`.',
     input: Schema.Struct({ confirm: Schema.Literal(true) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.DeletedPreset() })],
   }),
@@ -2838,7 +2838,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     destructive: true,
     title: 'Reset the layout',
     description:
-      'Replaces the arrangement with the default one: every panel but the default closes. Named layouts are not touched (nothing is saved into one). Destructive: call it only when the user asked, with `confirm: true`.',
+      'Replaces the layout with the default one: every panel but the default closes. Named layouts are not touched (nothing is saved into one). Destructive: call it only when the person asked, with `confirm: true`.',
     input: Schema.Struct({ confirm: Schema.Literal(true) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ResetLayout() })],
     palette: () => [
@@ -2851,7 +2851,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Turn project scope on or off',
     description:
-      "Turns project scope on (`on: true`) or off (`false`; left out, it flips) for the layout shown (views-and-projects VP4): on, the bubblify plugin's bubbles choose the project of the views that follow one (Threads, VCS history) and their own project pickers hide; off, each view shows its own picker again. Run only when the user asked.",
+      "Sets project scope on (`on: true`) or off (`false`; left out, it flips) for the layout shown (views-and-projects VP4): on, the bubblify plugin's bubbles choose the project of the panels that follow one (Threads, VCS history) and their own project pickers hide; off, each view shows its own picker again. Run only when the person asked.",
     input: Schema.Struct({ on: Schema.optionalKey(Schema.Boolean) }),
     run: call => {
       const on = call.model.panels.layout.projectScope === true
@@ -2870,7 +2870,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Choose the projects the bubbles show',
     description:
-      "Sets which projects the project bubbles show, as absolute paths in their order (views-and-projects VP18); the layout keeps them, so a saved layout (`docklayout.presets.save`) brings them back when applied. Left out, every known project shows again, in the rail's own order. The projects and their threads are never changed. Run only when the user asked.",
+      "Sets which projects the project bubbles show, as absolute paths in their order (views-and-projects VP18); the layout keeps them, so a saved layout (`docklayout.presets.save`) brings them back when applied. Left out, every known project shows again, in the rail's own order. The projects and their threads are never changed. Run only when the person asked.",
     input: Schema.Struct({ projects: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjects({ projects: call.input.projects ?? null }) })],
   }),
@@ -2881,7 +2881,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Order the project apps',
     description:
-      "Sets the order of the project apps (the views that follow the project beside the bubbles) as panel kinds; the layout keeps it, so a saved layout brings it back. Left out, the registry's order returns. Run only when the user asked.",
+      "Sets the order of the project apps (the panels that follow the project beside the bubbles) as panel kinds; the layout keeps it, so a saved layout brings it back. Left out, the registry's order returns. Run only when the person asked.",
     input: Schema.Struct({ apps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetApps({ apps: call.input.apps ?? null }) })],
   }),
@@ -2893,7 +2893,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Follow someone',
     description:
-      'The focused thread tab follows where `participant` is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live; or `run:<id>` for one agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
+      'The focused thread tab follows where `participant` is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live; or `run:<id>` for one agent run, only reads): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
     input: Schema.Struct({
       participant: Schema.String.check(Schema.isNonEmpty()),
       name: Schema.optionalKey(Schema.String),
@@ -2953,7 +2953,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           "Then open the thread's agent and model picker in the focused thread tab, as page.picker.open does: a thread that lost its model sets a new one there. Not with `newTab` or `to`.",
       }),
       draft: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100_000))).annotate({
-        description: "Then write this text into the thread's message box, unsent, when that box is empty: a box already holding text is left as it is.",
+        description: "Then write this text into the thread's composer, unsent, when that box is empty: a box already holding text is left as it is.",
       }),
     }),
     run: call => [
@@ -2992,7 +2992,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Open a tab's menu",
     description:
-      "Opens a tab's own menu (Pin tab, Edit title, the thread's entries, Close…, Layout ›), as a right click, Shift+F10 or the Menu key on the tab does; run it again to close it. page.state reports it as `layout.menu` `tab:<panel>`.",
+      "Opens a tab's own menu (Pin tab, Rename, the thread's entries, Close…, Layout ›), as a right click, Shift+F10 or the Menu key on the tab does; run it again to close it. page.state reports it as `layout.menu` `tab:<panel>`.",
     input: tabInput,
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ToggledMenu({ menu: `tab:${tab.id}` })]),
   }),
@@ -3020,9 +3020,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'tab.bind',
     affects: ['layout.panels'],
     webmcpLocal: true,
-    title: 'Pin a thread view to its thread, or let it follow the focus',
+    title: 'Pin a thread tab to its thread, or let it follow the focus',
     description:
-      "A view of one thread (Annotations, Files, Checkpoints…) either follows the focused thread or stays pinned to one, as VS Code's Outline follows the editor and its preview locks. `follow: false` pins the tab to the focused thread, `true` lets it follow again (left out, it flips). A tab that shows no thread is refused.",
+      "A tab showing one thread (Annotations, Files, Checkpoints…) either follows the focused thread or stays pinned to one, as VS Code's Outline follows the editor and its preview locks. `follow: false` pins the tab to the focused thread, `true` lets it follow again (left out, it flips). A tab that shows no thread is refused.",
     input: Schema.Struct({ ...tabInput.fields, follow: Schema.optionalKey(Schema.Boolean) }),
     run: call =>
       onTab(call, call.input.panel, tab => {
@@ -3034,7 +3034,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         return [reopened(tab, { ...tab.params, threadId })]
       }),
     palette: () => [
-      { label: 'Pin the view to its thread or let it follow', icon: 'pin', keywords: 'pin follow focus lock thread view', input: empty, onQuery: true },
+      { label: 'Pin the tab to its thread or let it follow', icon: 'pin', keywords: 'pin follow focus lock thread view', input: empty, onQuery: true },
     ],
   }),
   action({
@@ -3092,9 +3092,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'tab.rename',
     affects: ['layout.editing'],
     webmcpLocal: true,
-    title: "Edit a tab's title",
+    title: "Rename a tab",
     description:
-      "Turns a tab's title into a field, as its menu's Edit title or Rename does: Enter renames the thread (page.thread.rename) or, for any other tab, its panel kind (page.panel.rename); Escape leaves it. To rename outright, run page.thread.rename or page.panel.rename.",
+      "Turns a tab's title into a field, as its menu's Rename does: Enter renames the thread (page.thread.rename) or, for any other tab, its panel kind (page.panel.rename); Escape leaves it. To rename outright, run page.thread.rename or page.panel.rename.",
     input: tabInput,
     run: call => {
       const tab = tabOf(call.model, call.input.panel)
@@ -3104,13 +3104,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (tab.kind !== shellKinds.thread)
         return [call.m.GotPanelsMessage({ message: LayoutMessage.ShowedTab({ panel: tab.id }) }), call.m.BeganTabTitle({ panel: tab.id })]
       if ((call.model.threads[tab.id]?.threadView.threadId || ShellLayout.threadOf(tab)) === '')
-        return 'The new-thread page has no title yet: send its first message, then edit the title.'
+        return 'The new-thread page has no title yet: send its first message, then rename it.'
       const group = Object.values(call.model.panels.layout.groups).find(candidate => candidate.panels.includes(tab.id))
       if (group !== undefined && Layouts.dockOf(call.model.panels.layout, group.id) !== undefined)
-        return 'A sidebar tab shows no title to edit: move it to the main area (page.tab.layout with toMain), or run page.thread.rename.'
+        return 'A sidebar tab shows no title to rename: move it to the main area (page.tab.layout with toMain), or run page.thread.rename.'
       return [call.m.BeganTabTitle({ panel: tab.id })]
     },
-    palette: () => [{ label: 'Edit tab title', icon: 'pencil', keywords: 'rename title tab thread', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Rename tab', icon: 'pencil', keywords: 'rename title tab thread', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.layout',
@@ -3118,7 +3118,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
-      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `focus`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `focus`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's panel, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
     input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
     run: call =>
       onTab(call, call.input.panel, tab => {
@@ -3135,7 +3135,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Organize the rail',
     description:
-      "Opens Organize rail in the main area: both sidebars' rails, each with its views and folders to reorder, show or hide, group into folders, rename and reset, and a switch that shows or folds that sidebar (each edit is its own page.rail.* or page.sidebar.collapse command).",
+      "Opens Organize rail in the main area: both sidebars' rails, each with its panels and folders to reorder, show or hide, group into folders, rename and reset, and a switch that shows or folds that sidebar (each edit is its own page.rail.* or page.sidebar.collapse command).",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
     palette: () => [
@@ -3149,7 +3149,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Open the rail's add list",
     description:
-      "Opens (or closes) the rail +'s list of views, as its + does: a search, the views it can add (recent first), New folder and Organize rail. page.state reports it as `layout.menu` `add:<side>`.",
+      "Opens (or closes) the rail +'s list of panels, as its + does: a search, the panels it can add (recent first), New folder and Organize rail. page.state reports it as `layout.menu` `add:<side>`.",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: `add:${call.input.side ?? 'left'}` }) })],
   }),
@@ -3160,7 +3160,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a rail folder',
     description:
-      'Opens (or closes) a rail folder in place, as a click on its tile does: its name, its views, Ungroup. `folder` is a folder id from page.state (`layout.docks.left.folders`).',
+      'Opens (or closes) a rail folder in place, as a click on its tile does: its name, its panels, Ungroup. `folder` is a folder id from page.state (`layout.docks.left.folders`).',
     input: folderInput,
     run: call => onRail(call, () => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: `folder:${call.input.folder}` }) })]),
   }),
@@ -3170,7 +3170,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Create a rail folder',
     description:
-      "Creates a rail folder (DSH's New sidebar folder): empty at the rail's end until views are dropped in, or holding `panels` (panel ids of rail views) where the first of them was. An empty `name` names it after its first view. Run only when the user asked.",
+      "Creates a rail folder (DSH's New sidebar folder): empty at the rail's end until panels are dropped in, or holding `panels` (panel ids of rail panels) where the first of them was. An empty `name` names it after its first panel. Run only when the person asked.",
     input: Schema.Struct({
       side: Schema.optionalKey(DockSide),
       name: Schema.optionalKey(Schema.String),
@@ -3190,7 +3190,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
     webmcpLocal: true,
     title: 'Rename a rail folder',
-    description: "Renames a rail folder, as its name field does; an empty name goes back to its first view's. Run only when the user asked.",
+    description: "Renames a rail folder, as its name field does; an empty name goes back to its first panel's. Run only when the person asked.",
     input: Schema.Struct({ ...folderInput.fields, name: Schema.String.check(Schema.isMaxLength(80)) }),
     run: call => onRail(call, () => railEdit(call, { _tag: 'RenameFolder', folder: call.input.folder, name: call.input.name })),
   }),
@@ -3201,11 +3201,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Pick a rail folder\u2019s icon',
     description:
-      'Gives a rail folder its own icon, as the icon row of its open popover does; without `icon` its tile previews its views again. Run only when the user asked.',
+      'Gives a rail folder its own icon, as the icon row of its open popover does; without `icon` its tile previews its panels again. Run only when the person asked.',
     input: Schema.Struct({
       ...folderInput.fields,
       icon: Schema.optionalKey(
-        Schema.Literals(RailFolderIcons.names).annotate({ description: 'One of the icons the rail offers; left out, the preview of its views.' }),
+        Schema.Literals(RailFolderIcons.names).annotate({ description: 'One of the icons the rail offers; left out, the preview of its panels.' }),
       ),
     }),
     run: call =>
@@ -3224,7 +3224,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
     webmcpLocal: true,
     title: 'Ungroup a rail folder',
-    description: 'Removes a rail folder, as its Ungroup does; its views stay on the rail where the folder was. Run only when the user asked.',
+    description: 'Removes a rail folder, as its Ungroup does; its panels stay on the rail where the folder was. Run only when the person asked.',
     input: folderInput,
     run: call => onRail(call, () => railEdit(call, { _tag: 'DeleteFolder', folder: call.input.folder })),
   }),
@@ -3233,13 +3233,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['layout.docks', 'layout.panels'],
     paletteless: 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
     webmcpLocal: true,
-    title: 'Put a view in a rail folder',
+    title: 'Put a panel in a rail folder',
     description:
-      'Puts a rail view (`panel`) into a folder, as dropping its icon on another does: `onto` a folder id, or another view (a folder of the two forms, named after that view). `index` places it among the folder’s views, as a drag inside the open folder does, and reorders a view already in it. Run only when the user asked.',
+      'Puts a rail panel (`panel`) into a folder, as dropping its icon on another does: `onto` a folder id, or another panel (a folder of the two forms, named after that panel). `index` places it among the folder’s panels, as a drag inside the open folder does, and reorders a panel already in it. Run only when the person asked.',
     input: Schema.Struct({
       panel: Schema.String,
       onto: Schema.String,
-      index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'A place among the folder’s views, 0 first.' })),
+      index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'A place among the folder’s panels, 0 first.' })),
     }),
     run: call => {
       const fold = { _tag: 'Fold' as const, panel: call.input.panel, onto: call.input.onto }
@@ -3251,9 +3251,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['layout.docks', 'layout.panels'],
     paletteless: "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
     webmcpLocal: true,
-    title: 'Take a view out of its rail folder',
+    title: 'Take a panel out of its rail folder',
     description:
-      'Takes a view out of its rail folder, as dragging it out does: it stands beside the folder, and a folder left with one view dissolves. Run only when the user asked.',
+      'Takes a panel out of its rail folder, as dragging it out does: it stands beside the folder, and a folder left with one panel dissolves. Run only when the person asked.',
     input: Schema.Struct({ panel: Schema.String }),
     run: call => railEdit(call, { _tag: 'RemoveFromFolder', panel: call.input.panel }),
   }),
@@ -3264,7 +3264,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Move a rail item',
     description:
-      "Moves a rail view or folder (`item`: a panel or folder id) to `index` among the rail's items, hidden ones counted, as a drag does; a view in a folder leaves it. Run only when the user asked.",
+      "Moves a rail panel or folder (`item`: a panel or folder id) to `index` among the rail's items, hidden ones counted, as a drag does; a panel in a folder leaves it. Run only when the person asked.",
     input: Schema.Struct({ item: Schema.String, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
     run: call => railEdit(call, { _tag: 'Reorder', item: call.input.item, index: call.input.index }),
   }),
@@ -3275,7 +3275,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Move a rail item between its top and its foot',
     description:
-      "Moves a rail item to the rail's `top` or its `foot` (under the +), as dragging it there does: `item` a view's panel id, or a foot launcher's id as page.state lists the rail foot region's items (`core:settings`, `open-notifications`). `index` places it in that section. Run only when the user asked.",
+      "Moves a rail item to the rail's `top` or its `foot` (under the +), as dragging it there does: `item` a panel's id, or a foot launcher's id as page.state lists the rail foot region's items (`core:settings`, `open-notifications`). `index` places it in that section. Run only when the person asked.",
     input: Schema.Struct({
       item: Schema.String.check(Schema.isNonEmpty()),
       section: Schema.Literals(['top', 'foot']),
@@ -3292,9 +3292,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['layout.docks'],
     paletteless: "it needs a view: Organize rail's switch per view runs it, and a view off the strip is listed as Show <view>",
     webmcpLocal: true,
-    title: 'Hide or show a rail view',
+    title: 'Hide or show a rail panel',
     description:
-      "Hides a view from the rail (`hidden: true`) or shows it again (`false`; left out, it flips), as Organize rail's switch does. The view stays open: the phone's switcher and the palette still reach it. Run only when the user asked.",
+      "Hides a panel from the rail (`hidden: true`) or shows it again (`false`; left out, it flips), as Organize rail's switch does. The panel stays open: the phone's switcher and the palette still reach it. Run only when the person asked.",
     input: Schema.Struct({ panel: Schema.String, hidden: Schema.optionalKey(Schema.Boolean) }),
     run: call => {
       const side = Rails.sideOf(call.model.panels.layout, call.input.panel) ?? 'left'
@@ -3315,9 +3315,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['layout.docks', 'layout.panels'],
     paletteless: 'Pin to the top / Unpin lives in a view tile’s sheet, where a hold or a right click opens it',
     webmcpLocal: true,
-    title: 'Pin a view to the top of the rail',
+    title: 'Pin a panel to the top of the rail',
     description:
-      "Pins a view (`kind`, e.g. `usage` or `settings`) to the top of the left rail (`pinned: true`) or unpins it (`false`; left out, it flips), as Pin to the top / Unpin in a view tile's sheet does. Pinning moves an open view there or opens one there; unpinning hides it from the rail without closing it. The pinned state is the rail's own (`layout.docks.left`). Run only when the user asked.",
+      "Pins a panel (`kind`, e.g. `usage` or `settings`) to the top of the left rail (`pinned: true`) or unpins it (`false`; left out, it flips), as Pin to the top / Unpin in a panel's tile sheet does. Pinning moves an open panel there or opens one there; unpinning hides it from the rail without closing it. The pinned state is the rail's own (`layout.docks.left`). Run only when the person asked.",
     input: Schema.Struct({
       kind: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'A panel kind id (`page.state` lists the kinds).' }),
       pinned: Schema.optionalKey(Schema.Boolean),
@@ -3352,7 +3352,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Reset the rail',
     description:
-      "Removes every rail folder and shows every hidden view again, as Organize rail's Reset to default does; open views stay open. Run only when the user asked.",
+      "Removes every rail folder and shows every hidden panel again, as Organize rail's Reset to default does; open panels stay open. Run only when the person asked.",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     // A rail already at its default has nothing to reset: the press is a quiet no-op, never a refusal (owner round 31).
     run: call => {
@@ -3368,7 +3368,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Open the status bar's items popover",
     description:
-      "Opens (`open: true`) or closes the status bar's items popover, as its icon at the bar's end does: every status bar item has a row with an eye that shows or hides it, the ones offered hidden (a host reading) included. page.status.hide shows or hides a row, page.status.move moves it, and page.status.reset puts every item back.",
+      "Opens (`open: true`) or closes the status bar's items popover, as its icon at the bar's end does: every status bar item has a row with an eye that shows or hides it, the ones offered hidden (a machine reading) included. page.status.hide shows or hides a row, page.status.move moves it, and page.status.reset puts every item back.",
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => [call.m.ToggledStatusMenu({ open: call.input.open ?? !call.model.statusMenu })],
     palette: () => [
@@ -3388,7 +3388,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Move a status bar item',
     description:
-      'Moves a status bar item (`item`, its slot item id: `keep-awake.chip`; ui.contributions lists them) before another one (`before`; left out or empty, to the end), as dragging it onto that item or Alt+↑/↓ on a row of the status bar’s items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.',
+      'Moves a status bar item (`item`, its slot item id: `keep-awake.chip`; ui.contributions lists them) before another one (`before`; left out or empty, to the end), as dragging it onto that item or Alt+↑/↓ on a row of the status bar’s items popover does. Written to `web.regions`, so every open page follows. Run only when the person asked.',
     input: Schema.Struct({ item: Schema.NonEmptyString, before: Schema.optionalKey(Schema.String) }),
     run: call => [call.m.MovedStatusItem({ item: call.input.item, before: call.input.before ?? '' })],
   }),
@@ -3399,7 +3399,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Hide or add a status bar item',
     description:
-      "Takes a status bar item off the bar (`hidden: true`) or puts it back (`false`), an item offered hidden (a host reading) included, as the eye on a row of the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
+      "Takes a status bar item off the bar (`hidden: true`) or puts it back (`false`), an item offered hidden (a machine reading) included, as the eye on a row of the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the person asked.",
     input: Schema.Struct({ item: Schema.NonEmptyString, hidden: Schema.Boolean }),
     run: call => [call.m.HidStatusItem({ item: call.input.item, hidden: call.input.hidden })],
   }),
@@ -3409,7 +3409,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Reset the status bar',
     description:
-      "Puts every status bar item back to its default place and visibility, as Reset to default in the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
+      "Puts every status bar item back to its default place and visibility, as Reset to default in the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the person asked.",
     input: noInput,
     run: call => [call.m.ResetStatusItems()],
     palette: () => [
@@ -3443,7 +3443,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Fold or open a context card',
     description:
-      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device: a folded card stays folded until something new needs the person (`attention`, what needed them when it was folded; left out, anything that needs them opens it). Run only when the user asked.',
+      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device: a folded card stays folded until something new needs the person (`attention`, what needed them when it was folded; left out, anything that needs them opens it). Run only when the person asked.',
     input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean, attention: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
     run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded, attention: call.input.attention ?? null })],
   }),
@@ -3472,10 +3472,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.rename',
     affects: [WebPaths.tabs],
-    paletteless: 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
+    paletteless: 'a thread tab’s Rename (page.tab.rename, listed) and the thread list’s Rename run it',
     webmcpLocal: true,
     title: 'Rename a thread',
-    description: "Renames a thread (`threads.rename`), as a thread tab's Edit title does; every tab and list showing it follows. Run only when the user asked.",
+    description: "Renames a thread (`threads.rename`), as a thread tab's Rename does; every tab and list showing it follows. Run only when the person asked.",
     input: Schema.Struct({
       threadId: ThreadId,
       title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
@@ -3495,10 +3495,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.generatetitle',
     affects: ['items.threads', WebPaths.tabs],
-    paletteless: 'a thread tab’s Generate title, next to its Edit title, runs it; the row’s palette lists the threads.generateTitle operation itself',
+    paletteless: 'a thread tab’s Generate title, next to its Rename, runs it; the row’s palette lists the threads.generateTitle operation itself',
     title: 'Generate a new title for a thread',
     description:
-      "Asks the chosen title model for a new title for a thread from its messages as they are now (`threads.generateTitle`), as a thread tab's Generate title does; every tab and list showing it follows, and Undo in the notice puts the old title back. Run only when the user asked.",
+      "Asks the chosen title model for a new title for a thread from its messages as they are now (`threads.generateTitle`), as a thread tab's Generate title does; every tab and list showing it follows, and Undo in the notice restores the old title. Run only when the person asked.",
     input: Schema.Struct({ threadId: ThreadId }),
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'GenerateTitle' } })],
   }),
@@ -3510,7 +3510,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'it comes from a toast: the archive notice’s Undo names the threads it restores',
     title: 'Restore archived threads',
     description:
-      "Restores the archived threads a notice names (`threads.unarchive`, one call per id), as the archive toast's Undo does and as a row's Restore does; every list and tab showing them follows. Run only when the user asked.",
+      "Restores the archived threads a notice names (`threads.unarchive`, one call per id), as the archive toast's Undo does and as a row's Restore does; every list and tab showing them follows. Run only when the person asked.",
     input: Schema.Struct({ threadIds: Schema.Array(ThreadId) }),
     run: call => call.input.threadIds.map(threadId => call.m.ActedOnThread({ threadId, act: { _tag: 'Unarchive' } })),
   }),
@@ -3519,9 +3519,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['page'],
     // A person's alone: the removed view's Undo is the only control that raises it, and it undoes what a person did.
     paletteless: 'it comes from a toast: the removed saved view reads its own row menu again',
-    title: 'Put a removed saved view back',
+    title: 'Restore a removed saved view',
     description:
-      "Puts a saved view the thread list removed back where it was, as the removed view's Undo does: `view` is the view as it was saved and `index` the place it held, both as the notice names them. The page tells its own list (`notre:threads.viewundo`), nothing reaches the server. Run only when the user asked.",
+      "Restores a saved view the thread list removed, where it was, as the removed view's Undo does: `view` is the view as it was saved and `index` the place it held, both as the notice names them. The page tells its own list (`notre:threads.viewundo`), nothing reaches the server. Run only when the person asked.",
     input: Schema.Struct({ view: Schema.Json, index: Schema.Number }),
     run: call => [
       call.m.PaletteRan({
@@ -3537,7 +3537,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Rename a panel',
     description:
-      "Gives a panel kind (`vcs-history`, `usage`… page.state lists the kinds) your own name, shown in the rail, the tabs and the palette (`web.panelNames`), as a rail item's or a tab's Rename does; an empty title gives back the plugin's name. Run only when the user asked.",
+      "Gives a panel kind (`vcs-history`, `usage`… page.state lists the kinds) your own name, shown in the rail, the tabs and the palette (`web.panelNames`), as a rail item's or a tab's Rename does; an empty title gives back the plugin's name. Run only when the person asked.",
     input: Schema.Struct({ kind: Schema.NonEmptyString, title: Schema.String.check(Schema.isMaxLength(40)) }),
     run: call => [call.m.RenamedPanel({ kind: call.input.kind, title: call.input.title.trim() })],
   }),
@@ -3548,7 +3548,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Change a thread's status",
     description:
-      "Pins or unpins a thread, marks it done or not done, unread, snoozed for an hour or until tomorrow 9:00, or awake again (`threads.mark`), as the thread list's row menu and a thread tab's menu do. Run only when the user asked.",
+      "Pins or unpins a thread, marks it done or not done, unread, snoozed for an hour or until tomorrow 9:00, or awake again (`threads.mark`), as the thread list's row menu and a thread tab's menu do. Run only when the person asked.",
     input: Schema.Struct({ threadId: ThreadId, mark: ThreadMark }),
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Mark', mark: call.input.mark } })],
   }),
@@ -3581,11 +3581,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.mention',
     affects: [WebPaths.composer],
     when: WebWhen.focused,
-    paletteless: 'it needs a thread id: a thread tab’s Mention thread runs it, and the message box completes `@thread:`',
+    paletteless: 'it needs a thread id: a thread tab’s Mention thread runs it, and the composer completes `@thread:`',
     webmcpLocal: true,
-    title: 'Mention a thread in the message box',
+    title: 'Mention a thread in the composer',
     description:
-      "Adds `@thread:<threadId>` to the end of the focused thread's message box, as a thread tab's Mention thread does; the agent reads that thread when the message is sent. Nothing is sent.",
+      "Adds `@thread:<threadId>` to the end of the focused thread's composer, as a thread tab's Mention thread does; the agent reads that thread when the message is sent. Nothing is sent.",
     input: Schema.Struct({ threadId: ThreadId }),
     run: call => {
       const thread = currentThread(call.model)
@@ -3601,7 +3601,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Go back',
-    description: 'Goes back to the thread or view the page showed before, as the browser Back does (DSH’s ← in the sidebar head).',
+    description: 'Goes back to the thread or panel the page showed before, as the browser Back does (DSH’s ← in the sidebar head).',
     input: noInput,
     run: call => [call.m.SteppedHistory({ delta: -1 })],
     palette: () => [{ label: 'Go back', icon: 'arrowLeft', keywords: 'back previous history navigate', input: empty, onQuery: true }],
@@ -3644,13 +3644,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['layout.panels'],
     webmcpLocal: true,
     title: 'Search threads',
-    description: 'Shows the thread list (on a phone, its Threads view) and puts the caret in its search, as / does.',
+    description: 'Shows the thread list (on a phone, its Threads page) and puts the caret in its search, as / does.',
     input: noInput,
     run: call => {
       const shown = Object.values(call.model.panels.layout.panels).find(panel => panel.kind === threadListKind)
       if (shown !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: shown.id }) }), call.m.FocusedThreadSearch()]
       const kind = registry.kind(threadListKind)
-      if (kind === undefined) return 'The thread list is off: turn on the threads plugin in Settings › Plugins.'
+      if (kind === undefined) return 'The thread list is off: enable the threads plugin in Settings › Plugins.'
       const opened = openPanel(call, kind, {})
       return typeof opened === 'string' ? opened : [...opened, call.m.FocusedThreadSearch()]
     },
@@ -3688,7 +3688,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Pin a search result to the top',
     description:
-      'Pins one result to the top of Search (`web.searchPins`), or takes it out with `pinned: false`. `key` names the result: `action:<command>` for a command (`action:backlog.compose` is New backlog item, its `command` `{ id: "page.backlog.compose", input: {} }`), `tool:<operation>` for an operation, `scope:<scope>:<id>` for a thread or another object. Run only when the user asked.',
+      'Pins one result to the top of Search (`web.searchPins`), or takes it out with `pinned: false`. `key` names the result: `action:<command>` for a command (`action:backlog.compose` is New backlog item, its `command` `{ id: "page.backlog.compose", input: {} }`), `tool:<operation>` for an operation, `scope:<scope>:<id>` for a thread or another object. Run only when the person asked.',
     input: Schema.Struct({
       ...SearchPin.fields,
       pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Whether the result is pinned; default true.' }),
@@ -3721,8 +3721,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const kinds = registry.rowKinds()
       if (!kinds.some(kind => kind.kind === call.input.kind))
         return kinds.length === 0
-          ? `No plugin declares row kinds now: turn on Threads, Runs, Backlog or the plugin manager in Settings › Plugins.`
-          : `No plugin declares the row kind ${call.input.kind}: use one of ${kinds.map(kind => kind.kind).join(', ')}, or turn on the plugin that owns it in Settings › Plugins.`
+          ? `No plugin declares row kinds now: enable Threads, Runs, Backlog or the plugin manager in Settings › Plugins.`
+          : `No plugin declares the row kind ${call.input.kind}: use one of ${kinds.map(kind => kind.kind).join(', ')}, or enable the plugin that owns it in Settings › Plugins.`
       return [call.m.OpenedObjectPalette({ object: { kind: call.input.kind, id: call.input.id, label: call.input.label ?? '' } })]
     },
   }),
@@ -3732,7 +3732,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette lists each exposed operation as its own row',
     title: "Open an operation's form in the palette",
     description:
-      'Opens the palette on the generated form of one exposed operation, for the user to fill in and run. To run an operation yourself, call its own tool instead.',
+      'Opens the palette on the generated form of one exposed operation, for the person to fill in and run. To run an operation yourself, call its own tool instead.',
     input: Schema.Struct({ operation: Schema.String }),
     run: call => [call.m.OpenedPalette({ from: '' }), call.m.PaletteRan({ action: { _tag: 'OpenTool', operation: call.input.operation } })],
   }),
@@ -3744,7 +3744,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: "a scope's own create row runs it, with the operation its declaration names",
     title: 'Add to a plugin from the palette',
     description:
-      "Runs the operation a palette scope's capture declares (`PaletteScope.capture`) on the typed text, and keeps the palette open to confirm what it made. A plugin's tab declares its own create row, so call that row's command with its `scope`, `operation` and `input`. Runs only when the user asked.",
+      "Runs the operation a palette scope's capture declares (`PaletteScope.capture`) on the typed text, and keeps the palette open to confirm what it made. A plugin's tab declares its own create row, so call that row's command with its `scope`, `operation` and `input`. Runs only when the person asked.",
     input: Schema.Struct({
       scope: Schema.String.check(Schema.isNonEmpty()),
       operation: Schema.String.check(Schema.isNonEmpty()),
@@ -3863,10 +3863,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'webmcp.autopair.off',
     affects: [WebPaths.items(WebItems.webmcp)],
-    paletteless: 'the status bar icon’s menu has its own Turn off auto-pair',
-    title: 'Turn off WebMCP auto-pair',
+    paletteless: 'the status bar icon’s menu has its own Disable auto-pair',
+    title: 'Disable WebMCP auto-pair',
     description:
-      "Ends this tab's WebMCP pairing and sets webmcp.autoPair to false, as the status bar icon's Turn off auto-pair does. Run only when the user asked.",
+      "Ends this tab's WebMCP pairing and sets webmcp.autoPair to false, as the status bar icon's Disable auto-pair does. Run only when the person asked.",
     input: noInput,
     run: call => pairedOnly(call, call.m.WebMcpAutoPairOff()),
   }),
@@ -3876,7 +3876,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'Revoke is the strip’s own button, one press behind the chip',
     title: 'Revoke the WebMCP pairing',
     description:
-      "Ends this tab's WebMCP pairing, as the strip's Revoke button does: the page stops being a driver's tool surface. Run only when the user asked.",
+      "Ends this tab's WebMCP pairing, as the strip's Revoke button does: the page stops being a driver's tool surface. Run only when the person asked.",
     input: noInput,
     run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
   }),
@@ -3887,7 +3887,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     readOnly: true,
     title: 'Show me around',
     description:
-      "Starts a walkthrough a plugin declares (`id`): short steps over one panel view's toolbar controls, with a ring on each control and a small card beside it. Opens the panel first when it is not open. Read-only: stores nothing and never opens by itself.",
+      "Starts a walkthrough a plugin declares (`id`): short steps over one panel's toolbar controls, with a ring on each control and a small card beside it. Opens the panel first when it is not open. Only reads: stores nothing and never opens by itself.",
     input: Schema.Struct({
       id: Schema.NonEmptyString.annotate({ description: 'A walkthrough id a plugin declares (the palette lists one row per walkthrough).' }),
     }),

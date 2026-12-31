@@ -49,7 +49,7 @@ export const makeWorkService = Effect.fnUntraced(function* (input: {
         status: response.status,
         ...Option.getOrElse(problem, () => ({
           message: `The work service answered ${String(response.status)} to ${what}.`,
-          hint: 'Try again later. If it goes on, tell the maintainer of this list.',
+          hint: 'Retry later. If it goes on, tell the maintainer of this list.',
         })),
       })
     }).pipe(

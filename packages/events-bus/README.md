@@ -18,7 +18,7 @@ several processes on one home, and (with a transport) across installations.
 | `memoryTransport`                                      | The reference `BusTransport`, shared in memory (several kernels in one process, tests)                                                                                                                                                     |
 | `EventBusSettings` (`./settings`), `layerFromSettings` | The installation config section and the layer the runtime builds from it                                                                                                                                                                   |
 
-It is a package and not a plugin: it has no operation and nothing to switch off, and the runtime composes its layer before
+It is a package and not a plugin: it has no operation and nothing to disable, and the runtime composes its layer before
 any plugin loads.
 
 ## Configuration
@@ -101,7 +101,7 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 3. two buses over one `memoryTransport` see each other's events and their own in one order;
 4. two connections to one SQLite file see each other's events through `bus_events`;
 5. a scripted turn (step, text deltas, approval, finish, with the status lines a terminal writes between them) reaches a
-   local subscriber in the same order over `sqlite` as in process, with the follower parked (fails without the fast
+   local subscriber in the same order over `sqlite` as in process, with the follower idle (fails without the fast
    path: the pull waits for a follower that never reads);
 6. a local publish first ingests what another connection appended before it (offsets 1, 2 from the other, 3 local;
    fails without the fast path);

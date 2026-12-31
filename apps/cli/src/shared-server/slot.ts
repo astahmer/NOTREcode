@@ -86,7 +86,7 @@ const readKey = Effect.fn('slot read home key')(function* (file: string) {
   return yield* new SharedServerKeyUnusable({
     file,
     length: bytes.length,
-    hint: `${file} holds ${bytes.length} bytes, not the 32 a shared-server key needs: a start was interrupted while writing it. If no \`notre\` from this home is running, delete that file and run \`notre\` again; otherwise set cli.sharedServer off to run in-process.`,
+    hint: `${file} holds ${bytes.length} bytes, not the 32 a shared-server key needs: a start was cut off while writing it. If no \`notre\` from this home is running, delete that file and run \`notre\` again; otherwise set cli.sharedServer off to run in-process.`,
   })
 })
 

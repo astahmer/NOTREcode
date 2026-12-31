@@ -11,7 +11,7 @@ export const PanelKind = Schema.String.check(Schema.isBetweenLength(1, 40), Sche
 })
 
 export const PanelId = Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({
-  description: 'What the view of the panel knows itself by: 1 to 200 characters.',
+  description: 'What the panel knows itself by: 1 to 200 characters.',
 })
 
 export const PanelKey = Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({ description: 'One item of the panel: 1 to 200 characters.' })

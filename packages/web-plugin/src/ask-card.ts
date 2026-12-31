@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { Effect, Queue, Stream } from 'effect'
 
 /**
- * One question on the message box, wherever it was asked (owner 2026-12-24, plans/work/web-thread-ux.md RM-1): the one
+ * One question on the composer, wherever it was asked (owner 2026-12-24, plans/work/web-thread-ux.md RM-1): the one
  * amber edge above the composer, the question whole, each choice a row of its own that one press or its number answers.
  * It has no text field: the composer under it says "Answering …" and takes the person's own words. The run's card (`runs`)
  * and the docked questions (`agent-loop`) draw it, so a question looks the same whoever asked.

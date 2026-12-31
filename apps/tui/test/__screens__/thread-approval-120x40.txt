@@ -26,9 +26,9 @@
 │                              ││                                                                                      │
 │                              ││ you                                                                                  │
 │                              ││  Apply the fix.                                                                      │
-│                              ││  ▸ fs.edit path=packages/runtime/test/watcher.test.ts search=sleep        ⏸ approval │
+│                              ││  ▸ fs.edit path=packages/runtime/test/watcher.test.ts search=sleep      ⏸ permission │
 │                              ││                                                                                      │
-│                              ││ ⏸ Approval needed                                                                    │
+│                              ││ ⏸ Permission needed                                                                  │
 │                              ││ fs.edit changes the workspace and the approval mode is ask.                          │
 │                              ││ [a] approve  [r] reject  [esc] later                                                 │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ⏸ approval  default  !1  ✉ 3  budget 42%                                       a approve · r reject · esc later
+ local  ⏸ permission  default  !1  ✉ 3  budget 42%                                     a approve · r reject · esc later

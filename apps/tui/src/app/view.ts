@@ -183,7 +183,7 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   }
   // A parked approval the reader scrolled away from says where it is and how to get there; it never decides for them.
   if (model.pending !== null && !Timeline.drawn(window)) {
-    const chip = ' ⏸ approval · end latest '
+    const chip = ' ⏸ permission · end latest '
     const end = Canvas.put(screen, rect.x + 2, rect.y + rect.height - 1, chip, theme.warn, rect.x + rect.width - 13)
     hits.push({ rect: { x: rect.x + 2, y: rect.y + rect.height - 1, width: end - rect.x - 2, height: 1 }, target: { _tag: 'Affordance', action: 'latest' } })
   }
@@ -317,7 +317,7 @@ const runLabel = (model: Model): RunLabel => {
   if (model.connection === 'connecting') return { text: '○ connecting', style: 'muted' }
   if (model.connection === 'failed') return { text: '✗ offline', style: 'error' }
   if (model.run !== null) {
-    if (model.run.state === 'waitingApproval') return { text: '⏸ approval', style: 'warn' }
+    if (model.run.state === 'waitingApproval') return { text: '⏸ permission', style: 'warn' }
     const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
     if (reason !== undefined)
       return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: WallClock.currentTimeMillis() })}`, style: 'warn' }

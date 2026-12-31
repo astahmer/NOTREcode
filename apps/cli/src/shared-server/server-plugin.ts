@@ -69,13 +69,13 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
     SubscriptionRef.getUnsafe(host.draining)
       ? new SharedServerRefused({
           message: 'the shared server is draining: it takes no new sessions',
-          hint: 'Start a fresh one by running the command again; the draining daemon exits once its last session ends.',
+          hint: 'Start a fresh one by running the command again; the draining server exits once its last session ends.',
         })
       : Effect.succeed({})
   const refusedProject = (project: string) =>
     new SharedServerRefused({
       message: `the shared server does not host ${project}`,
-      hint: 'Attach to it first: connect with ?project=<path>, or run the command from that directory.',
+      hint: 'Attach to it first: connect with ?project=<path>, or run the command from that folder.',
     })
   return definePlugin({
     id: 'shared-server',

@@ -20,7 +20,7 @@ const sample = (refusal: { readonly message: string; readonly hint: string }) =>
 
 const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
 const enableThreads = ['notre', 'plugins', 'enable', 'threads'].join(' ')
-const configHint = `Turn it on with \`${configCommand}\` (the alias, never the token itself), then retry.`
+const configHint = `Enable it with \`${configCommand}\` (the alias, never the token itself), then retry.`
 
 describe('a refusal', () => {
   it.effect('draws a backticked command as code and copies that exact command, never the prose around it', () =>

@@ -327,7 +327,7 @@ export class ScreenSpecs {
     if (Result.isFailure(decoded))
       throw new ScreenOutputMismatch({
         message: `the operation output does not match the screen: ${String(decoded.failure)}`,
-        hint: 'upgrade the client and the server to the same version',
+        hint: 'update the client and the server to the same version',
       })
     return decoded.success
   }

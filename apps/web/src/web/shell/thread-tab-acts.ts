@@ -54,12 +54,12 @@ export const runThreadAct = (options: {
       }).pipe(
         Effect.asVoid,
         Effect.catchTag('ThreadTitleChanged', error => told(`Kept “${error.title}”: it changed since this title was generated.`)),
-        Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
+        Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Rename again from the tab's menu.`)),
       ),
     Mark: act =>
       ThreadTabOps.mark(options.client, { thread: options.threadId, mark: act.mark }).pipe(
         Effect.asVoid,
-        Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
+        Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Retry from the tab's menu.`)),
       ),
     Copy: act => copied({ client: options.client, threadId: options.threadId, what: act.what }),
     GenerateTitle: () =>

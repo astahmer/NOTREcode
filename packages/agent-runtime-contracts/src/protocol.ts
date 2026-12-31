@@ -199,8 +199,8 @@ export class PermissionAnswers {
   static readonly nobodyAsked = (approvalMode: ApprovalMode | null) =>
     `Nobody was asked about this call: ${
       approvalMode === null
-        ? 'this turn read no approval mode for its thread (the approvals plugin is not loaded, so no approval card can ask)'
-        : `this thread's approval mode is ${approvalMode}, and no approval card could ask on this turn`
+        ? 'this turn read no approval mode for its thread (the approvals plugin is not loaded, so no permission request could ask)'
+        : `this thread's approval mode is ${approvalMode}, and no permission request could ask on this turn`
     }, so NOTREcode refused it instead of running it unasked. Set this thread's approval mode to full access to let calls like this run without asking.`
 
   /**

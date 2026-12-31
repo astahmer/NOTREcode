@@ -207,7 +207,7 @@ export const Gallery = GalleryDef.make({
               h.a
                 .attrs({ href: '#', 'aria-current': 'true' })
                 .class(Ui.listRow)
-                .children(h.span.class(styles.grow).children('Fix the login cookie path'), h.span.class(Ui.meta).children('now')),
+                .children(h.span.class(styles.grow).children('Fix the sign-in cookie path'), h.span.class(Ui.meta).children('now')),
             ),
             h.li.children(
               h.a

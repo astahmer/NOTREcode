@@ -43,7 +43,7 @@ const run = (root: Document, target: { readonly slot: string; readonly item?: st
 /** `page.ui.locate` on the page: the outline, or a toast naming what to open when the slot is not on screen. */
 const show = (target: { readonly slot: string; readonly item: string }) => {
   if (run(document, { slot: target.slot, item: target.item === '' ? undefined : target.item }) === 'absent')
-    toasts.show({ message: `${target.slot} is not on screen now: open the view it belongs to (a thread tab for thread.*), then press Show again.` })
+    toasts.show({ message: `${target.slot} is not on screen now: open the panel it belongs to (a thread tab for thread.*), then press Show again.` })
 }
 
 export class LocateUi {

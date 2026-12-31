@@ -113,7 +113,7 @@ const minted = Effect.fn('cli minted')(function* (kernel: KernelShape) {
     Effect.map(Option.some<LoginLink>),
     // The built-in is off (`plugins.builtin.web-app.enabled: false`) or an older installation lacks it: nothing to announce.
     Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed(Option.none<LoginLink>()) : Effect.fail(error))),
-    Effect.catchTag('WebFailure', failure => Effect.as(out.status(`web UI: no login link: ${failure.message} ${failure.hint}`), Option.none<LoginLink>())),
+    Effect.catchTag('WebFailure', failure => Effect.as(out.status(`web UI: no sign-in link: ${failure.message} ${failure.hint}`), Option.none<LoginLink>())),
   )
 })
 
@@ -343,7 +343,7 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
   if (Option.getOrElse(yield* explicitHome, () => '').trim() === '')
     return yield* cliErrors.failure(
       `${ownerPipeVariable}=1 needs NOTRECODE_HOME set to the scratch home it serves`,
-      `Set NOTRECODE_HOME to the test's own directory, so a pipe that closes can never stop the installation at $HOME/.notrecode.`,
+      `Set NOTRECODE_HOME to the test's own folder, so a pipe that closes can never stop the installation at $HOME/.notrecode.`,
       'config_invalid',
     )
 

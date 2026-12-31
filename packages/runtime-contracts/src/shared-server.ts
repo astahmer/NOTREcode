@@ -74,7 +74,7 @@ export const serverSession = defineOperation({
   id: 'server.session',
   kind: 'subscription',
   description:
-    'Attaches this terminal to the shared server: emits Attached once, then Draining when the daemon starts draining. It ends when the connection does, which interrupts the runs the terminal started after the detach grace, unless it called server.detach. Runs only when the user asked.',
+    'Attaches this terminal to the shared server: emits Attached once, then Draining when the server starts draining. It ends when the connection does, which stops the runs the terminal started after the detach grace, unless it called server.detach. Runs only when the person asked.',
   input: Schema.Struct({
     cwd: Schema.String,
     project: Schema.String,
@@ -90,7 +90,7 @@ export const serverBind = defineOperation({
   id: 'server.bind',
   kind: 'mutation',
   description:
-    "Binds a thread to this terminal's environment and records the run it starts, so the session's end interrupts only its own runs. Runs only when the user asked.",
+    "Binds a thread to this terminal's environment and records the run it starts, so the session's end stops only its own runs. Runs only when the person asked.",
   input: Schema.Struct({ sessionId: Schema.String, thread: Schema.String, runId: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({}),
   error: SharedServerRefused,
@@ -99,7 +99,7 @@ export const serverBind = defineOperation({
 export const serverDetach = defineOperation({
   id: 'server.detach',
   kind: 'mutation',
-  description: 'Keeps the runs this terminal started running after it closes; without it, closing the terminal interrupts them. Runs only when the user asked.',
+  description: 'Keeps the runs this terminal started running after it closes; without it, closing the terminal stops them. Runs only when the person asked.',
   input: Schema.Struct({ sessionId: Schema.String }),
   output: Schema.Struct({}),
   error: SharedServerRefused,
@@ -108,7 +108,7 @@ export const serverDetach = defineOperation({
 export const serverDrain = defineOperation({
   id: 'server.drain',
   kind: 'mutation',
-  description: 'Stops the shared server from taking new sessions and makes it exit as soon as it is idle: no new turn. Runs only when the user asked.',
+  description: 'Stops the shared server from taking new sessions and makes it exit as soon as it is idle: no new turn. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({}),
   error: SharedServerRefused,
@@ -118,7 +118,7 @@ export const serverReload = defineOperation({
   id: 'server.reload',
   kind: 'mutation',
   description:
-    "Closes one project's runtime and boots it again from the configuration on disk, so settings that wait for a restart apply. Waits until the project is idle unless `now: true`, which interrupts the turns it runs. Runs only when the user asked.",
+    "Closes one project's runtime and boots it again from the configuration on disk, so settings that wait for a restart apply. Waits until the project is idle unless `now: true`, which stops the turns it runs. Runs only when the person asked.",
   input: Schema.Struct({
     project: Schema.String,
     /** Required to reload a busy project: it interrupts the runs of that project. No default; `--now`, its own flag. */
@@ -132,7 +132,7 @@ export const serverUnload = defineOperation({
   id: 'server.unload',
   kind: 'mutation',
   description:
-    'Closes one project runtime the shared server hosts, so it boots again on the next attach. Refused while it drives a run or holds a session. Runs only when the user asked.',
+    'Closes one project runtime the shared server hosts, so it boots again on the next attach. Refused while it drives a run or holds a session. Runs only when the person asked.',
   input: Schema.Struct({ project: Schema.String }),
   output: Schema.Struct({}),
   error: SharedServerRefused,

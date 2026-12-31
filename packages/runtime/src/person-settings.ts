@@ -69,9 +69,9 @@ const asks = (catalog: ReadonlyArray<Marked>, key: string): string | undefined =
 /** The one next step a refusal names. */
 const nextStep = (key: string, ask: string | undefined) => {
   if (ask !== undefined) return ask
-  if (key.startsWith('profile.')) return 'Ask the user to do it themselves: `notre profiles use <name>` chooses a profile.'
-  if (key.endsWith('.enabled')) return `Ask the user to switch it themselves: \`notre plugins enable|disable ${key.slice(0, -'.enabled'.length)}\`.`
-  return `Ask the user to run \`notre config set ${key} …\` themselves.`
+  if (key.startsWith('profile.')) return 'Ask the person to do it themselves: `notre profiles use <name>` chooses a profile.'
+  if (key.endsWith('.enabled')) return `Ask the person to switch it themselves: \`notre plugins enable|disable ${key.slice(0, -'.enabled'.length)}\`.`
+  return `Ask the person to run \`notre config set ${key} …\` themselves.`
 }
 
 interface PersonRefusal {
@@ -162,7 +162,7 @@ const questionBeforeStore = Effect.fn('relied setting check')(function* (relied:
   if (asked === undefined || (yield* SettingsRehearsal.ask(asked))) return undefined
   const refused: PersonRefusal = {
     message: `${asked}, and nobody was asked`,
-    hint: 'Make this change in a call of its own (`config.set`, `plugins.configure`), which asks the user first.',
+    hint: 'Make this change in a call of its own (`config.set`, `plugins.configure`), which asks the person first.',
   }
 
   return refused

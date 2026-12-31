@@ -197,9 +197,9 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
         `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>notrecode · web UI off</title></head>
 <body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
-<h1>The web UI is turned off</h1>
+<h1>The web UI is off</h1>
 <p>This server runs, but the <code>web-app</code> plugin that serves this page is off.</p>
-<p>Turn it on, then reload: <code>notre plugins enable web-app</code></p>
+<p>Enable it, then reload: <code>notre plugins enable web-app</code></p>
 </body></html>
 `,
         { status: 404, contentType: 'text/html; charset=utf-8' },

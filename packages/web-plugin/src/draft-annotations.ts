@@ -155,7 +155,7 @@ export class DraftAnnotations {
           : Effect.fail(
               new AnnotationNotSaved({
                 message: `An annotation of this message was not saved: ${failed.error}`,
-                hint: 'Press Retry on it in the annotations above the message box, or delete it, then send again.',
+                hint: 'Press Retry on it in the annotations above the composer, or delete it, then send again.',
               }),
             )
       }),

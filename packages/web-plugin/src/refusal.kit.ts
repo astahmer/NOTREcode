@@ -2,7 +2,7 @@ import type { KitEntry } from './kit.ts'
 import { Refusal } from './refusal.ts'
 
 const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
-const hint = `Turn it on with \`${configCommand}\` (the alias, never the token itself), then retry.`
+const hint = `Enable it with \`${configCommand}\` (the alias, never the token itself), then retry.`
 
 export const refusalKit: KitEntry = {
   id: 'refusal',

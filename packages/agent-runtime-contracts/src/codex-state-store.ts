@@ -7,5 +7,5 @@
  */
 export const codexStateStoreHint = (input: { readonly binary: string; readonly home: string; readonly reason: string }): string | null =>
   /state runtime|state DB|unable to open database file/i.test(input.reason)
-    ? `${input.binary} cannot open its SQLite state in ${input.home}: SQLite needs each \`-shm\` and \`-wal\` path there to be a file, so a directory left at one of them, or a lock another process holds, stops it before it starts. List them (\`ls -ld ${input.home}/*.sqlite*\`), move any directory out of the way (an empty one: \`rmdir\` it), then retry.`
+    ? `${input.binary} cannot open its SQLite state in ${input.home}: SQLite needs each \`-shm\` and \`-wal\` path there to be a file, so a folder left at one of them, or a lock another process holds, stops it before it starts. List them (\`ls -ld ${input.home}/*.sqlite*\`), move any directory out of the way (an empty one: \`rmdir\` it), then retry.`
     : null

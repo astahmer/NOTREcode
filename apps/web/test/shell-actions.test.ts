@@ -126,7 +126,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     const frame = () => PanelActions.of({ registry, panel, threadId: '', run: command => command })
     const rowLabels = () => PaletteRows.rows({ query: 'spend', context: everything, actions }).map(row => row.label)
     try {
-      assert.strictEqual(frame()[0]?.disabled, 'Show spans: turn on the plugin that adds it in Settings › Plugins')
+      assert.strictEqual(frame()[0]?.disabled, 'Show spans: enable the plugin that adds it in Settings › Plugins')
       assert.notInclude(rowLabels(), 'Spend: Show spans')
       const removeSpans = registry.registerKind({ id: 'test.spans', title: 'Spans', plugin: 'test' })
       try {
@@ -1029,7 +1029,7 @@ describe('run control: agent-loop page commands under their old ids', () => {
         pageActions()
           .find(action => action.name === name)
           ?.run({ m: ShellMessage, model: idle, input: {}, correlationId: '' })
-      assert.strictEqual(run('agentloop.approve'), "The focused thread's run waits on no approval.")
+      assert.strictEqual(run('agentloop.approve'), "The focused thread's run waits on no permission request.")
       assert.strictEqual(run('run.interrupt'), 'The focused thread runs no turn.')
       const rows = PaletteRows.rows({ query: '', context: { ...everything, busy: false, pendingApproval: null }, actions: pageActions() })
       assert.notInclude(

@@ -139,7 +139,7 @@ export const agentExternalRateLimits = defineOperation({
   id: 'agent.external.rateLimits',
   kind: 'mutation',
   description:
-    'Records the rate-limit windows an external agent CLI reported during a turn, for the account it ran as. Starts no process and spends no tokens. Runs only when the runtime reports the windows of a turn or the user asked.',
+    'Records the rate-limit windows an external agent CLI reported during a turn, for the account it ran as. Starts no process and spends no tokens. Runs only when the runtime reports the windows of a turn or the person asked.',
   seam: true,
   input: Schema.Struct({
     agent: Schema.String,
@@ -236,7 +236,7 @@ export const agentExternalAccountFailed = defineOperation({
   id: 'agent.external.accountFailed',
   kind: 'mutation',
   description:
-    'Records that an external agent CLI refused its account (quota exhausted, signed out) so routing skips it. Runs only when the runtime reports a refusal or the user asked.',
+    'Records that an external agent CLI refused its account (quota exhausted, signed out) so routing skips it. Runs only when the runtime reports a refusal or the person asked.',
   seam: true,
   input: Schema.Struct({
     agent: Schema.String,
@@ -298,7 +298,7 @@ export const agentCodexGuardHook = defineOperation({
   id: 'agent.codex.guardHook',
   kind: 'mutation',
   description:
-    "Reads, trusts or revokes notrecode's guard hook in one Codex home through Codex's own app-server. Anyone may read it; only a person trusts or revokes, never an agent. Runs only when the user asked.",
+    "Reads, trusts or revokes notrecode's guard hook in one Codex home through Codex's own app-server. Anyone may read it; only a person trusts or revokes, never an agent. Runs only when the person asked.",
   seam: true,
   input: Schema.Struct({
     codexHome: Schema.String,

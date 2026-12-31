@@ -192,7 +192,7 @@ export const notificationsAudience = defineOperation({
   seam: true,
   version: '1',
   description:
-    'Resolve one notification audience to its recipients through the roster plugin that decides it (membership: Owner, Thread, Participant, Caller; team: Team). Internal: the routing and inbox adapters ask it in-process when they publish, and an audience no loaded plugin decides is refused with the plugin to turn on.',
+    'Resolve one notification audience to its recipients through the roster plugin that decides it (membership: Owner, Thread, Participant, Caller; team: Team). Internal: the routing and inbox adapters ask it in-process when they publish, and an audience no loaded plugin decides is refused with the plugin to enable.',
   input: RouteRequest,
   output: Schema.Array(NotificationRecipient),
   error: NotificationAudienceUnsupported,
@@ -286,7 +286,7 @@ export const notifyRoute = defineOperation({
   kind: 'query',
   version: '1',
   description:
-    'Resolve who receives one notification event and which channels each recipient actually gets, after their preferences, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.',
+    'Resolve who receives one notification event and which channels each recipient actually gets, after their settings, mutes, device permissions and quiet hours. Internal: a delivery coordinator calls it in-process.',
   input: RouteRequest,
   output: RouteOutcome,
 })

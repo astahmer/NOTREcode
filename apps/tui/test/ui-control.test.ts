@@ -249,7 +249,7 @@ describe('the terminal as a controller', () => {
       const terminal = yield* controller()
       const refused = yield* terminal.run('tui.interrupt', { runId: 'run-1' }, { _tag: 'agent', name: 'paired' }).pipe(Effect.flip)
       assert.equal(refused.code, 'authority')
-      assert.match(refused.hint, /Ask the user to press/u)
+      assert.match(refused.hint, /Ask the person to press/u)
       const records = yield* terminal.records()
       assert.deepEqual(
         records.map(record => `${record.seq}:${record.id}:${record.outcome}:${record.refused}`),

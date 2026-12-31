@@ -71,7 +71,7 @@ export const runConformance = <R>(
               target: isolation,
               base: [exposureBase, ...(isolation.requires ?? [])],
             }),
-      sources === undefined ? Results.skipped('no-node-imports', 'no `sources` directory given') : yield* checkNoNodeImports(sources),
+      sources === undefined ? Results.skipped('no-node-imports', 'no `sources` folder given') : yield* checkNoNodeImports(sources),
       runtime.hotReload,
     ]
 

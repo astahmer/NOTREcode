@@ -102,7 +102,7 @@ const ruleRefusal = Effect.fnUntraced(function* (preset: { id: string; tools: Pr
   let text: string | undefined
   for (const rule of preset.tools.rules ?? []) {
     if (!matches(rule.tool, operationId)) continue
-    const refusal = `preset ${preset.id} refuses this ${operationId} call: ${rule.reason}. It was not run; do not retry it. To allow it, the user can: ${rule.grant}`
+    const refusal = `preset ${preset.id} refuses this ${operationId} call: ${rule.reason}. It was not run; do not retry it. To allow it, the person can: ${rule.grant}`
     const denied = yield* Effect.gen(function* () {
       if (rule.match !== '') {
         text ??= JSON.stringify(input) ?? ''

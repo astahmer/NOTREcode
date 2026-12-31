@@ -211,7 +211,7 @@ export class UsageStoreError extends Schema.TaggedError<UsageStoreError>()('Usag
 export const usageRecord = defineOperation({
   id: 'usage.record',
   kind: 'mutation',
-  description: 'Record the tokens and cost one model call consumed. Runs only when a model call finished or the user asked to record usage.',
+  description: 'Record the tokens and cost one model call consumed. Runs only when a model call finished or the person asked to record usage.',
   input: UsageRecordInput,
   output: UsageEntry,
   error: UsageStoreError,

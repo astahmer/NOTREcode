@@ -260,7 +260,7 @@ describe('how long a command waits for a busy `notre serve`', () => {
         const stopped = yield* thinServerTarget({}).pipe(Effect.provide(Layer.merge(environment, output.layer)), Effect.flip)
         assert.strictEqual(stopped.code, 'timeout')
         assert.include(stopped.message, url)
-        assert.include(stopped.hint, 'Try again, or run `notre serve --restart`')
+        assert.include(stopped.hint, 'Retry, or run `notre serve --restart`')
         assert.strictEqual(yield* output.stdout, '', 'a `--json` reader sees nothing of the wait')
         assert.lengthOf((yield* output.stderr).trim().split('\n'), 1)
         assert.include(yield* output.stderr, `${url} is busy`)

@@ -381,7 +381,7 @@ if (import.meta.main) {
   const flag = outDirFlag()
   if (flag.present && (flag.value === undefined || flag.value === '')) {
     globalThis.process.exitCode = 1
-    Console.error('hint: --out-dir needs a directory to build into, e.g. node apps/web/src/build.ts --out-dir /tmp/web-build').pipe(NodeRuntime.runMain)
+    Console.error('hint: --out-dir needs a folder to build into, e.g. node apps/web/src/build.ts --out-dir /tmp/web-build').pipe(NodeRuntime.runMain)
   } else if (globalThis.process.argv.includes('--watch')) {
     watchWeb({ outDir: flag.value ?? 'dist' }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
   } else {

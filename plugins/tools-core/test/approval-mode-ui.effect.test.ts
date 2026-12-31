@@ -121,11 +121,11 @@ describe('Approval mode on Effect UI', () => {
         .resolve(
           SetMode,
           ApprovalModeMessage.Failed({
-            message: 'OperationDenied: only a person may change the approval mode. Ask the user to do it themselves.',
+            message: 'OperationDenied: only a person may change the approval mode. Ask the person to do it themselves.',
           }),
         )
         .expect(HtmlLocator.role('alert'))
-        .toHaveText('OperationDenied: only a person may change the approval mode. Ask the user to do it themselves.')
+        .toHaveText('OperationDenied: only a person may change the approval mode. Ask the person to do it themselves.')
         .expect(Locator.attr('data-approval-mode-effective', 'ask'))
         .toHaveText('Now: ask — the installation default.')
         .expect(Locator.text('Saved the approval mode'))

@@ -646,7 +646,7 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
       : yield* invalidConfig({
           file: null,
           problem: 'neither NOTRECODE_HOME nor HOME is set',
-          hint: 'Set NOTRECODE_HOME to the directory notrecode should keep its data in.',
+          hint: 'Set NOTRECODE_HOME to the folder notrecode should keep its data in.',
         })
 
   if (options.project === null) return { home, project: null }
@@ -761,7 +761,7 @@ const retiredSettings: ReadonlyArray<{ readonly plugin: string; readonly field?:
   {
     plugin: 'web',
     field: 'draftNames',
-    line: 'web.draftNames removed: names in drafts is now a plugin, off by default; turn it on with `notre plugins enable draft-names`',
+    line: 'web.draftNames removed: names in drafts is now a plugin, off by default; enable it with `notre plugins enable draft-names`',
   },
   { plugin: 'dsh-compat', line: 'dsh-compat removed: the DSH plugin loader no longer exists, so its saved settings were taken out' },
   { plugin: 'cache', line: 'cache removed: the result cache plugin no longer exists, so its saved settings were taken out' },
@@ -1081,7 +1081,7 @@ export const loadConfig = Effect.fn('runtime config effective')(function* (optio
 /** Loading with the raw documents kept, for the runtime's live state and `config.resolve` provenance. */
 export class ConfigLayers {
   static readonly load = loadConfigLayers
-  /** The selected user profile alone, for `profiles.*` and `config.get` provenance. */
+  /** The selected profile alone, for `profiles.*` and `config.get` provenance. */
   static readonly profile = loadProfile
   static readonly readProfile = readProfile
   static readonly profileNames = profileNames

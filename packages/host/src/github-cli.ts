@@ -45,8 +45,8 @@ export class GithubCliFailed extends Schema.TaggedError<GithubCliFailed>()('Gith
 /** The recovery step of each case, in the words a person runs. */
 const hints = {
   CouldNotStart: 'Install the GitHub CLI (https://cli.github.com), then run `gh auth login`.',
-  DidNotFinish: 'Check the network and `gh auth status`, then try again.',
-  Exited: 'Run `gh auth status`: it must show a login with access to the repository. Then run the same gh command in a terminal to see what GitHub says.',
+  DidNotFinish: 'Check the network and `gh auth status`, then retry.',
+  Exited: 'Run `gh auth status`: it must show a signed-in account with access to the repository. Then run the same gh command in a terminal to see what GitHub says.',
 } satisfies Record<GithubCliFailed['reason'], string>
 
 /** One call: the executable (`gh` unless a caller names another), the arguments placed before the call's, and the call's own. */

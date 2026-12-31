@@ -17,13 +17,13 @@ export const checkboxKit: KitEntry = {
     { name: 'indeterminate', type: 'boolean (DOM property)', description: 'Mixed: some of a group ticked; drawn as a dash.' },
     { name: 'disabled', type: 'boolean', default: 'false', description: 'Not pressable, half opacity.' },
   ],
-  usage: "h.label.children(h.input.attr('type', 'checkbox').checked(on).on('change', () => Message.Toggled()), 'Layout presets')",
+  usage: "h.label.children(h.input.attr('type', 'checkbox').checked(on).on('change', () => Message.Toggled()), 'Saved layouts')",
   examples: [
     {
       id: 'ticked-unticked',
       label: 'Ticked and unticked',
       states: ['default', 'selected'],
-      code: "h.label.children(h.input.attr('type', 'checkbox').checked(true).on('change', onToggle), 'Layout presets')",
+      code: "h.label.children(h.input.attr('type', 'checkbox').checked(true).on('change', onToggle), 'Saved layouts')",
       render: (h, act) =>
         h.div.class(kitLayout.column).children(
           h.label.class(line).children(
@@ -31,8 +31,8 @@ export const checkboxKit: KitEntry = {
               .attr('type', 'checkbox')
               .attr('id', 'kit-checkbox-on')
               .checked(true)
-              .on('change', () => act('Toggled Layout presets')),
-            'Layout presets',
+              .on('change', () => act('Toggled Saved layouts')),
+            'Saved layouts',
           ),
           h.label.class(line).children(
             h.input

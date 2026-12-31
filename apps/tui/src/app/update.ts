@@ -1165,7 +1165,7 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
   if (!sidebar.searching && key.id === 'char' && key.text === 'P') {
     const row = threads[sidebar.index]
     if (row === undefined) return stay({ ...model, notice: 'no thread under the cursor' })
-    if (row.archivedAt === null) return stay({ ...model, notice: 'only an archived thread can be purged: archive it with a first' })
+    if (row.archivedAt === null) return stay({ ...model, notice: 'only an archived thread can be deleted: archive it with a first' })
     if (sidebar.purging !== row.id)
       return stay({
         ...model,

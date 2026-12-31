@@ -17,12 +17,12 @@ interface ComposerAnswer {
   readonly sent: number
   /** Why a send now would lose the answer's files, in words; `''` when it may go. */
   readonly held: string
-  /** Files the person added to the message box while it answers a docked question, counted by `handed`: its card takes them. */
+  /** Files the person added to the composer while it answers a docked question, counted by `handed`: its card takes them. */
   readonly files: ReadonlyArray<globalThis.File>
   readonly handed: number
   /** The question `as` stands for, so a card answers only its own; `''` while the composer answers none. */
   readonly question: string
-  /** The form of several docked above the message box, by its first question's id; `''` while none is (the thread line says so). */
+  /** The form of several docked above the composer, by its first question's id; `''` while none is (the thread line says so). */
   readonly docked: string
 }
 
@@ -53,7 +53,7 @@ export const sendAnswer = (options: { readonly panel: string; readonly custom: s
   return 'sent'
 }
 
-/** Hands files a person added to the message box to the docked question it answers. */
+/** Hands files a person added to the composer to the docked question it answers. */
 export const handFiles = (options: { readonly panel: string; readonly files: ReadonlyArray<globalThis.File> }): void => {
   const channel = composerAnswers.of(options.panel)
   const now = channel.current()

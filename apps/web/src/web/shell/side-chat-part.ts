@@ -7,7 +7,7 @@ import { loadSideThreads } from './side-threads.ts'
 
 /**
  * The shell's two calls about side chats: which one to show beside a thread, and discarding one. The kernel calls load
- * with the first use (`side-threads.ts`); a failure is a toast that names the way to try again.
+ * with the first use (`side-threads.ts`); a failure is a toast that names the way to retry.
  */
 
 class OpenSide extends Command.Service<OpenSide>()('shell/OpenSide', {
@@ -17,7 +17,7 @@ class OpenSide extends Command.Service<OpenSide>()('shell/OpenSide', {
     side: Schema.String,
     /** Make a new one, also when the thread has one. */
     fresh: Schema.Boolean,
-    /** What its message box starts with; `''` leaves it as the person left it. */
+    /** What its composer starts with; `''` leaves it as the person left it. */
     draft: Schema.String,
     /** Send that text at once (`/btw <question>`). */
     send: Schema.Boolean,

@@ -23,7 +23,7 @@ describe('the primitives gallery on Effect UI', () => {
       s.expect(Locator.attr('id', 'gallery')).toExist()
       s.expect(HtmlLocator.role('heading', { name: 'Primitives' })).toExist()
       for (const title of sections) s.expect(Locator.attr('aria-label', title)).toExist()
-      s.expect(Locator.attr('aria-current', 'true')).toHaveText(/^Fix the login cookie path/u)
+      s.expect(Locator.attr('aria-current', 'true')).toHaveText(/^Fix the sign-in cookie path/u)
       s.expect(Locator.attr('href', '#')).toHaveCount(3)
       s.expect(Locator.attr('aria-busy', 'true')).toHaveAttribute('aria-label', 'Loading')
       s.expect(Locator.tag('kbd')).toHaveCount(6)

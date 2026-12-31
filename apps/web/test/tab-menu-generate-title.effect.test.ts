@@ -34,7 +34,7 @@ describe("a thread tab's menu generates a title", () => {
         ['pin', 'rename', 'generate-title'],
       )
       const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, phone: false, point: null })
-      s.expect(Locator.attr('data-tab-menu-item', 'rename')).toHaveText('Edit title')
+      s.expect(Locator.attr('data-tab-menu-item', 'rename')).toHaveText('Rename')
       s.expect(Locator.attr('data-tab-menu-item', 'generate-title'))
         .toHaveText('Generate title')
         .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'generate-title' }))

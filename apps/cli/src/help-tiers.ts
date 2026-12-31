@@ -161,7 +161,7 @@ const tryOut: ReadonlyArray<readonly [string, string]> = [
   ['notre repl', 'the REPL, on a terminal: a session you keep'],
   ['notre chat "what is this repo?"', 'one turn on a new thread, streamed here'],
   ['notre -p "summarise the diff"', 'one headless turn: the answer, then exit'],
-  ['notre serve', 'the web UI at its address, with a login link'],
+  ['notre serve', 'the web UI at its address, with a sign-in link'],
   ['notre ops describe threads.list', 'one operation, input to output'],
 ]
 
@@ -253,7 +253,7 @@ const renderAll = (options: {
     lines.push('', 'GATED  (a plugin this installation has off: its commands appear once it is on)')
     for (const gated of options.gated)
       lines.push(
-        `  ${gated.word.padEnd(12)}${gated.plugin === undefined ? 'notre plugins list names the plugin, notre plugins enable <id> turns it on' : `turn it on: notre plugins enable ${gated.plugin}`}`,
+        `  ${gated.word.padEnd(12)}${gated.plugin === undefined ? 'notre plugins list names the plugin, notre plugins enable <id> enables it' : `enable it: notre plugins enable ${gated.plugin}`}`,
       )
   }
   lines.push(...tail)

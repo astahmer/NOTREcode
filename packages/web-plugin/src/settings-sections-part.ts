@@ -142,7 +142,7 @@ export const shellSections: ReadonlyArray<SettingsSection> = [
     plugin: 'web',
     icon: iconMasks.settings,
     keywords: 'all settings preferences options theme export import share',
-    description: 'Preferences for NOTREcode, your models and your plugins.',
+    description: 'Settings for NOTREcode, your models and your plugins.',
   },
 ]
 

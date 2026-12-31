@@ -2,7 +2,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
- * `serve.restart`: the one way a running `notre serve` is replaced by the current build without interrupting anything
+ * `serve.restart`: the one way a running `notre serve` is replaced by the current build, stopping nothing
  * (plans/03-harness.md "Zero-downtime `notre serve` restart"). Light on purpose (kernel + effect only): the CLI, the web
  * Update panel and an agent tool name it without the runtime's composition root.
  */
@@ -41,7 +41,7 @@ export const serveRestart = defineOperation({
   asksAs: 'restarts the server',
   exposure: ['admin'],
   description:
-    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server takes the port over, the old one finishes its turns (external CLI ones too, up to its drain cap) and exits, and open pages reconnect. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` go to the server's log. Runs only when the user asked.",
+    "Restarts this installation's `notre serve` on the build installed now, stopping nothing: a new server takes the port over, the old one finishes its turns (external CLI ones too, up to its drain cap) and exits, and open pages reconnect. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` go to the server's log. Runs only when the person asked.",
   input: Schema.Struct({
     /** Why, in one plain sentence part, for the server's log (`because …`): `the checkout moved to a8b5ed16`. */
     reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300)).annotate({ description: 'Why, in a few words; shown with who asked.' })),

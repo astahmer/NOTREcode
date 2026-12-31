@@ -8,7 +8,7 @@
 │ │   Edit draft in $EDITOR       ctrl+g                                     │ │
 │ │   Toggle sidebar              ctrl+b                                     │ │
 │ │   Show archived               v                                          │ │
-│ │   Interrupt run               ctrl+c                                     │ │
+│ │   Stop run                    ctrl+c                                     │ │
 │ │   Revoke the terminal pairing an agent loses access                      │ │
 │ │   Share this thread           /sharing · solo now                        │ │
 │ │   Keys                        f1                                         │ │

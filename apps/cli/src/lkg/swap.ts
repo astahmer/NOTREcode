@@ -307,7 +307,7 @@ const swapBinary = (options: {
     if (!writable)
       return yield* cliErrors.failure(
         `cannot write next to ${options.target}: ${path.dirname(options.target)} is read-only`,
-        "A release binary replaces only an install you can write: reinstall it into a directory you own (~/.local/bin), or run this install kind's own command: `notre upgrade --run`.",
+        "A release binary replaces only an install you can write: reinstall it into a folder you own (~/.local/bin), or run this install kind's own command: `notre upgrade --run`.",
         'not_applied',
       )
 

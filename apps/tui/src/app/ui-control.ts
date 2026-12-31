@@ -341,7 +341,7 @@ const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
   {
     command: defineUiCommand({
       id: 'tui.interrupt',
-      label: 'Interrupt the turn',
+      label: 'Stop the turn',
       input: commandInput(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()) })),
       authority: 'human',
       affects: ['items.runs'],
@@ -359,7 +359,7 @@ const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
   {
     command: defineUiCommand({
       id: 'tui.approve',
-      label: 'Approve the parked tool call',
+      label: 'Approve the waiting tool call',
       input: commandInput(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()), approval: Schema.String.check(Schema.isNonEmpty()) })),
       authority: 'human',
       affects: [`items.${TuiItems.approvals}`],
@@ -367,7 +367,7 @@ const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
     }),
     messages: (input, model) => {
       const approval = typeof input === 'object' && input !== null && 'approval' in input && typeof input.approval === 'string' ? input.approval : ''
-      if (model.pending === null || model.pending.key !== approval) return 'this terminal waits on no such approval: read the frame again'
+      if (model.pending === null || model.pending.key !== approval) return 'this terminal waits on no such permission request: read the frame again'
       return [{ _tag: 'PaletteRun', key: 'approve' }]
     },
   },
@@ -662,7 +662,7 @@ const makeController = Effect.fn('controller make')(function* (options: TuiUiCon
           input,
           'authority',
           `\`${id}\` is a human command, and its caller is an agent.`,
-          `Ask the user to press \`${command.label}\` in the terminal, or use a command whose authority is \`any\`.`,
+          `Ask the person to press \`${command.label}\` in the terminal, or use a command whose authority is \`any\`.`,
         )
       if (!command.allows(frame))
         return yield* refuse(

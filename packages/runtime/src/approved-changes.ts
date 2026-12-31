@@ -126,7 +126,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
 
   const stored = <A, E extends { readonly message: string }>(id: string, effect: Effect.Effect<A, E>) =>
     Effect.mapError(Effect.andThen(ready, effect), error =>
-      refused(id, `the record of this change could not be read or written: ${error.message}`, 'Run `notre doctor`, then try again.'),
+      refused(id, `the record of this change could not be read or written: ${error.message}`, 'Run `notre doctor`, then retry.'),
     )
   const rowOf = (id: string) =>
     Effect.gen(function* () {
@@ -270,11 +270,11 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
   const takeBack: ApprovedChangesShape['takeBack'] = id =>
     Effect.gen(function* () {
       const byHand = 'Change it by hand if you still want to.'
-      if (!(yield* callerIsPerson)) return yield* refused(id, 'only a person takes a change back', 'Ask the user to take it back in Rights and changes.')
+      if (!(yield* callerIsPerson)) return yield* refused(id, 'only a person takes a change back', 'Ask the person to take it back in Rights and changes.')
       const row = yield* rowOf(id)
       if (row.state !== 'used')
         return yield* refused(id, row.state === 'takenBack' ? 'this change is already taken back' : 'this change was never made', byHand)
-      if (row.undo.steps.length === 0) return yield* refused(id, 'what it replaced was not kept, so it cannot be put back from here', byHand)
+      if (row.undo.steps.length === 0) return yield* refused(id, 'what it replaced was not kept, so it cannot be restored from here', byHand)
       const granted = yield* CallerGrant
       if (granted !== undefined && row.undo.steps.some(step => !granted.has(step.operationId)))
         return yield* refused(
@@ -284,7 +284,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
         )
       if (row.left_state === null || (yield* stateOf(row.undo)) !== row.left_state)
         return yield* refused(id, 'something changed this again since, so taking it back would undo that too', byHand)
-      for (const step of row.undo.steps) yield* Effect.mapError(run(step), error => refused(id, `it could not be put back: ${said(decodeSaid(error))}`, byHand))
+      for (const step of row.undo.steps) yield* Effect.mapError(run(step), error => refused(id, `it could not be restored: ${said(decodeSaid(error))}`, byHand))
       const now = yield* Clock.currentTimeMillis
       yield* stored(id, sql`UPDATE approved_changes SET state = 'takenBack', taken_back_at = ${now} WHERE id = ${id}`)
 

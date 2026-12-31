@@ -18,7 +18,7 @@ const journal = Ref.makeUnsafe<ReadonlyArray<string>>([])
 const demoWrite = defineOperation({
   id: 'demo.write',
   kind: 'mutation',
-  description: 'Appends a note to the demo journal. Runs only when the user asked; a human must approve the call.',
+  description: 'Appends a note to the demo journal. Runs only when the person asked; a human must approve the call.',
   input: Schema.Struct({ text: Schema.String }),
   output: Schema.Struct({ written: Schema.String }),
 })
@@ -30,7 +30,7 @@ const demoWrite = defineOperation({
 const demoNotify = defineOperation({
   id: 'demo.notify',
   kind: 'mutation',
-  description: 'Records a notification from the demo dev server in the inbox, on the calling thread. Runs only when the user asked.',
+  description: 'Records a notification from the demo dev server in the inbox, on the calling thread. Runs only when the person asked.',
   input: Schema.Struct({ title: Schema.String, body: Schema.String }),
   output: Schema.Struct({ recorded: Schema.Int }),
 })
@@ -70,7 +70,7 @@ export const demoToolsPlugin = definePlugin({
       exposeTools({
         name: 'demo-tools',
         entries: [
-          { _tag: 'Internal', operation: demoWrite.id, reason: 'the dev app agent’s demo tool; its ask guard is the approval card under test' },
+          { _tag: 'Internal', operation: demoWrite.id, reason: 'the dev app agent’s demo tool; its ask guard is the permission request card under test' },
           { _tag: 'Internal', operation: demoNotify.id, reason: 'stands in for a dev server’s terminal notification in the dev app' },
         ],
       }),

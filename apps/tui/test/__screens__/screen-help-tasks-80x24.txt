@@ -16,7 +16,7 @@
 │ │ ctrl+b              toggle sidebar                                       │ │
 │ │ f1                  these keys                                           │ │
 │ │ ctrl+q              quit                                                 │ │
-│ │ ctrl+c              interrupt the run, else clear the composer, else qu… │ │
+│ │ ctrl+c              stop the run, else clear the composer, else quit     │ │
 │ └──────────────────────────────────────────────────────────────────────────┘─┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │

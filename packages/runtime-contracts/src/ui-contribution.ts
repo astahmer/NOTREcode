@@ -680,7 +680,7 @@ export type ToolApproval = typeof ToolApproval.Type
  */
 export const ProjectScope = Schema.Literals(['follows', 'opens', 'global']).annotate({
   description:
-    "`follows`: the view shows the project the page's project scope chooses (its own project dropdown hides while scope is on); `opens`: a panel opened while one project is chosen opens filtered on it (`params.project`) and keeps its own picker; `global`: it ignores the project. Undeclared means global.",
+    "`follows`: the panel shows the project the page's project scope chooses (its own project dropdown hides while scope is on); `opens`: a panel opened while one project is chosen opens filtered on it (`params.project`) and keeps its own picker; `global`: it ignores the project. Undeclared means global.",
 })
 export type ProjectScope = typeof ProjectScope.Type
 
@@ -883,7 +883,7 @@ export const UiContribution = Schema.Union([
     brief: Schema.optionalKey(Schema.Boolean),
     /**
      * Offered, not drawn, until a person adds it (the status bar's items popover writes `web.regions` › `shown`): for an item
-     * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
+     * that spends machine time while it draws, such as a machine reading polled every few seconds. Default false.
      */
     hiddenByDefault: Schema.optionalKey(Schema.Boolean),
     /** Whether the item follows the page's project scope (`ProjectScope`), as a rail item does in the project column. Default global. */
@@ -1065,7 +1065,7 @@ export const UiContribution = Schema.Union([
     terminal: Schema.optionalKey(Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) })),
     /**
      * The field of a page command's input that takes the words typed after the name: `/<slash> <words>` sent from the
-     * message box runs the command with them, and no message is posted. Left out, the menu's pick is the only way to run it there.
+     * composer runs the command with them, and no message is posted. Left out, the menu's pick is the only way to run it there.
      */
     words: Schema.optionalKey(Schema.NonEmptyString),
     /** The answer's dotted field holding the thread a terminal moves to once the operation answered (`id`, `handoff.threadId`). */
@@ -1249,7 +1249,7 @@ export const uiContributions = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable panels, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({
     slot: Schema.optionalKey(SlotName),
     /** Every reader in the page says `false`, with the same input, so they share one answer (`pageCatalogs`). */

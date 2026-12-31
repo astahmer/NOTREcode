@@ -61,11 +61,11 @@ const outboxLimit = 5_000
 const pullPresenceMs = 60_000
 
 /** What the chat reads once while a routed server is away (M45, D117): the message is kept, not lost. */
-const waitingLine = 'A message is waiting here: the NOTREcode server that holds this conversation is offline. It gets the message as soon as it is back.'
+const waitingLine = 'A message is waiting here: the NOTREcode server that holds this thread is offline. It gets the message as soon as it is back.'
 
 /** What the chat reads once when its conversation moves to another server (M50, D127): who answers changed, not where. */
 const movedLine =
-  'This conversation moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
+  'This thread moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
 
 const PlaceRow = Schema.Struct({
   place: Schema.String,

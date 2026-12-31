@@ -52,11 +52,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   accountAttempts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
-    description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
+    description: 'Vibe authentication: cli (default) uses the CLI sign-in; oidc bills the subscription OIDC sign-in.',
   }),
   remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
-      'A program and its arguments run once on the worker, in the run directory, before a turn whose account lives there: a snapshot carries no node_modules, so a dependency install belongs here (pnpm install --frozen-lockfile --prefer-offline). Off by default. Its output arrives as the turn stderr, and a non-zero exit fails the turn before the CLI starts.',
+      'A program and its arguments run once on the worker, in the run folder, before a turn whose account lives there: a snapshot carries no node_modules, so a dependency install belongs here (pnpm install --frozen-lockfile --prefer-offline). Off by default. Its output arrives as the turn stderr, and a non-zero exit fails the turn before the CLI starts.',
   }),
   /**
    * How long a turn on a fleet worker may run before its process group is killed. Default 4 h. A local turn has no

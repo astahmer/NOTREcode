@@ -139,7 +139,7 @@ const scopeFile = Effect.fn('scope file')(function* (control: PluginControlShape
     )
   if (scope !== 'project') return control.files.installation
   if (control.files.project === null)
-    return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
+    return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project folder, or use the installation layer.')
   if (!(yield* control.projectTrusted))
     return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: notre trust.')
 

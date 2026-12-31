@@ -263,7 +263,7 @@ const renderWireError = (error: WireError): CliFailure =>
     OperationDenied: denied =>
       failure(oneSentence(`${denied.operationId} was refused by ${denied.by}: ${denied.reason}`), errorHint({ error: denied, channel: 'cli' })),
     ApprovalRequired: required =>
-      failure(oneSentence(`${required.operationId} needs approval from ${required.by}: ${required.reason}`), errorHint({ error: required, channel: 'cli' })),
+      failure(oneSentence(`${required.operationId} needs permission from ${required.by}: ${required.reason}`), errorHint({ error: required, channel: 'cli' })),
     ResolutionError: unresolved => {
       const missing = unresolved.kind === 'UnknownOperation' ? notInstalledOwner(unresolved.operationId) : undefined
       if (missing !== undefined)

@@ -25,7 +25,7 @@ export default {
     if (workspace === undefined || action === undefined || workspace !== env.WORKSPACE)
       return Response.json({ message: 'No such workspace.', hint: 'Check the address the maintainer gave you.' }, { status: 404 })
     if (await Throttle.spent(env.THROTTLE, Throttle.addressOf(request)))
-      return problem(429, 'Too many requests from this address.', 'Wait a minute, then try again.')
+      return problem(429, 'Too many requests from this address.', 'Wait a minute, then retry.')
     url.pathname = `/${action}`
 
     return env.WORK.get(env.WORK.idFromName(workspace)).fetch(url.toString(), request)

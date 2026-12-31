@@ -55,7 +55,7 @@ describe('a paired terminal answering through its controller', () => {
           // Ending a run is the person's: the answer names the controller's code, and the step that works instead.
           const refused = yield* Effect.flip(connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.interrupt', input: { runId: 'run-1' } }))
           assert.match(refused.message, /^authority: /u, 'the refusal is the controller’s, not a policy string')
-          assert.include(refused.message, 'Ask the user to press', 'it carries the hint that says what to do instead')
+          assert.include(refused.message, 'Ask the person to press', 'it carries the hint that says what to do instead')
 
           // The refusal is in the log too, under the channel's own name: nothing was applied to the frame.
           const log = yield* control.records()

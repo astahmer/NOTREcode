@@ -212,7 +212,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
             icon: 'pin',
           } satisfies Entry,
         ]),
-    ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+    ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Rename', icon: 'pencil' } satisfies Entry] : []),
     ...(facts.generateTitle && facts.threadId !== '' ? [{ value: 'generate-title', label: 'Generate title', icon: 'bolt' } satisfies Entry] : []),
     // VS Code's Outline follows the editor; its preview's Lock keeps one. A thread view offers the other binding.
     ...(facts.binding === 'follow' ? [{ value: 'bind:pin', label: 'Pin to this thread', icon: 'pin' } satisfies Entry] : []),

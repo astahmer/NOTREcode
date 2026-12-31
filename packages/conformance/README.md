@@ -96,7 +96,7 @@ it serves plus `isolated-grants` with exactly what its manifest requests.
    the kernel sees them, exposure as `tools.exposed` resolves it, setup and reloads in a real kernel. A third-party
    plugin gets the same verdict without our repository's tooling.
 2. **Exposure is read from the plugin's own marks** (a base `tools.exposed` implementation is loaded beside it) plus any
-   catalog the caller passes, so a plugin classified elsewhere (the harness catalog) is not a false failure.
+   catalog the caller passes, so a plugin classified elsewhere (the agent CLI catalog) is not a false failure.
 3. **Isolation means two things.** `isolated-setup` loads the plugin with only its declared requirements (what
    `requires.plugins` promises); `isolated-grants` runs it as an untrusted installed plugin through the plugin host's
    generated-shim path, the same code `plugins.install` uses.

@@ -89,7 +89,7 @@ const unaryOf = <A, E, R>(result: Effect.Effect<A, E, R> | Stream.Stream<A, E, R
   Effect.isEffect(result) ? result : Effect.die(new BridgeFault({ reason: 'a streaming contribution was called through the isolation bridge' }))
 
 const unsupported = (what: string) =>
-  Effect.die(new BridgeFault({ reason: `${what} is not available to an isolated plugin; ask the user to grant it "trusted" to run in-process` }))
+  Effect.die(new BridgeFault({ reason: `${what} is not available to an isolated plugin; ask the person to grant it "trusted" to run in-process` }))
 
 /**
  * The plugin API this child provides: the host names each module's file, and a shim next to the plugin reads this

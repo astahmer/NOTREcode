@@ -764,7 +764,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
               }),
             ),
             Effect.catchTag('PluginApiShimFailed', error =>
-              Effect.logWarning(`${error.message}; a plugin in that directory imports notrecode's packages only if they are installed beside it`),
+              Effect.logWarning(`${error.message}; a plugin in that folder imports notrecode's packages only if they are installed beside it`),
             ),
           ),
         // One directory at a time: the preparation also records what the first isolated child of this reload registers.
@@ -954,7 +954,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const names = listed(yield* Effect.forEach(moved, helperName))
       const keep = others.length === 0 ? '' : `, ${listed(others.map(other => other.plugin.id))} still ${others.length === 1 ? 'runs' : 'run'} the new content`
 
-      return `; ${loaded.plugin.id} runs ${names} as it was before${keep}, and the files on disk are as you saved them. Change ${names} or ${loaded.key} to try again`
+      return `; ${loaded.plugin.id} runs ${names} as it was before${keep}, and the files on disk are as you saved them. Change ${names} or ${loaded.key} to retry`
     })
 
   /** Condemns a changed plugin version that threw too many defects: serves its previous version (or drops a new plugin) and refuses that version. */
@@ -1237,7 +1237,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const setSources = (next: ReadonlyArray<PluginSource>) =>
     lock
       .withPermit(Effect.asVoid(Effect.andThen(Ref.set(candidates, next), activate)))
-      .pipe(Effect.catch(error => Effect.logWarning(`plugin sources were not updated: ${messageOf(error)}; check the directory permissions and retry`)))
+      .pipe(Effect.catch(error => Effect.logWarning(`plugin sources were not updated: ${messageOf(error)}; check the folder permissions and retry`)))
 
   /**
    * Replaces the base plugins and/or the candidate sources, then serves the result: a file change loads like `reload`;
@@ -1402,7 +1402,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const revert = (input: { readonly to: number; readonly restoreFiles: boolean }) =>
     lock.withPermit(revertNow(input)).pipe(
       Effect.catchTags({
-        PlatformError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `${error.message}; check the plugin and history directories` })),
+        PlatformError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `${error.message}; check the plugin and history folders` })),
         SchemaError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `history is unreadable: ${error.message}` })),
       }),
       Effect.flatMap(publish),
@@ -1422,7 +1422,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     Stream.switchMap(sources => Stream.mergeAll(sources.map(watchSource), { concurrency: 'unbounded' })),
     Stream.merge(SubscriptionRef.changes(outside).pipe(Stream.switchMap(files => Stream.mergeAll(watchOutside(files), { concurrency: 'unbounded' })))),
     Stream.runDrain,
-    Effect.catch(error => Effect.logWarning(`plugin watching stopped: ${messageOf(error)}. Fix the source directory, then restart the runtime.`)),
+    Effect.catch(error => Effect.logWarning(`plugin watching stopped: ${messageOf(error)}. Fix the source folder, then restart the runtime.`)),
   )
 
   return {

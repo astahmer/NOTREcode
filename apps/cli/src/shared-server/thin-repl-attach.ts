@@ -228,7 +228,7 @@ export const attachThin = Effect.fn('thin attach')(function* (options: {
           return yield* Effect.fail(
             cliErrors.failure(
               `the shared server for ${project} is gone`,
-              'Your threads and runs are durable: start `notre` again (it starts a new daemon), or set cli.sharedServer off to run in-process.',
+              'Your threads and runs are durable: start `notre` again (it starts a new server), or set cli.sharedServer off to run in-process.',
               'server_unreachable',
             ),
           )
@@ -344,7 +344,7 @@ export const attachThin = Effect.fn('thin attach')(function* (options: {
           return Option.none<string>()
         }
         const real = yield* fs.realPath(path_).pipe(Effect.option)
-        if (Option.isNone(real)) return yield* Effect.as(out.status(`${path_} is not a directory`), Option.none<string>())
+        if (Option.isNone(real)) return yield* Effect.as(out.status(`${path_} is not a folder`), Option.none<string>())
         if (real.value === current.project) return yield* Effect.as(out.status(`[already in ${real.value}]`), Option.none<string>())
         return yield* switchTo(real.value).pipe(
           Effect.as(Option.some(real.value)),
