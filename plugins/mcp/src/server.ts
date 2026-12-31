@@ -616,8 +616,7 @@ const updateWindow = '250 millis'
 
 /**
  * Registers the exposed operations as MCP tools and the exposed resources, and keeps both in step with kernel
- * generations: a new, changed or removed tool sends `notifications/tools/list_changed` (additions through `addTool`,
- * removals and surface moves by the sync itself), a removed resource sends `notifications/resources/list_changed`, and
+ * generations. Each catalog change announces the affected list once. A removed resource sends a list change and
  * a removed tool answers as not found. Each watched resource sends `notifications/resources/updated` to the sessions
  * that subscribed to it.
  */
@@ -641,12 +640,25 @@ export const registrations = (options: McpServeOptions) =>
         ids: new Set(),
         flatClients: [],
       }
-      const listedTo = (key: string) =>
-        Context.make(
-          McpSchema.EnabledWhen,
-          client =>
-            tools.has(key) && (listed.all || listed.ids.has(key) || (client.clientInfo !== undefined && listed.flatClients.includes(client.clientInfo.name))),
-        )
+      // addTool keeps each name's first registration slot forever. Serve a snapshot in the current
+      // catalog order so a reload and a fresh connection agree, including after removal and re-addition.
+      let descriptors: ReadonlyArray<McpSchema.Tool> = []
+      yield* server.addToolSource({
+        owns: name => tools.has(name),
+        list: Effect.map(McpSchema.McpRequestContext, ({ clientInfo }) =>
+          listed.all || (clientInfo !== undefined && listed.flatClients.includes(clientInfo.name))
+            ? descriptors
+            : descriptors.filter(tool => listed.ids.has(tool.name)),
+        ),
+        call: (name, payload) =>
+          Effect.gen(function* () {
+            const current = tools.get(name)
+            if (current === undefined) return yield* new McpSchema.InvalidParams({ message: `Tool '${name}' not found` })
+            const input = Schema.decodeUnknownOption(Schema.Json)(payload)
+            if (Option.isNone(input)) return yield* new McpSchema.InvalidParams({ message: 'Send tool arguments as JSON.' })
+            return yield* name === toolsCall.id ? metaCall(options, tools, input.value) : callTool(options, current, input.value)
+          }),
+      })
 
       const watch = (resource: ResourceDescriptor) =>
         resource.watch === null || watching.has(resource.uri)
@@ -693,41 +705,32 @@ export const registrations = (options: McpServeOptions) =>
                   flatClients: chosen.flatClients,
                 }),
               })
-        const removedTools = [...tools.keys()].filter(key => !next.has(key))
-        for (const key of removedTools) tools.delete(key)
-        const changedTools = [...next.values()].filter(tool => {
-          const known = tools.get(tool.operation)
-          tools.set(tool.operation, tool)
-          return known === undefined || JSON.stringify(known) !== JSON.stringify(tool)
-        })
-        const surfaceMoved = nextListed.all !== listed.all || nextListed.ids.size !== listed.ids.size || [...nextListed.ids].some(id => !listed.ids.has(id))
-        // `tools/list` answers one complete page: effect's McpServer rejects a pagination cursor with InvalidParams. The
-        // progressive surface keeps that page small; `tools.list`/`tools.ids`/`tools.search` carry cursor and nextCursor
-        // for callers that need explicit pages.
-        listed = nextListed
-        // `addTool` announces each tool it registers; a removal or a surface move that registered nothing announces
-        // itself, so a client that caches `tools/list` never keeps a list the server no longer serves.
-        if (changedTools.length === 0 && (removedTools.length > 0 || surfaceMoved))
-          yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
-        yield* Effect.forEach(changedTools, tool => {
-          const description = options.only?.includes(codemodeRunId) === true && tool.operation === codemodeRunId ? codemodeCodeDescription : tool.description
-          return server.addTool({
-            tool: new McpSchema.Tool({
+        const ordered = [...next.values()]
+        const changed =
+          ordered.length !== descriptors.length ||
+          ordered.some(
+            (tool, index) => descriptors[index]?.name !== tool.operation || JSON.stringify(tools.get(tool.operation)) !== JSON.stringify(tool),
+          )
+        const surfaceMoved =
+          nextListed.all !== listed.all ||
+          nextListed.ids.size !== listed.ids.size ||
+          [...nextListed.ids].some(id => !listed.ids.has(id)) ||
+          JSON.stringify(nextListed.flatClients) !== JSON.stringify(listed.flatClients)
+        if (changed) {
+          descriptors = ordered.map(tool =>
+            new McpSchema.Tool({
               name: tool.operation,
               title: tool.title,
-              description,
+              description: options.only?.includes(codemodeRunId) === true && tool.operation === codemodeRunId ? codemodeCodeDescription : tool.description,
               inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
               annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
             }),
-            annotations: listedTo(tool.operation),
-            handle: payload =>
-              Effect.suspend(() => {
-                const current = tools.get(tool.operation)
-                if (current === undefined) return Effect.fail(new McpSchema.InvalidParams({ message: `Tool '${tool.operation}' not found` }))
-                return current.operation === toolsCall.id ? metaCall(options, tools, payload) : callTool(options, current, payload)
-              }),
-          })
-        }).pipe(Effect.withSpan('mcp tools registered', { attributes: { tools: changedTools.length } }))
+          )
+          tools.clear()
+          for (const [name, tool] of next) tools.set(name, tool)
+        }
+        listed = nextListed
+        if (changed || surfaceMoved) yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
         const nextResources = new Map(catalog.resources.map(resource => [resource.uri, resource]))
         const removedResources = [...resources.keys()].filter(key => !nextResources.has(key))
         for (const key of removedResources) resources.delete(key)

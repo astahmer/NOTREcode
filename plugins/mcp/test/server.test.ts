@@ -119,7 +119,7 @@ describe('MCP server', () => {
         const names = (yield* client.listTools()).tools.map(tool => tool.name)
         assert.include(names, 'notes.count')
         yield* kernel.reload(plugins)
-        // A removal must be announced too, not only an addition (`addTool` always sends this one).
+        // A removal must be announced too, not only an addition.
         yield* nextNotification(client, 'notifications/tools/list_changed')
         assert.notInclude(
           (yield* client.listTools()).tools.map(tool => tool.name),
@@ -128,6 +128,27 @@ describe('MCP server', () => {
         const gone = yield* Effect.flip(client.callTool({ name: 'notes.count', arguments: {} }))
         assert.strictEqual(gone.code, McpSchema.INVALID_PARAMS_ERROR_CODE)
         assert.match(gone.message, /not found/)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('tools/list matches a fresh connection after either plugin is added last', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const mcp = mcpPlugin({ defaultExposures: false })
+        const plugins = [mcp, notesPlugin, extraPlugin]
+        for (const initial of [notesPlugin, extraPlugin]) {
+          const kernel = yield* makeKernel([mcp, initial])
+          const client = yield* connect(kernel)
+          yield* client.listTools()
+          yield* settle(client)
+          yield* kernel.reload(plugins)
+          yield* nextNotification(client, 'notifications/tools/list_changed')
+          const fresh = yield* connect(kernel)
+          const expected = (yield* fresh.listTools()).tools
+          assert.includeMembers(expected.map(tool => tool.name), ['notes.count', 'notes.add'])
+          assert.deepStrictEqual((yield* client.listTools()).tools, expected)
+        }
       }),
     ).pipe(Effect.provide(services())),
   )
