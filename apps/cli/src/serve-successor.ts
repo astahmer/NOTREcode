@@ -4,6 +4,7 @@ import type { ServerSocket } from '@notrecode/runtime'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { prepareDiagnostics } from './diagnostics-dir.ts'
 import { programWords } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
 import { serviceUnit } from './serve-unit.ts'
@@ -109,7 +110,7 @@ export const spawnServe = Effect.fn('serve spawn')(function* (options: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const log = path.join(options.home, 'logs', 'serve.log')
   yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
-  yield* fs.makeDirectory(path.join(options.home, 'diagnostics'), { recursive: true, mode: 0o700 })
+  yield* prepareDiagnostics(options.home)
   const args = Result.getOrThrow(CommandLine.join([...options.args], { format: 'posix' }))
   const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
   const { socket } = options

@@ -2,6 +2,7 @@ import { Host, titleProcess } from '@notrecode/host'
 import { type runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
 import { Cause, Config, Effect, Exit, FileSystem, Option, Path, Record, Ref, Result, Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { prepareDiagnostics } from './diagnostics-dir.ts'
 import { longLived } from './long-lived.ts'
 import { withCliRuntime } from './runtime.ts'
 import { serveProgram } from './serve-successor.ts'
@@ -20,7 +21,7 @@ const start = Effect.fn('held run start')(function* (options: { readonly home: s
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const log = path.join(options.home, 'logs', 'held-runs.log')
   yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
-  yield* fs.makeDirectory(path.join(options.home, 'diagnostics'), { recursive: true, mode: 0o700 })
+  yield* prepareDiagnostics(options.home)
   const program = yield* serveProgram(options.home)
   const args = Result.getOrThrow(CommandLine.join(words(options.runId), { format: 'posix' }))
   const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
