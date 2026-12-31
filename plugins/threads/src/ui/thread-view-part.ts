@@ -617,6 +617,8 @@ export const ThreadViewModel = Schema.Struct({
   workFolds: Schema.NullOr(Schema.Struct({ open: Schema.Boolean, nested: Schema.Array(Schema.String) })),
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** What the empty box says while idle (`web.composerHint`); empty keeps the built-in hint. */
+  composerHint: Schema.String,
   tintOwnMessages: Schema.Boolean,
   /** Where a send leaves a reader who is further up (`web.afterSend`). */
   afterSend: AfterSend,
@@ -1183,6 +1185,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
     busyEnter: Schema.Literals(['queue', 'steer']),
+    composerHint: Schema.String,
     tintOwnMessages: Schema.Boolean,
     afterSend: AfterSend,
     fontSize: Schema.Number,
@@ -5075,6 +5078,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         foldsOpen: message.foldsOpen,
         busyEnter: message.busyEnter,
+        composerHint: message.composerHint,
         tintOwnMessages: message.tintOwnMessages,
         afterSend: message.afterSend,
         fontSize: message.fontSize,
@@ -6183,6 +6187,7 @@ type SettingValue = Schema.Json | undefined
 const preferencesOf = (values: {
   readonly toolCalls: SettingValue
   readonly busyEnter: SettingValue
+  readonly composerHint?: SettingValue
   readonly tintOwnMessages?: SettingValue
   readonly afterSend?: SettingValue
   readonly fontSize: SettingValue
@@ -6194,6 +6199,7 @@ const preferencesOf = (values: {
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
+    composerHint: typeof values.composerHint === 'string' ? values.composerHint.trim() : '',
     tintOwnMessages: values.tintOwnMessages !== false,
     afterSend: values.afterSend === 'stay' ? 'stay' : 'go',
     fontSize:
@@ -6233,10 +6239,11 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Strea
       'web.threadMarks',
       'web.recentThreads',
       'web.threadMarksPlace',
+      'web.composerHint',
     ])
     .pipe(
-      Stream.map(([toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace]) =>
-        preferencesOf({ toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace }),
+      Stream.map(([toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace, composerHint]) =>
+        preferencesOf({ toolCalls, busyEnter, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace, composerHint }),
       ),
     ),
 )
@@ -6526,6 +6533,7 @@ const emptyModel: ThreadViewModel = {
   foldsOpen: false,
   workFolds: null,
   busyEnter: 'queue',
+  composerHint: '',
   tintOwnMessages: true,
   afterSend: 'go',
   threadMarks: null,
@@ -6773,6 +6781,7 @@ export const openThread = (
     foldsOpen: current.foldsOpen,
     workFolds: current.threadId === threadId ? current.workFolds : null,
     busyEnter: current.busyEnter,
+    composerHint: current.composerHint,
     fontSize: current.fontSize,
     forceStopAfterMillis: current.forceStopAfterMillis,
     threadMarks: current.threadMarks,
@@ -7487,6 +7496,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     preparing: model.preparing,
     arriving: model.arriving,
     busyEnter: model.busyEnter,
+    composerHint: model.composerHint,
     ...(model.threadId === '' ? { draftProject: model.project, draftHost: model.start.host } : {}),
     sendsQueued: emptyOverTurn(model) && model.sendingAll === null && model.queueSendable > 1 ? model.queueSendable : 0,
   }

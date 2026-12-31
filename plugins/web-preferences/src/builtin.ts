@@ -104,6 +104,13 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  composerHint: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What an empty message box says while no turn runs, on a new thread and in a thread alike. Empty keeps the built-in hint (Ask anything, or Reply, then @ mention · / commands). Every open page follows a change.",
+      default: '',
+    }),
+  ),
   tintOwnMessages: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Use a light wash of the theme accent behind your messages. Disable it to keep them grey.',
@@ -330,6 +337,7 @@ export const webBuiltin = {
     'threadMarks',
     'threadMarksPlace',
     'busyEnter',
+    'composerHint',
     'tintOwnMessages',
     'afterSend',
     'forceStopAfter',

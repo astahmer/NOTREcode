@@ -41,6 +41,8 @@ export const ComposerFacts = Schema.Struct({
   arriving: Schema.Array(Arriving),
   /** What Enter does while a turn runs (`web.busyEnter`): queue the draft, or steer the turn. */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** What the empty box says while idle (`web.composerHint`); empty keeps the built-in hint. */
+  composerHint: Schema.String,
   /** A new thread's folder and the paired server it runs on: the params of the `thread.composer.lead` items, which name the draft's words. */
   draftProject: Schema.optionalKey(Schema.String),
   draftHost: Schema.optionalKey(Schema.String),
@@ -67,6 +69,7 @@ const emptyFacts: ComposerFacts = {
   preparing: 0,
   arriving: [],
   busyEnter: 'queue',
+  composerHint: '',
   sendsQueued: 0,
 }
 
@@ -89,6 +92,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.preparing === right.preparing &&
   left.arriving === right.arriving &&
   left.busyEnter === right.busyEnter &&
+  left.composerHint === right.composerHint &&
   left.draftProject === right.draftProject &&
   left.draftHost === right.draftHost &&
   left.sendsQueued === right.sendsQueued
