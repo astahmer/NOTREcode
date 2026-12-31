@@ -230,6 +230,7 @@ const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.subagentWorking) return 'The subagent is working: a reply starts a turn of its own'
   // A side chat's box says only where the words go: with the hints behind it the line is cut off on a phone.
   if (!facts.busy && facts.sideChat) return 'Reply in side chat'
+  if (!facts.busy && facts.composerHint !== '') return facts.composerHint
   if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
   if (facts.answerWait) return 'Or write a message'
   if (facts.inLine) return facts.busyEnter === 'queue' ? 'Not started: messages go after this turn' : 'Not started: messages join this turn'
