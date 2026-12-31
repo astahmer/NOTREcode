@@ -159,6 +159,36 @@ describe('web: the board’s project filter', () => {
           assert.strictEqual(yield* Effect.promise(() => shown(1, 'Draw shadows under moving objects').count()), 0, 'and the second on its own')
           yield* Effect.promise(() => both.close())
 
+          // A narrow trigger can shorten a project name. Reopening the filter must reveal the whole selected option.
+          const longName = 'customer-communications-dashboard'
+          const folder = path.join(root, longName)
+          yield* fs.makeDirectory(folder)
+          yield* session.invoke('projects.add', { path: folder })
+          yield* create({ title: 'Review notification copy', project: folder })
+          const phone = yield* session.openAt({ name: 'phone', width: 390, height: 844, touch: true }, '/?view=backlog.board')
+          yield* seeVisible(phone, `[data-item-project="${folder}"]`, 30_000)
+          yield* Effect.promise(async () => {
+            const trigger = phone.locator('#backlog-project')
+            const option = phone.locator(`[data-select-option="backlog-project"][data-value="${folder}"]`)
+            await trigger.click()
+            await option.click()
+            const value = trigger.getByText(longName, { exact: true })
+            await value.waitFor()
+            assert.isTrue(await value.evaluate(node => node.scrollWidth > node.clientWidth), 'the chosen name overflows the trigger value')
+            await trigger.click()
+            const label = option.getByText(longName, { exact: true })
+            await label.waitFor()
+            const fits = await label.evaluate(node => {
+              const range = document.createRange()
+              range.selectNodeContents(node)
+              const text = range.getBoundingClientRect()
+              const row = node.closest('[data-select-option]')?.getBoundingClientRect()
+              return row !== undefined && text.left >= Math.max(0, row.left) && text.right <= Math.min(window.innerWidth, row.right)
+            })
+            assert.isTrue(fits, 'the open project list shows the full name within the phone screen')
+            await phone.close()
+          })
+
           // The page on a project (its bubble chosen): the board opens on that project's items.
           yield* session.invoke('plugins.enable', { id: 'bubblify' })
           const page = yield* session.openAt({ name: 'desktop', width: 1280, height: 800 }, '/')
