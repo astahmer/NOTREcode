@@ -143,7 +143,7 @@ const quotaLeft = (quota: Quota | null, now: number): QuotaLeft | undefined =>
 /** Why `accounts.select` found no account, saying what the caller can do next. */
 const noAccountHint = (reason: 'empty' | 'unusable' | 'strategy', kind: AccountKind, host: string) => {
   if (reason === 'strategy') return 'The strategy returned no account; use another strategy.'
-  if (reason === 'unusable') return 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.'
+  if (reason === 'unusable') return 'Sign the skipped accounts in (accounts.signIn), enable one (accounts.enable), wait for a reset, or add another account.'
   return `Add a ${kind} account with accounts.add${host === localHost ? '' : ` on host ${host}`}.`
 }
 
@@ -380,7 +380,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   }
 
   /**
-   * `accounts.login` can run long after the account was added, and a profile directory can disappear in between: the
+   * `accounts.signIn` can run long after the account was added, and a profile directory can disappear in between: the
    * printed command would then create the CLI's default profile instead of signing in to this account. Recreate the
    * private profile; an adopted external one is the person's, so report the way back rather than re-create it.
    */
@@ -419,12 +419,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (kind !== 'api' && !tokenSignIn && (input.secret !== undefined || input.provider !== undefined))
       return yield* new InvalidAccount({
         message: `a ${kind} account signs in through its CLI profile and takes no secret or provider`,
-        hint: `Drop secret/provider, then run accounts.login; for an API key use kind: 'api' (only a copilot account takes a GitHub token reference).`,
+        hint: `Drop secret/provider, then run accounts.signIn; for an API key use kind: 'api' (only a copilot account takes a GitHub token reference).`,
       })
     if (tokenSignIn && host !== localHost)
       return yield* new InvalidAccount({
         message: `a copilot account that signs in with a token reference runs on this machine, not on worker ${host}`,
-        hint: `Sign it in on that worker with accounts.login instead, or add it here without a host.`,
+        hint: `Sign it in on that worker with accounts.signIn instead, or add it here without a host.`,
       })
     if (kind === 'api' && input.profileDir !== undefined)
       return yield* new InvalidAccount({ message: 'an API-key account has no CLI profile', hint: 'Drop profileDir.' })
@@ -1069,7 +1069,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
             reading.state === 'unknown'
               ? `could not confirm the sign-in of ${input.account}: ${reading.detail}`
               : `${input.account} is not signed in: ${reading.detail}`,
-          hint: `Sign in with \`notre accounts login --account ${input.account}\`, then verify again.`,
+          hint: `Sign in with \`notre accounts sign-in --account ${input.account}\`, then verify again.`,
         })
     }
     return yield* setEnabled(true)(input.account)
@@ -1239,7 +1239,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
             hint:
               view.auth.providerAnswer === 'refused' && account.kind === 'api'
                 ? `Store a new key under ${account.secret ?? 'the account secret'}, then lift the refusal with accounts.clearRefusal.`
-                : `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
+                : `Sign it in with \`notre accounts sign-in --account ${account.id}\`, then check it with accounts.status.`,
           },
         ]
       if (view.quota?.exhausted === true)
@@ -1317,7 +1317,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         method: keyed ? 'api-key' : null,
         detail: keyed
           ? `refused by the provider: ${input.message}; store a new key under ${stored.account.secret ?? 'the account secret'}, then run accounts.clearRefusal`
-          : `refused by the provider: ${input.message}; run accounts.login`,
+          : `refused by the provider: ${input.message}; run accounts.signIn`,
         providerAnswer: 'refused',
         checkedAt: now,
       })
@@ -1352,7 +1352,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         expected,
         actual,
         message: `${account.id} signed in as ${actual}, which does not match its expected identity ${expected}`,
-        hint: `Sign in as ${expected}, or change the account's expectedIdentity to the identity the CLI reported: accounts.remove ${account.id}, then accounts.add with expectedIdentity, then run accounts.login again.`,
+        hint: `Sign in as ${expected}, or change the account's expectedIdentity to the identity the CLI reported: accounts.remove ${account.id}, then accounts.add with expectedIdentity, then run accounts.signIn again.`,
       })
     })
 
@@ -1381,7 +1381,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         )
 
   /**
-   * Device sign-ins asked for through `accounts.login` (D164): a finished one is recorded the way an interactive login is,
+   * Device sign-ins asked for through `accounts.signIn` (D164): a finished one is recorded the way an interactive login is,
    * so the card, routing and parked turns see it without a manual status read, and held to the account's expected
    * identity the same way: whoever approves the code signs in with the provider account their browser holds.
    */
@@ -1464,18 +1464,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (deps.oneShot === true)
         return yield* new InvalidAccount({
           message: 'this notre process ends when it answers, and the device sign-in would stop with it before anyone enters the code',
-          hint: `Ask the running server instead: notre accounts login ${account.id} --mode device --remote (start one with notre serve).`,
+          hint: `Ask the running server instead: notre accounts sign-in ${account.id} --mode device --remote (start one with notre serve).`,
         })
       if (pendingLogins.has(account.id))
         return yield* new InvalidAccount({
           message: `an interactive sign-in is already in progress for ${account.id}`,
-          hint: 'Finish or cancel that sign-in, then run accounts.login again.',
+          hint: 'Finish or cancel that sign-in, then run accounts.signIn again.',
         })
       const caller = (yield* CurrentInvocation).participant
       const device = yield* deviceSignIns.start({ account, provider: account.kind, binary, prefix, profileDir: account.profileDir, caller })
       const reading =
         device.userCode === undefined || device.verificationUri === undefined
-          ? `The device sign-in is ${device.state}: run accounts.login with mode: 'device' again to read its code.`
+          ? `The device sign-in is ${device.state}: run accounts.signIn with mode: 'device' again to read its code.`
           : `Open ${device.verificationUri} on any device and enter the one-time code ${device.userCode}${device.expiresInMinutes === undefined ? '' : ` within ${device.expiresInMinutes} minutes`}; the sign-in finishes here on its own. Receipt ${device.receipt}.`
       return { ...base, instructions: reading, device }
     }
@@ -1491,7 +1491,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (pendingLogins.has(account.id) || deviceSignIns.waiting(account.id))
       return yield* new InvalidAccount({
         message: `a sign-in is already in progress for ${account.id}`,
-        hint: 'Finish or cancel that sign-in, then run accounts.login again.',
+        hint: 'Finish or cancel that sign-in, then run accounts.signIn again.',
       })
     pendingLogins.add(account.id)
     const exitCode = yield* CliRunners.interactive(deps.spawner, {
@@ -1519,7 +1519,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return {
         ...base,
         status: checked,
-        instructions: `The sign-in failed: ${binary} ${driver.login.join(' ')} exited ${exitCode.value}. Run accounts.login again in a terminal to retry. ${base.instructions}`,
+        instructions: `The sign-in failed: ${binary} ${driver.login.join(' ')} exited ${exitCode.value}. Run accounts.signIn again in a terminal to retry. ${base.instructions}`,
       }
     }
     // A kind with no status command can still be known signed in after a login that completed: record it, with its time.

@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { threadsShare } from '@notrecode/members/contracts'
 import { type MessagePart, messagesFind, messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
-import { webGuestLogin, webLogin, webRedeem } from '@notrecode/web-auth/contracts'
+import { webGuestSignIn, webSignIn, webRedeem } from '@notrecode/web-auth/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Result, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
@@ -121,7 +121,7 @@ const decodeFind = Schema.decodeUnknownSync(Schema.fromJsonString(messagesFind.o
 
 /**
  * A thread shared with one invitation's guests, and the link it minted: the kernel is in process here because
- * `web.guestLogin` is Internal, so only the `invites` plugin's own setup calls it in production.
+ * `web.guestSignIn` is Internal, so only the `invites` plugin's own setup calls it in production.
  */
 const invitation = (options: { readonly origin: string }) =>
   Effect.gen(function* () {
@@ -129,7 +129,7 @@ const invitation = (options: { readonly origin: string }) =>
     const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(local))
     yield* kernel.invoke(threadsShare, { thread: invited.id, with: `${guestPrefix}:*`, rights: ['read', 'queue'] }).pipe(withInvocation(local))
     const minted = yield* kernel
-      .invoke(webGuestLogin, {
+      .invoke(webGuestSignIn, {
         prefix: guestPrefix,
         ceiling: '@guest',
         maxUses: 1,
@@ -145,7 +145,7 @@ const invitation = (options: { readonly origin: string }) =>
 describe('a browser guest on a real notre serve', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
     it.effect(
-      'web.guestLogin mints a link that redeems into a numbered guest session calling @guest operations on its thread',
+      'web.guestSignIn mints a link that redeems into a numbered guest session calling @guest operations on its thread',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch
@@ -369,7 +369,7 @@ describe('a browser guest on a real notre serve', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const aliceSession = yield* redeem({
               url: running.url,
-              code: codeOf((yield* kernel.invoke(webLogin, { origin: running.url }).pipe(withInvocation(alice))).link),
+              code: codeOf((yield* kernel.invoke(webSignIn, { origin: running.url }).pipe(withInvocation(alice))).link),
             })
             assert.deepStrictEqual(aliceSession.participant, { id: 'alice', kind: 'human' })
             const created = yield* postInvoke({ url: running.url, operation: 'threads.create', token: aliceSession.token, body: { title: 'Alice’s own' } })
@@ -416,7 +416,7 @@ describe('a browser guest on a real notre serve', () => {
 
             const ownerSession = yield* redeem({
               url: running.url,
-              code: codeOf((yield* kernel.invoke(webLogin, { origin: running.url }).pipe(withInvocation(owner))).link),
+              code: codeOf((yield* kernel.invoke(webSignIn, { origin: running.url }).pipe(withInvocation(owner))).link),
             })
             assert.strictEqual((yield* postInvoke({ url: running.url, operation: 'ui.contributions', token: ownerSession.token })).status, 200)
             assert.strictEqual((yield* postInvoke({ url: running.url, operation: 'threads.list', token: ownerSession.token })).status, 200)

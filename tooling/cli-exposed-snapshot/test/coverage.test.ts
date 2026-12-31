@@ -44,7 +44,7 @@ describe('the exposed snapshot covers every enabled built-in', () => {
   it('another plugin under the same group never stands in for the one that lost its rows', () => {
     const missing = missingBuiltinOperations({
       placements: [placement('web-tools', ['web.*']), placement('web-auth', ['web.*'])],
-      operations: [exposed('web.login', 'web-auth'), exposed('web.open', 'web-auth')],
+      operations: [exposed('web.signIn', 'web-auth'), exposed('web.open', 'web-auth')],
       registered: [],
     })
     assert.deepStrictEqual(

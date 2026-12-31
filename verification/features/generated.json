@@ -646,7 +646,7 @@
       "cli": {
         "files": [
           "plugins/ai-accounts/artifacts/generated/accounts.add.txt",
-          "plugins/ai-accounts/artifacts/generated/accounts.login.txt",
+          "plugins/ai-accounts/artifacts/generated/accounts.signIn.txt",
           "plugins/ai-accounts/artifacts/generated/accounts.enable.txt",
           "plugins/ai-accounts/artifacts/generated/accounts.remove.txt",
           "plugins/ai-accounts/artifacts/generated/secrets.set.txt",
@@ -654,7 +654,7 @@
         ],
         "from": [
           "op:accounts.add",
-          "op:accounts.login",
+          "op:accounts.signIn",
           "op:accounts.enable",
           "op:accounts.remove",
           "op:secrets.set",

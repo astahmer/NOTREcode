@@ -2,7 +2,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Pair a phone (owner round 9, dshfiles' sidebar QR): a one-time sign-in link to this server's web UI as a QR code a
- * phone's camera opens, minted through `web.login` on a person's press. The panel is this plugin's island, loaded only
+ * phone's camera opens, minted through `web.signIn` on a person's press. The panel is this plugin's island, loaded only
  * when it is drawn.
  */
 export const pairPhonePanel = {

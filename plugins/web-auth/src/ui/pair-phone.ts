@@ -13,11 +13,11 @@ import { Notice } from '@notrecode/web-plugin/notice'
 import { PluginNeeds } from '@notrecode/web-plugin/plugin-needs'
 import { QrCode, qrView } from '@notrecode/web-plugin/qr'
 import { Clock, Effect, Schedule, Schema, Stream } from 'effect'
-import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
+import { OriginReach, webSignIn, webOrigins } from '../contracts.ts'
 
 /**
  * Pair a phone (owner round 9, dshfiles' sidebar QR): a person's press mints a one-time sign-in link to this server's web
- * UI (`web.login`), drawn as a QR code the phone's camera opens. Nothing is minted until the press, so a panel restored
+ * UI (`web.signIn`), drawn as a QR code the phone's camera opens. Nothing is minted until the press, so a panel restored
  * with the layout lets nobody in; the code works once and lives ten minutes. The link opens on an origin a phone reaches
  * (`web.origins`: Wi-Fi, Tailscale or a public URL, never loopback). Tailscale is the default choice when the tailnet
  * reaches this server now, since only it keeps working once the phone leaves the Wi-Fi; else Wi-Fi (owner, 2026-12-20). The
@@ -75,7 +75,7 @@ export const PairPhoneMessage = UiSchema.TaggedEnum({
 const hostOf = (origin: string) => URL.parse(origin)?.host ?? origin
 
 /**
- * `web.origins`, then `web.login` on the origin of the reach asked for (else the best), then the QR code
+ * `web.origins`, then `web.signIn` on the origin of the reach asked for (else the best), then the QR code
  * (`@notrecode/web-plugin/qr-encode`), loaded only when a code is made (its own chunk): the panel's and the rail foot
  * popover's (`./pair-phone-popover.ts`) one way to mint, each answering with its own messages.
  */
@@ -105,7 +105,7 @@ const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelCl
   const now = yield* Clock.currentTimeMillis
   const origin = picked === null ? undefined : origins.get(picked)
   if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
-  const login = yield* client.invoke(webLogin, { origin, device: true })
+  const login = yield* client.invoke(webSignIn, { origin, device: true })
   const qr = yield* pageCode(() => import('@notrecode/web-plugin/qr-encode'))
   const code = {
     reach: picked,

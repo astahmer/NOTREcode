@@ -53,12 +53,12 @@ const refusal = pair
   )
 
 describe('a relay that is not enabled', () => {
-  it.effect('names `notre web login` first, and keeps the relay settings for pairing another device over the internet', () =>
+  it.effect('names `notre web sign-in` first, and keeps the relay settings for pairing another device over the internet', () =>
     Effect.gen(function* () {
       const refused = Schema.decodeUnknownSync(CliFailure)(yield* refusal)
       assert.strictEqual(refused.message, 'the relay is not enabled in this installation')
-      assert.include(refused.hint, 'notre web login')
-      assert.isBelow(refused.hint.indexOf('notre web login'), refused.hint.indexOf('notre plugins enable relay'), 'the local path comes first')
+      assert.include(refused.hint, 'notre web sign-in')
+      assert.isBelow(refused.hint.indexOf('notre web sign-in'), refused.hint.indexOf('notre plugins enable relay'), 'the local path comes first')
       assert.include(refused.hint, 'notre plugins enable relay')
     }),
   )

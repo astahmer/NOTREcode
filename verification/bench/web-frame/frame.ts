@@ -6,7 +6,7 @@
  *
  * Builds the page (production mode, unminified unless `--minify`, so a CPU profile names its functions), seeds a scratch
  * home in `/tmp` over the SDK with one long thread and one short one, starts `notre serve` from source on that home with
- * `NOTRECODE_WEB_DIST` naming the build, signs the owner in with a `web.login` link and drives Chromium with Playwright (the
+ * `NOTRECODE_WEB_DIST` naming the build, signs the owner in with a `web.signIn` link and drives Chromium with Playwright (the
  * browser the web tests use).
  *
  * Per interaction it reports, from the Chrome DevTools Protocol, the main thread's task, script, style and layout time
@@ -209,12 +209,12 @@ const program = Effect.gen(function* () {
   const url = address.value.trim()
   const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
   const link = yield* Effect.promise(async () => {
-    const response = await fetch(`${url}/invoke/web.login`, {
+    const response = await fetch(`${url}/invoke/web.signIn`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: '{}',
     })
-    // SAFETY: `web.login` answers `{ link }` to the owner credential; a missing link fails the navigation below.
+    // SAFETY: `web.signIn` answers `{ link }` to the owner credential; a missing link fails the navigation below.
     return ((await response.json()) as { readonly link: string }).link
   })
 

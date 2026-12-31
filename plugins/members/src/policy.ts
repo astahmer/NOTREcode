@@ -808,7 +808,7 @@ export const Policy = {
   owners,
   matches,
   /**
-   * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestLogin`), or a
+   * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestSignIn`), or a
    * person posting in a chat thread bridged to a notrecode thread (`bridge:<platform>:<user>`, multiplayer M45, D116).
    * Both hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a
    * bridged person reached the thread through an open channel, not through an account the owner trusts.

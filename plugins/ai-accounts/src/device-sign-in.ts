@@ -7,7 +7,7 @@ import { type DeviceChallenge, type DeviceLoginProvider, type DeviceLoginResult,
 import { notifyDeviceLoginWaiting, resolveDeviceLoginWaiting } from './device-login-notification.ts'
 
 /**
- * A device sign-in asked for through `accounts.login` (`mode: 'device'`, D164): the serving machine runs the account's own
+ * A device sign-in asked for through `accounts.signIn` (`mode: 'device'`, D164): the serving machine runs the account's own
  * official CLI with its documented device flow, and the person who asked reads the page and the one-time code from the
  * answer, wherever they are. Until they approve it the login waits for them, so the `ai-accounts` producer raises the
  * blocking waiting notice in their inbox, and their routes carry it to a phone or a chat; once the login ends the notice
@@ -101,7 +101,7 @@ export const makeDeviceSignIns = (deps: DeviceSignInDeps) => {
           provider: input.provider,
           where: 'on the machine that serves this installation',
           // The running server keeps the login: a one-shot `notre` refuses a device sign-in, so the line asks the server.
-          command: `notre accounts login ${input.account.id} --mode device --remote`,
+          command: `notre accounts sign-in ${input.account.id} --mode device --remote`,
         }).pipe(
           Effect.tap(receipt =>
             Effect.sync(() => {
@@ -156,7 +156,7 @@ export const makeDeviceSignIns = (deps: DeviceSignInDeps) => {
       if (!sameParticipant(known.owner, input.caller))
         return yield* new InvalidAccount({
           message: `a device sign-in for ${input.account.id} is already waiting for someone else`,
-          hint: 'Wait until that sign-in is approved or expires, then run accounts.login again.',
+          hint: 'Wait until that sign-in is approved or expires, then run accounts.signIn again.',
         })
       yield* Deferred.await(known.ready).pipe(Effect.timeoutOption(challengeWait))
       return viewOf(known)

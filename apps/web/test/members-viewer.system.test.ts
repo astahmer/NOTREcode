@@ -405,7 +405,7 @@ describe('web: a viewer session', () => {
           // The owner's turn: it parks on the write, so the thread has one approval for the viewer to be refused at.
           const owner = yield* open({ name: 'owner', width: 1280, height: 800 }, 'owner')
           const ownerLink = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
-            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.signIn', body: {} }),
           )
           yield* Effect.promise(() => owner.goto(ownerLink.link))
           yield* connected(owner)

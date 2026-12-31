@@ -53,7 +53,7 @@ const readingOf = (lines: ReadonlyArray<string>): Reading => {
     if (source === 'vibe_home_env_file' && result.hasApiKey)
       return { state: 'authenticated', method: 'api-key', detail: 'Vibe resolved a key from the named CLI profile.' }
     if (source == null && !result.hasApiKey)
-      return { state: 'unauthenticated', method: null, detail: 'Vibe found no sign-in for this profile: run accounts.login on the account host.' }
+      return { state: 'unauthenticated', method: null, detail: 'Vibe found no sign-in for this profile: run accounts.signIn on the account host.' }
     // An empty VIBE_HOME can still see the host’s ambient keyring. It proves nothing about the named profile.
     return unknown('Vibe did not identify a profile-owned sign-in: sign in to this Vibe home on its account host, then run accounts.status again.')
   }

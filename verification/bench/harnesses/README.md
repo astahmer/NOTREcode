@@ -67,7 +67,7 @@ node apps/cli/build.ts --no-binaries --out-dir <out>/bundle
 ```
 
 Then, per build: a fresh `NOTRECODE_HOME`, `notre plugins enable tracing`, `config set web.settingsOpensIn overlay`,
-`config set web.setupOpens never`, `notre serve --port 0`; mint the owner link by `POST <url>/invoke/web.login` with
+`config set web.setupOpens never`, `notre serve --port 0`; mint the owner link by `POST <url>/invoke/web.signIn` with
 `Bearer <home>/secrets/SERVER_OWNER`; Playwright: `#connection[data-status="connected"]` →
 `[data-plugins="loaded"]` → `#open-settings` → `dialog role=tab name="Harnesses"` → time to
 `#harnesses [data-provider="claude"]`; then reload the page and repeat for the warm cell. Read the spans with

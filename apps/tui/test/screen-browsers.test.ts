@@ -61,7 +61,7 @@ const Session = Schema.Struct({
 const Listed = Schema.Struct({ sessions: Schema.Array(Session) })
 const login = (connection: Connection, sessionDays: number) =>
   connection
-    .invokeEncoded('web.login', { origin: 'http://localhost:3000', sessionDays })
+    .invokeEncoded('web.signIn', { origin: 'http://localhost:3000', sessionDays })
     .pipe(Effect.map(Schema.decodeUnknownSync(Schema.Struct({ link: Schema.String }))))
 const codeOf = (link: string): string => {
   const marker = '#login='
@@ -170,7 +170,7 @@ describe('the browsers screen', () => {
         const revoked = yield* frameMatching(frames, seen => shows(seen, 'web.revoke'), 'the revoke result')
         assert.isFalse(revoked.model.overlay._tag === 'OpResult' && revoked.model.overlay.isError, 'the revoke ran once, on the second press')
         assert.include(revoked.text, 'is signed out', 'the result says the browser is signed out')
-        assert.include(revoked.text, 'notre web login', 'the result names how a browser signs back in')
+        assert.include(revoked.text, 'notre web sign-in', 'the result names how a browser signs back in')
         assert.strictEqual((yield* sessions(connection, false)).sessions.length, 0, 'a revoked session is no live session')
         const ended = yield* sessions(connection, true)
         assert.strictEqual(ended.sessions.length, 1, 'the session is still recorded, as ended')
@@ -180,7 +180,7 @@ describe('the browsers screen', () => {
         // Esc goes back to the list, read again: no live session left, so the screen names the way to sign one in.
         yield* term.press('escape')
         const empty = yield* frameMatching(frames, seen => inScreen(seen, 1) && seen.text.includes('No browsers signed in.'), 'the empty screen')
-        assert.include(said(empty), 'notre web login', 'the empty screen names how a browser signs in')
+        assert.include(said(empty), 'notre web sign-in', 'the empty screen names how a browser signs in')
         yield* snapshot('browsers-empty', empty)
 
         yield* term.press('escape', 'ctrl+q')

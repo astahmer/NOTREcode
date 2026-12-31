@@ -243,4 +243,4 @@ and per-thread scope.
    (MRTR) approvals are not served.
 6. **Remote resources and prompts** of client servers are not operations yet (`mcp.<server>.resources.read` would be
    cheap: `McpClient.readResource`).
-7. OAuth for remote MCP servers (`notre mcp login`) is deferred (plan 13).
+7. OAuth for remote MCP servers (`notre mcp sign-in`) is deferred (plan 13).

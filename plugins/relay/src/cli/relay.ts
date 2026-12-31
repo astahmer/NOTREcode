@@ -28,7 +28,7 @@ const requireRelay = (caller: CallerShape) =>
       () =>
         failure(
           'the relay is not enabled in this installation',
-          'Run `notre web login` for a one-use link to this installation in a browser on this machine. To pair another device over the internet, run `notre plugins enable relay`, then `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…` to point it at a relay and at the page a phone opens, and `notre serve` to hold the connection.',
+          'Run `notre web sign-in` for a one-use link to this installation in a browser on this machine. To pair another device over the internet, run `notre plugins enable relay`, then `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…` to point it at a relay and at the page a phone opens, and `notre serve` to hold the connection.',
         ),
     ),
   )

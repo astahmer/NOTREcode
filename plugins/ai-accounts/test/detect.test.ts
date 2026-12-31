@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { accountsAdd, accountsAdopt, accountsDetect, accountsList, accountsLogin, accountsRemove } from '../src/contracts.ts'
+import { accountsAdd, accountsAdopt, accountsDetect, accountsList, accountsSignIn, accountsRemove } from '../src/contracts.ts'
 import { accountsKernel, sentinel, withEnv } from './harness.ts'
 
 /** A temp HOME holding the profile directories the official CLIs create, with a token file no output may echo. */
@@ -58,22 +58,22 @@ describe('accounts.detect and accounts.adopt', () => {
 
         // The default profile keeps the CLI's own home: no CLAUDE_CONFIG_DIR (the keychain entry is keyed by it) or
         // XDG override, but an inherited API key is still removed so it cannot bill instead of the login.
-        const claude = yield* kernel.invoke(accountsLogin, { account: 'claude-default' })
+        const claude = yield* kernel.invoke(accountsSignIn, { account: 'claude-default' })
         assert.notProperty(claude.environment, 'CLAUDE_CONFIG_DIR')
         // It unsets an inherited CLAUDE_CONFIG_DIR instead (a server started from a Claude Code session inherits that session's).
         assert.include(claude.shell, '-u CLAUDE_CONFIG_DIR')
         assert.include(claude.shell, '-u ANTHROPIC_API_KEY')
-        const opencode = yield* kernel.invoke(accountsLogin, { account: 'opencode-default' })
+        const opencode = yield* kernel.invoke(accountsSignIn, { account: 'opencode-default' })
         assert.deepStrictEqual(opencode.environment, {})
-        const vibe = yield* kernel.invoke(accountsLogin, { account: 'vibe-default' })
+        const vibe = yield* kernel.invoke(accountsSignIn, { account: 'vibe-default' })
         // The sign-in turns the OIDC flag on and drops an inherited API key, also in the default profile, so the adopted
-        // login bills Vibe & Studio (f538d6ca7: the driver's loginEnvironment rides on every accounts.login).
+        // login bills Vibe & Studio (f538d6ca7: the driver's loginEnvironment rides on every accounts.signIn).
         assert.deepStrictEqual(vibe.environment, { VIBE_HOME: `${home}/.vibe`, VIBE_CLI_OIDC_ENABLED: '1' })
         assert.include(vibe.shell, '-u MISTRAL_API_KEY')
         assert.include(vibe.shell, '--setup')
         // A private profile still moves the home.
         const owned = yield* kernel.invoke(accountsAdd, { kind: 'claude' })
-        assert.strictEqual((yield* kernel.invoke(accountsLogin, { account: owned.id })).environment['CLAUDE_CONFIG_DIR'], owned.profileDir)
+        assert.strictEqual((yield* kernel.invoke(accountsSignIn, { account: owned.id })).environment['CLAUDE_CONFIG_DIR'], owned.profileDir)
 
         // Removing an adopted account never deletes the CLI's profile.
         assert.isFalse((yield* kernel.invoke(accountsRemove, { account: 'claude-default', confirm: true, deleteProfile: true })).profileDeleted)
@@ -158,7 +158,7 @@ describe('accounts.detect and accounts.adopt', () => {
         assert.strictEqual(added.profileDir, `${home}/.gemini/antigravity-cli`)
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(`${home}/.gemini/antigravity-cli`))
-        const login = yield* kernel.invoke(accountsLogin, { account: added.id })
+        const login = yield* kernel.invoke(accountsSignIn, { account: added.id })
         assert.deepStrictEqual(login.environment, {})
         assert.notInclude(login.shell, 'HOME=')
         const second = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'antigravity' }))

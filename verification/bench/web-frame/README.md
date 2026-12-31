@@ -7,7 +7,7 @@ node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--pro
 Builds the page in production mode (unminified unless `--minify`, so a profile names its functions), seeds a scratch home
 in `/tmp` over the SDK with one long thread (`--messages`, every third an agent step with a paragraph, a tool call and its
 result) and one 30-message thread, starts `notre serve` from source on that home with `NOTRECODE_WEB_DIST` naming the build,
-signs the owner in with a `web.login` link and drives Chromium with Playwright. One JSON line per interaction and round; no
+signs the owner in with a `web.signIn` link and drives Chromium with Playwright. One JSON line per interaction and round; no
 timing assertion. [`verification/bench/web-open`](../web-open/README.md) measures the first open and the heap on the dev entry; this one
 measures the everyday interactions on the page people get.
 

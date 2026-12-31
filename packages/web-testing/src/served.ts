@@ -12,7 +12,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A real `notre serve` from a built CLI bundle, for the browser proofs that need the owner's own view: the owner signs in
- * with a `web.login` link minted from the credential the server wrote, so every owner-only operation answers as it does
+ * with a `web.signIn` link minted from the credential the server wrote, so every owner-only operation answers as it does
  * for the person at their own machine (the dev host's static token is a participant, never the owner).
  */
 
@@ -170,28 +170,28 @@ export const startServeThroughLauncher = Effect.fn('serve launcher start')(funct
   return { launcher: child, url, serverPid: Number(pid) }
 })
 
-/** What `web.login` and `invites.create` answer: the one-use link. */
+/** What `web.signIn` and `invites.create` answer: the one-use link. */
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
 /**
  * A one-use login link for the served origin, minted with the owner credential `notre serve` wrote to the scratch home's
- * secrets: the owner at their own machine, where `web.login` is served to that credential.
+ * secrets: the owner at their own machine, where `web.signIn` is served to that credential.
  */
 export const mintOwnerLink = Effect.fn('owner link mint')(function* (options: { readonly url: string; readonly home: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const token = (yield* fs.readFileString(path.join(options.home, 'secrets', 'SERVER_OWNER'))).trim()
   const response = yield* Effect.tryPromise(() =>
-    fetch(`${options.url}/invoke/web.login`, {
+    fetch(`${options.url}/invoke/web.signIn`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: '{}',
     }),
   )
   const body = yield* Effect.tryPromise(() => response.text())
-  if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+  if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
   const decoded = Schema.decodeUnknownOption(MintedLink)(body)
-  if (Option.isNone(decoded)) return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+  if (Option.isNone(decoded)) return yield* Effect.die(new Error(`web.signIn answered no link: ${body}`))
 
   return decoded.value.link
 })
@@ -307,7 +307,7 @@ export const servedSession = Effect.fn('served session open')(function* (
 
       return text
     }).pipe(Effect.orDie)
-  const loginLink = (participant: string) => Effect.map(call(participant, 'web.login', {}), body => Schema.decodeUnknownSync(MintedLink)(body).link)
+  const loginLink = (participant: string) => Effect.map(call(participant, 'web.signIn', {}), body => Schema.decodeUnknownSync(MintedLink)(body).link)
   const pageErrors: Array<string> = []
   const open = (viewport: Viewport, label: string) =>
     Effect.gen(function* () {

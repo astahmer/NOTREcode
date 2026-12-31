@@ -59,7 +59,7 @@ const addTurnsRuntimesOn = (agents: Agents) =>
                 Effect.orElseSucceed(() => false),
               )
 
-        return { ...output, runtimesEnabled, next: signedIn ? 'notre models list' : `notre accounts login ${output.id}` }
+        return { ...output, runtimesEnabled, next: signedIn ? 'notre models list' : `notre accounts sign-in ${output.id}` }
       }),
   })
 

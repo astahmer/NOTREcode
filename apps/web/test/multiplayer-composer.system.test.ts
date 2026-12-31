@@ -331,7 +331,7 @@ describe('web: the shared composer’s etiquette', () => {
           const phone = viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true }
 
           const sam = yield* open(desktop, 'Sam')
-          const login = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(yield* owner('web.login', {}))
+          const login = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(yield* owner('web.signIn', {}))
           yield* Effect.promise(() => sam.goto(login.link))
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)

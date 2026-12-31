@@ -8,7 +8,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 /**
  * The served UI on the real thing, two processes plus a browser. Process 1 is the built CLI bundle (`--no-binaries`),
  * run from a directory that holds no checkout, so `GET /` answers the UI embedded in the bundle; it serves a temp
- * home whose `server.expose` names `@ui`. The browser signs in from the `#login=` link `notre web login` mints (desktop)
+ * home whose `server.expose` names `@ui`. The browser signs in from the `#login=` link `notre web sign-in` mints (desktop)
  * or pastes that link into the sign-in screen (phone). Process 2 runs `threads new --remote-url` as another
  * participant, and its thread appears in the sidebar **without a reload**, labelled with who started it.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-{desktop,phone}-0{1-login,2-list}.png`.
@@ -102,21 +102,21 @@ const runNotre = (options: {
     if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${stderr}`))
   })
 
-/** A one-use link for this server, minted by its owner token: what `notre web login` prints, over the served origin. */
+/** A one-use link for this server, minted by its owner token: what `notre web sign-in` prints, over the served origin. */
 const mintLink = (options: { readonly url: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.url}/invoke/web.login`, {
+      fetch(`${options.url}/invoke/web.signIn`, {
         method: 'POST',
         headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
         body: '{}',
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
-      return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+      return yield* Effect.die(new Error(`web.signIn answered no link: ${body}`))
 
     return decoded.link
   })
@@ -262,7 +262,7 @@ describe('web: the served UI', () => {
             )
             yield* shoot(page, `served-${viewport.name}-01-login.png`)
 
-            const link = yield* step(at('the login link from `web.login`'), mintLink({ url: serve.url, token: ownerToken }), state)
+            const link = yield* step(at('the login link from `web.signIn`'), mintLink({ url: serve.url, token: ownerToken }), state)
             if (viewport.touch) {
               // A phone copies the link as text: the field takes the whole link, the code in its fragment is what posts.
               yield* step(

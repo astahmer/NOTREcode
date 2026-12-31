@@ -309,7 +309,7 @@ Skills are not a plugin today (only `instructions`, `memory`, `prompt-stash` exi
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | `notre mcp serve [--stdio\|--http --port] [--expose <ids>]`       | Expose the operation registry as MCP tools: `tools/list` from `ops describe`, `tools/call` → `ops.run` with the caller's participant and approval guards | `CANDIDATE` |
 | `notre mcp list` / `add <name> -- <command…> \| --url` / `remove` | Manage configured MCP servers in config (client side)                                                                                                    | `CANDIDATE` |
-| `notre mcp login/logout <name>`                                   | OAuth for remote MCP servers: discovery, dynamic registration, PKCE, tokens as `secret:MCP_<NAME>_TOKEN`, refresh on 401 (built 2026-12-05)              | `DECIDED`   |
+| `notre mcp sign-in/sign-out <name>`                               | OAuth for remote MCP servers: discovery, dynamic registration, PKCE, tokens as `secret:MCP_<NAME>_TOKEN`, refresh on 401 (built 2026-12-05)              | `DECIDED`   |
 
 This is the highest-leverage integration in the list: every capability the user has, the agent gets (AGENTS "Writing plugins" 2), and any MCP client (Claude Desktop, another harness, a phone) gets the same operations with the same guards. Precedent: dshx `comm mcp`, OpenCode/pi `mcp`, Claude `--mcp-config`, plan 11 G18's code-mode registry argument.
 

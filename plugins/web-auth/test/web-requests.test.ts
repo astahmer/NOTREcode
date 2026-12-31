@@ -75,10 +75,10 @@ describe('notre web requests', () => {
 
         // An installation that paired a server knows it by name: its own shell runs no `notre serve`, so the empty list
         // names the flag that reads the paired one instead of leaving the reader to guess (QA remote #5).
-        const link = yield* notre(dirs, ['web', 'login'])
+        const link = yield* notre(dirs, ['web', 'sign-in'])
         assert.strictEqual(link.exitCode, 0, link.stderr)
         const minted = /https?:\/\/\S+/u.exec(link.stdout)?.[0] ?? ''
-        assert.notStrictEqual(minted, '', `notre web login prints the link to paste: ${link.stdout}`)
+        assert.notStrictEqual(minted, '', `notre web sign-in prints the link to paste: ${link.stdout}`)
         const paired = yield* notre(elsewhere, ['servers', 'add', 'scratch', minted])
         assert.strictEqual(paired.exitCode, 0, paired.stderr)
 

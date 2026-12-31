@@ -276,7 +276,7 @@ describe('a provider is signed in on its own official CLI, and only a challenge 
       if (outcome._tag !== 'Failure') return
       const refusal: DeviceLoginFailed = outcome.failure
       assert.strictEqual(refusal.reason, 'unsupported')
-      assert.include(refusal.hint, 'notre accounts login')
+      assert.include(refusal.hint, 'notre accounts sign-in')
       assert.deepStrictEqual(events, [])
     }),
   )

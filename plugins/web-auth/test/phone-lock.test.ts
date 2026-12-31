@@ -10,8 +10,8 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
-  webGuestLogin,
-  webLogin,
+  webGuestSignIn,
+  webSignIn,
   webPasskeyChallenge,
   webPinActivity,
   webPinClear,
@@ -43,7 +43,7 @@ type Credentials = Effect.Success<ReturnType<typeof WebSessions.fromSql>>
 
 const signIn = (kernel: KernelShape, userAgent: string, who = owner) =>
   Effect.gen(function* () {
-    const minted = yield* kernel.invoke(webLogin, { origin: `https://${host}`, device: true }).pipe(withInvocation(who))
+    const minted = yield* kernel.invoke(webSignIn, { origin: `https://${host}`, device: true }).pipe(withInvocation(who))
     const code = minted.link.slice(minted.link.indexOf('#login=') + '#login='.length)
     const redeemed = yield* kernel.invoke(webRedeem, { code, host, userAgent })
 
@@ -203,7 +203,7 @@ describe('phone lock', () => {
       assert.isFalse((yield* kernel.invoke(webPinStatus, other)).configured)
 
       const link = yield* kernel
-        .invoke(webGuestLogin, {
+        .invoke(webGuestSignIn, {
           prefix: 'guest:inv_1',
           ceiling: '@guest',
           maxUses: 1,

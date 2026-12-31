@@ -162,7 +162,7 @@ export const makeWorkerNotrecode = Effect.fn('worker notrecode make')(function* 
       const [program, ...before] = options.command.argv
       const handle = yield* ChildProcess.make(
         program,
-        [...before, 'web', 'login', '--ttl', String(codeLivesSeconds), '--origin', origin, '--json'],
+        [...before, 'web', 'sign-in', '--ttl', String(codeLivesSeconds), '--origin', origin, '--json'],
         // The supervised server drops the same name: an enrollment token is this worker's, not a child's.
         { cwd: userHome, env: { ...extra, NOTRECODE_ENROLLMENT_TOKEN: undefined }, extendEnv: true, stdin: 'ignore', stderr: 'ignore' },
       )

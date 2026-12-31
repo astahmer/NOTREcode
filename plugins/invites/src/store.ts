@@ -7,7 +7,7 @@ import { InviteEventKind, InviteFailure, InviteRight, InviteRole, InviteTarget }
 /**
  * Two tables, created by the first invitation call (never at boot): the invitations of one thread, and the bounded audit
  * events that say what happened to them. Each invitation keeps its link (owner decision D43), so a manager can copy it
- * again after a reload; `web.guestLogin` still checks it by hash, and a revoke ends it there. A guest's access lives in the thread grant and the browser session, never here, so
+ * again after a reload; `web.guestSignIn` still checks it by hash, and a revoke ends it there. A guest's access lives in the thread grant and the browser session, never here, so
  * revoking removes it from those owners and this table only records the decision.
  */
 const migrations: ReadonlyArray<Migration> = [

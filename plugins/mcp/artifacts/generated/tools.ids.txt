@@ -40,12 +40,12 @@ accounts.disable
 accounts.enable
 accounts.importFrom
 accounts.list
-accounts.login
 accounts.mergeHomes
 accounts.models
 accounts.quota
 accounts.refresh
 accounts.remove
+accounts.signIn
 accounts.status
 accounts.update
 activity.list
@@ -259,11 +259,11 @@ mcp.servers.config
 mcp.servers.disable
 mcp.servers.enable
 mcp.servers.list
-mcp.servers.login
-mcp.servers.loginComplete
-mcp.servers.logout
 mcp.servers.refresh
 mcp.servers.remove
+mcp.servers.signIn
+mcp.servers.signInComplete
+mcp.servers.signOut
 members.accept
 members.add
 members.candidates
@@ -596,7 +596,6 @@ web.approveAccess
 web.denyAccess
 web.extend
 web.fetch
-web.login
 web.open
 web.providers
 web.publicOrigin
@@ -605,6 +604,7 @@ web.search
 web.serverStart
 web.servers
 web.sessions
+web.signIn
 webmcp.page
 webmcp.pairings
 workflows.run

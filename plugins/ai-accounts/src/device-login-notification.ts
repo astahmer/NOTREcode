@@ -52,7 +52,7 @@ export interface DeviceLoginWaitingNotice {
   readonly provider: string
   /**
    * Where the login runs, in the reader's words: `on another machine` for a relayed one (the default), `on the machine
-   * that serves this installation` for a device sign-in asked for through `accounts.login`.
+   * that serves this installation` for a device sign-in asked for through `accounts.signIn`.
    */
   readonly where?: string
   /** The command that reads the page and the code again; by default the login command run on the waiting machine. */
@@ -63,7 +63,7 @@ export interface DeviceLoginWaitingNotice {
  * The copyable step, in the owner's words: the command runs on the machine that is waiting and is the only place the page
  * and the code can be read. The receipt names which login it is, so two of them are never confused.
  */
-const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account' | 'command'>): string => notice.command ?? `notre accounts login ${notice.account}`
+const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account' | 'command'>): string => notice.command ?? `notre accounts sign-in ${notice.account}`
 
 /** The producer identity a notice or its close is published under, whatever call raised it. */
 const asProducer =

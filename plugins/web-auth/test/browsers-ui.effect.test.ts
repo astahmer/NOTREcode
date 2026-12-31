@@ -151,15 +151,15 @@ describe('Settings › Signed-in browsers', () => {
       yield* play.click(action('sign-out'))
       yield* play.expect(Locator.text('This device is signed out')).toExist()
       assert.strictEqual(forgotten, 1)
-      assert.deepStrictEqual(AskSignOut.body(0), ['It will need a new link to sign in again: run ', { code: 'notre web login' }, ' on the server.'])
+      assert.deepStrictEqual(AskSignOut.body(0), ['It will need a new link to sign in again: run ', { code: 'notre web sign-in' }, ' on the server.'])
       assert.deepStrictEqual(AskSignOut.body(2), [
         'It will need a new link to sign in again: run ',
-        { code: 'notre web login' },
+        { code: 'notre web sign-in' },
         ' on the server. 2 changes on shared panels in this tab are not saved yet. Signing out deletes them.',
       ])
       assert.deepStrictEqual(AskSignOut.body(1), [
         'It will need a new link to sign in again: run ',
-        { code: 'notre web login' },
+        { code: 'notre web sign-in' },
         ' on the server. 1 change on shared panels in this tab is not saved yet. Signing out deletes it.',
       ])
     }),

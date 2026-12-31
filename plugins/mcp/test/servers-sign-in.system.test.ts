@@ -5,7 +5,7 @@ import { fill, openSession, platform, seeText, seeVisible, type Viewport } from 
 import { hostedServer } from './fixtures/hosted-oauth.ts'
 
 /**
- * Sign in on an MCP server that needs one (issue #52): the row's Sign in runs `mcp.servers.login`, the provider's page
+ * Sign in on an MCP server that needs one (issue #52): the row's Sign in runs `mcp.servers.signIn`, the provider's page
  * opens in a new tab and comes back to the runtime's `/mcp/oauth/callback`, which finishes the sign-in, and the row turns
  * connected when the person is back on the page. The provider is a real OAuth server in front of a real MCP endpoint
  * (`fixtures/hosted-oauth.ts`). Screenshots under `plugins/mcp/artifacts/mcp-servers/` with

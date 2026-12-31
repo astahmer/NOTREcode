@@ -54,7 +54,7 @@ const unreachable = (target: ServerTarget) => (error: { readonly message: string
   if (target.server !== undefined)
     return cliErrors.failure(
       `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
-      `Check that \`notre serve\` is running there and still bound to that address: \`notre servers list\` shows every pairing, and \`notre servers add ${target.server} <url> --replace\` points this one at a new address once its \`notre web login\` prints a code. This machine cannot start it.`,
+      `Check that \`notre serve\` is running there and still bound to that address: \`notre servers list\` shows every pairing, and \`notre servers add ${target.server} <url> --replace\` points this one at a new address once its \`notre web sign-in\` prints a code. This machine cannot start it.`,
       'server_unreachable',
     )
   return cliErrors.failure(

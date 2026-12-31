@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────────────────────────┐
 │/ se┌─ web.extend failed ────────────────────────────────────────────────────────────────────┐    │
 │ no │ ApprovalRequired → A person must approve this exact call of web.extend: approve the    │    │
-│    │ parked run (runs.approve) or retry with an approval grant, or relax the guard          │    │
+│    │ waiting run (runs.approve) or retry with a permission grant, or relax the guard        │    │
 │    │ (approvals.setMode).                                                                   │    │
 │    │                                                                                        │    │
 │    │                                                                                        │    │

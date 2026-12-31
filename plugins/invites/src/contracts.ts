@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 /**
  * Invitations into one thread: the owner (or a holder of `manage`) picks a person or a link for anyone, gets a browser
  * link a guest opens without an account, and sees who joined. The plugin owns no policy: the grant is `threads.share` of
- * the invitation's guest pattern, the credential is `web.guestLogin` (each use becomes `guest:<inviteId>:<n>` with the
+ * the invitation's guest pattern, the credential is `web.guestSignIn` (each use becomes `guest:<inviteId>:<n>` with the
  * `@guest` ceiling), and the members rule refuses a guest every call outside the threads its pattern was granted.
  *
  * Roles are `viewer` (read), `commenter` (read, comment) and `member` (read, queue, steer). No guest approves runs or manages

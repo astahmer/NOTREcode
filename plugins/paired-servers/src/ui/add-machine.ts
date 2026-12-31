@@ -15,7 +15,7 @@ import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-ma
 /**
  * Add a machine…, hung from the Runs on chip: the machines already paired (`web.servers`, a live dot from
  * `servers.check`), then the ones a plugin suggests (`servers.suggest`), then an address or pairing link tested before
- * anything is spent. A `notre serve` pairs with a one-time code; a deployed Worker, which has no `notre web login`, with
+ * anything is spent. A `notre serve` pairs with a one-time code; a deployed Worker, which has no `notre web sign-in`, with
  * the token it was made with, typed into a masked field. Pairing (`servers.add`) is the page's: Connect hands it over
  * (`Connecting`); a redeemed token never reaches the page, and a typed one is never kept in the draft. Closing hands back what was typed (`Closed.draft`) so the next open restores it.
  */
@@ -35,7 +35,7 @@ const decodePairedList = Schema.decodeUnknownEffect(Schema.Struct({ servers: Sch
 const Reach = Schema.Literals(['checking', 'ok', 'down'])
 
 /** What the other machine runs to print its one-use pairing link. */
-const loginCommand = 'notre web login'
+const loginCommand = 'notre web sign-in'
 
 /** `anchor`: the id of the element the popover hangs from (the Runs on chip); `draft`'s address is tested at once. */
 const AddMachineProps = Schema.Struct({
@@ -307,7 +307,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     TypedName: ($, { value }) => $.evolve({ name: value, error: '' }),
     PressedTest: $ => {
       const address = $.model.address.trim()
-      if (address === '') return $.evolve({ error: 'Paste the address `notre serve` printed, or the link `notre web login` printed.' })
+      if (address === '') return $.evolve({ error: 'Paste the address `notre serve` printed, or the link `notre web sign-in` printed.' })
       return $.evolve({ busy: 'testing', error: '' }).run(Test.make({ url: address }))
     },
     Tested: ($, { result, error }) =>
@@ -320,7 +320,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       const byToken = !checked.code && $.model.credential === 'token'
       if (byToken && $.model.token.trim() === '') return $.evolve({ error: 'Paste the token the server was deployed with.' })
       if (!checked.code && !byToken && $.model.code.trim() === '')
-        return $.evolve({ error: 'Paste the one-time code `notre web login` printed on that machine.' })
+        return $.evolve({ error: 'Paste the one-time code `notre web sign-in` printed on that machine.' })
       if ($.model.name.trim() === '') return $.evolve({ error: 'Name the machine.' })
       return $.emit(
         AddMachineEvents.Connecting({
@@ -522,7 +522,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                         ? h.label.class(styles.field).children(
                             'One-time code',
                             input('code', model.code)
-                              .attr('placeholder', 'notre web login prints it')
+                              .attr('placeholder', 'notre web sign-in prints it')
                               .on('input', ({ value }) => AddMachineMessage.TypedCode({ value }))
                               .on('keydown', onEnter(AddMachineMessage.PressedPair())),
                           )

@@ -86,7 +86,7 @@ describe('the people screen', () => {
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         // `/people` is the plugin's own screen, listed from its manifest row: the palette names it and its first read.
-        // Read once the exposed operations arrived: they add loose rows (`/mcp.servers.loginComplete`) whose wider label
+        // Read once the exposed operations arrived: they add loose rows (`/mcp.servers.signInComplete`) whose wider label
         // truncates the detail column at 80 columns, so the row's detail is read from the model, not the frame.
         yield* term.type('/people')
         const listed = yield* frameMatching(

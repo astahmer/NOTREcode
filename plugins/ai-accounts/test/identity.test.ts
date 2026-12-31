@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { accountsAdd, accountsList, accountsLogin, accountsStatus } from '../src/contracts.ts'
+import { accountsAdd, accountsList, accountsSignIn, accountsStatus } from '../src/contracts.ts'
 import { drivers } from '../src/drivers.ts'
 import { accountsKernel, fakeCli } from './harness.ts'
 
@@ -50,7 +50,7 @@ describe('signed-in identity', () => {
       const status = yield* configured.kernel.invoke(accountsStatus, { account: 'claude-work' })
       assert.strictEqual(status.state, 'authenticated')
       assert.deepStrictEqual(status.identity, { email: 'alice@example.com', organization: 'Acme' })
-      const signedIn = yield* configured.kernel.invoke(accountsLogin, { account: 'claude-work', mode: 'interactive' })
+      const signedIn = yield* configured.kernel.invoke(accountsSignIn, { account: 'claude-work', mode: 'interactive' })
       assert.strictEqual(signedIn.status?.state, 'authenticated')
       const listed = (yield* configured.kernel.invoke(accountsList, {}))[0]
       assert.deepStrictEqual(listed?.auth?.identity, { email: 'alice@example.com', organization: 'Acme' })
@@ -67,7 +67,7 @@ describe('signed-in identity', () => {
         },
       })
       yield* configured.kernel.invoke(accountsAdd, { id: 'claude-work', kind: 'claude', expectedIdentity: 'bob@example.com' })
-      const refusal = yield* Effect.flip(configured.kernel.invoke(accountsLogin, { account: 'claude-work', mode: 'interactive' }))
+      const refusal = yield* Effect.flip(configured.kernel.invoke(accountsSignIn, { account: 'claude-work', mode: 'interactive' }))
       assert.strictEqual(refusal._tag, 'IdentityMismatch')
       if (refusal._tag !== 'IdentityMismatch') return
       assert.strictEqual(refusal.expected, 'bob@example.com')

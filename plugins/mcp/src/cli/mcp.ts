@@ -18,7 +18,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Config, Deferred, Effect, Layer, Option, Redacted, Schema, Stdio, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCatalog } from '../catalog.ts'
-import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig } from '../contracts/servers.ts'
+import { mcpServersAdd, mcpServersSignIn, mcpServersSignInComplete, type ServerConfig } from '../contracts/servers.ts'
 import { toolsIds } from '../contracts/tools.ts'
 
 const repeated = (description: string) => Schema.optionalKey(Schema.Array(Schema.String).annotate({ description }))
@@ -268,11 +268,11 @@ interface Answer {
 }
 
 /**
- * `notre mcp login <name>`: the OAuth sign-in of a remote MCP server, the way `gh auth login` and `claude mcp` run it. A
+ * `notre mcp sign-in <name>`: the OAuth sign-in of a remote MCP server, the way `gh auth login` and `claude mcp` run it. A
  * one-shot listener on a loopback port takes the browser's redirect, so the code never passes through a terminal, and
  * the tokens are stored as secret references on the server; nothing here prints one.
  */
-export const login = defineCliCommand({
+export const signIn = defineCliCommand({
   args: Schema.Struct({ name: Schema.String.annotate({ description: 'Server name (`notre mcp list`).' }) }),
   flags: Schema.Struct({
     clientId: Schema.optionalKey(
@@ -301,23 +301,23 @@ export const login = defineCliCommand({
         )
         const redirectUri = `${HttpServer.formatAddress(listener.address)}/callback`
         const started = yield* caller.invoke(
-          mcpServersLogin,
+          mcpServersSignIn,
           flags.clientId === undefined ? { name: args.name, redirectUri } : { name: args.name, redirectUri, clientId: flags.clientId },
         )
         yield* out.status(`Open this URL in a browser to sign in to ${args.name}:`)
         yield* out.status(started.authorizationUrl)
         const answer = yield* Deferred.await(answered).pipe(Effect.timeoutOption('10 minutes'))
         if (Option.isNone(answer))
-          return yield* failure(`the sign-in to ${args.name} was not finished in ten minutes`, `Run \`notre mcp login ${args.name}\` again.`)
+          return yield* failure(`the sign-in to ${args.name} was not finished in ten minutes`, `Run \`notre mcp sign-in ${args.name}\` again.`)
         if (answer.value.error !== null)
           return yield* failure(
             `the provider refused the sign-in to ${args.name}: ${answer.value.error}`,
-            `Run \`notre mcp login ${args.name}\` again and approve the access it asks for.`,
+            `Run \`notre mcp sign-in ${args.name}\` again and approve the access it asks for.`,
           )
-        const status = yield* caller.invoke(mcpServersLoginComplete, { state: answer.value.state, code: answer.value.code })
+        const status = yield* caller.invoke(mcpServersSignInComplete, { state: answer.value.state, code: answer.value.code })
         yield* render(
           status,
-          out.line(`✓ signed in to ${status.name}: ${status.state}, ${status.operations.length} tools; sign out: notre mcp logout ${status.name}`),
+          out.line(`✓ signed in to ${status.name}: ${status.state}, ${status.operations.length} tools; sign out: notre mcp sign-out ${status.name}`),
         )
       }),
     ),

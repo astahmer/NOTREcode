@@ -345,7 +345,7 @@ export type AccountsAddInput = typeof AccountsAddInput.Type
 export const AddedAccount = Schema.Struct({
   ...Account.fields,
   runtimesEnabled: Schema.optionalKey(Schema.Boolean),
-  /** From the account's live sign-in status: `notre accounts login <id>` while signed out, `notre models list` once it answers. */
+  /** From the account's live sign-in status: `notre accounts sign-in <id>` while signed out, `notre models list` once it answers. */
   next: Schema.optionalKey(Schema.String),
 })
 
@@ -355,7 +355,7 @@ export const accountsAdd = defineOperation({
   asksAs: 'adds an account',
   exposure: ['admin'],
   description:
-    "Adds an AI account. Subscription kinds get an isolated CLI profile folder (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the person asked.",
+    "Adds an AI account. Subscription kinds get an isolated CLI profile folder (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.signIn while the profile is signed out. Runs only when the person asked.",
   input: AccountsAddInput,
   output: AddedAccount,
   error: AccountsError,
@@ -397,8 +397,8 @@ export const LoginInstructions = Schema.Struct({
 })
 export type LoginInstructions = typeof LoginInstructions.Type
 
-export const accountsLogin = defineOperation({
-  id: 'accounts.login',
+export const accountsSignIn = defineOperation({
+  id: 'accounts.signIn',
   kind: 'mutation',
   exposure: ['admin'],
   description:
@@ -890,7 +890,7 @@ export const accountsOperations = [
   accountsAdopt,
   accountsMergeHomes,
   accountsAdd,
-  accountsLogin,
+  accountsSignIn,
   accountsStatus,
   accountsModels,
   accountsQuota,

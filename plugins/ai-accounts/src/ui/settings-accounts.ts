@@ -8,7 +8,7 @@ import {
   accountsAdopt,
   accountsDetect,
   accountsList,
-  accountsLogin,
+  accountsSignIn,
   accountsQuota,
   accountsStatus,
   DetectedLogin,
@@ -201,7 +201,7 @@ const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
   const now = yield* Clock.currentTimeMillis
   const instructions = yield* Effect.forEach(
     accounts.filter(view => (view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified') || endsNear(view, now)),
-    view => client.invoke(accountsLogin, { account: view.account.id }),
+    view => client.invoke(accountsSignIn, { account: view.account.id }),
     { concurrency: 'unbounded' },
   )
 

@@ -165,7 +165,7 @@ const installationHere = Effect.fn('installation here')(function* (options: { re
 
 /**
  * A command whose plugin this installation has off, run with nothing booted. Its own module answers in its own words
- * (the relay names `notre web login` and the settings pairing needs), because every call it makes reaches a caller and a
+ * (the relay names `notre web sign-in` and the settings pairing needs), because every call it makes reaches a caller and a
  * server that serve none of the plugin's operations, the answer a full boot gave it. A command that only reaches such a
  * call, that dies on it, or that cannot run without its `prepare` gets the refusal naming `notre plugins enable`.
  */

@@ -186,7 +186,7 @@ describe('the Clients panel', () => {
     s.expect(Locator.attr('data-client-revoke-button', '')).toHaveText('Sign out this browser')
     s.click(Locator.attr('data-client-revoke-button', ''))
     s.expectHas(Revoke.make({ session: 'here', self: true }))
-    s.resolve(Revoke, ClientsPanelMessage.Acted({ notice: 'Login revoked. Sign in again with a link from notre web login.' }))
+    s.resolve(Revoke, ClientsPanelMessage.Acted({ notice: 'Login revoked. Sign in again with a link from notre web sign-in.' }))
   })
 
   it('says how to recover when the read is refused, instead of an empty list', () => {

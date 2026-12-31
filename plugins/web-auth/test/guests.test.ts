@@ -31,7 +31,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { WebSessions } from '../src/resolver.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
-import { webGuestLogin, webGuestRemove, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/contracts.ts'
+import { webGuestSignIn, webGuestRemove, webGuestRevoke, webGuestSessions, webSignIn, webRedeem } from '../src/contracts.ts'
 
 /**
  * A browser guest is `guest:<inviteId>:<n>`: the invite plugin shares the thread with the pattern
@@ -106,7 +106,7 @@ interface GuestLink {
 
 const guestLink = (kernel: KernelShape, options: GuestLink) =>
   kernel
-    .invoke(webGuestLogin, {
+    .invoke(webGuestSignIn, {
       prefix: options.prefix,
       ceiling: '@guest',
       maxUses: options.maxUses ?? 1,
@@ -143,7 +143,7 @@ describe('web guest logins', () => {
 
       const third = yield* Effect.flip(redeem(kernel, codeOf(minted.link)))
       assert.strictEqual(third.message, 'this sign-in link is not valid', 'a spent link answers like an unknown one')
-      assert.include(third._tag === 'WebFailure' ? third.hint : '', 'notre web login')
+      assert.include(third._tag === 'WebFailure' ? third.hint : '', 'notre web sign-in')
 
       const listed = yield* guestSessions(kernel, inviteA)
       assert.deepStrictEqual(
@@ -302,12 +302,12 @@ describe('web guest logins', () => {
       for (const prefix of ['alice', 'guest:', 'guest:INV_A', 'guest:inv a', `guest:${'x'.repeat(80)}`]) {
         // The wire boundary decodes the input, so a bad prefix is refused before the plugin runs.
         const exit = yield* Effect.exit(
-          kernel.invokeEncoded('web.guestLogin', { prefix, ceiling: '@guest', maxUses: 1, ttlSeconds: 300, thread: 'th_invited', origin: localOrigin }),
+          kernel.invokeEncoded('web.guestSignIn', { prefix, ceiling: '@guest', maxUses: 1, ttlSeconds: 300, thread: 'th_invited', origin: localOrigin }),
         )
         assert.isTrue(Exit.isFailure(exit), `${prefix} is not a guest participant prefix`)
       }
       const wider = yield* Effect.flip(
-        kernel.invokeEncoded('web.guestLogin', { prefix: inviteA, ceiling: '@admin', maxUses: 1, ttlSeconds: 300, thread: 'th_invited', origin: localOrigin }),
+        kernel.invokeEncoded('web.guestSignIn', { prefix: inviteA, ceiling: '@admin', maxUses: 1, ttlSeconds: 300, thread: 'th_invited', origin: localOrigin }),
       )
       assert.strictEqual(wider._tag, 'InvalidInput', 'a session may carry the @guest ceiling, never a wider group')
     }),
@@ -329,7 +329,7 @@ describe('web guest logins', () => {
       assert.isTrue(Option.isNone(yield* unknownCeiling(redeemed.token)))
 
       // An ordinary browser session carries no ceiling and resolves under every resolver.
-      const ordinary = yield* kernel.invoke(webLogin, { origin: localOrigin }).pipe(withInvocation(root))
+      const ordinary = yield* kernel.invoke(webSignIn, { origin: localOrigin }).pipe(withInvocation(root))
       const ordinarySession = yield* redeem(kernel, codeOf(ordinary.link))
       assert.isUndefined(Option.getOrThrow(yield* plain(ordinarySession.token)).ceiling)
 
@@ -358,7 +358,7 @@ describe('web guest logins', () => {
 })
 
 describe('guest login exposure', () => {
-  const guestLoginOperations = ['web.guestLogin', 'web.guestRevoke', 'web.guestRemove', 'web.guestSessions'] as const
+  const guestLoginOperations = ['web.guestSignIn', 'web.guestRevoke', 'web.guestRemove', 'web.guestSessions'] as const
 
   it('keeps the guest operations in no group: the invites plugin calls them in-process', () => {
     const operations = webAuthPlugin().operations ?? []
@@ -368,7 +368,7 @@ describe('guest login exposure', () => {
         assert.notInclude(expand([group]), operation, `${operation} is Internal: the invite plugin calls it, no client does`)
     const served = expand(['@default', '@ui', '@admin', '@guest', '@tools'])
     for (const operation of guestLoginOperations) assert.notInclude(served, operation)
-    assert.notInclude(expand([guestExposure]), 'web.guestLogin', 'a guest can never mint an invitation')
+    assert.notInclude(expand([guestExposure]), 'web.guestSignIn', 'a guest can never mint an invitation')
     assert.notInclude(expand([guestExposure]), 'web.guestRevoke', 'a guest can never revoke one either')
     assert.notInclude(expand([guestExposure]), 'web.guestRemove', 'nor remove another guest')
   })
@@ -406,7 +406,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
               Effect.flatMap(sessions(token), session =>
                 Option.match(session, {
                   onNone: () =>
-                    Effect.fail(new Unauthenticated({ reason: 'no browser session for this token; sign in again with a link from `notre web login`' })),
+                    Effect.fail(new Unauthenticated({ reason: 'no browser session for this token; sign in again with a link from `notre web sign-in`' })),
                   onSome: found => Effect.succeed(found),
                 }),
               ),

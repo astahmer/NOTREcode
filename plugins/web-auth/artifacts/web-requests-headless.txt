@@ -38,5 +38,5 @@ HB3CD-JC5AM  Laptop  127.0.0.1  node    oven-afford  2026-12-01T05:35:34.152Z
 
 $ notre serve
 error: `notre serve` (pid <pid>) already serves <home> at http://127.0.0.1:<port>; two servers on one home would run its triggers and schedules twice
-hint: Open it with `NOTRECODE_HOME=<home> notre web login`, stop it with `kill <pid>`, or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`.
+hint: Open it with `NOTRECODE_HOME=<home> notre web sign-in`, stop it with `kill <pid>`, or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`.
 [exit code: 1]

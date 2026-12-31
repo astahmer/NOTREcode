@@ -9,7 +9,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { webLogin } from '../src/contracts.ts'
+import { webSignIn } from '../src/contracts.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
 import { makeSoftwarePasskey } from './software-passkey.ts'
@@ -50,7 +50,7 @@ const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#
 const pairAndSave = ({ client, url, kernel }: Served) =>
   Effect.gen(function* () {
     const phone = yield* makeSoftwarePasskey({ rpId: new URL(url).hostname, origin: url })
-    const minted = yield* kernel.invoke(webLogin, { origin: url, device: true }).pipe(withInvocation(alice))
+    const minted = yield* kernel.invoke(webSignIn, { origin: url, device: true }).pipe(withInvocation(alice))
     const redeemed = yield* answer(client, post({ url, path: '/web/login', origin: url, body: { code: codeOf(minted.link) } }))
     const paired = yield* decode(Redeemed)(redeemed.body)
     const asked = yield* answer(client, post({ url, path: '/web/passkey/challenge', origin: url, token: paired.token }))

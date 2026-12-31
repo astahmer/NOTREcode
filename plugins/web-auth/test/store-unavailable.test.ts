@@ -9,7 +9,7 @@ import { Effect, Exit, FileSystem, Option, Path, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
-import { webLogin, webRedeem } from '../src/contracts.ts'
+import { webSignIn, webRedeem } from '../src/contracts.ts'
 
 /**
  * A database that cannot answer (SQLITE_BUSY past the busy timeout on a loaded machine, a broken file) says nothing
@@ -28,7 +28,7 @@ const databaseFile = Effect.gen(function* () {
 const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#login='.length)
 
 const browserSession = (kernel: KernelShape) =>
-  Effect.flatMap(kernel.invoke(webLogin, { origin: 'http://localhost:3000' }).pipe(withInvocation(alice)), minted =>
+  Effect.flatMap(kernel.invoke(webSignIn, { origin: 'http://localhost:3000' }).pipe(withInvocation(alice)), minted =>
     kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '203.0.113.9', userAgent: 'test-browser' }),
   )
 

@@ -368,7 +368,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
   if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
   if (explicitHost === '0.0.0.0' || explicitHost === '::')
     yield* out.status(
-      `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web login\` has an origin to mint for`,
+      `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web sign-in\` has an origin to mint for`,
     )
   yield* lingerReport({ host, out })
   const tokens = yield* installationTokens

@@ -6,7 +6,7 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /**
  * The two `notre` commands a worker runs when a person chooses its machine, small enough to start in a unit test: `serve`
- * records itself in `servers/served.json` and answers `/health` and `/web/login`; `web login` mints a one-time code. The
+ * records itself in `servers/served.json` and answers `/health` and `/web/login`; `web sign-in` mints a one-time code. The
  * real program goes through the same steps in `apps/web/test/runs-on-connect.system.test.ts`. Every call adds a line to `calls`
  * in its home, and `STAND_IN` names what goes wrong: `never` (serves, never answers), `exits`, `refuses` (every code).
  */

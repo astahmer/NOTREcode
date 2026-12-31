@@ -190,7 +190,7 @@ describe('Add a machine…', () => {
       s.send(AddMachineMessage.PastedAddress({ value: ` ${link} ` })).expectExact(Test.make({ url: link }))
       assert.strictEqual(s.model.busy, 'testing')
       s.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box.tail1234.ts.net:7340', code: true, name: 'box' }, error: '' }))
-      s.send(AddMachineMessage.PressedCopyCommand()).expectExact(CopyCommand.make({ text: 'notre web login' }))
+      s.send(AddMachineMessage.PressedCopyCommand()).expectExact(CopyCommand.make({ text: 'notre web sign-in' }))
       s.resolve(CopyCommand, AddMachineMessage.CopiedCommand({ ok: true }))
       assert.isTrue(s.model.copied)
     }),

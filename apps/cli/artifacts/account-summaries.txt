@@ -1,5 +1,5 @@
 $ notre accounts status claude-default
-claude-default	unauthenticated — Claude Code is not signed in for this profile; run accounts.login.
+claude-default	unauthenticated — Claude Code is not signed in for this profile; run accounts.signIn.
 $ notre accounts quota claude-default
 claude-default	unknown — Claude Code reports no plan usage for this login (an API key or a plan without windows).
 $ notre accounts detect

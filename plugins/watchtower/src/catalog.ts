@@ -995,7 +995,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\boauth\b/i, /\blogin\b/i, /^auth\b/i, /\bsetup-token\b/i, /\bsubscription/i, /\bcredential/i],
     operations: ['accounts.', 'auth.'],
     curated: {
-      notrecode: yes('plugins/ai-accounts, a CLI built-in: one official-CLI profile per account, `notre accounts login|quota`'),
+      notrecode: yes('plugins/ai-accounts, a CLI built-in: one official-CLI profile per account, `notre accounts sign-in|quota`'),
       paseo: yes('runs provider CLIs with their own logins'),
       t3code: yes('uses the provider CLIs’ logins'),
       opencode: yes('`auth login`, github-copilot'),

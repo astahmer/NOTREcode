@@ -12,7 +12,7 @@ import {
   mcpServersDisable,
   mcpServersEnable,
   mcpServersList,
-  mcpServersLogin,
+  mcpServersSignIn,
   mcpServersRefresh,
   mcpServersRemove,
   mcpSignInCallbackPath,
@@ -63,7 +63,7 @@ export const McpServersMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Searched: { value: Schema.String },
   ToggledDetails: { name: Schema.String },
-  /** Sign in, the CLI's `notre mcp login <name>` from the page: mcp.servers.login, then the provider's page in a tab. */
+  /** Sign in, the CLI's `notre mcp sign-in <name>` from the page: mcp.servers.signIn, then the provider's page in a tab. */
   ClickedSignIn: { name: Schema.String },
   SignInStarted: { name: Schema.String, url: Schema.String, state: Schema.String },
   SignInOpened: {},
@@ -163,8 +163,8 @@ const signInCallbackUrl = (): string => {
 }
 
 /**
- * `mcp.servers.login`, what `notre mcp login <name>` runs first, with this server's own callback as the redirect: the
- * provider's page comes back to `<server>/mcp/oauth/callback`, which finishes the sign-in (mcp.servers.loginComplete).
+ * `mcp.servers.signIn`, what `notre mcp sign-in <name>` runs first, with this server's own callback as the redirect: the
+ * provider's page comes back to `<server>/mcp/oauth/callback`, which finishes the sign-in (mcp.servers.signInComplete).
  */
 export class StartSignIn extends Command.Service<StartSignIn>()('mcp-servers-island/StartSignIn', {
   args: { name: Schema.String },
@@ -175,7 +175,7 @@ export class StartSignIn extends Command.Service<StartSignIn>()('mcp-servers-isl
       const client = yield* KernelClient
 
       return ({ name }: { readonly name: string }) =>
-        client.invoke(mcpServersLogin, { name, redirectUri: signInCallbackUrl() }).pipe(
+        client.invoke(mcpServersSignIn, { name, redirectUri: signInCallbackUrl() }).pipe(
           Effect.match({
             onSuccess: started => McpServersMessage.SignInStarted({ name, url: started.authorizationUrl, state: started.state }),
             onFailure: error => McpServersMessage.SignInFailed({ name, message: describeError(error) }),
@@ -222,7 +222,7 @@ const signInMinutes = 10
  * Waits for the sign-in tab, never on a clock: each time its callback answers, the server's kernel changes (a finished
  * sign-in reloads it with the server's tools, whatever browser the tab was in) or this page is shown again, reads
  * `mcp.servers.list`; the row is done once the server no longer asks for a sign-in. Ten minutes is how long
- * mcp.servers.login keeps the sign-in waiting.
+ * mcp.servers.signIn keeps the sign-in waiting.
  */
 export class AwaitSignIn extends Command.Service<AwaitSignIn>()('mcp-servers-island/AwaitSignIn', {
   args: { name: Schema.String, state: Schema.String },
@@ -389,7 +389,7 @@ const McpServersModel = Schema.Struct({
   /** The server a Retry is reconnecting, `''` for none: its button says so while the rest of the list waits. */
   retrying: Schema.String,
   /**
-   * A sign-in under way from this page: `url` is `''` until mcp.servers.login answers, `failure` says why it stopped and
+   * A sign-in under way from this page: `url` is `''` until mcp.servers.signIn answers, `failure` says why it stopped and
    * what to do next. One at a time: the provider's page is open in one tab.
    */
   signIn: Schema.NullOr(Schema.Struct({ name: Schema.String, url: Schema.String, failure: Schema.String })),
@@ -754,7 +754,7 @@ export const RevealDetails = Mount.make('McpRevealDetails', { args: {} }, (eleme
  */
 const signInView = (h: H, model: McpServersModel, row: ServerRow) => {
   const mine = model.signIn !== null && model.signIn.name === row.name ? model.signIn : null
-  const command = h.code.class(styles.code).children(`notre mcp login ${row.name}`)
+  const command = h.code.class(styles.code).children(`notre mcp sign-in ${row.name}`)
   if (mine === null)
     return h.p.attr('data-mcp-signin', 'idle').class(styles.problemText).children('Sign in opens its sign-in page in your browser. From a terminal: ', command)
   if (mine.failure !== '')

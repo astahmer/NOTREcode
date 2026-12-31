@@ -100,7 +100,7 @@ describe('notre tui --url drives only a server this installation is paired with,
         assert.include(message, remote.url, 'the message names the address')
         assert.include(message, 'not a server this installation is paired with', 'and that it is not paired')
         assert.include(hint, `notre servers add <name> ${remote.url} --code <code>`, 'the exact command to copy, with the address in it')
-        assert.include(hint, 'notre web login', 'and where its code comes from')
+        assert.include(hint, 'notre web sign-in', 'and where its code comes from')
         assert.notInclude(refused.output, credential, 'no credential is printed for an address that is not paired')
         assert.strictEqual(yield* remote.connections, 0, 'nothing reached the address')
 

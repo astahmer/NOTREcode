@@ -30,13 +30,13 @@ import {
   webGuestDecide,
   webOrigins,
   type OriginReach,
-  webGuestLogin,
+  webGuestSignIn,
   webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
   webParticipantRevoke,
   webGuestSessions,
-  webLogin,
+  webSignIn,
   webRedeem,
   webResume,
   webTailnet,
@@ -316,14 +316,14 @@ const removedFromLink = (sharer: string | null) =>
   )
 
 const invalidCode = () =>
-  failure('this sign-in link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
+  failure('this sign-in link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web sign-in` for a fresh one-use link.')
 
 const exposures = exposeTools({
   name: 'web-auth',
   entries: [
     {
       _tag: 'Tool',
-      operation: webLogin.id,
+      operation: webSignIn.id,
       cli: { flags: { ttlSeconds: 'ttl', sessionDays: 'days', origin: 'origin' }, capabilities: [] },
       render: { _tag: 'Text', lines: ['web UI: {link}', 'one use, expires {expiresAt|time}.'] },
     },
@@ -342,7 +342,7 @@ const exposures = exposeTools({
         ],
         empty: 'no browser session is open on this installation.',
         // An empty read ends with the one command that fills it; a list that has rows prints neither line.
-        after: ['{@count|no:next: `notre web login` prints a one-use link that signs a browser in}'],
+        after: ['{@count|no:next: `notre web sign-in` prints a one-use link that signs a browser in}'],
       },
     },
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
@@ -377,7 +377,9 @@ const exposures = exposeTools({
         lines: [
           {
             when: '{removed|yes:x}',
-            lines: ['removed the passkey of the device {@input.id}: it stays signed in, but once its session ends it needs a new link from `notre web login`.'],
+            lines: [
+              'removed the passkey of the device {@input.id}: it stays signed in, but once its session ends it needs a new link from `notre web sign-in`.',
+            ],
           },
           { when: '{removed|no:x}', lines: ['the device {@input.id} had no passkey; `notre web sessions` lists the devices.'] },
         ],
@@ -485,7 +487,7 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Internal',
-      operation: webGuestLogin.id,
+      operation: webGuestSignIn.id,
       reason: 'invite plumbing: the invites plugin shares the thread, then mints the guest link; in-process only, never a tool',
     },
     { _tag: 'Internal', operation: webGuestSessions.id, reason: 'invite plumbing: invites.list reads who joined an invitation; in-process only' },
@@ -528,7 +530,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
     id: 'web-auth',
     version: '0.1.0',
     operations: [
-      webLogin,
+      webSignIn,
       webRedeem,
       webResume,
       webTailnet,
@@ -546,7 +548,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webSessions,
       webRevoke,
       webExtend,
-      webGuestLogin,
+      webGuestSignIn,
       webGuestSessions,
       webGuestRevoke,
       webGuestRemove,
@@ -706,7 +708,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const callerLogin = Effect.gen(function* () {
         const caller = yield* CallerSession
         if (caller === undefined) return null
-        const checked = yield* Effect.option(caller.check(webLogin.id))
+        const checked = yield* Effect.option(caller.check(webSignIn.id))
 
         return Option.isSome(checked) ? (checked.value.login ?? null) : null
       })
@@ -765,7 +767,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             remember(misses, address, recent)
             return yield* failure(
               `too many failed sign-in attempts from ${address}`,
-              `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web login\`.`,
+              `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web sign-in\`.`,
             )
           }
           const host = input.host?.toLowerCase()
@@ -920,7 +922,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const resumeSession = (input: { readonly token: string; readonly host?: string | undefined }) =>
         Effect.gen(function* () {
           const found = yield* liveSession({ store, hash, now, idleHours: settings.sessionIdleHours }, input.token, { host: input.host })
-          if (found._tag !== 'Live') return yield* failure('this browser session was revoked or expired', 'Sign in again with a link from `notre web login`.')
+          if (found._tag !== 'Live') return yield* failure('this browser session was revoked or expired', 'Sign in again with a link from `notre web sign-in`.')
 
           return { token: input.token, sessionId: found.session.id, participant: found.session.participant, expiresAt: found.session.expiresAt }
         }).pipe(Effect.withSpan('web resume'))
@@ -940,10 +942,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (!settings.tailnetLogins.includes(login))
             return yield* failure(
               `the Tailscale sign-in ${login} does not sign in here`,
-              'Add it to the web-auth `tailnetLogins` setting, or sign in with a link from `notre web login`.',
+              'Add it to the web-auth `tailnetLogins` setting, or sign in with a link from `notre web sign-in`.',
             )
           const owner = options.ownerParticipant
-          if (owner === undefined) return yield* failure('this server names no owner for the tailnet sign-in', 'Sign in with a link from `notre web login`.')
+          if (owner === undefined) return yield* failure('this server names no owner for the tailnet sign-in', 'Sign in with a link from `notre web sign-in`.')
           const at = yield* now
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
@@ -1022,7 +1024,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (found === null)
             return yield* failure(
               `no browser session ${input.id}`,
-              'List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web login`.',
+              'List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web sign-in`.',
             )
           const caller = (yield* CurrentInvocation).participant.id
           if (found.participant.id !== caller && options.owner?.participantId !== caller)
@@ -1034,7 +1036,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (Option.isNone(extended))
             return yield* failure(
               `the browser session ${found.id} has ended, so nothing extends it`,
-              'Sign in again from the page, or mint a link with `notre web login`: a revoked or expired session is final.',
+              'Sign in again from the page, or mint a link with `notre web sign-in`: a revoked or expired session is final.',
             )
 
           return extended.value
@@ -1584,7 +1586,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         }).pipe(Effect.withSpan('web access list'))
 
       return [
-        contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
+        contribute(webSignIn).impl({ name: 'web', strength: 'default', run: mintLink }),
         contribute(webOrigins).impl({ name: 'web', run: () => listOrigins }),
         contribute(webListenOnLan).impl({ name: 'web', run: () => listenOnLan }),
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
@@ -1633,7 +1635,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               ),
             ),
         }),
-        contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
+        contribute(webGuestSignIn).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
         contribute(webGuestRemove).impl({ name: 'sqlite', strength: 'default', run: removeOneGuest }),

@@ -35,7 +35,7 @@ const serving = Effect.gen(function* () {
       const body = yield* request.json
       return Schema.is(Schema.Struct({ code: Schema.Literal(code) }))(body)
         ? HttpServerResponse.jsonUnsafe({ token, participant: { id: 'owner', kind: 'human' }, expiresAt: 1 })
-        : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `notre web login` again.' }, { status: 401 })
+        : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `notre web sign-in` again.' }, { status: 401 })
     }
     // A deployed Worker has no `/web/login`: its token was made with the deploy, and a read with it is how it is checked.
     if (request.method === 'POST' && request.url === '/invoke/threads.list')

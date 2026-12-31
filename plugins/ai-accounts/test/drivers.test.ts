@@ -92,7 +92,7 @@ describe('auth status parsing', () => {
   it('opencode auth list --format json: [] is signed out, a named integration is the method', () => {
     assert(opencode !== null)
     assert.strictEqual(opencode.parse(output(['[]'])).state, 'unauthenticated')
-    assert.match(opencode.parse(output(['[]'])).detail, /accounts\.login/)
+    assert.match(opencode.parse(output(['[]'])).detail, /accounts\.signIn/)
     assert.deepInclude(opencode.parse(output([JSON.stringify([{ id: 'opencode', name: 'OpenCode Go', connections: [] }])])), {
       state: 'authenticated',
       method: 'opencode-console',
@@ -122,9 +122,9 @@ describe('auth status parsing', () => {
 
   it('copilot and vibe have no status command: the driver says so with a recovery path', () => {
     assert.isNull(drivers.copilot.status)
-    assert.match(drivers.copilot.statusUnknown, /accounts\.login/)
+    assert.match(drivers.copilot.statusUnknown, /accounts\.signIn/)
     assert.isNull(drivers.vibe.status)
-    assert.match(drivers.vibe.statusUnknown, /accounts\.login/)
+    assert.match(drivers.vibe.statusUnknown, /accounts\.signIn/)
     assert.match(drivers.vibe.statusUnknown, /\/whoami/)
   })
 })
@@ -252,7 +252,7 @@ describe('quota parsing', () => {
     // `data: null`: the profile signed in, but no OpenCode Console (Go) integration.
     const signedOut = Option.getOrThrow(probe.parse([JSON.stringify({ location: 'signed-out', data: null })]))
     assert.match(signedOut.unavailable ?? '', /OpenCode Console/)
-    assert.match(signedOut.unavailable ?? '', /accounts\.login/)
+    assert.match(signedOut.unavailable ?? '', /accounts\.signIn/)
     assert.deepStrictEqual(signedOut.windows, [])
 
     // OpenCode 2.6 answers `location` as an object: still the same windows.
@@ -343,7 +343,7 @@ describe('quota parsing', () => {
 
     const signedOut = Option.getOrThrow(probe.parse(['Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.']))
     assert.deepStrictEqual(signedOut.windows, [])
-    assert.match(signedOut.unavailable ?? '', /accounts\.login/)
+    assert.match(signedOut.unavailable ?? '', /accounts\.signIn/)
     const failed = Option.getOrThrow(probe.parse([JSON.stringify({ status: 'ERROR', error: 'backend unavailable' })]))
     assert.isTrue(failed.missed)
     assert.match(failed.unavailable ?? '', /backend unavailable/)

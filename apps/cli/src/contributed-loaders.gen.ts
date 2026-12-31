@@ -77,7 +77,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['tests run', () => import('@notrecode/fleet/cli/tests').then(module => module.testsRunCommand)],
   ['mcp serve', () => import('@notrecode/mcp/cli/mcp').then(module => module.serve)],
   ['mcp add', () => import('@notrecode/mcp/cli/mcp').then(module => module.add)],
-  ['mcp login', () => import('@notrecode/mcp/cli/mcp').then(module => module.login)],
+  ['mcp sign-in', () => import('@notrecode/mcp/cli/mcp').then(module => module.signIn)],
   ['memory note', () => import('@notrecode/memory/cli/memory').then(module => module.note)],
   ['servers add', () => import('@notrecode/paired-servers/cli/servers').then(module => module.addCommand)],
   ['servers list', () => import('@notrecode/paired-servers/cli/servers').then(module => module.listCommand)],

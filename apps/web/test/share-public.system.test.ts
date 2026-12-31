@@ -213,7 +213,7 @@ describe('web: Share reaches a friend outside this computer', () => {
 
           // Sam at his own machine, on the loopback address.
           const sam = yield* open(desktop)
-          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link
+          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', {})).link
           yield* Effect.promise(() => sam.goto(samLink))
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)
@@ -258,8 +258,8 @@ describe('web: Share reaches a friend outside this computer', () => {
           // Phone: the same sheet as a bottom sheet, the public address and Stop in it.
           const samPhone = yield* open(phone)
           // Every link follows the public URL now, a login link too: Sam's own phone asks for the loopback one.
-          const phoneLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', { origin: serve.url })).link
-          assert.isTrue(Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link.startsWith(`https://${publicHost}:10000/`))
+          const phoneLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', { origin: serve.url })).link
+          assert.isTrue(Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', {})).link.startsWith(`https://${publicHost}:10000/`))
           yield* Effect.promise(() => samPhone.goto(phoneLink))
           yield* connected(samPhone)
           yield* openThread(samPhone, phone, title, thread)

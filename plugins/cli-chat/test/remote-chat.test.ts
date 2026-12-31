@@ -108,7 +108,7 @@ const clientHome = Effect.gen(function* () {
 })
 
 /**
- * A second person's home: her own installation token, a participant of the same server. `notre web login` would not do —
+ * A second person's home: her own installation token, a participant of the same server. `notre web sign-in` would not do —
  * the session it mints speaks for the participant that minted it, so the owner's browser link is the owner, not a peer.
  */
 const secondHome = Effect.gen(function* () {
@@ -135,7 +135,7 @@ const notre = (dirs: Scratch, args: ReadonlyArray<string>, extra: Readonly<Recor
 
 const pair = (client: Scratch, server: Scratch, url: string) =>
   Effect.gen(function* () {
-    const login = yield* notre(server, ['web', 'login', '--json'])
+    const login = yield* notre(server, ['web', 'sign-in', '--json'])
     assert.isTrue(login.success, login.output)
     const code = /#login=([A-Za-z0-9_-]{20,})/u.exec(login.stdout)?.[1] ?? ''
     assert.notStrictEqual(code, '')

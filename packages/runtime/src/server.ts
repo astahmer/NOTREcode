@@ -206,7 +206,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
       )
     : undefined
 
-/** `http://host:port` → `host:port`; `None` for a wildcard bind, which `web.login` refuses to print as an origin. */
+/** `http://host:port` → `host:port`; `None` for a wildcard bind, which `web.signIn` refuses to print as an origin. */
 const browserAddress = (config: NotrecodeConfig, bound: RunningServer): Option.Option<string> =>
   wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
 

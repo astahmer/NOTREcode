@@ -166,7 +166,7 @@ export const enterServed = async (input: {
     return showLogin(input.container, {
       mode: 'expired',
       error: 'the server no longer accepts this session',
-      hint: 'Run `notre web login` for a fresh link.',
+      hint: 'Run `notre web sign-in` for a fresh link.',
     })
   }
   // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary

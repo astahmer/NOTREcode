@@ -95,7 +95,7 @@ const peerAuthority: ProvisionPeerAuthority = Effect.gen(function* () {
     return yield* new ProvisionFailure({
       reason: 'not-owner',
       message: 'a relayed device login only arrives over a signed peer channel, and this call came from here',
-      hint: 'Call it through `peers.call` from the installation the target granted, or run `notre accounts login` here.',
+      hint: 'Call it through `peers.call` from the installation the target granted, or run `notre accounts sign-in` here.',
     })
 
   const capability = Option.getOrUndefined(
@@ -278,7 +278,7 @@ describe('a device login is relayed to the target’s owner, and its challenge g
             assert.deepStrictEqual(notice.audience, { _tag: 'Participant', participant: source.did })
             assert.deepStrictEqual(notice.payload, { receipt: ask.receipt, account: ask.account, provider: 'codex' })
             assert.include(notice.body, ask.receipt)
-            assert.include(notice.body, 'notre accounts login codex-linux')
+            assert.include(notice.body, 'notre accounts sign-in codex-linux')
             // A notice is not a place to read a code, a page, an identity or to press an approval.
             assert.notInclude(JSON.stringify(notice), fixtureCode)
             assert.notInclude(JSON.stringify(notice), tokenSentinel)
@@ -429,7 +429,7 @@ describe('a device login is relayed to the target’s owner, and its challenge g
               relay(relayDeviceLogin.start({ ...ask, receipt: 'prv_eeeeffff00001111', provider: 'claude', account: 'claude-linux' })),
             )
             assert.include(unsupported.message, 'no device-code sign-in')
-            assert.include(unsupported.hint, 'notre accounts login claude-linux')
+            assert.include(unsupported.hint, 'notre accounts sign-in claude-linux')
           }),
         ),
       ),

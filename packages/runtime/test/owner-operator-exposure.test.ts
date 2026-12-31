@@ -156,13 +156,13 @@ describe('the minted owner credential over HTTP', () => {
 describe('the owner credential beside an exposure list the owner set', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
     it.effect(
-      'reaches web.login while the guest token on the same server stays on server.expose',
+      'reaches web.signIn while the guest token on the same server stays on server.expose',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // An exposure the owner set: `@admin` is not in it, so `web.login` (an @admin write) is only reachable through
+          // An exposure the owner set: `@admin` is not in it, so `web.signIn` (an @admin write) is only reachable through
           // the owner's own credential. `alice` is a paired guest, not the installation owner.
           yield* dirs.writeJson(dirs.installationFile, {
             participant: { id: 'owner', kind: 'human' },
@@ -181,11 +181,11 @@ describe('the owner credential beside an exposure list the owner set', () => {
           yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'ALICE'), `${aliceToken}\n`)
           yield* Effect.gen(function* () {
             const running = Option.getOrThrow((yield* Runtime).server)
-            const byOwner = yield* postInvokeBody(running.url, 'web.login', ownerToken, {})
+            const byOwner = yield* postInvokeBody(running.url, 'web.signIn', ownerToken, {})
             assert.strictEqual(byOwner.status, 200, byOwner.body)
             assert.include(byOwner.body, 'link', 'the owner minted the login link the served page asks for')
 
-            const byGuest = yield* postInvokeBody(running.url, 'web.login', aliceToken, {})
+            const byGuest = yield* postInvokeBody(running.url, 'web.signIn', aliceToken, {})
             assert.strictEqual(byGuest.status, 403, byGuest.body)
             assert.include(byGuest.body, 'not exposed', 'a guest is refused in the words it always was')
             assert.include(byGuest.body, 'server.expose', 'and the hint still names the setting to change')

@@ -7,7 +7,7 @@ Choose **View** for read-only access or **Prompt agents** to allow sending and s
 The plugin owns no policy. It composes operations that already exist:
 
 1. `threads.share` grants the invitation's guest pattern `guest:<inviteId>:*` exactly the invitation's rights.
-2. `web.guestLogin` mints the capped, expiring browser link; each use signs in the next `guest:<inviteId>:<n>` and the
+2. `web.guestSignIn` mints the capped, expiring browser link; each use signs in the next `guest:<inviteId>:<n>` and the
    session credential carries the `@guest` ceiling, so the transport refuses anything outside that family.
 3. The [`members`](../members) rule decides every guest call on the one granted thread, with or without an organization:
    a guest reaches nothing else, and a call without a thread is refused.

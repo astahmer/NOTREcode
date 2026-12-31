@@ -219,7 +219,7 @@ describe('web: who must approve in a shared thread', () => {
           const written = (file: string) => fs.exists(path.join(outside, file))
 
           const sam = yield* open(desktop, 'sam desktop')
-          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link
+          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', {})).link
           yield* Effect.promise(() => sam.goto(samLink))
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)

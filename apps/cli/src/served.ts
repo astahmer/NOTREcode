@@ -25,7 +25,7 @@ export type ServedTerminals = typeof ServedTerminals.Type
 
 /**
  * The address the running `notre serve` bound, recorded at `<home>/servers/served.json` when it starts. A one-shot
- * `notre web login` reads it: a login link minted from the configured `server.host`/`server.port` alone can point at a port
+ * `notre web sign-in` reads it: a login link minted from the configured `server.host`/`server.port` alone can point at a port
  * nothing listens on (a `--port 0` server, or another process's `--port`), and printing a link that opens nothing is a
  * dead end. The daemon's slot files (`servers/<build>-<envKey>/server.json`) record the shared server, not `notre serve`.
  */
@@ -39,7 +39,7 @@ export const ServedAddress = Schema.Struct({
   startedAt: Schema.Number,
   /**
    * The recovery boot: `notre serve --safe` / `NOTRECODE_SAFE=1` boots core plugins only, with no profile, project config or
-   * plugin file. The record is the boot answer every other reader sees (`notre web login`, a page), so it says which boot
+   * plugin file. The record is the boot answer every other reader sees (`notre web sign-in`, a page), so it says which boot
    * this server is: without it a page cannot tell a core-only server from a fully configured one.
    */
   safe: Schema.Boolean,
@@ -181,11 +181,11 @@ const record = (options: {
         ...(options.start.profile === undefined ? {} : { profile: options.start.profile }),
       })
   }).pipe(
-    // The record is how another command finds this server (`notre web login`, `notre serve --restart`): a boot that cannot
+    // The record is how another command finds this server (`notre web sign-in`, `notre serve --restart`): a boot that cannot
     // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
     Effect.catchCause(cause =>
       Effect.logWarning(
-        `served record: ${options.home}/servers/served.json could not be written, so \`notre web login\` and \`notre serve --restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
+        `served record: ${options.home}/servers/served.json could not be written, so \`notre web sign-in\` and \`notre serve --restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
         cause,
       ),
     ),
@@ -372,7 +372,7 @@ const siblingHint = Effect.fn('served sibling discovery')(function* (home: strin
 })
 
 /**
- * The running `notre serve` origin `notre web login` must name. With none live, the call is refused before minting anything: a
+ * The running `notre serve` origin `notre web sign-in` must name. With none live, the call is refused before minting anything: a
  * code whose link opens nothing is worse than a hint that names the command to start.
  */
 const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {

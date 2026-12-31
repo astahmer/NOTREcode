@@ -244,7 +244,7 @@ const claudeDriver: Driver = {
           detail: `claude auth status answered in an unknown shape (exit ${output.exitCode ?? 'signal'}); update Claude Code.`,
         }
       if (!decoded.value.loggedIn)
-        return { state: 'unauthenticated', method: null, detail: 'Claude Code is not signed in for this profile; run accounts.login.' }
+        return { state: 'unauthenticated', method: null, detail: 'Claude Code is not signed in for this profile; run accounts.signIn.' }
       const method = decoded.value.authMethod ?? null
       const email = decoded.value.email ?? undefined
       const organization = decoded.value.orgName ?? decoded.value.orgId ?? undefined
@@ -362,7 +362,7 @@ const codexDriver: Driver = {
       // `codex login status` prints to stderr on some versions and stdout on others.
       const text = [...output.stdout, ...output.stderr].join('\n')
       if (/not logged in/i.test(text) || (output.exitCode !== 0 && !/logged in/i.test(text)))
-        return { state: 'unauthenticated', method: null, detail: 'Codex is not signed in for this profile; run accounts.login.' }
+        return { state: 'unauthenticated', method: null, detail: 'Codex is not signed in for this profile; run accounts.signIn.' }
       if (output.exitCode === 0 && /logged in/i.test(text)) {
         const method = /chatgpt/i.test(text) ? 'chatgpt' : /api key/i.test(text) ? 'api-key' : null
         const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/u.exec(text)?.[0]
@@ -458,14 +458,14 @@ const opencodeQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading
     return Option.some({
       windows: [],
       extraUsage: null,
-      unavailable: 'This OpenCode profile is signed in without the OpenCode Console (Go) integration; sign in with it through accounts.login.',
+      unavailable: 'This OpenCode profile is signed in without the OpenCode Console (Go) integration; sign in with it through accounts.signIn.',
     })
   const go = data.go
   if (go === null || go === undefined)
     return Option.some({
       windows: [],
       extraUsage: null,
-      unavailable: 'OpenCode reports no Go plan windows for this profile; sign in with the OpenCode Console (Go) integration through accounts.login.',
+      unavailable: 'OpenCode reports no Go plan windows for this profile; sign in with the OpenCode Console (Go) integration through accounts.signIn.',
     })
   return Option.some({
     windows: [
@@ -498,7 +498,7 @@ const opencodeDriver: Driver = {
         const goIntegration = integrations.find(each => each.id === 'opencode')
         const first = integrations[0]
         if (first === undefined)
-          return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.login.' }
+          return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.signIn.' }
         if (goIntegration !== undefined)
           return { state: 'authenticated', method: 'opencode-console', detail: `signed in with ${goIntegration.name} (OpenCode Console)` }
         return { state: 'authenticated', method: first.id, detail: `signed in with ${first.name}` }
@@ -506,7 +506,7 @@ const opencodeDriver: Driver = {
       // An OpenCode before `--format json` prints its own text: keep answering it, without inventing a method.
       const text = [...output.stdout, ...output.stderr].join('\n')
       if (/no authenticated integrations|no credentials/i.test(text))
-        return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.login.' }
+        return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.signIn.' }
       if (output.exitCode === 0) return { state: 'authenticated', method: 'opencode', detail: 'OpenCode lists a signed-in integration' }
       return {
         state: 'unknown',
@@ -615,7 +615,7 @@ const copilotDriver: Driver = {
   statusFromRecorded: true,
   // A local profile answers from the CLI's own sign-in record (`copilot-account-status.ts`); this covers a remote one.
   statusUnknown:
-    'The GitHub Copilot CLI has no non-interactive status command to ask on another host; run accounts.login there once, then routing treats the account as usable.',
+    'The GitHub Copilot CLI has no non-interactive status command to ask on another host; run accounts.signIn there once, then routing treats the account as usable.',
   login: ['login'],
   loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',
   quota: {
@@ -640,7 +640,7 @@ const vibeDriver: Driver = {
     VIBE_HOME: profileDir,
   }),
   status: null,
-  statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',
+  statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.signIn (vibe --setup) once, then /whoami in vibe shows the account.',
   login: ['--setup'],
   loginNote: 'Requires Vibe 3.1.5 or newer. Choose browser sign-in to use Vibe & Studio; register API keys separately as API-key accounts.',
   // The same variables a subscription turn sets (`agent-runtimes`' `vibeSubscriptionEnvironment`): `vibe --setup`
@@ -703,7 +703,7 @@ const antigravityWindow = (window: string): AntigravityWindow | undefined => {
 const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
   const text = lines.join('\n')
   if (antigravitySignIn.test(text))
-    return Option.some({ windows: [], extraUsage: null, unavailable: 'Antigravity CLI is not signed in for this profile; run accounts.login.' })
+    return Option.some({ windows: [], extraUsage: null, unavailable: 'Antigravity CLI is not signed in for this profile; run accounts.signIn.' })
   const decoded = decodeAntigravityUsage(Option.getOrUndefined(parseJson(text)))
   if (Option.isNone(decoded)) return Option.none()
   const groups = decoded.value.command?.data.groups
@@ -757,7 +757,7 @@ const antigravityDriver: Driver = {
         }
       }
       if (output.exitCode === 1 && /not signed in/iu.test(text))
-        return { state: 'unauthenticated', method: null, detail: 'Antigravity CLI is not signed in for this profile; run accounts.login.' }
+        return { state: 'unauthenticated', method: null, detail: 'Antigravity CLI is not signed in for this profile; run accounts.signIn.' }
       return {
         state: 'unknown',
         method: null,
@@ -814,7 +814,7 @@ export const quotaProbeFailure = (options: { readonly binary: string; readonly p
   if (reason !== null && /not (logged|signed) in|unauthori[sz]ed|api key/i.test(reason))
     return {
       message,
-      hint: `Sign the account in: \`notre accounts login <id>\` runs its CLI in this profile, then read the usage again (accounts.quota).`,
+      hint: `Sign the account in: \`notre accounts sign-in <id>\` runs its CLI in this profile, then read the usage again (accounts.quota).`,
     }
   return {
     message,

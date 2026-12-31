@@ -25,7 +25,7 @@ const covers = (prefix: string, operation: string): boolean =>
  * Whether a plugin serves an operation: its recorded origin when that origin is one of these placements, else the declared
  * prefix the operation sits under. A capability entry and the plugin it loads carry two ids (`tools` loads `tools-core`),
  * so an origin naming no placement at all attributes nothing and the prefix decides. An origin that is a placement keeps
- * its own entry's operations to itself, so `web.login` (web-auth's) is never web-tools' evidence.
+ * its own entry's operations to itself, so `web.signIn` (web-auth's) is never web-tools' evidence.
  */
 const servedBy = (operation: ExposedOperation, placement: BuiltinPlacement, placedIds: ReadonlySet<string>): boolean => {
   if (operation.origin !== undefined && placedIds.has(operation.origin.plugin)) return operation.origin.plugin === placement.id

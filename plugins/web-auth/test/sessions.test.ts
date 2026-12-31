@@ -12,12 +12,12 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
-import { webExtend, webLogin, webPublicOrigin, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
+import { webExtend, webSignIn, webPublicOrigin, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')
 const start = 1_000_000
-const invalidHintMarker = 'notre web login'
+const invalidHintMarker = 'notre web sign-in'
 const localOrigin = 'http://localhost:3000'
 const day = 24 * 60 * 60 * 1000
 
@@ -49,10 +49,10 @@ interface LoginInput {
   readonly sessionDays?: number
 }
 
-const login = (kernel: KernelShape, input: LoginInput = {}) => kernel.invoke(webLogin, { origin: localOrigin, ...input }).pipe(withInvocation(alice))
+const login = (kernel: KernelShape, input: LoginInput = {}) => kernel.invoke(webSignIn, { origin: localOrigin, ...input }).pipe(withInvocation(alice))
 
 /** A login with no origin input: the plugin falls back to the address the host reported (or fails). */
-const loginWithoutOrigin = (kernel: KernelShape) => kernel.invoke(webLogin, {}).pipe(withInvocation(alice))
+const loginWithoutOrigin = (kernel: KernelShape) => kernel.invoke(webSignIn, {}).pipe(withInvocation(alice))
 
 const redeem = (kernel: KernelShape, code: string, address = '203.0.113.9') => kernel.invoke(webRedeem, { code, address, userAgent: 'test-browser' })
 
@@ -226,7 +226,7 @@ describe('web app sessions', () => {
   scenario('a participant cannot extend another participant’s session', ({ kernel, sql }) =>
     Effect.gen(function* () {
       const bob = human('bob')
-      const minted = yield* kernel.invoke(webLogin, { origin: localOrigin, sessionDays: 1 }).pipe(withInvocation(bob))
+      const minted = yield* kernel.invoke(webSignIn, { origin: localOrigin, sessionDays: 1 }).pipe(withInvocation(bob))
       const bobs = yield* redeem(kernel, codeOf(minted.link))
 
       const refused = yield* Effect.flip(extend(kernel, bobs.sessionId, 7))
@@ -245,7 +245,7 @@ describe('web app sessions', () => {
     'the installation owner may extend anyone’s session',
     ({ kernel }) =>
       Effect.gen(function* () {
-        const minted = yield* kernel.invoke(webLogin, { origin: localOrigin, sessionDays: 1 }).pipe(withInvocation(human('bob')))
+        const minted = yield* kernel.invoke(webSignIn, { origin: localOrigin, sessionDays: 1 }).pipe(withInvocation(human('bob')))
         const bobs = yield* redeem(kernel, codeOf(minted.link))
         const extended = yield* extend(kernel, bobs.sessionId, 7)
         assert.strictEqual(extended.expiresAt, start + 7 * day)

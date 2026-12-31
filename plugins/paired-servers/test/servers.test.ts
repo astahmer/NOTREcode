@@ -23,7 +23,7 @@ interface Peer {
   readonly seen: Array<string>
 }
 
-/** The peer: one real socket answering `POST /invoke/web.login` like the transport's own HTTP surface does. */
+/** The peer: one real socket answering `POST /invoke/web.signIn` like the transport's own HTTP surface does. */
 const serving = (answer: { readonly status: number; readonly body: unknown }) =>
   Effect.gen(function* () {
     const seen: Array<string> = []
@@ -95,7 +95,7 @@ describe('web.servers and web.open: the paired servers and the links they mint',
     Effect.gen(function* () {
       const opened = yield* kernel.invoke(webOpen, { server: 'worker-a' })
       assert.deepStrictEqual(opened, { link: minted.link, expiresAt: minted.expiresAt })
-      assert.deepStrictEqual(peer.seen, [`POST /invoke/web.login Bearer ${token}`], 'one call, the resolved secret in the header')
+      assert.deepStrictEqual(peer.seen, [`POST /invoke/web.signIn Bearer ${token}`], 'one call, the resolved secret in the header')
     }),
   )
 
@@ -103,7 +103,7 @@ describe('web.servers and web.open: the paired servers and the links they mint',
     Effect.gen(function* () {
       const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'worker-a' }))
       assert.include(failed.message, 'worker-a refused the token this installation keeps for it')
-      assert.include(failed.hint, 'notre web login')
+      assert.include(failed.hint, 'notre web sign-in')
       assert.notInclude(`${failed.message} ${failed.hint}`, token)
     }),
   )

@@ -45,7 +45,7 @@
           "servers",
           "add"
         ],
-        "summary": "Pair a remote `notre serve`: redeem the one-time code from its `notre web login` for a token stored through the secret store, recorded in paired-servers.servers.",
+        "summary": "Pair a remote `notre serve`: redeem the one-time code from its `notre web sign-in` for a token stored through the secret store, recorded in paired-servers.servers.",
         "module": "./cli/servers",
         "export": "addCommand",
         "operations": [

@@ -326,7 +326,7 @@ const vibeStoppedBy = (stderr: string): string | null => {
  * the way back when the default is not served to this account.
  */
 const vibeFailureHint =
-  'For the subscription, use Vibe 3.1.5 or newer and run `notre accounts login <account>` (browser sign-in, the default). To pay with API credit once it is spent, add a Mistral API-key account in Settings > Accounts and turn on its Spend API credit switch, off by default (`notre accounts update <account> --spend-credit`); a key the CLI itself holds needs `notre config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
+  'For the subscription, use Vibe 3.1.5 or newer and run `notre accounts sign-in <account>` (browser sign-in, the default). To pay with API credit once it is spent, add a Mistral API-key account in Settings > Accounts and turn on its Spend API credit switch, off by default (`notre accounts update <account> --spend-credit`); a key the CLI itself holds needs `notre config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
 
 // Vibe's OIDC mode resolves the browser session instead of looking in dotenv or the OS keyring for an API key. An inherited
 // mechanism override would send the turn back to a key, so it is cleared with the key itself.

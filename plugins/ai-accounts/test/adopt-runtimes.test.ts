@@ -154,7 +154,7 @@ describe('adding a CLI account turns its runtime on and names the next step from
       const added = yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind })
       assert.deepStrictEqual([enabled, probed], [[], []])
       assert.isFalse(added.runtimesEnabled)
-      assert.strictEqual(added.next, 'notre accounts login codex-2')
+      assert.strictEqual(added.next, 'notre accounts sign-in codex-2')
     }),
   )
 })

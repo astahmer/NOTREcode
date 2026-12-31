@@ -6,7 +6,7 @@ import { activityList } from '@notrecode/activity/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
-import { webLogin, webRedeem, webRevoke, webSessions } from '@notrecode/web-auth/contracts'
+import { webSignIn, webRedeem, webRevoke, webSessions } from '@notrecode/web-auth/contracts'
 import { Clock, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -65,7 +65,7 @@ const mintLogin = (options: { readonly origin?: string | undefined; readonly inv
     const kernel = yield* Kernel
     const running = Option.getOrThrow((yield* Runtime).server)
     const minted = yield* kernel
-      .invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin })
+      .invoke(webSignIn, options.origin === undefined ? {} : { origin: options.origin })
       .pipe(withInvocation(options.invocation ?? alice))
 
     return { running, minted, code: codeOf(minted.link) }
@@ -258,7 +258,7 @@ describe('the served web UI on the server profile', () => {
     )
 
     it.effect(
-      'a @default + @ui token is refused web.login, so a paired device cannot mint itself a browser session',
+      'a @default + @ui token is refused web.signIn, so a paired device cannot mint itself a browser session',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch
@@ -272,7 +272,7 @@ describe('the served web UI on the server profile', () => {
           yield* Effect.gen(function* () {
             const running = Option.getOrThrow((yield* Runtime).server)
             assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the ui exposure serves the page’s reads')
-            assert.strictEqual(yield* postInvoke(running.url, 'web.login', token), 403, 'minting a login link is @admin')
+            assert.strictEqual(yield* postInvoke(running.url, 'web.signIn', token), 403, 'minting a login link is @admin')
             assert.strictEqual(yield* postInvoke(running.url, 'web.redeem', token), 403, 'web.redeem is exposed to nobody')
           }).pipe(Effect.provide(serverLayer(dirs.home)))
         }).pipe(Effect.scoped),

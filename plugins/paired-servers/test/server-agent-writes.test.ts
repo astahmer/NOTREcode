@@ -26,8 +26,8 @@ const token = 'paired-owner-token'
 const alias = 'secret:SERVER_B'
 const owner = human('owner')
 const agent: Invocation = { ...owner, participant: { id: 'agent:helper', kind: 'agent', onBehalfOf: owner.participant } }
-const webLogin = defineOperation({
-  id: 'web.login',
+const webSignIn = defineOperation({
+  id: 'web.signIn',
   kind: 'mutation',
   description: 'Signs in.',
   input: Schema.Struct({}),
@@ -46,13 +46,13 @@ const turns = (asked: Array<string>) => {
   return definePlugin({
     id: 'turns',
     version: '0.1.0',
-    operations: [agentRun, agentSteer, webLogin, ...projectWrites],
+    operations: [agentRun, agentSteer, webSignIn, ...projectWrites],
     setup: Effect.succeed([
       contribute(agentRun).impl({ name: 'turns', run: () => Effect.as(note('run'), { runId: 'r1', started: true, state: 'running' as const }) }),
       contribute(agentSteer).impl({ name: 'turns', run: input => Effect.as(note('steer'), { runId: input.runId, delivered: 'next-step' as const }) }),
       contribute(projectsAdd).admit({ name: 'turns', guard: () => Effect.as(note('projects.add'), Verdict.allow) }),
       ...projectWrites.map(write => contribute(write).impl({ name: 'turns', run: () => Effect.as(note(write.id), null) })),
-      contribute(webLogin).impl({ name: 'turns', run: () => Effect.as(note('login'), { link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
+      contribute(webSignIn).impl({ name: 'turns', run: () => Effect.as(note('login'), { link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
     ]),
   })
 }
@@ -85,7 +85,7 @@ const paired = (options: { readonly older?: boolean; readonly ownerToken?: boole
         messagesList.id,
         agentRun.id,
         agentSteer.id,
-        webLogin.id,
+        webSignIn.id,
         projectsAdd.id,
         projectsList.id,
         ...projectWrites.map(write => write.id),

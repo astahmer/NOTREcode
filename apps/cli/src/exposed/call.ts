@@ -363,11 +363,11 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   }
   const final = command.confirmKey === undefined || previewOnly ? input : setAt(input, [command.confirmKey], true)
   /**
-   * `notre web login` must name the address the running `notre serve` bound: a link minted from config alone can point at a
+   * `notre web sign-in` must name the address the running `notre serve` bound: a link minted from config alone can point at a
    * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
    */
   const sent =
-    target._tag === 'Local' && operationId === 'web.login' && final['origin'] === undefined
+    target._tag === 'Local' && operationId === 'web.signIn' && final['origin'] === undefined
       ? yield* Effect.promise(() => import('../served.ts')).pipe(
           Effect.flatMap(module => module.served.requireOrigin),
           Effect.map(value => setAt(final, ['origin'], value)),

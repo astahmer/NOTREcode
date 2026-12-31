@@ -15,7 +15,7 @@ import { deviceOf } from '../src/device.ts'
 import {
   webGuestCode,
   webGuestDecide,
-  webGuestLogin,
+  webGuestSignIn,
   webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
@@ -61,7 +61,7 @@ const scenario = (title: string, body: (kernel: KernelShape, sql: SqlClient.SqlC
 const namedLink = (kernel: KernelShape, approval = true, shared?: string, maxUses = 1) =>
   Effect.gen(function* () {
     const thread = shared === undefined ? yield* kernel.invoke(threadsCreate, { title: 'Shared' }) : { id: shared }
-    const link = yield* kernel.invoke(webGuestLogin, {
+    const link = yield* kernel.invoke(webGuestSignIn, {
       prefix,
       ceiling: '@guest',
       maxUses,
@@ -94,7 +94,7 @@ describe('shared links', () => {
   scenario('reserves in-person codes for personal invitations even with a one-use limit', kernel =>
     Effect.gen(function* () {
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Shared' })
-      yield* kernel.invoke(webGuestLogin, {
+      yield* kernel.invoke(webGuestSignIn, {
         prefix,
         ceiling: '@guest',
         maxUses: 1,

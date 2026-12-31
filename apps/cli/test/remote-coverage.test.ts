@@ -201,7 +201,7 @@ describe('remote coverage', () => {
   it('the web login and session operations are @admin, and web.redeem and web.resume are in no exposure group', () => {
     const admin = expand(['@default', '@admin'])
     const refused = [expand(['@default']), expand(['@default', '@ui']), expand(['@default', '@ui', '@tools'])]
-    for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.passkeyRemove', 'web.pinRemove', 'web.servers', 'web.open']) {
+    for (const operation of ['web.signIn', 'web.sessions', 'web.revoke', 'web.passkeyRemove', 'web.pinRemove', 'web.servers', 'web.open']) {
       assert.include(admin, operation, `@admin serves ${operation}`)
       for (const expose of refused)
         assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)

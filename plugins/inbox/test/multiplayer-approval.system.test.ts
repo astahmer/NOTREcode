@@ -301,7 +301,7 @@ const multiplayerSession = (invite: InviteAsk) =>
     const ownerParked = Effect.gen(function* () {
       const owner = yield* open(desktop, 'owner desktop')
       const ownerLink = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
-        yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+        yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.signIn', body: {} }),
       )
       yield* Effect.promise(() => owner.goto(ownerLink.link))
       yield* connected(owner)
@@ -360,7 +360,7 @@ const multiplayerSession = (invite: InviteAsk) =>
       Effect.gen(function* () {
         const page = yield* open(viewport, `${person} ${viewport.name}`)
         const link = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
-          yield* callOk({ url: serve.url, token: people[person], operation: 'web.login', body: {} }),
+          yield* callOk({ url: serve.url, token: people[person], operation: 'web.signIn', body: {} }),
         )
         yield* Effect.promise(() => page.goto(link.link))
         yield* connected(page)

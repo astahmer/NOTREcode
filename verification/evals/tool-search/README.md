@@ -83,7 +83,7 @@ Lexical `tools.search` puts the right tool first for 18/40 (45%) of these reques
 | 16  | search the web for the release notes               | 2    | 9.88  | 821              | web.search                                        |
 | 17  | grab that page and give me readable text           | 2    | 13.61 | 1,110            | web.fetch                                         |
 | 18  | which web search providers are configured          | 1    | 8.32  | 825              | web.providers                                     |
-| 19  | sign a new browser into this server                | 3    | 20.42 | 955              | web.login, web.open                               |
+| 19  | sign a new browser into this server                | 3    | 20.42 | 955              | web.signIn, web.open                              |
 | 20  | log out a browser session                          | 3    | 8.13  | 910              | web.revoke                                        |
 | 21  | approve the sign-in request waiting for me         | 1    | 7.59  | 974              | web.approveAccess                                 |
 | 22  | store the API key for the model provider           | 5    | 10.93 | 972              | secrets.set                                       |
@@ -129,7 +129,7 @@ Lexical `tools.search` puts the right tool first for 18/40 (45%) of these reques
 | leave a message for another agent           | 2    | agents.send                                     | presence.leave                                         |
 | search the web for the release notes        | 2    | web.search                                      | web.providers                                          |
 | grab that page and give me readable text    | 2    | web.fetch                                       | artifacts.put                                          |
-| sign a new browser into this server         | 3    | web.login, web.open                             | web.servers, invites.create                            |
+| sign a new browser into this server         | 3    | web.signIn, web.open                            | web.servers, invites.create                            |
 | log out a browser session                   | 3    | web.revoke                                      | web.extend, web.sessions                               |
 | store the API key for the model provider    | 5    | secrets.set                                     | usage.report, threads.model, web.search, web.providers |
 | what secrets are configured here            | 2    | secrets.list                                    | secrets.set                                            |

@@ -118,7 +118,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
     values: [
       'accountsList',
       'accountsAdd',
-      'accountsLogin',
+      'accountsSignIn',
       'accountsStatus',
       'accountsQuota',
       'accountsEnable',

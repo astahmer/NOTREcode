@@ -3,7 +3,7 @@ import { InvitesOptions } from './settings.ts'
 /**
  * Invitations into a thread (`invites.*`): a browser link for one person or anyone with the link, a viewer or a member
  * role, who joined, and a revocation that removes the guest grant before it ends anything else. It owns no policy: the
- * grant is `threads.share`, the credential `web.guestLogin`, the names `participants`, and the members rule decides every
+ * grant is `threads.share`, the credential `web.guestSignIn`, the names `participants`, and the members rule decides every
  * guest call. On by default (invite-collab lead decision, 2026-11-26): setup does no I/O and starts no fiber, and its
  * tables appear with the first invitation, so an installation that never invites pays nothing.
  */

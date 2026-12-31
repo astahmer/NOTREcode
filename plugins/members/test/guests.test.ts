@@ -26,7 +26,7 @@ import { carol, createThread, database, open, root, send } from './harness.ts'
 
 const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 
-/** The numbered browser sessions one invitation mints (`web.guestLogin`), and one from a longer invite id. */
+/** The numbered browser sessions one invitation mints (`web.guestSignIn`), and one from a longer invite id. */
 const guest = as('guest:inv_a:1')
 const anotherInvite = as('guest:inv_ab:1')
 

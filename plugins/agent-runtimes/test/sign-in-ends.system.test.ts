@@ -60,8 +60,8 @@ const endingAccounts = (accounts: Accounts) =>
 
             return yield* new ExternalAccountUnavailable({
               agent: request.agent,
-              message: `no claude account can run ${request.agent}: signed-out (signed out: run accounts.login), ok (${other === 'spent' ? 'quota exhausted' : 'signed out: run accounts.login'})`,
-              hint: 'Sign the skipped accounts in (accounts.login), then call agent.run again.',
+              message: `no claude account can run ${request.agent}: signed-out (signed out: run accounts.signIn), ok (${other === 'spent' ? 'quota exhausted' : 'signed out: run accounts.signIn'})`,
+              hint: 'Sign the skipped accounts in (accounts.signIn), then call agent.run again.',
               ...(other === 'spent' && request.strictQuota === true ? { resetAt } : {}),
             })
           }),
@@ -147,7 +147,7 @@ describe.concurrent('a turn whose account is signed out', () => {
         const ended = yield* endedTurn(fixture.threadId, 'answer-first')
         assert.deepStrictEqual(yield* Ref.get(fixture.reported), ['signed-out:auth'], 'the next agents skip the account')
         assert.include(ended.reason, 'The sign-in of signed-out ended. The work so far is kept. The turn goes on by itself')
-        assert.include(ended.reason, 'notre accounts login signed-out')
+        assert.include(ended.reason, 'notre accounts sign-in signed-out')
 
         yield* started(followUpId(ended.runId))
         const done = yield* settled(followUpId(ended.runId))
@@ -230,7 +230,7 @@ describe.concurrent('a turn whose account is signed out', () => {
       Effect.gen(function* () {
         const ended = yield* endedTurn(fixture.threadId, 'answer-first')
         assert.deepStrictEqual(yield* Ref.get(fixture.reported), ['signed-out:auth'])
-        assert.include(ended.reason, 'notre accounts login signed-out')
+        assert.include(ended.reason, 'notre accounts sign-in signed-out')
         assert.notInclude(ended.reason, 'goes on by itself')
         const turns = yield* Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 }))
         assert.strictEqual(turns.length, 1)

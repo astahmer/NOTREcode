@@ -19,7 +19,7 @@ const coreChapters: ChapterTexts = {
   notre                                the REPL: type a message, press Enter
   notre chat "<prompt>"                one turn on a new thread, streamed here
   notre -p "<prompt>"                 one headless turn, then exit
-  notre serve                          the web UI at its address, with a one-use sign-in link (notre web login mints more)
+  notre serve                          the web UI at its address, with a one-use sign-in link (notre web sign-in mints more)
   notre pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
   notre share <thread> --with <did>    another installation (needs federation enabled)
 

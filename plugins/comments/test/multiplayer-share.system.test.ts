@@ -200,7 +200,7 @@ describe('web: the commenter role and Share', () => {
           const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
           const sam = yield* open(desktop, 'sam desktop')
-          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link
+          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', {})).link
           yield* Effect.promise(() => sam.goto(samLink))
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)

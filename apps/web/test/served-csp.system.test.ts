@@ -195,7 +195,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
             yield* Effect.promise(() => page.addInitScript(() => performance.setResourceTimingBufferSize(2000)))
 
             const link = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
-              yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+              yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.signIn', body: {} }),
             )
             yield* Effect.promise(() => page.goto(link.link))
             yield* connected(page)

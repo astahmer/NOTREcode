@@ -91,7 +91,7 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
 
       return yield* failure(
         `${options.url} is not a server this installation is paired with`,
-        `Pair it with \`notre servers add <name> ${options.url} --code <code>\` here (that server's \`notre web login\` prints the code).`,
+        `Pair it with \`notre servers add <name> ${options.url} --code <code>\` here (that server's \`notre web sign-in\` prints the code).`,
         'invalid_value',
       )
     }).pipe(provided, Effect.mapError(cliErrors.renderError))

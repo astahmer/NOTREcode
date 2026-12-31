@@ -171,7 +171,7 @@
           "accounts.list",
           "accounts.status",
           "accounts.refresh",
-          "accounts.login",
+          "accounts.signIn",
           "accounts.adopt"
         ]
       },

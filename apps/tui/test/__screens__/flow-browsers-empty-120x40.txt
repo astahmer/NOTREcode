@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Signed-in browsers · 1 ───────────────────────────────────────────────────────────────┐              │
-│              │ › No browsers signed in. Run notre web login on the server to get a new link.          │              │
+│              │ › No browsers signed in. Run notre web sign-in on the server to get a new link.        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

@@ -212,7 +212,7 @@ describe('web: Settings › Multiplayer', () => {
 
           // The owner at 1280 px: the header chip says who reaches the thread, and pressing it opens Share.
           const sam = yield* open(desktop, 'sam desktop')
-          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link
+          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.signIn', {})).link
           yield* Effect.promise(() => sam.goto(samLink))
           yield* connected(sam)
           yield* openThreads(sam, desktop)

@@ -8,12 +8,12 @@ import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { Duration, Effect, Exit, Option, Schedule } from 'effect'
-import { accountsAdd, accountsList, accountsLogin } from '../src/contracts.ts'
+import { accountsAdd, accountsList, accountsSignIn } from '../src/contracts.ts'
 import { deviceLoginNotificationKinds, deviceLoginWaitingKind } from '../src/device-login-notification.ts'
 import { accountsKernel } from './harness.ts'
 
 /**
- * M69 (D157): the waiting sign-in notice is raised by a real surface, `accounts.login` with `mode: 'device'` (`notre
+ * M69 (D157): the waiting sign-in notice is raised by a real surface, `accounts.signIn` with `mode: 'device'` (`notre
  * accounts login <id> --mode device`), not by calling the producer by hand. A person who is not at the machine (a remote
  * owner, a phone) asks for a sign-in the server's own official CLI runs with its documented device flow; the call answers
  * the page and the one-time code to that caller only, and the `ai-accounts` producer raises the blocking notice in that
@@ -33,7 +33,7 @@ const remote =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       withInvocation({ participant, scope: {}, correlationId: `device-surface-${participant.id}` }),
-      Effect.provideService(CallerGrant, new Set(['accounts.login', 'inbox.list'])),
+      Effect.provideService(CallerGrant, new Set(['accounts.signIn', 'inbox.list'])),
     )
 
 /** The fixture reads its mode from the environment it inherits: one variable per test, put back when the scope ends. */
@@ -90,7 +90,7 @@ describe('a device sign-in asked for from another device', () => {
           const { kernel } = yield* kernelWithInbox
           yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
 
-          const login = yield* kernel.invoke(accountsLogin, { account: 'codex-1', mode: 'device' }).pipe(remote(owner))
+          const login = yield* kernel.invoke(accountsSignIn, { account: 'codex-1', mode: 'device' }).pipe(remote(owner))
           assert.strictEqual(login.device?.state, 'waiting', JSON.stringify(login))
           assert.strictEqual(login.device?.verificationUri, 'https://auth.openai.com/codex/device')
           assert.strictEqual(login.device?.userCode, 'WXYZ-2345')
@@ -104,19 +104,19 @@ describe('a device sign-in asked for from another device', () => {
           assert.strictEqual(row?.notification?.producer, 'ai-accounts')
           assert.strictEqual(row?.notification?.severity, 'blocking')
           assert.include(row?.body, receipt)
-          assert.include(row?.body, 'notre accounts login codex-1 --mode device')
+          assert.include(row?.body, 'notre accounts sign-in codex-1 --mode device')
           assert.notInclude(row?.body, 'WXYZ-2345', 'a notice never carries the code')
           assert.notInclude(row?.title ?? '', 'WXYZ-2345')
           assert.lengthOf(yield* notices(kernel, alice), 0, 'addressed to the caller, not to anyone else')
 
           // The same person asking again reads the same login: no second child, no second row.
-          const again = yield* kernel.invoke(accountsLogin, { account: 'codex-1', mode: 'device' }).pipe(remote(owner))
+          const again = yield* kernel.invoke(accountsSignIn, { account: 'codex-1', mode: 'device' }).pipe(remote(owner))
           assert.strictEqual(again.device?.receipt, receipt)
           assert.strictEqual(again.device?.userCode, 'WXYZ-2345')
           assert.lengthOf(yield* notices(kernel, owner), 1)
 
           // Someone else is refused while it waits: the code is the caller's, and one login per account runs at once.
-          const other = yield* Effect.exit(kernel.invoke(accountsLogin, { account: 'codex-1', mode: 'device' }).pipe(remote(alice)))
+          const other = yield* Effect.exit(kernel.invoke(accountsSignIn, { account: 'codex-1', mode: 'device' }).pipe(remote(alice)))
           assert.isTrue(Exit.isFailure(other))
           assert.include(JSON.stringify(other), 'already waiting')
         }),
@@ -133,7 +133,7 @@ describe('a device sign-in asked for from another device', () => {
           const { kernel } = yield* kernelWithInbox
           yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind: 'codex' })
 
-          const login = yield* kernel.invoke(accountsLogin, { account: 'codex-2', mode: 'device' }).pipe(remote(owner))
+          const login = yield* kernel.invoke(accountsSignIn, { account: 'codex-2', mode: 'device' }).pipe(remote(owner))
           assert.isDefined(login.device)
 
           const [row] = yield* eventually(
@@ -156,7 +156,7 @@ describe('a device sign-in asked for from another device', () => {
           const { kernel } = yield* kernelWithInbox
           yield* kernel.invoke(accountsAdd, { id: 'codex-3', kind: 'codex' })
 
-          const login = yield* kernel.invoke(accountsLogin, { account: 'codex-3', mode: 'device' }).pipe(remote(owner))
+          const login = yield* kernel.invoke(accountsSignIn, { account: 'codex-3', mode: 'device' }).pipe(remote(owner))
           assert.isDefined(login.device)
           const [row] = yield* eventually(
             notices(kernel, owner),
@@ -182,7 +182,7 @@ describe('a device sign-in asked for from another device', () => {
           const { kernel } = yield* kernelWithInbox
           yield* kernel.invoke(accountsAdd, { id: 'codex-5', kind: 'codex', expectedIdentity: 'bob@example.com' })
 
-          const login = yield* kernel.invoke(accountsLogin, { account: 'codex-5', mode: 'device' }).pipe(remote(owner))
+          const login = yield* kernel.invoke(accountsSignIn, { account: 'codex-5', mode: 'device' }).pipe(remote(owner))
           assert.isDefined(login.device)
           const [row] = yield* eventually(
             notices(kernel, owner),
@@ -203,12 +203,12 @@ describe('a device sign-in asked for from another device', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          // `notre accounts login <id> --mode device` without `--remote` boots this process's own runtime, which ends
+          // `notre accounts sign-in <id> --mode device` without `--remote` boots this process's own runtime, which ends
           // when the call answers: the code it printed would point at a CLI that is already gone.
           yield* withMode('hang')
           const { kernel } = yield* kernelWithInbox.pipe(Effect.provideService(HostLifetime, { submitOnly: true }))
           yield* kernel.invoke(accountsAdd, { id: 'codex-4', kind: 'codex' })
-          const refused = yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'codex-4', mode: 'device' }).pipe(remote(owner)))
+          const refused = yield* Effect.flip(kernel.invoke(accountsSignIn, { account: 'codex-4', mode: 'device' }).pipe(remote(owner)))
           assert.strictEqual(refused._tag, 'InvalidAccount')
           assert.include(refused.hint, '--remote')
           assert.lengthOf(yield* notices(kernel, owner), 0, 'no notice for a login that never ran')
@@ -224,7 +224,7 @@ describe('a device sign-in asked for from another device', () => {
         Effect.gen(function* () {
           const { kernel } = yield* kernelWithInbox
           yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
-          const refused = yield* Effect.exit(kernel.invoke(accountsLogin, { account: 'claude-1', mode: 'device' }).pipe(remote(owner)))
+          const refused = yield* Effect.exit(kernel.invoke(accountsSignIn, { account: 'claude-1', mode: 'device' }).pipe(remote(owner)))
           assert.isTrue(Exit.isFailure(refused))
           assert.include(JSON.stringify(refused), 'device')
           assert.lengthOf(yield* notices(kernel, owner), 0)

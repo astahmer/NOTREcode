@@ -1,4 +1,4 @@
-import { webLogin } from '@notrecode/web-auth/contracts'
+import { webSignIn } from '@notrecode/web-auth/contracts'
 import { Effect, Option } from 'effect'
 import { browserOpen } from '../browser-open.ts'
 import { Output } from '../output.ts'
@@ -24,7 +24,7 @@ export const setupWeb = Effect.fn('setup web open')(function* (options: { readon
     Effect.gen(function* () {
       const out = yield* Output
       // A server with sign-in off, or without the web-auth built-in, has no code to mint: the bare page is the way in.
-      const link = yield* kernel.invoke(webLogin, { origin }).pipe(
+      const link = yield* kernel.invoke(webSignIn, { origin }).pipe(
         Effect.map(minted => minted.link),
         Effect.orElseSucceed(() => origin),
       )

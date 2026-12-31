@@ -47,7 +47,7 @@ import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * Invitations that compose existing operations and own no policy of their own: `threads.share` grants the invitation's
- * guest pattern (`guest:<inviteId>:*`), `web.guestLogin` mints the capped, expiring browser link whose session carries
+ * guest pattern (`guest:<inviteId>:*`), `web.guestSignIn` mints the capped, expiring browser link whose session carries
  * the `@guest` ceiling, and the members rule decides every guest call on the one granted thread. This plugin decides who
  * may invite (manage, or the installation owner while no organization exists), keeps the rows and the bounded audit
  * trail, and revokes in the order that fails closed: remove the grant first, so access is gone even if ending the
@@ -319,7 +319,7 @@ const urlOf = (raw: string): URL | undefined => {
 
 /**
  * A URL a guest's browser could actually open from elsewhere: https anywhere, plain http on the tailnet. Loopback and
- * other plain-HTTP origins are refused: they only reach a browser on this machine, which is `web.login` and share-links,
+ * other plain-HTTP origins are refused: they only reach a browser on this machine, which is `web.signIn` and share-links,
  * not an invitation (invite-collab lead decision: a local-only server uses a tailnet or tunnel URL in v1).
  */
 const reachableOrigin = (raw: string | undefined): string | undefined => {
@@ -712,7 +712,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             'Enable it with `notre plugins enable web-auth` (on by default), then retry.',
           )
         const web = decodeWebFailure(error)
-        // `web.guestLogin` only fails with WebFailure while resolving its origin: no origin a browser can open.
+        // `web.guestSignIn` only fails with WebFailure while resolving its origin: no origin a browser can open.
         if (Option.isSome(web)) return failure('no-origin', web.value.message, web.value.hint)
         return storage(messageOf(error))
       }
@@ -732,7 +732,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const output = yield* kernel
-            .invokeEncoded('web.guestLogin', {
+            .invokeEncoded('web.guestSignIn', {
               prefix: input.prefix,
               ceiling: '@guest',
               maxUses: input.maxUses,
@@ -745,7 +745,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             })
             .pipe(Effect.catch(error => Effect.fail(mintFailure(error))))
           const decoded = decodeGuestLink(output)
-          if (Option.isNone(decoded)) return yield* storage('web.guestLogin returned an unexpected answer')
+          if (Option.isNone(decoded)) return yield* storage('web.guestSignIn returned an unexpected answer')
 
           return decoded.value
         })

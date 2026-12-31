@@ -85,7 +85,7 @@ const runNotre = (options: {
 
 /**
  * A one-use login link for the served origin, minted with the owner credential `notre serve` wrote to the scratch home's
- * secrets (the owner at their own machine: `web.login` is `@admin`, served to that credential).
+ * secrets (the owner at their own machine: `web.signIn` is `@admin`, served to that credential).
  */
 const mintOwnerLink = (options: { readonly url: string; readonly home: string }) =>
   Effect.gen(function* () {
@@ -93,17 +93,17 @@ const mintOwnerLink = (options: { readonly url: string; readonly home: string })
     const path = yield* Path.Path
     const token = (yield* fs.readFileString(path.join(options.home, 'secrets', 'SERVER_OWNER'))).trim()
     const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.url}/invoke/web.login`, {
+      fetch(`${options.url}/invoke/web.signIn`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: '{}',
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
-      return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+      return yield* Effect.die(new Error(`web.signIn answered no link: ${body}`))
 
     return decoded.link
   })

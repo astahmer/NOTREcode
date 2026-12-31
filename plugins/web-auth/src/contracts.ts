@@ -305,8 +305,8 @@ export const webListenOnLan = defineOperation({
   error: WebFailure,
 })
 
-export const webLogin = defineOperation({
-  id: 'web.login',
+export const webSignIn = defineOperation({
+  id: 'web.signIn',
   kind: 'mutation',
   asksAs: 'creates a sign-in link',
   exposure: ['admin'],
@@ -507,8 +507,8 @@ export const webPasskeyRecover = defineOperation({
  * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
  * calls it after sharing the thread; Internal, never a tool.
  */
-export const webGuestLogin = defineOperation({
-  id: 'web.guestLogin',
+export const webGuestSignIn = defineOperation({
+  id: 'web.guestSignIn',
   kind: 'mutation',
   description:
     "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. It answers only a caller who may share that thread; the invites plugin calls it; the code is stored only as a hash. Runs only when the person asked.",
@@ -523,7 +523,7 @@ export const webGuestLogin = defineOperation({
     ttlSeconds: Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 604_800 })),
     /** The one thread the invitation was shared with: the page opens it after signing in. */
     thread: Bounded(200),
-    /** The origin the browser reaches, under the same rules as `web.login`. */
+    /** The origin the browser reaches, under the same rules as `web.signIn`. */
     origin: Schema.optionalKey(WebUrl),
     /** Each browser waits for the sharer's approval instead of signing in immediately. */
     approval: Schema.optionalKey(Schema.Boolean),
@@ -660,7 +660,7 @@ export const webRevoke = defineOperation({
   id: 'web.revoke',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Sign out a browser. It will need a new link to sign in again: run notre web login on the server. Runs only when the person asked.',
+  description: 'Sign out a browser. It will need a new link to sign in again: run notre web sign-in on the server. Runs only when the person asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({ description: 'The browser session id `notre web sessions` lists, or the session this browser signed in with.' }),
     confirm: Schema.Literal(true),
@@ -813,7 +813,7 @@ export const webPinRemove = defineOperation({
 })
 
 export const operations = [
-  webLogin,
+  webSignIn,
   webRedeem,
   webResume,
   webTailnet,
@@ -831,7 +831,7 @@ export const operations = [
   webSessions,
   webRevoke,
   webExtend,
-  webGuestLogin,
+  webGuestSignIn,
   webGuestSessions,
   webGuestRevoke,
   webGuestRemove,

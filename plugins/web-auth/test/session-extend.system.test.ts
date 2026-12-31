@@ -5,13 +5,13 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
- * Settings › Session on the real dev process, desktop 1280 and phone 390: a browser signs in from a link `web.login`
+ * Settings › Session on the real dev process, desktop 1280 and phone 390: a browser signs in from a link `web.signIn`
  * mints, the section says when that session ends, "Extend by 1 day" runs `web.extend`, and the expiry the page shows
  * moves to one day from the press — the delta, never the rendered clock text.
  *
  * A session is extended from *now*, not from its old expiry (`plugins/web-app/src/plugin.ts`, `extendSession`: never
  * measured from the old expiry, never backwards), so the offer only moves an expiry that is nearer than the extension
- * asks for. The link therefore mints a one-day session (`web.login`'s `sessionDays`): a default 30-day session would be
+ * asks for. The link therefore mints a one-day session (`web.signIn`'s `sessionDays`): a default 30-day session would be
  * left where it is, and the button would prove nothing. The same reason it is a link and not a seeded row: Settings ›
  * Session reads the id and expiry this browser signed in with (`LoginSession`), so only a real sign-in has one.
  *
@@ -79,20 +79,20 @@ const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 const Stored = Schema.fromJsonString(Schema.Struct({ expiresAt: Schema.optionalKey(Schema.Int) }))
 
 /**
- * `web.login` over the process's own transport: the one-use link a person runs `notre web login --days 1` for. One day, so
+ * `web.signIn` over the process's own transport: the one-use link a person runs `notre web sign-in --days 1` for. One day, so
  * the extension has somewhere to move the expiry to.
  */
 const mintLink = (options: { readonly server: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.server}/invoke/web.login`, {
+      fetch(`${options.server}/invoke/web.signIn`, {
         method: 'POST',
         headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionDays: 1 }),
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
 
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })

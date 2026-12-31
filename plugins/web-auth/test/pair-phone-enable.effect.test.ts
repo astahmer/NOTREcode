@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
-import { webLogin, webOrigins } from '../src/contracts.ts'
+import { webSignIn, webOrigins } from '../src/contracts.ts'
 import { PairingFlow } from '../src/ui/pair-phone.ts'
 
 /**
@@ -15,7 +15,7 @@ const restarting = (state: { readonly answers: Array<Answer>; readonly asked: Ar
   invoke: (operation, input) =>
     Effect.suspend(() => {
       state.asked.push(operation.id)
-      if (operation.id === webLogin.id)
+      if (operation.id === webSignIn.id)
         return Schema.decodeUnknownEffect(operation.output)({ link: 'http://192.168.1.44:7340/#login=abc', qr: '', expiresAt: 1, warnings: [] })
       const answer = state.answers.shift() ?? 'lan'
       if (answer === 'dropped') return Effect.die('the connection closed while the server handed over')

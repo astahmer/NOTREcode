@@ -5,7 +5,7 @@ import { membersAdd, orgsCreate } from '@notrecode/members/contracts'
 import {
   webGuestCode,
   webGuestDecide,
-  webGuestLogin,
+  webGuestSignIn,
   webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
@@ -133,7 +133,7 @@ const joined = (kernel: KernelShape) =>
 
 const mint = (kernel: KernelShape, who: Invocation, input: { readonly prefix: string; readonly thread: string }) =>
   Effect.exit(
-    kernel.invoke(webGuestLogin, { ...input, ceiling: '@guest', maxUses: 1, ttlSeconds: 3_600, origin: 'http://localhost:3000' }).pipe(withInvocation(who)),
+    kernel.invoke(webGuestSignIn, { ...input, ceiling: '@guest', maxUses: 1, ttlSeconds: 3_600, origin: 'http://localhost:3000' }).pipe(withInvocation(who)),
   )
 
 const liveGuests = (kernel: KernelShape, prefix: string) =>

@@ -10,7 +10,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webRevoke, webSessions } from '../src/contracts.ts'
+import { webAccessRequests, webApproveAccess, webGuestSignIn, webGuestRemove, webSignIn, webRevoke, webSessions } from '../src/contracts.ts'
 import { threadsPlugin } from '@notrecode/threads'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
@@ -79,7 +79,7 @@ const scenario = (title: string, body: (served: Served) => Effect.Effect<void, u
 describe('web sign-in route', () => {
   scenario('a login redeems from the same origin once, and a cross-origin or replayed POST is refused', ({ client, url, kernel }) =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: url }).pipe(withInvocation(alice))
+      const minted = yield* kernel.invoke(webSignIn, { origin: url }).pipe(withInvocation(alice))
       const code = codeOf(minted.link)
       assert.match(code, /^[A-Za-z0-9_-]{43}$/)
 
@@ -102,14 +102,14 @@ describe('web sign-in route', () => {
       const replayed = yield* answer(client, loginRequest(url, code, url))
       assert.strictEqual(replayed.status, 401, 'a code works once')
       const refused = yield* decodeRefusal(replayed.body)
-      assert.include(refused.hint, 'notre web login')
+      assert.include(refused.hint, 'notre web sign-in')
     }),
   )
 
   scenario('a login carries the page browser id, so a removed guest is refused on the same link from that browser', ({ client, url, kernel }) =>
     Effect.gen(function* () {
       const minted = yield* kernel
-        .invoke(webGuestLogin, { prefix: 'guest:inv_route', ceiling: '@guest', maxUses: 3, ttlSeconds: 300, thread: 'th_route', origin: url })
+        .invoke(webGuestSignIn, { prefix: 'guest:inv_route', ceiling: '@guest', maxUses: 3, ttlSeconds: 300, thread: 'th_route', origin: url })
         .pipe(withInvocation(alice))
       const code = codeOf(minted.link)
       const browser = 'web-0123456789abcdef01234567'
@@ -230,7 +230,7 @@ describe('web sign-in route', () => {
 
   scenario('a page whose storage was cleared signs back in from its HttpOnly cookie, on its own origin only', ({ client, url, kernel }) =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: url, device: true }).pipe(withInvocation(alice))
+      const minted = yield* kernel.invoke(webSignIn, { origin: url, device: true }).pipe(withInvocation(alice))
       const redeemed = yield* answer(client, loginRequest(url, codeOf(minted.link), url))
       const setCookie = redeemed.headers['set-cookie']
       assert.match(setCookie ?? '', /^__Host-notrecode-session=mws_/, 'the login keeps the token in a __Host- cookie too')

@@ -56,7 +56,7 @@
       "title": "Invite a guest into one thread",
       "summary": "An invitation mints a capped, expiring browser link; each use signs in the next guest:<inviteId>:<n> participant, whose session carries the @guest ceiling, so it reaches only the thread its invitation shared and only that operation family. The owner sees who joined and can end every session of one invitation, or end one guest alone (web.guestRemove, D86): its open views end and its browser is refused on the same link (D87), while the link and the other guests stay.",
       "surfaces": ["web"],
-      "operations": ["web.guestLogin", "web.guestRevoke", "web.guestRemove", "web.guestSessions"],
+      "operations": ["web.guestSignIn", "web.guestRevoke", "web.guestRemove", "web.guestSessions"],
       "proof": [
         {
           "kind": "unit",
@@ -256,9 +256,9 @@
     {
       "id": "pair-phone",
       "title": "Pair a phone from the rail",
-      "summary": "The rail foot's QR, right before Settings, opens a popover (dshfiles' PairingQrButton) that mints one single-use sign-in link (web.login) per open on an origin a phone reaches (web.origins: a Tailscale serve, the tailnet, a Wi-Fi address, never loopback), drawn inline as a QR code with the host it opens on (never the token), its expiry and the operation's warnings, forgotten on close; a Wi-Fi / Tailscale picker defaults to Wi-Fi, and a kind not reachable yet draws its one press (Listen on Wi-Fi restarts `notre serve` on the LAN through web.listenOnLan, Turn on Tailscale starts a Tailscale serve). Open in a tab opens the Pair a phone panel, where nothing is minted before the press.",
+      "summary": "The rail foot's QR, right before Settings, opens a popover (dshfiles' PairingQrButton) that mints one single-use sign-in link (web.signIn) per open on an origin a phone reaches (web.origins: a Tailscale serve, the tailnet, a Wi-Fi address, never loopback), drawn inline as a QR code with the host it opens on (never the token), its expiry and the operation's warnings, forgotten on close; a Wi-Fi / Tailscale picker defaults to Wi-Fi, and a kind not reachable yet draws its one press (Listen on Wi-Fi restarts `notre serve` on the LAN through web.listenOnLan, Turn on Tailscale starts a Tailscale serve). Open in a tab opens the Pair a phone panel, where nothing is minted before the press.",
       "surfaces": ["web"],
-      "operations": ["web.login", "web.origins", "web.listenOnLan"],
+      "operations": ["web.signIn", "web.origins", "web.listenOnLan"],
       "proof": [
         {
           "kind": "unit",

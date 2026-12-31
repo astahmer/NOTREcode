@@ -2,7 +2,7 @@
 
 $ notre servers add --help
 DESCRIPTION
-  Pair a remote `notre serve`: redeem the one-time code from its `notre web login` for a token stored through the secret store, recorded in web-app.servers.
+  Pair a remote `notre serve`: redeem the one-time code from its `notre web sign-in` for a token stored through the secret store, recorded in web-app.servers.
 
 --json: {name, url, reference} (never the token)
 
@@ -14,7 +14,7 @@ ARGUMENTS
   url string     The address `notre serve` printed, or its whole `#login=` link.
 
 FLAGS
-  --code string    The one-time code from `notre web login`; omit it when <url> is the link itself.
+  --code string    The one-time code from `notre web sign-in`; omit it when <url> is the link itself.
   --replace        Pair a name that is already configured again, replacing its token.
 
 GLOBAL FLAGS

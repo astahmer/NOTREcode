@@ -35,9 +35,9 @@ import {
   mcpApprovalsRevoke,
   McpApprovalInvalid,
   McpLoginFailed,
-  mcpServersLogin,
-  mcpServersLoginComplete,
-  mcpServersLogout,
+  mcpServersSignIn,
+  mcpServersSignInComplete,
+  mcpServersSignOut,
   mcpServersRemove,
   mcpServersRestore,
   mcpServersDisable,
@@ -191,7 +191,7 @@ const personOnly = {
       Participants.actsAsPerson(invocation.participant)
         ? Verdict.allow
         : Verdict.deny(
-            'only a person signs in to an MCP server. Tell the person to run `notre mcp login <name>` in a terminal, or to type `/mcp-servers` in the message box of the web app and sign in from the panel, then try again.',
+            'only a person signs in to an MCP server. Tell the person to run `notre mcp sign-in <name>` in a terminal, or to type `/mcp-servers` in the message box of the web app and sign in from the panel, then try again.',
           ),
     ),
 }
@@ -214,7 +214,7 @@ const storeTokens = (kernel: KernelShape, name: string, tokens: Tokens) =>
         new McpLoginFailed({
           name,
           message: `the tokens for ${name} could not be stored (${error._tag})`,
-          hint: 'Check where secrets are stored with `notre secrets backends`, then run `notre mcp login` again.',
+          hint: 'Check where secrets are stored with `notre secrets backends`, then run `notre mcp sign-in` again.',
         }),
     ),
   )
@@ -710,7 +710,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return yield* statuses
             }),
         }),
-        contribute(mcpServersLogin).impl({
+        contribute(mcpServersSignIn).impl({
           name: 'oauth',
           run: input =>
             Effect.gen(function* () {
@@ -740,7 +740,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return { name: input.name, authorizationUrl: started.authorizationUrl, state: started.state }
             }),
         }),
-        contribute(mcpServersLoginComplete).impl({
+        contribute(mcpServersSignInComplete).impl({
           name: 'oauth',
           run: input =>
             Effect.gen(function* () {
@@ -750,7 +750,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 return yield* new McpLoginFailed({
                   name: waiting?.name ?? 'unknown',
                   message: 'no sign-in is waiting for this browser answer: it expired after ten minutes, or was already used',
-                  hint: 'Run `notre mcp login <name>` again and finish it in the browser.',
+                  hint: 'Run `notre mcp sign-in <name>` again and finish it in the browser.',
                 })
               const name = waiting.name
               const server = (yield* store.all).find(each => each.name === name)
@@ -772,7 +772,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return status
             }),
         }),
-        contribute(mcpServersLogout).impl({
+        contribute(mcpServersSignOut).impl({
           name: 'oauth',
           run: input =>
             Effect.gen(function* () {
@@ -799,9 +799,9 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return { name: input.name, signedOut }
             }),
         }),
-        contribute(mcpServersLogin).admit(personOnly),
-        contribute(mcpServersLoginComplete).admit(personOnly),
-        contribute(mcpServersLogout).admit(personOnly),
+        contribute(mcpServersSignIn).admit(personOnly),
+        contribute(mcpServersSignInComplete).admit(personOnly),
+        contribute(mcpServersSignOut).admit(personOnly),
         contribute(mcpApprovalsGrant).impl({
           name: 'store',
           run: input =>

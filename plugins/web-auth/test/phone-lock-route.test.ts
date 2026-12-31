@@ -9,7 +9,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { PhonePinStatus, webLogin } from '../src/contracts.ts'
+import { PhonePinStatus, webSignIn } from '../src/contracts.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
 
@@ -43,7 +43,7 @@ describe('phone lock routes', () => {
 
               return { status: response.status, body: yield* response.text }
             })
-          const minted = yield* kernel.invoke(webLogin, { origin: url, device: true }).pipe(withInvocation(human('alice')))
+          const minted = yield* kernel.invoke(webSignIn, { origin: url, device: true }).pipe(withInvocation(human('alice')))
           const signedIn = yield* post('/web/login', { code: minted.link.slice(minted.link.indexOf('#login=') + '#login='.length) })
           const { token } = yield* decode(Redeemed)(signedIn.body)
 

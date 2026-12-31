@@ -276,12 +276,12 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "mcp.servers.disable",
   "mcp.servers.enable",
   "mcp.servers.list",
-  "mcp.servers.login",
-  "mcp.servers.loginComplete",
-  "mcp.servers.logout",
   "mcp.servers.refresh",
   "mcp.servers.remove",
   "mcp.servers.restore",
+  "mcp.servers.signIn",
+  "mcp.servers.signInComplete",
+  "mcp.servers.signOut",
   "members.accept",
   "members.add",
   "members.candidates",
@@ -678,7 +678,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.extend",
   "web.fetch",
   "web.listenOnLan",
-  "web.login",
   "web.open",
   "web.origins",
   "web.passkeyRemove",
@@ -690,6 +689,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.serverStart",
   "web.servers",
   "web.sessions",
+  "web.signIn",
   "workflows.run",
   "workspace.readRoots",
   "workspaces.autoLand",
@@ -1506,12 +1506,12 @@ export interface ExposedOperations {
   readonly "mcp.servers.disable": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.enable": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<McpServersAddOutput> }
-  readonly "mcp.servers.login": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly redirectUri: string; readonly clientId?: string }; readonly output: { readonly name: string; readonly authorizationUrl: string; readonly state: string } }
-  readonly "mcp.servers.loginComplete": { readonly kind: "mutation"; readonly input: { readonly state: string; readonly code: string }; readonly output: McpServersAddOutput }
-  readonly "mcp.servers.logout": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: { readonly name: string; readonly signedOut: boolean } }
   readonly "mcp.servers.refresh": { readonly kind: "mutation"; readonly input: { readonly name?: string }; readonly output: ReadonlyArray<McpServersAddOutput> }
   readonly "mcp.servers.remove": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: McpServersRemoveOutput }
   readonly "mcp.servers.restore": { readonly kind: "mutation"; readonly input: McpServersRestoreInput; readonly output: { readonly name: string; readonly restored: boolean; readonly changes: ReadonlyArray<string> } }
+  readonly "mcp.servers.signIn": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly redirectUri: string; readonly clientId?: string }; readonly output: { readonly name: string; readonly authorizationUrl: string; readonly state: string } }
+  readonly "mcp.servers.signInComplete": { readonly kind: "mutation"; readonly input: { readonly state: string; readonly code: string }; readonly output: McpServersAddOutput }
+  readonly "mcp.servers.signOut": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: { readonly name: string; readonly signedOut: boolean } }
   readonly "members.accept": { readonly kind: "mutation"; readonly input: { readonly code: string; readonly name?: string }; readonly output: MembersAcceptOutput }
   readonly "members.add": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly participant: string; readonly role: string; readonly project?: string; readonly name?: string; readonly source?: "local" | "token" | "device" | "peer" | "agent" }; readonly output: MembersAcceptOutput }
   readonly "members.candidates": { readonly kind: "query"; readonly input: { readonly org?: string }; readonly output: ReadonlyArray<{ readonly participant: string; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly name: string | null; readonly member: boolean }> }
@@ -1908,7 +1908,6 @@ export interface ExposedOperations {
   readonly "web.extend": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly days: number }; readonly output: WebExtendOutput }
   readonly "web.fetch": { readonly kind: "query"; readonly input: { readonly url: string; readonly format?: "markdown" | "text" | "raw"; readonly maxChars?: number; readonly fresh?: boolean; readonly pages?: string }; readonly output: { readonly url: string; readonly finalUrl: string; readonly status: number; readonly contentType: string; readonly title: string | null; readonly format: "markdown" | "text" | "raw"; readonly content: string; readonly bytes: number; readonly truncated: boolean; readonly redirects: ReadonlyArray<string>; readonly cache: "miss" | "hit" | "revalidated"; readonly untrusted: true } }
   readonly "web.listenOnLan": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly restarted: boolean } }
-  readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string; readonly device?: boolean }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string>; readonly plainHttp?: string } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
   readonly "web.origins": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origins: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly origin: string }>; readonly enable: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly operation: string }> } }
   readonly "web.passkeyRemove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: number } }
@@ -1920,6 +1919,7 @@ export interface ExposedOperations {
   readonly "web.serverStart": { readonly kind: "mutation"; readonly input: { readonly server: string; readonly title: string; readonly text: string; readonly project?: string; readonly workspace?: { readonly base?: string } }; readonly output: { readonly thread: string; readonly link: string } }
   readonly "web.servers": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string; readonly url: string; readonly status: "unknown" | "online" | "connecting" | "offline"; readonly lastSeenAt: number | null }> } }
   readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebExtendOutput> } }
+  readonly "web.signIn": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string; readonly device?: boolean }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string>; readonly plainHttp?: string } }
   readonly "workflows.run": { readonly kind: "mutation"; readonly input: { readonly steps: readonly [StepsItem8, ...ReadonlyArray<StepsItem8>]; readonly concurrency?: number }; readonly output: { readonly steps: ReadonlyArray<{ readonly id: string; readonly state: "done" | "failed" | "skipped"; readonly thread: string | null; readonly answer: string | null; readonly reason: string | null }> } }
   readonly "workspace.readRoots": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly roots: ReadonlyArray<string> } }
   readonly "workspaces.autoLand": { readonly kind: "mutation"; readonly input: WorkspacesAutoLandInput; readonly output: WorkspacesAutoLandInput }

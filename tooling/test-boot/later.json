@@ -63,7 +63,7 @@
     "reaches": ["runs.list", "runs.statusLines", "threads.counts", "threads.placementFacts"],
     "why": "the status bar asks what is at work once it has its items: a screen test may be over by then"
   },
-  "web.login": {
+  "web.signIn": {
     "reaches": ["runs.kinds", "runs.takeOver"],
     "why": "a server reads it at its start, and then asks in the background whether it can take over the runs of an older one"
   }
