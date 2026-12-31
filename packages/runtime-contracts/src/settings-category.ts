@@ -16,10 +16,12 @@ export const settingsCategoryTitles = {
   plugins: 'Plugins',
 } satisfies Record<SettingsCategory, string>
 
-/** One entry of a custom Settings list: a section by its id (`general`, `plugin:<id>`, `config:<plugin>`), under another label when given. */
+/** One entry of a custom Settings list: a section by its id (`general`, `plugin:<id>`, `config:<plugin>`), under another label or icon when given. */
 const SettingsNavSection = Schema.Struct({
   section: Schema.String.check(Schema.isNonEmpty()),
   label: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
+  /** An `iconMasks` name that replaces the section's own glyph (`keyboard`, `palette`…). */
+  icon: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
 })
 
 /**

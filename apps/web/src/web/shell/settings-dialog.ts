@@ -79,9 +79,9 @@ const styles = {
       paddingInline: 2,
       $raw: { paddingTop: 'max(16px, env(safe-area-inset-top))', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
       gap: 1,
-      '[data-settings-chrome="crumb"] &': { paddingInline: 0 },
+      '[data-settings-chrome="crumb"] &': { paddingInline: 0, paddingTop: 0, paddingBottom: 0 },
     },
-    '[data-settings-chrome="crumb"] &': { height: '100%', maxHeight: 'none', gap: 0 },
+    '[data-settings-chrome="crumb"] &': { height: '100%', maxHeight: 'none', gap: 0, paddingTop: 0, paddingBottom: 0, paddingInline: 0 },
   }),
   // Under `web.settingsChrome: crumb` the section's crumb line names Settings and closes it: the title stays for the
   // dialog's name only.

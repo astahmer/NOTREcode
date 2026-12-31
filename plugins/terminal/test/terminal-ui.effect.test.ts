@@ -119,6 +119,25 @@ describe('the terminal panel', () => {
     }),
   )
 
+  it.effect('the floating toolbar runs the panel’s layout commands', () =>
+    Effect.gen(function* () {
+      const split = yield* HtmlScene.make(TerminalNoDeps, {})
+      split
+        .resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p6', thread: 't1', pin: null, instance: 'p6' }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p6', run: 0 }))
+        .expect(Locator.attr('data-terminal-toolbar'))
+        .toExist()
+        .click(Locator.attr('data-terminal-action', 'splitRight'))
+        .emitted(IslandEvents.RunCommand({ command: 'tab.layout', input: { panel: 'p6', action: 'splitRight' } }))
+      const hide = yield* HtmlScene.make(TerminalNoDeps, {})
+      hide
+        .resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p6', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p6', run: 0 }))
+        .click(Locator.attr('data-terminal-action', 'hide'))
+        .emitted(IslandEvents.RunCommand({ command: 'layout.command', input: { command: 'toggleBottom' } }))
+    }),
+  )
+
   it.effect('says the shell is starting before it has a name', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TerminalNoDeps, {})

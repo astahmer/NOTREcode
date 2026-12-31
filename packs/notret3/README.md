@@ -99,6 +99,30 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.keymapActive`: the t3code key bindings (`keybindings.md`)
 - `web.settingsOpensIn` and `web.settingsFrame`: Settings opens over the
   page, near the window's size, with its section list alone, as t3code's does
+- `web.settingsChrome` and `web.settingsNav`: Settings has one Search box in
+  its list ("/" focuses it), a "Settings / General" crumb with Restore
+  defaults and a close button, plain group headings, and t3code's group and
+  section names where NOTREcode holds the same settings (General,
+  Keybindings, Diffs & pull requests; Agents: Providers, Tools, Threads,
+  Browser, Devices, Scheduled tasks; Code; Connections); every other section
+  follows under Plugins. A phone shows an icon rail beside the section
+- `web.timeDividers`: no day and time lines between messages
+- `web.composerFocus`: the message box keeps a quiet border when focused
+- `web.tintOwnMessages`: your messages take a neutral fill
+- `web.modelNames`: the model chip names the model without its provider path
+- `threads.newPageHeading`, `threads.newPageQuestion`, `threads.newPageMark`
+  and `threads.newPageWidth`: a new thread asks "What should we build in
+  <project>?" over a 652 px message box (`composer.md`)
+- `web.startRow`: under it, the folder on the left, where it runs on the right
+- `reviews.filesStartCollapsed` and `reviews.toolbar`: the diff panel lists
+  its files folded, under a Diff tab and a "Changes vs main" row
+- `web.topBars`: the sidebar's and the thread's top bars are 52 px tall with no line under the sidebar toggle
+- `web.threadStart`: a short thread starts under the header instead of the foot
+- `web.workRow`: a finished turn's "Worked for" row shows when it ended and a line under it
+- `web.settingsRows` and `web.settingsControls`: Settings rows drop the "Set in … · default" line and Reset, and choices are switches and selects
+- `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go
+- `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons
+- `web.settingsNav`: each section has its own icon
 - `web.composerHint`: the empty message box says "Ask anything. @ files,
   $ skills, / commands", as t3code's does (`composer.md`)
 - `web.composerStart`: a bare paperclip at the message box's start

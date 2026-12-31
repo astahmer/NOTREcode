@@ -255,7 +255,11 @@ const projectGroups = (
   const ordered = orderProjects(groups, sort, standing)
   if (pinned.length === 0 && archived.length === 0) return ordered
   // Pinned projects lead, archived ones follow the active ones, the projectless group stays last.
-  const rank = (key: string) => (key === '' ? 3 : archived.includes(key) ? 2 : pinned.includes(key) ? 0 : 1)
+  const rank = (key: string) => {
+    if (key === '') return 3
+    if (archived.includes(key)) return 2
+    return pinned.includes(key) ? 0 : 1
+  }
   return ordered.toSorted((left, right) => rank(left.key) - rank(right.key))
 }
 

@@ -1890,8 +1890,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       placement: {
         readonly floating?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
         readonly maximized?: boolean
-        /** The bottom dock's group: its strip ends with Maximize or Restore, and Hide. */
-        readonly bottom?: { readonly maximized: boolean }
+        /** The bottom dock's group: its strip ends with Maximize or Restore, and Hide; `header: false` draws no strip. */
+        readonly bottom?: { readonly maximized: boolean; readonly header: boolean }
       },
     ): Out => {
       const panel = model.layout.panels[group.active]
@@ -1901,6 +1901,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       // bottom dock keep theirs, and the folded sidebar's lead keeps its row.
       const lead = stageLead !== null && floating === undefined && group.id === topLeftGroup ? stageLead : null
       const stripless = model.layout.tabs === false && floating === undefined && placement.bottom === undefined
+      const bottomHeader = placement.bottom === undefined || placement.bottom.header
       const header = h.div
         .class(styles.header)
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
@@ -1923,12 +1924,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           stripless
             ? lead !== null && header.attr('data-wb-strip', group.id).children(lead)
-            : (floating === undefined
-                ? header
-                : header.on('pointerdown', pointer =>
-                    pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
-                  )
-              ).children(
+            : !bottomHeader
+              ? null
+              : (floating === undefined
+                  ? header
+                  : header.on('pointerdown', pointer =>
+                      pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
+                    )
+                ).children(
                 // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
                 // open sidebar's width.
                 ...(lead === null ? [] : [lead]),
@@ -1959,8 +1962,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
             .class(styles.body)
-            .attr('aria-labelledby', stripless ? undefined : `wb-tab-${group.active}`)
-            .attr('aria-label', stripless && panel !== undefined ? titleOf(panel) : undefined)
+            .attr('aria-labelledby', stripless || !bottomHeader ? undefined : `wb-tab-${group.active}`)
+            .attr('aria-label', (stripless || !bottomHeader) && panel !== undefined ? titleOf(panel) : undefined)
             .attr('data-wb-body', group.active)
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
@@ -2037,7 +2040,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 },
                 { preventDefault: true },
               ),
-          groupView(group, { bottom: { maximized } }),
+          groupView(group, { bottom: { maximized, header: bottom.header !== false } }),
         )
     }
 

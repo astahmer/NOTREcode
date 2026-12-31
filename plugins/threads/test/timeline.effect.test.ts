@@ -426,7 +426,7 @@ describe('an expanded turn', () => {
   it.effect('a closed fold offers to expand all finished turns', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-fold-all', {
-        items: [{ _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 1, failed: 0, refused: 0, ms: 1000, open: false }],
+        items: [{ _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 1, failed: 0, refused: 0, tools: [], ms: 1000, end: 0, open: false }],
       })
       s.click(Locator.attr('data-part', 'fold-all')).emitted(TimelineEvents.SetWorkFolds({ open: true }))
     }),

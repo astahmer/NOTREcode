@@ -66,6 +66,7 @@ describe('thread list project groups', () => {
       'recent',
       ['/work/alpha', '/work/beta', '/work/gamma'],
       undefined,
+      undefined,
       ['/work/gamma'],
       ['/work/alpha'],
     )

@@ -20,6 +20,20 @@ describe('the page looks (web.contextPlacement, web.replyMeta, web.workSummary, 
     }),
   )
 
+  it.effect('wears every look’s second value when the pack picks it, top bars through terminal chrome', () =>
+    Effect.gen(function* () {
+      yield* wearPageLooks(pageLooks.map(look => look.values[1]))
+      for (const look of pageLooks) assert.strictEqual(attribute(look.attribute), look.values[1], look.key)
+      assert.strictEqual(attribute('data-top-bars'), 'open')
+      assert.strictEqual(attribute('data-thread-start'), 'top')
+      assert.strictEqual(attribute('data-work-row'), 'ruled')
+      assert.strictEqual(attribute('data-settings-rows'), 'bare')
+      assert.strictEqual(attribute('data-settings-controls'), 'switches')
+      assert.strictEqual(attribute('data-start-heading'), 'regular')
+      assert.strictEqual(attribute('data-terminal-chrome'), 'floating')
+    }),
+  )
+
   it.effect('an unset setting or a value the look does not name wears today’s look, the first value', () =>
     Effect.gen(function* () {
       yield* wearPageLooks([undefined, 'loud', 3])

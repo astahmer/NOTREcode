@@ -2114,7 +2114,7 @@ const styles = {
   /** The head's call count; the `actions` work summary says it on the line under the head instead. */
   foldCalls: css.class({ whiteSpace: 'pre', '[data-work-summary="actions"] &': { display: 'none' } }),
   /** The closed turn's "Read 1 file and ran 1 command" line (t3code), shown only with the `actions` work summary. */
-  foldActions: css.class({
+  foldSummary: css.class({
     display: 'none',
     alignItems: 'center',
     gap: 1,
@@ -4535,7 +4535,7 @@ export const Timeline = TimelineDef.make({
             : [
                 h.div
                   .key(`${item.key}:actions`)
-                  .class(styles.foldActions)
+                  .class(styles.foldSummary)
                   .attr('data-part', 'fold-actions')
                   .children(
                     h.span.class(iconMasks.wrench).attr('aria-hidden', 'true'),

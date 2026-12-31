@@ -1,4 +1,4 @@
-import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
+import { browserStore, kernelStore, LayoutStore, type KernelLayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
 import { Context, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl, landedSettings } from '../layout-url.ts'
@@ -45,7 +45,7 @@ const configuredDefaultLayout = (client: Context.Service.Shape<typeof KernelClie
   )
 
 /** A kernel store whose `load` takes the configured default layout when the device saved none. */
-const withConfiguredDefault = (kernel: LayoutStoreShape, client: Context.Service.Shape<typeof KernelClient>): LayoutStoreShape => ({
+const withConfiguredDefault = (kernel: KernelLayoutStore, client: Context.Service.Shape<typeof KernelClient>): KernelLayoutStore => ({
   ...kernel,
   load: Effect.gen(function* () {
     const saved = yield* kernel.load
