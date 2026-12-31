@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { documentColumnClass, documentColumnFallback } from '@notrecode/web-plugin/document-column'
 import { openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -15,6 +16,25 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const Created = Schema.Struct({ id: Schema.String })
 
 const row = (page: Page, title: string) => page.locator('#threads [data-thread]').filter({ hasText: title }).first()
+
+/** PW2. Wait for a resizable page in the same layout before checking the pane that holds the thread list. */
+const expectThreadListToFillPane = (page: Page) =>
+  Effect.promise(async () => {
+    await page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').first().waitFor()
+    await page.locator('[data-wb-center] [data-wb-new-tab]').first().click()
+    await page.locator('[data-launcher-view="discover"]').click()
+
+    const handle = '[data-part="column-handle"]'
+    const discover = page.locator('[data-wb-center] [data-wb-body]').filter({ has: page.locator('#discover') })
+    await discover.locator(`${handle}[data-drag="ready"]`).waitFor()
+    assert.strictEqual(await discover.locator(`[${documentColumnFallback}]`).count(), 1, 'Discover gets one page column')
+
+    const pane = page.locator('[data-wb-body]').filter({ has: page.locator('#threads') })
+    await pane.locator('#threads').waitFor({ state: 'attached' })
+    assert.strictEqual(await pane.count(), 1, 'one pane holds the thread list')
+    assert.strictEqual(await pane.locator(`[${documentColumnFallback}], .${documentColumnClass}`).count(), 0, 'Threads has no page column')
+    assert.strictEqual(await pane.locator(handle).count(), 0, 'Threads has no width handle')
+  })
 
 describe('web: preview tabs keep on double-click and preview the next single click', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -67,6 +87,7 @@ describe('web: preview tabs keep on double-click and preview the next single cli
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab][data-wb-preview]').innerText()), 'Preview Gamma')
           yield* paths.shoot(page, 'preview-tabs/desktop-02-kept-and-preview.png')
+          yield* expectThreadListToFillPane(page)
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
