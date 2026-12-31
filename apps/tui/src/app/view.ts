@@ -7,6 +7,7 @@ import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
+import { Look } from './look.ts'
 import { Pastes } from './pastes.ts'
 import { Selection } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
@@ -100,15 +101,19 @@ const highlightMatches = (
 const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
   const focused = model.focus === 'timeline' || model.focus === 'card'
-  const thread = model.threads.find(entry => entry.id === model.selected)
-  const title = Text.truncate(model.selected === null ? 'new thread' : (thread?.title ?? 'thread'), rect.width - 6)
-  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, title)
-  // The title names the open thread: a click takes the list of threads, as `/threads` does.
-  hits.push({
-    rect: { x: rect.x + 2, y: rect.y, width: Math.max(0, Math.min(Text.width(` ${title} `), rect.width - 4)), height: 1 },
-    target: { _tag: 'Affordance', action: 'threads' },
-  })
-  const inner: Rect = { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
+  const column = Look.column(model.look)
+  if (!column) {
+    const thread = model.threads.find(entry => entry.id === model.selected)
+    const title = Text.truncate(model.selected === null ? 'new thread' : (thread?.title ?? 'thread'), rect.width - 6)
+    Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, title)
+    // The title names the open thread: a click takes the list of threads, as `/threads` does.
+    hits.push({
+      rect: { x: rect.x + 2, y: rect.y, width: Math.max(0, Math.min(Text.width(` ${title} `), rect.width - 4)), height: 1 },
+      target: { _tag: 'Affordance', action: 'threads' },
+    })
+  }
+  // The column frame has no box: the transcript takes the whole rect, its edge rows included.
+  const inner: Rect = column ? rect : { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
   if (inner.width <= 0 || inner.height <= 0) return
   const banner: Array<TimelineRow> =
     model.error === '' ? [] : Text.wrap(`! ${model.error}`, inner.width - 1).map(row => ({ spans: [{ text: ` ${row}`, style: theme.error }] }))
@@ -287,8 +292,10 @@ const composerTitle = (model: Model): string => {
 }
 
 const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>): Cursor => {
+  if (rect.height <= 0) return null
   hits.push({ rect, target: { _tag: 'Region', focus: 'composer' } })
   const focused = model.focus === 'composer' && model.overlay._tag === 'None'
+  if (Look.column(model.look)) return drawPromptComposer(screen, rect, model, theme, hits, focused)
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
   const padding = theme.contentPadding
   const width = Math.max(1, rect.width - padding * 2)
@@ -331,6 +338,38 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
     }
   }
   return focused ? { x: rect.x + padding + caret.column, y: rect.y + 1 + caret.row - start } : null
+}
+
+/**
+ * The column frame's composer (`tui.look.frame: column`): the draft between two full-width rules, its first row after the
+ * look's prompt and the rest under the text. A Vim mode, when on, takes the right end of the top rule.
+ */
+const drawPromptComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>, focused: boolean): Cursor => {
+  const rule = '─'.repeat(Math.max(0, rect.width))
+  Canvas.put(screen, rect.x, rect.y, rule, theme.faint, rect.x + rect.width)
+  Canvas.put(screen, rect.x, rect.y + rect.height - 1, rule, theme.faint, rect.x + rect.width)
+  const vim = vimLabel(model)
+  if (vim !== '') Canvas.put(screen, rect.x + rect.width - Text.width(vim) - 2, rect.y, ` ${vim} `, theme.muted, rect.x + rect.width)
+  const prompt = Look.prompt(model.look)
+  const margin = Text.width(prompt)
+  const width = Math.max(1, rect.width - margin)
+  const view = Pastes.view(model.composer, model.pastes, width)
+  const visible = rect.height - 2
+  const caret = view.caret
+  const start = Math.max(0, Math.min(view.rows.length - visible, caret.row - visible + 1))
+  for (let offset = 0; offset < visible; offset++) {
+    const index = start + offset
+    const y = rect.y + 1 + offset
+    const x = rect.x + margin
+    hits.push({ rect: { x, y, width, height: 1 }, target: { _tag: 'ComposerLine', x, offsets: view.offsets(index) } })
+    if (index === 0) Canvas.put(screen, rect.x, y, prompt, theme.text, rect.x + rect.width)
+    const row = view.rows[index]
+    if (row === undefined) continue
+    const block = view.blocks.find(entry => index >= entry.row && index <= entry.endRow)
+    const style = block === undefined ? theme.text : index === block.row ? theme.accent : theme.codeBlock
+    Canvas.put(screen, x, y, row, style, rect.x + rect.width)
+  }
+  return focused ? { x: rect.x + margin + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
 /**
@@ -388,7 +427,28 @@ const statusChipStyle = (entry: StatusLineEntry, theme: Theme, bar: (style: Styl
   }
 }
 
+/**
+ * The footer the look draws instead of the bar (`tui.look.status: footer`): dim words under the composer, the approval
+ * mode in the look's words (a click opens the mode, as the bar's chip does), then the look's hint or the keys of what
+ * the person is doing, joined by ` · `.
+ */
+const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  const right = rect.x + rect.width
+  let column = rect.x + 2
+  const mode = Look.modeLabel(model.look, model.statusFacts.approval)
+  if (mode !== null) {
+    const end = Canvas.put(screen, column, rect.y, mode, theme.muted, right)
+    hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: 'mode' } })
+    column = end
+  }
+  const running = model.run !== null && model.run.state !== 'waitingApproval'
+  const hint = running ? 'esc to interrupt' : (model.look.hint ?? KeyHelp.footerText(KeyHelp.footer(model, Math.max(0, right - column - 3))))
+  if (hint !== '') Canvas.put(screen, column, rect.y, mode === null ? hint : ` · ${hint}`, theme.faint, right)
+}
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  if (rect.height <= 0) return
+  if (Look.footer(model.look)) return drawFooter(screen, rect, model, theme, hits)
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
   let column = rect.x

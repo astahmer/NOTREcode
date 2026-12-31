@@ -129,7 +129,7 @@ describe('NOTREclaude pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add approvals.cycle'],
+              ['add web.theme', 'add approvals.cycle', 'add tui.look', 'add cli.defaultInterface'],
             )
             assert.strictEqual(plan.readme, document.readme)
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'output-styles' })).status, 'disabled', 'preview changes nothing')
@@ -161,7 +161,7 @@ describe('NOTREclaude pack', () => {
             assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'auto-review', 'full-access'] })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
-            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle'])
+            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle', 'tui.look', 'cli.defaultInterface'])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)

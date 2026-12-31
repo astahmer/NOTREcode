@@ -1,6 +1,7 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
 import type { TuiChoiceAsk, TuiCommand, TuiContextRead, TuiPickerRow } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import type { TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
@@ -266,6 +267,8 @@ export interface Model {
   /** The feature that drew it, so the answer travels back through the same declaration. */
   readonly questionFeature: string | null
   readonly questionPick: ReadonlyArray<string>
+  /** The row the `menu` approval marks (`tui.look`): 0 is Yes; ↑↓ move it, Enter answers it. */
+  readonly menuPick: number
   readonly focus: Focus
   readonly composer: Field
   /**
@@ -342,6 +345,8 @@ export interface Model {
   readonly project: string | null
   /** `tui.statusLine`: null when unset (the default items and every plugin status item). */
   readonly statusLine: StatusLineSetting | null
+  /** `tui.look`: how the frame draws (`TuiLook`); `{}` is the panes look. */
+  readonly look: TuiLook
   /** `tui.terminalTitle`: null when unset (off); an empty item list is off too. */
   readonly terminalTitle: TerminalTitleSetting | null
   /** The last outcome of `tui.statusLine.command`, for the frame it draws. */
@@ -405,6 +410,7 @@ const initialModel = (options: {
   question: null,
   questionFeature: null,
   questionPick: [],
+  menuPick: 0,
   focus: 'composer',
   composer: emptyField,
   vim: initialVim(options.vim ?? false),
@@ -433,6 +439,7 @@ const initialModel = (options: {
   statusItems: [],
   project: null,
   statusLine: null,
+  look: {},
   terminalTitle: null,
   statusLineResult: null,
   statusFacts: { effort: null, approval: null, branch: null },

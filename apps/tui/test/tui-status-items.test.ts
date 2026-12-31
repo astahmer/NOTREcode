@@ -20,7 +20,7 @@ describe('notre tui reads tui.statusItems', () => {
       const unset = yield* tuiFileSection({ NOTRECODE_HOME: home })
       assert.deepStrictEqual(
         unset,
-        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null },
+        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
         'no config.json: the defaults, no hidden item',
       )
 
@@ -35,13 +35,14 @@ describe('notre tui reads tui.statusItems', () => {
         statusItems: ['plugin-manager.sharing-mode'],
         statusLine: null,
         terminalTitle: null,
+        look: {},
       })
 
       yield* fs.writeFileString(path.join(home, 'config.json'), '{ not json')
       const malformed = yield* tuiFileSection({ NOTRECODE_HOME: home })
       assert.deepStrictEqual(
         malformed,
-        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null },
+        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
         'a malformed file is the defaults, not a failed start',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
