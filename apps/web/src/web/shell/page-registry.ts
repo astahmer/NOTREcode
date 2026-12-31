@@ -17,6 +17,7 @@ import { Effect, Stream, Struct } from 'effect'
 import { provideAttachmentReads } from './attachment-reads.ts'
 import { provideFleetLink } from './fleet-link.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
+import { type SlotRegions, slotRegions } from './slot-regions.ts'
 
 /**
  * The registry with its page commands and menu entries filtered by `requires`: one whose operations `serves` does not
@@ -59,7 +60,7 @@ const catalogItems = new Map(slotCatalog.flatMap(entry => (entry.items === undef
  * fallback (the settings form) reads what a kind declares. One implementation for the shell and the tests that drive a
  * form.
  */
-export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
+export const pageSlotSource = (registry: ShellRegistry, regions: SlotRegions = slotRegions): SlotSource => {
   /** The order of each list of items the registry handed out: it hands out the same one until something registers. */
   const orders = new WeakMap<ReturnType<ShellRegistry['slotItems']>, ReturnType<ShellRegistry['slotItems']>>()
   /**
@@ -81,10 +82,12 @@ export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
     return made
   }
   /** The slot's items that hold for `params`, in their declared order, whether or not their operations are served. */
-  const settled = (slot: string, params: Readonly<Record<string, string>>) =>
-    ordered(slot)
-      .filter(item => slotWhenHolds({ when: item.when, params }))
+  const settled = (slot: string, params: Readonly<Record<string, string>>) => {
+    const hidden = regions.hidden(slot)
+    return ordered(slot)
+      .filter(item => !hidden.has(item.id) && slotWhenHolds({ when: item.when, params }))
       .map(item => ({ id: item.id, title: item.title, requires: item.requires, fallback: item.fallback, ...(item.silent === true ? { silent: true } : {}) }))
+  }
   return {
     ordered: (slot, params) => settled(slot, params).filter(item => pageOperations.serves(item.requires)),
     replaced: (slot, params) => {
@@ -97,8 +100,16 @@ export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
     },
     declared: settled,
     load: (slot, id) => registry.load(slotItemKey({ slot, id })),
-    version: registry.version,
-    subscribe: registry.subscribe,
+    // A region change redraws the slots as a registration does: both counters only grow, so their sum does too.
+    version: () => registry.version() + regions.version(),
+    subscribe: listener => {
+      const fromRegistry = registry.subscribe(listener)
+      const fromRegions = regions.subscribe(listener)
+      return () => {
+        fromRegistry()
+        fromRegions()
+      }
+    },
   }
 }
 

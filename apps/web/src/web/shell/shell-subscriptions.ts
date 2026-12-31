@@ -51,6 +51,7 @@ import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { Regions } from './regions.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
+import { slotRegions } from './slot-regions.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -503,7 +504,9 @@ const panelNames = (registry: ShellRegistry) =>
 
 /** `web.regions`, followed live: a value that does not decode is the default layout. */
 const regionLayout = followWebSettings(['web.regions']).pipe(
-  Stream.map(([layout]) => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({})) })),
+  Stream.map(([layout]) => Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({}))),
+  Stream.tap(layout => Effect.sync(() => slotRegions.follow(layout))),
+  Stream.map(layout => ShellMessage.ReceivedRegionLayout({ layout })),
 )
 
 /**
