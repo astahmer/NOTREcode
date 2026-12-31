@@ -23,7 +23,7 @@ const toHost = <C extends Command.Command<ThreadPanelMessage, unknown>>(command:
 
 interface PhoneHeaderCase {
   readonly phone: boolean
-  readonly phoneHeader: 'title' | 'project'
+  readonly phoneHeader: 'title' | 'project' | 'crumb'
   /** The folder the open thread works in, as `threads.get` answers it: the shell opens a thread without naming one. */
   readonly project: string
 }
@@ -74,7 +74,7 @@ const hostWith = (name: string, options: PhoneHeaderCase) =>
   })
 
 /** `config.values` answers every setting the plugins declared, so this one answers whatever the page reads. */
-const headerSetting = (phoneHeader: 'title' | 'project'): SceneFixtureEntry => ({
+const headerSetting = (phoneHeader: 'title' | 'project' | 'crumb'): SceneFixtureEntry => ({
   operation: 'config.values',
   reply: { ok: true, output: { values: { 'threads.phoneHeader': phoneHeader } } },
 })
@@ -160,6 +160,20 @@ const mounted = (name: string, options: PhoneHeaderCase, fixtures: ReadonlyArray
 const follows = (node: Node, after: Node) => (node.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
 describe('a phone thread header’s project and Back button', () => {
+  it.effect('`crumb` draws the project’s name and a slash before the title on a phone, with no Back button (t3code)', () =>
+    Effect.gen(function* () {
+      const element = yield* mounted('phone-header-crumb', { phone: true, phoneHeader: 'crumb', project: '/srv/alpha' }, [projectPictures])
+      const crumb = yield* appeared(element, '[data-part="thread-crumb"]')
+      assert.instanceOf(crumb, HTMLElement, 'the crumb is drawn')
+      assert.include(crumb.textContent ?? '', 'alpha')
+      assert.include(crumb.textContent ?? '', '/')
+      assert.isNull(element.querySelector('[data-phone-back]'), 'no Back button with the crumb header')
+      const title = element.querySelector('h1')
+      assert.instanceOf(title, HTMLElement)
+      assert.isTrue(title.contains(crumb), 'the crumb leads the title')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('`title` draws neither the Back button nor the project mark on a phone', () =>
     Effect.gen(function* () {
       const element = yield* mounted('phone-header-title', { phone: true, phoneHeader: 'title', project: '/srv/alpha' }, [projectPictures])

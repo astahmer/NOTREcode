@@ -97,9 +97,9 @@ export const ThreadsConfig = Schema.Struct({
       'Show the threads to resume above the new-thread composer on a phone. Off, the new page is its composer alone and the bottom bar’s Threads opens the list. Default false.',
     default: false,
   }),
-  phoneHeader: Schema.optionalKey(Schema.Literals(['title', 'project'])).annotate({
+  phoneHeader: Schema.optionalKey(Schema.Literals(['title', 'project', 'crumb'])).annotate({
     description:
-      'What a phone’s thread header shows before the title: the title alone (title, today) or the project’s mark and a Back button (project). Default title.',
+      'What a phone’s thread header shows before the title: the title alone (title, today), the project’s mark and a Back button (project), or the project’s mark and name then a slash, as a wide header without tabs draws it (crumb). Default title.',
     default: 'title',
   }),
   edgeBands: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
