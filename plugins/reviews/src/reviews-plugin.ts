@@ -91,6 +91,20 @@ const summarize = (review: Review): ReviewSummary => ({
   decidedBy: review.decidedBy,
 })
 
+/** A change set's content, ignoring the line numbers a rebased base shifts: equal keys mean the work changed nothing. */
+const changeContent = (changes: Review['changes']): string =>
+  JSON.stringify(
+    changes.files.map(file => ({
+      path: file.path,
+      oldPath: file.oldPath,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+      binary: file.binary,
+      hunks: file.hunks.map(hunk => hunk.lines.map(line => [line.kind, line.text])),
+    })),
+  )
+
 /** The text an agent reads for line comments: one bullet per comment, with the quoted line when there is one. */
 const formatComments = (reviewId: string, comments: ReadonlyArray<ReviewComment>) =>
   [
@@ -460,6 +474,16 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const changes = yield* kernel.invoke(reviewsChanges, { threadId: input.threadId, runId: input.runId })
           // Only a read that came back empty skips the gate; a failed read above keeps it.
           if (changes.files.length === 0) return { _tag: 'Off' } satisfies GateOutcome
+          if (input.round > 1) {
+            const earlier = (yield* store.list({ runId: input.runId, limit: 100 })).filter(review => review.round < input.round)
+            const previous = earlier.toSorted((left, right) => right.round - left.round)[0]
+            if (
+              previous !== undefined &&
+              (previous.status === 'accepted' || previous.status === 'rejected') &&
+              changeContent(previous.changes) === changeContent(changes)
+            )
+              return { _tag: 'Off' } satisfies GateOutcome
+          }
           const messages = yield* RunChanges.messages(input.threadId, input.runId)
           const commands = RunChanges.commands(messages)
           const draft: Review = {

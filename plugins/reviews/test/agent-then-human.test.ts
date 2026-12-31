@@ -116,14 +116,12 @@ describe('agent-then-human reviews', () => {
                 'step:2:review:2:decision',
                 'the resumed turn reads the stored decision instead of waiting again',
               )
-              // The notice the reviewer's own thread posts is input the turn answers, so it stops again in round 2.
-              yield* untilStateAfter(held.runId, 'running', 'waiting')
+              // The notice the reviewer's own thread posts is input the turn answers, and that stop changes nothing:
+              // the accepted round settles the run instead of opening an empty round 2.
+              yield* untilState(held.runId, 'completed')
               assert.deepStrictEqual(
                 (yield* kernel.invoke(reviewsList, { runId: held.runId })).map(review => [review.round, review.status]),
-                [
-                  [2, 'reviewing'],
-                  [1, 'accepted'],
-                ],
+                [[1, 'accepted']],
               )
             }),
           ),
