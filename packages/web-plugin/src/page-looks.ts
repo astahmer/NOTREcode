@@ -16,6 +16,16 @@ export const pageLooks = [
   { key: 'web.composerStart', attribute: 'data-composer-start', values: ['plus', 'clip'] },
   /** How the Settings dialog frames itself (`web.settingsFrame`): a centred dialog with its scope switch, or near the window's size with its nav alone. */
   { key: 'web.settingsFrame', attribute: 'data-settings-frame', values: ['dialog', 'wide'] },
+  /** What Settings draws around a section (`web.settingsChrome`): its title bar, heading and search, or one crumb line. */
+  { key: 'web.settingsChrome', attribute: 'data-settings-chrome', values: ['full', 'crumb'] },
+  /** The day-and-time lines between a thread's messages (`web.timeDividers`). */
+  { key: 'web.timeDividers', attribute: 'data-time-dividers', values: ['shown', 'hidden'] },
+  /** The message box with the focus (`web.composerFocus`): the focus ring, or a lighter border alone. */
+  { key: 'web.composerFocus', attribute: 'data-composer-focus', values: ['ring', 'quiet'] },
+  /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
+  { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
+  /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */
+  { key: 'web.modelNames', attribute: 'data-model-names', values: ['full', 'short'] },
 ] as const
 
 export type PageLook = (typeof pageLooks)[number]

@@ -327,7 +327,8 @@ const newPageChipBase = {
 
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
-  bar: css.class({ display: 'contents' }),
+  // `web.startRow: spread` (t3code's new-thread row): where the thread works and its machine move to the row's end.
+  bar: css.class({ display: 'contents', '[data-start-row="spread"] &': { display: 'flex', alignItems: 'center', gap: 0.5, marginLeft: 'auto' } }),
   pendingDot: css.class({ flex: 'none', width: '8px', height: '8px', marginInline: 0.5, borderRadius: 'full' }),
   connectingDot: css.class({
     // At work, as a running turn's dot is; amber is a thread that waits for the person.

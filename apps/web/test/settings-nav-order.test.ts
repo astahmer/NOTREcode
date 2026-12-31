@@ -100,3 +100,32 @@ describe('Settings’ left list order', () => {
     }
   })
 })
+
+describe('Settings’ list arranged by `web.settingsNav`', () => {
+  const values = () => new Map(listed().map(section => [section.label, section.value]))
+
+  it('draws the named headings in order, under their labels, and gathers the rest under one trailing heading', () => {
+    const byLabel = values()
+    const at = (label: string) => byLabel.get(label) ?? ''
+    const nav = [
+      { title: '', sections: [{ section: 'general' }, { section: at('Keybindings') }] },
+      { title: 'Agents', sections: [{ section: at('Accounts'), label: 'Providers' }, { section: 'plugin:nowhere' }] },
+    ]
+    const arranged = SettingsFilters.arrange(listed(), nav)
+    assert.deepStrictEqual(
+      arranged.slice(0, 2).map(group => [group.title, group.sections.map(section => section.label)]),
+      [
+        ['', ['General', 'Keybindings']],
+        ['Agents', ['Providers']],
+      ],
+    )
+    const rest = arranged[2]
+    assert.strictEqual(rest?.title, 'Plugins')
+    assert.strictEqual(arranged.length, 3)
+    assert.strictEqual(rest?.sections.length, listed().length - 3, 'every section the headings leave out, once')
+  })
+
+  it('keeps the built-in headings while nothing is arranged', () => {
+    assert.deepStrictEqual(SettingsFilters.arrange(listed(), []), SettingsFilters.group(listed()))
+  })
+})

@@ -1979,6 +1979,8 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'border' },
+    // `web.timeDividers: hidden` (t3code's thread): no day-and-time line between the messages.
+    '[data-time-dividers="hidden"] &': { '&[data-part="divider"]': { display: 'none' } },
   }),
   /** The one rule that parts two threads, not two times: it reads before the quiet ones around it. */
   sideStart: css.class({ color: 'fg', fontWeight: 'medium', '&::before, &::after': { backgroundColor: 'border-strong' } }),

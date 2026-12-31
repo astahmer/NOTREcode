@@ -4,6 +4,7 @@ import { LayoutPreset } from '@notrecode/runtime-contracts/layout'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
+import { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { pageRegions } from './regions-page.ts'
 
@@ -164,6 +165,48 @@ const WebConfig = Schema.Struct({
       description:
         'How Settings looks when it opens over the page: `dialog` is a centred dialog with the All, NOTREcode and Plugins switch over its sections, `wide` fills the window but a margin and shows its section list alone. Every open page follows a change.',
       default: 'dialog',
+    }),
+  ),
+  settingsChrome: Schema.optionalKey(
+    Schema.Literals(['full', 'crumb']).annotate({
+      description:
+        'What Settings draws around a section: `full` is a title bar, the section\'s big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search in the section list, and on a phone an icon list beside the section. Every open page follows a change.',
+      default: 'full',
+    }),
+  ),
+  timeDividers: Schema.optionalKey(
+    Schema.Literals(['shown', 'hidden']).annotate({
+      description:
+        'The lines naming the day and time between a thread\'s messages ("Today 21:40"). `hidden` leaves the messages alone; where you stopped reading still shows. Every open page follows a change.',
+      default: 'shown',
+    }),
+  ),
+  composerFocus: Schema.optionalKey(
+    Schema.Literals(['ring', 'quiet']).annotate({
+      description:
+        'How the message box shows it has the focus: `ring` draws the focus ring around it, `quiet` only lightens its border. Every open page follows a change.',
+      default: 'ring',
+    }),
+  ),
+  startRow: Schema.optionalKey(
+    Schema.Literals(['packed', 'spread']).annotate({
+      description:
+        'The new-thread page\'s row under the message box: `packed` keeps the folder, where the thread works and its machine together at the start; `spread` keeps the folder at the start and puts the other two at the end. Every open page follows a change.',
+      default: 'packed',
+    }),
+  ),
+  modelNames: Schema.optionalKey(
+    Schema.Literals(['full', 'short']).annotate({
+      description:
+        'How the message box\'s model chip names the model: `full` keeps its whole id (`anthropic/claude-sonnet`), `short` drops the provider path and keeps the words that tell two models apart. The picker and the chip\'s tip still name the whole id. Every open page follows a change.',
+      default: 'full',
+    }),
+  ),
+  settingsNav: Schema.optionalKey(
+    SettingsNav.annotate({
+      description:
+        'Settings\' section list arranged by hand: headings in order, each naming its sections by id (`general`, `plugin:<id>`), each under another label when given. The heading marked `rest` gathers every section the others leave out; with none, they follow under Plugins. Empty: the built-in headings. Every open page follows a change.',
+      default: [],
     }),
   ),
   settingsOpensIn: Schema.optionalKey(
@@ -384,6 +427,12 @@ export const webBuiltin = {
     'workSummary',
     'composerStart',
     'settingsFrame',
+    'settingsChrome',
+    'timeDividers',
+    'composerFocus',
+    'startRow',
+    'modelNames',
+    'settingsNav',
     'pageFreezeRecorder',
     'reloadOnUpdate',
     'maxTabs',
