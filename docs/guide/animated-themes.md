@@ -1,7 +1,7 @@
 # Make your own animated theme
 
 A theme is data a plugin contributes (`Theme` in `@notrecode/runtime-contracts/ui`): seventeen colour roles per scheme,
-where it comes from, and optionally a **decoration** drawn behind the conversation. A decoration that moves is an
+where it comes from, and optionally a **decoration** drawn behind the thread. A decoration that moves is an
 **animated theme**: a still picture, and a scene a worker draws on a canvas, with Canvas 2D or WebGL2, at most as many
 frames a second as the theme declares. NOTREcode owns the rest: loading the scene only when it may move, the worker, the
 canvas size, pausing while the tab is hidden or unfocused, honouring reduced motion and the person's Motion switch, and
@@ -89,7 +89,7 @@ no context at all ends the worker and the page shows the still picture.
 1. `pnpm exec vitest run plugins/themes/test`: the catalog decodes and every text role keeps WCAG AA over its colours.
 2. Pick the theme in Settings › Appearance and record a browser trace (DevTools › Performance): the worker's
    `OffscreenCanvas::PushFrame` count over the trace is the frame rate. `node verification/bench/theme-frames/frames.ts --url <web
-   url> [--gpu] [--cpu 4]` records one on a scratch instance (`verification/src/scratch/main.ts up`): without `--gpu`
+   url> [--gpu] [--cpu 4]` records one on a scratch installation (`verification/src/scratch/main.ts up`): without `--gpu`
    Playwright's Chromium draws on SwiftShader, the CPU path a Linux Chrome on a blocklisted driver takes. Koi Pond
    draws 60 fps on an M4 GPU; a hidden tab and reduced motion draw none.
 3. Turn Motion off, or emulate `prefers-reduced-motion: reduce`: only the still picture shows, and no worker starts.

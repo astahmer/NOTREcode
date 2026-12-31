@@ -2,7 +2,7 @@
 readme: plugins/code-viewer/README.md
 ---
 
-Read any change as code: a thread's change set, a revision, a range, a pull request or a file at a revision, with a filterable file tree, split or unified layout, and go to definition and references at the exact commit you are reading. Agents open it for you with `viewer.open`.
+Read any change as code: a thread's changes, a revision, a range, a pull request or a file at a revision, with a filterable file tree, split or unified layout, and go to definition and references at the exact commit you are reading. Agents open it for you with `viewer.open`.
 
 ## Use cases
 

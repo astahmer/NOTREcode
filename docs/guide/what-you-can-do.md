@@ -19,7 +19,7 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Keep work durable
 
-1. A turn is a durable run: close the laptop on an approval and `notre runs approve` or `runs.reject` from anywhere
+1. A turn is a durable run: close the laptop on a permission request and `notre runs approve` or `runs.reject` from anywhere
    resumes it, because the journal is on disk.
 2. `notre runs replay <id>` re-drives a recorded run against the recorded model answers, so a bug reproduces without
    spending tokens, and `runs.fork` starts a new run from an earlier one.
@@ -73,14 +73,14 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 1. `notre tools search <words>` ranks exposed tools by what they do (`/regex/` and `select:id,id` work too), and
    `notre tools describe <id>` prints the full input schema.
-2. `notre tools call <id> --input '<json>'` runs a tool your channel did not list, as you, with its guards and approvals.
+2. `notre tools call <id> --input '<json>'` runs a tool your channel did not list, as you, with its guards and permission requests.
 3. A channel's context is budgeted: past 40 tools or ~10k tokens MCP and WebMCP clients get a small core plus
    `tools.search`, `tools.describe` and `tools.call`; `notre tools surface mcp` prints what a channel lists now, with both
    token estimates. Details: [mcp](../catalog/mcp.md).
 
 ## Drive the open web UI
 
-WebMCP is off on a fresh installation; `notre plugins enable webmcp` (or its switch in Settings › Plugins) turns it on.
+WebMCP is off on a fresh installation; `notre plugins enable webmcp` (or its switch in Settings › Plugins) enables it.
 
 1. Pair the tab. The owner's own tab on a loopback server pairs itself when it loads (`webmcp.autoPair`, on by default;
    `notre config set webmcp.autoPair false` turns it off); any other tab, person or origin pairs when someone clicks
@@ -89,8 +89,8 @@ WebMCP is off on a fresh installation; `notre plugins enable webmcp` (or its swi
    `page.palette.open`, `page.state`, …) and the exposed operations.
 3. `notre page call page.state --remote --pairing <id>` reads that page,
    `notre page call page.layout.open --input '{"kind":"settings"}' --remote --pairing <id>` opens a panel, and any exposed
-   operation id runs through the page's own connection, so the same guards and approvals apply. Approving, sending and
-   accepting a review stay the person's clicks.
+   operation id runs through the page's own connection, so the same guards and permission requests apply. Answering a
+   permission request, sending and accepting a review stay the person's clicks.
 4. Nobody at the browser (a script, a scratch check)? Drive the page with Playwright instead, as the `verify-notrecode`
    skill's `shot` and `smoke` do: a script cannot pair a tab nobody opened. Details:
    [webmcp](../catalog/webmcp.md).
@@ -118,7 +118,7 @@ WebMCP is off on a fresh installation; `notre plugins enable webmcp` (or its swi
 ## Reclaim disk from thread workspaces
 
 1. `notre workspaces landing` marks each thread workspace `clean`, `stale`, `ready`, `blocked` or `needs-you`.
-2. `notre workspaces remove <thread>` forgets one workspace, deletes its folder and drops its record, and refuses while a
+2. `notre workspaces remove <thread>` removes one workspace, deletes its folder and drops its record, and refuses while a
    run or another jj workspace still uses it, or while it holds unlanded work. Recipe and safety notes: [Clean up thread workspaces](workspace-cleanup.md).
 
 ## Where to go next

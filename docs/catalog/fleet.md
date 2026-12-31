@@ -19,7 +19,7 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 2. `fleet.leaseTtlMs` and `heartbeatMs`: how long a lease lasts and how often a worker reports.
 3. `fleet.testCommand`: the command a test file runs with (`{file}` is the file).
 4. `fleet.minFreeDiskMb`: a worker below this much free disk takes no work.
-5. `fleet.awayNoticeMs`: how long a host may be away before you get a notice with the command that brings it back (five minutes; 0 sends none).
+5. `fleet.awayNoticeMs`: how long a machine may be away before you get a notification with the command that brings it back (five minutes; 0 sends none).
 6. `fleet.toolCheckMinutes`: how often each connected machine is asked which tools it has (6 hours; 0 asks only when it joins or you look).
 7. `fleet.keepFolders`: a worker keeps a workspace's folder ready between commands, so the next one sends only what changed and `node_modules` stays until a lockfile changes (on). A worker keeps at most three, drops one after 12 idle hours and makes no new one with less than 10 GB free. `notre fleet run --fresh` runs one command in a new copy.
 8. `fleet.processListWaitMs`: how long a list of processes waits for the machines that run some; after it you see the last known ones with their age (250 ms).

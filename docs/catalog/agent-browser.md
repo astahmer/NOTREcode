@@ -16,5 +16,5 @@ A browser per thread, on the machine NOTREcode runs on, live in a panel. You see
 ## Key settings
 
 1. `agent-browser.engine`: the browser a thread opens in when nobody names one. `chromium` by default.
-2. `agent-browser.profileRoot`: the directory the per-thread profiles are made in. System temp by default, and a directory of a browser people sign in to is refused.
+2. `agent-browser.profileRoot`: the folder the per-thread profiles are made in. System temp by default, and a folder of a browser people sign in to is refused.
 3. `agent-browser.idleMinutes`: how long a browser nobody uses stays open. 30 by default; 0 keeps it until the thread is archived.

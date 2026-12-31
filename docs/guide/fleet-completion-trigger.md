@@ -14,11 +14,11 @@ Two lanes finish a batch, and neither one asks for a landing:
 
 | Lane                             | The run ends as | The notification says                     |
 | -------------------------------- | --------------- | ----------------------------------------- |
-| the work needs a person's review | `waiting`       | a candidate is parked, waiting for review |
+| the work needs a person's review | `waiting`       | a candidate is not landed, waiting for review |
 | the work needs no review         | `completed`     | a candidate is ready; read it and decide  |
 
-A **failed** run is out of scope on purpose. A failure is a person's to read in the thread, and a notification that fired
-on it would turn "the build broke" into "the fleet wants this landed". Leave `failed` out of `states` and a broken run
+A **failed** run is out of scope on purpose. A failure is a person's to read in the thread, and a notification on it
+would turn "the build broke" into "the fleet wants this landed". Leave `failed` out of `states` and a broken run
 asks for nothing.
 
 ## Set it up
@@ -60,13 +60,13 @@ wrote.
 
 One row per landing in the owner's inbox, correlated to what it is about: `thread` is the run's thread, so the thread's
 unread badge counts it, and `source` is `{ kind: "run", id: <runId> }`, so the row always names the run that finished.
-The row's kind is `notification`, not an approval request: it is a cue to read the review, and `needsYou` stays false.
+The row's kind is `notification`, not a permission request: it is a cue to read the review, and `needsYou` stays false.
 Read it with `notre inbox list`, or click it in the web inbox.
 
 Delivery beyond the inbox (desktop, web push, the terminal) is whatever the owner configured for notifications: it is best
 effort and never changes whether the row was recorded.
 
-Nothing else happens on a fire. No entry appears in `notre integrations list` for the batch's threads, the thread gets no
+Nothing else happens when it runs. No entry appears in `notre integrations list` for the batch's threads, the thread gets no
 message, and no run starts. That is the difference between a hand-back and a landing, and it is what the system test pins:
 wide the `states` list to include failures, or drop `runIds` and the `where` fence together, and it goes red.
 
@@ -87,10 +87,10 @@ notification recipe does not, because it only invokes `notifications.send`.
 Each completion's dedup key is the run's own `run:<runId>:<state>` (the `dedupKey` of each row from
 `notre triggers history <id> --json`): a delivery the trigger already acted on is recorded as `deduped` rather than notified
 twice. A restart of `notre serve` re-reads the trigger
-store on the same database, so a run that already reached `waiting` or `completed` does not fire again — the notification
-stays one row, the fire stays one history entry, and the batch is not re-announced after every deploy or crash.
+store on the same database, so a run that already reached `waiting` or `completed` does not run again — the notification
+stays one row, the trigger run stays one history entry, and the batch is not re-announced after every deploy or crash.
 
-## Turn it off
+## Disable it
 
 The pilot is one trigger, so it stops the way any trigger does:
 

@@ -9,6 +9,6 @@ One place that says who can reach what right now, and takes it back. Settings â€
 ## Use cases
 
 1. **Check before you leave**: open Settings â€º Multiplayer at the end of a pairing session and see the invitation and the guest still signed in, with when each was last opened.
-2. **Take everything back at once**: a link went to the wrong chat; Revoke all lists what it will take back, and after you confirm the guest's page drops to the sign-in screen.
+2. **Take everything back at once**: a link went to the wrong chat; Revoke all lists what it will take back, and after you confirm the guest's page drops to the sign-in page.
 3. **Know a thread's reach at a glance**: the header chip tells a private thread from one a guest is reading, and from one a running public URL puts on the internet.
 4. **Script an audit**: `notre multiplayer exposure` prints the same rows, and `notre multiplayer revoke-all` previews before `--yes` acts.

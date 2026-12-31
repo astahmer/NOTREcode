@@ -21,7 +21,7 @@ The installer is `deploy/install/install.sh`, published beside the assets: no su
 same line is the update path. On a terminal it then starts `notre setup --web`; piped, in CI, or with `--no-setup` it
 prints that as the next command instead, and `NOTRE_SETUP=1` starts it when stdout is not a terminal.
 
-By hand, the same thing with the checksum visible: `cli/latest.txt` names the newest version's directory, `SHA256SUMS`
+By hand, the same thing with the checksum visible: `cli/latest.txt` names the newest version's folder, `SHA256SUMS`
 holds the checksums, and the binary is the same one the GitHub Release holds.
 
 <!-- doc-skip: downloads a release binary from the network, and ~/.local/bin must be on PATH -->
@@ -61,11 +61,11 @@ alias notre="node $PWD/apps/cli/src/main.ts"
 
 ## 2. Set up
 
-`notre setup` is the guided run: trust this project, adopt a Claude Code, Codex, OpenCode or Copilot login (or add an API
+`notre setup` is the guided run: trust this project, adopt a Claude Code, Codex, OpenCode or Copilot sign-in (or add an API
 key), pick the default model, choose what agents may do unasked. Each step can be skipped, the run resumes where it
 stopped, and its last line says what is still missing, if anything. Piped, it prints a count line (`setup: 3 blocking,
 …`), then every step that blocks with its own action, the next one first (`notre --json setup` prints every step as
-data), and both exit non-zero while anything required is left, so an installer can tell: on a machine with no login yet,
+data), and both exit non-zero while anything required is left, so an installer can tell: on a machine with no sign-in yet,
 `harness/model-source` and `next: notre accounts adopt` are among them, and the exit code is 1 until a model answers.
 
 <!-- doc-run: exit 1 -->
@@ -74,7 +74,7 @@ data), and both exit non-zero while anything required is left, so an installer c
 notre setup
 ```
 
-`notre setup --yes` runs the same steps unattended, adopting the logins it finds and setting the default agent;
+`notre setup --yes` runs the same steps unattended, adopting the sign-ins it finds and setting the default agent;
 `notre setup --web` opens the same steps as the web UI's setup page, starting `notre serve` when none runs. `notre doctor` reports what is configured afterwards, and
 `notre accounts list` shows the accounts a turn can run on.
 
@@ -98,17 +98,17 @@ notre threads list
 Nothing answers a turn until a model is connected, and the failure says so instead of looking like a bug: the `error:`
 line names the agent the turn needed a model for, and the `hint:` line names the two ways to give it one — `notre setup`
 to connect an account, or pick one in the composer's model picker and press Use for new threads — then ask again. The turn is a
-durable run once a model answers: `notre runs list` shows it, and a turn that parks on an approval resumes with
+durable run once a model answers: `notre runs list` shows it, and a turn that parks on a permission request resumes with
 `notre runs approve` from any terminal.
 
 ## 4. Open the web UI
 
-`notre serve` serves the page itself: it prints its address, then a one-use login link (a QR code too, on a terminal).
+`notre serve` serves the page itself: it prints its address, then a one-use sign-in link (a QR code too, on a terminal).
 With no `server.tokens` it mints the owner token on loopback or a tailnet address (stored in `NOTRECODE_HOME/secrets`, mode
 `0600`, never printed); a public bind refuses with the one-line fix instead of asking you to edit JSON. That owner
 credential, and the browser sessions it signs in, carry the owner's own grant (`@default`, `@ui` and `@admin`), so the
 page works on a fresh home without editing `server.expose`; every other token still gets `server.expose` and nothing
-more. `notre web login` mints another link whenever one expires. From a checkout the page is one build away, into
+more. `notre web login` mints another sign-in link whenever one expires. From a checkout the page is one build away, into
 `apps/web/dist`; a release binary carries it already.
 
 <!-- doc-skip: runs a long-lived server -->

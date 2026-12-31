@@ -2,7 +2,7 @@
 readme: plugins/checkpoints/README.md
 ---
 
-A checkpoint at every agent turn start; rewind the files and the conversation together, as one reversible step.
+A checkpoint at every agent turn start; rewind the files and the thread together, as one reversible step.
 
 ## Use cases
 

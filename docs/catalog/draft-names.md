@@ -2,13 +2,13 @@
 readme: plugins/draft-names/README.md
 ---
 
-Names in drafts: as you type a message, the drawer above the message box asks which file or thread you mean, so an agent gets the right path or thread id without you pasting it. Off by default (owner, 2026-12-28). Once you turn it on in Plugins it asks about files by itself; threads wait for you unless you change the setting.
+Names in drafts: as you type a message, the drawer above the composer asks which file or thread you mean, so an agent gets the right path or thread id without you pasting it. Off by default (owner, 2026-12-28). Once you enable it in Plugins it asks about files by itself; threads wait for you unless you change the setting.
 
 ## Use cases
 
 1. **Name a file without pasting its path**: you type "the billing module", the drawer offers the one file that matches, and you confirm it with one click.
 2. **Point at a thread**: with the default setting you press **Check names** to ask about a thread; nothing reads your draft for threads before that.
-3. **Turn it off or change how it asks**: disable the plugin in the Plugins panel, or set `ask` to `all` to get threads asked by themselves too.
+3. **Disable it or change how it asks**: disable the plugin in the Plugins panel, or set `ask` to `all` to get threads asked by themselves too.
 
 ## Key settings
 
