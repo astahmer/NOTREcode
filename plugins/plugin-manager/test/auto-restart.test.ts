@@ -139,6 +139,31 @@ describe('auto-restart after an update', () => {
     }),
   )
 
+  it.effect('even immediate and overdue restarts wait for the checkout and command', () =>
+    Effect.gen(function* () {
+      for (const mode of ['immediately', 'coalesce', 'idle'] as const) {
+        const ready = yield* Ref.make(false)
+        const restarts = yield* Ref.make(0)
+        const fiber = yield* Effect.forkChild(
+          restartWhenIdle({
+            mode,
+            ready: Ref.get(ready),
+            driving: Effect.succeed([]),
+            restart: Ref.update(restarts, n => n + 1),
+            checkEvery: '5 seconds',
+            latestAt: 0,
+          }),
+        )
+        yield* TestClock.adjust('10 seconds')
+        assert.strictEqual(yield* Ref.get(restarts), 0)
+        yield* Ref.set(ready, true)
+        yield* TestClock.adjust('5 seconds')
+        yield* Fiber.join(fiber)
+        assert.strictEqual(yield* Ref.get(restarts), 1)
+      }
+    }),
+  )
+
   it.effect('idle waits until no run is driving, then restarts once', () =>
     Effect.gen(function* () {
       const driving = yield* Ref.make<ReadonlyArray<string>>(['run-1'])

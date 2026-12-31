@@ -168,18 +168,28 @@ describe('an update cut in the middle of its move', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const { checkout, from, to, installed, marker } = yield* fixture('jj', true)
-        const built = `${installed}.command`
+        const path = yield* Path.Path
+        const dist = path.join(checkout, 'apps/cli/dist')
+        const built = path.join(dist, '.source-commit')
         const install = ['touch', installed]
         const update = yield* CheckoutUpdate.make({
           checkout,
           remote: 'origin',
           branch: 'main',
           install,
-          build: ['sh', '-c', 'test -f "$1" && git rev-parse HEAD > "$2"', 'build', installed, built],
+          build: [
+            'sh',
+            '-c',
+            'test -f "$1" && mkdir -p "$2" && touch "$2/notre.mjs" && git rev-parse HEAD > "$2/.source-commit"',
+            'build',
+            installed,
+            dist,
+          ],
         })
         assert.strictEqual((yield* update.fetch()).behind, 1)
         // Recreate the boundary deterministically: the caller has stopped waiting, but jj completes the move.
         yield* fs.writeFileString(marker, CutMove.script({ directory: checkout, marker, vcs: 'jj', from, to, install, lockWait: 2 }))
+        assert.isFalse(yield* update.readyToRestart, 'the marker alone blocks a restart')
         yield* Sources.runCommand({
           command: 'jj',
           args: ['new', '--config', 'templates.new_description=""', to],
@@ -194,6 +204,10 @@ describe('an update cut in the middle of its move', () => {
         yield* followLand({ fetch: Effect.succeed(status), apply: update.apply() })
         assert.isFalse(yield* fs.exists(marker))
         assert.strictEqual((yield* fs.readFileString(built)).trim(), to)
+        assert.isTrue(yield* update.readyToRestart)
+        assert.isFalse((yield* update.fetch()).canApply, 'the next look has nothing left to repair')
+        yield* fs.writeFileString(built, from)
+        assert.isFalse(yield* update.readyToRestart, 'an older command blocks a restart even without a marker')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

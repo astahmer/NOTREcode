@@ -35,9 +35,6 @@ export const autoRestartOnFor = (input: {
   readonly installed: boolean
 }): AutoRestartOn => input.configured ?? (input.installed && input.branch === 'main' ? 'land' : 'update')
 
-/** A fetched branch the checkout is behind and can follow by itself: local edits or a diverged history leave it to a person. */
-const landedOnBranch = (status: UpdateStatus) => status.behind > 0 && status.canApply
-
 /**
  * One look for a land: fetch, and when the followed branch moved and the checkout can follow it, update onto it; the update
  * asks for its own restart. A fetch or an update that fails is logged and the next look tries again.
@@ -54,7 +51,7 @@ export const followLand = Effect.fn('installation follow land')(function* <E, R>
   const held = input.held ?? (() => Effect.void)
   yield* Effect.gen(function* () {
     const status = yield* input.fetch
-    if (!landedOnBranch(status)) return yield* held(holdOf(status))
+    if (!status.canApply) return yield* held(holdOf(status))
     yield* input.apply
     yield* held(null)
   }).pipe(
@@ -269,6 +266,7 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   readonly mode: Exclude<AutoRestart, 'off'>
   readonly driving: Effect.Effect<ReadonlyArray<string>, E, R1>
   readonly restart: Effect.Effect<void, never, R2>
+  readonly ready?: Effect.Effect<boolean> | undefined
   readonly checkEvery: Duration.Input
   readonly earliestAt?: number | undefined
   readonly latestAt?: number | undefined
@@ -281,12 +279,14 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   const latestAt = input.mode === 'coalesce' ? (input.latestAt ?? 0) : Number.POSITIVE_INFINITY
   const quiet = Effect.gen(function* () {
     if (!(yield* current)) return true
-    if ((yield* Clock.currentTimeMillis) >= latestAt) return true
-    const runs = yield* input.driving.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => ['unreadable']))
+    if (input.mode !== 'immediately' && (yield* Clock.currentTimeMillis) < latestAt) {
+      const runs = yield* input.driving.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => ['unreadable']))
+      if (runs.length > 0) return false
+    }
 
-    return runs.length === 0
+    return yield* input.ready ?? Effect.succeed(true)
   })
-  if (input.mode !== 'immediately') yield* quiet.pipe(Effect.repeat({ schedule: Schedule.spaced(input.checkEvery), until: Boolean }))
+  yield* quiet.pipe(Effect.repeat({ schedule: Schedule.spaced(input.checkEvery), until: Boolean }))
   if (!(yield* current)) return
   yield* input.restart
 })

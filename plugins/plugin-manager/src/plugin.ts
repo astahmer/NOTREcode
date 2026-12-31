@@ -768,6 +768,7 @@ export const makePluginManagerPlugin = (options: {
             wait: ({ lands, claim }) =>
               restartWhenIdle({
                 mode: autoRestart,
+                ready: checkoutUpdate.readyToRestart,
                 driving: Effect.option(kernel.operation('runs.driving')).pipe(
                   Effect.flatMap(found =>
                     Option.isNone(found)
@@ -869,8 +870,8 @@ export const makePluginManagerPlugin = (options: {
         const lookAtBundle = CommandBundle.look({
           waiting: CommandBundle.waiting,
           stale: commandBundle.stale,
-          // A restart that waits comes first, so the two do not load the machine together; a server never idle still builds.
-          settle: Effect.map(SubscriptionRef.get(pendingLands), pending => (pending === null ? batch : Duration.max(batch, Duration.minutes(30)))),
+          // A pending restart waits for this build.
+          settle: Effect.succeed(batch),
           room: Effect.gen(function* () {
             if (!(yield* commandBundle.canBuild)) return false
 

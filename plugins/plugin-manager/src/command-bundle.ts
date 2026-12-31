@@ -89,7 +89,7 @@ const make = Effect.fn('command bundle make')(function* (options: { readonly dir
   const stale = Effect.gen(function* () {
     if (!(yield* scriptExists)) return null
     const written = (yield* fs.readFileString(path.join(dist, '.source-commit')).pipe(Effect.orElseSucceed(() => ''))).trim()
-    const commit = /^[\da-f]{40,64}$/u.test(written) ? written : null
+    const commit = /^[\da-f]{40,64}$/u.test(written) && (yield* exists) ? written : null
     const head = Option.getOrNull(yield* git(['rev-parse', 'HEAD']))
     if (commit !== null && commit === head) return null
     const unknown: StaleBundle = { commit, head, behind: null, files: null }

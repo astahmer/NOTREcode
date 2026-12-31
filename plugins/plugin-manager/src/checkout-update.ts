@@ -549,7 +549,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         files: incomingFiles.length,
         installs: incomingFiles.includes('pnpm-lock.yaml'),
         fetchedAt,
-        canApply: behind > 0 && blocked === null,
+        // A timed-out jj move can reach the target after its caller stopped waiting.
+        canApply: (behind > 0 || cut) && blocked === null,
         blocked,
         changed,
         commands,
@@ -834,7 +835,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const reached = yield* git(directory, ['rev-parse', 'HEAD'])
     const files = yield* filesBetween(directory, taken ?? from, reached)
     const stale = buildLater && bundle !== null ? yield* bundle.stale : null
-    const postponed = buildLater && (stale === null || bundle === null || !(yield* bundle.mustMatch(stale)))
+    const postponed = cut === null && buildLater && (stale === null || bundle === null || !(yield* bundle.mustMatch(stale)))
     const heard = input?.moved !== undefined && files !== null ? input.moved({ directory, files }) : Effect.void
     const buildsFirst = buildLater && !postponed
     if (!buildsFirst) yield* heard
@@ -1001,6 +1002,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   return {
     status,
+    readyToRestart: alone(
+      Effect.gen(function* () {
+        if (options.checkout === null || bundle === null) return true
+        if ((yield* cutMoveOf(options.checkout)).script !== null) return false
+        return (yield* bundle.stale) === null
+      }).pipe(Effect.orElseSucceed(() => false)),
+    ),
     fetch: () => touchingRefs(fetch()),
     apply: (input?: { readonly moved?: Moved | undefined }) => touchingRefs(alone(apply(input))),
     followOutside: (input: { readonly moved: Moved }) => alone(followOutside(input)),
