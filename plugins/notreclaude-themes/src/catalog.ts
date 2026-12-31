@@ -3,16 +3,21 @@ import type { ThemeContribution } from '@notrecode/runtime-contracts/ui'
 /**
  * The six NOTREclaude themes, offered in Settings › Appearance like any contributed `Theme`.
  *
- * The colour values are our own, chosen to read like Claude Code's `/theme` choices (near-black and off-white grounds,
- * quiet greys, one warm terracotta-orange accent, green and red diffs). Nothing was extracted from Claude Code, its
- * binary, npm package or repository, which are all rights reserved (plans/work/notreclaude.md C3). The daltonized pair
+ * The colour values are our own, chosen to read like Claude Code's `/theme` choices, the desktop app's Code view and
+ * claude.ai/code (a near-black neutral dark ground and a white page on an off-white sidebar, measured on Anthropic's public
+ * video thumbnails youtube.com/watch?v=rWaQSQEm_aY and youtube.com/watch?v=s-avRazvmLg, read 2026-12-31; quiet greys, one
+ * terracotta-orange accent, green and red diffs). The anchors are the public
+ * colours of Anthropic's brand guidelines skill (github.com/anthropics/skills, `brand-guidelines`, read 2026-12-31: dark
+ * `#141413`, light `#faf9f5`, mid grey `#b0aea5`, light grey `#e8e6dc`, orange `#d97757`); the steps between are ours.
+ * Nothing was extracted from Claude Code, its binary, npm package or repository, which are all rights reserved
+ * (plans/work/notreclaude.md C3). The daltonized pair
  * swaps the green/red diff roles for blue/orange; the ANSI pair takes the standard 16 ANSI colours for its text and
  * status roles. `@notrecode/design/theme` maps each scheme's roles onto NOTREcode's semantic colors and fits every text
  * role to WCAG AA.
  */
 const provenance = {
   source:
-    'notrecode plugins/notreclaude-themes/src/catalog.ts: original NOTREclaude values picked to read like Claude Code, none copied from Claude Code (plans/work/notreclaude.md C3); ANSI pair from the standard 16 ANSI colours',
+    'notrecode plugins/notreclaude-themes/src/catalog.ts: original NOTREclaude values picked to read like Claude Code around the public brand colours of github.com/anthropics/skills brand-guidelines, none copied from Claude Code (plans/work/notreclaude.md C3); ANSI pair from the standard 16 ANSI colours',
   license: 'MIT',
 } as const
 
@@ -22,22 +27,22 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     plugin: 'notreclaude-themes',
     id: 'notreclaude-dark',
     title: 'Dark',
-    description: 'Near-black ground, quiet greys and a warm terracotta accent, with green additions and red removals.',
+    description: 'Near-black ground, neutral greys and a warm terracotta accent, with green additions and red removals.',
     provenance,
     quiet: true,
     dark: {
       colors: {
-        bg: '#171614',
-        panel: '#1c1b19',
-        raised: '#24221f',
-        selected: '#2c2925',
-        line: '#34312c',
-        border: '#423e38',
-        borderStrong: '#524d45',
-        strong: '#635d54',
-        faint: '#928c82',
-        muted: '#b0a99e',
-        text: '#ece7df',
+        bg: '#0b0b0b',
+        panel: '#111111',
+        raised: '#1f1f1f',
+        selected: '#1f1f1f',
+        line: '#262626',
+        border: '#333333',
+        borderStrong: '#4a4a4a',
+        strong: '#5f5f5f',
+        faint: '#7b7b79',
+        muted: '#979795',
+        text: '#ececec',
         accent: '#d97757',
         onAccent: '#1a120b',
         success: '#6fbf8b',
@@ -52,23 +57,23 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     plugin: 'notreclaude-themes',
     id: 'notreclaude-light',
     title: 'Light',
-    description: 'Off-white ground, quiet greys and a warm terracotta accent, with green additions and red removals.',
+    description: 'White page on an off-white sidebar, quiet warm greys and a terracotta accent, with green additions and red removals.',
     provenance,
     quiet: true,
     light: {
       colors: {
-        bg: '#faf8f4',
-        panel: '#f2efe8',
-        raised: '#e9e5dc',
-        selected: '#e1dcd2',
-        line: '#d8d2c6',
-        border: '#c9c2b4',
-        borderStrong: '#b1a998',
-        strong: '#918a7b',
-        faint: '#6b655b',
-        muted: '#575249',
-        text: '#1f1d1a',
-        accent: '#b8542d',
+        bg: '#ffffff',
+        panel: '#faf9f5',
+        raised: '#f4f4ec',
+        selected: '#e8e6dc',
+        line: '#e8e6dc',
+        border: '#dedcd1',
+        borderStrong: '#c2c0b6',
+        strong: '#9c9a92',
+        faint: '#73726c',
+        muted: '#5e5d59',
+        text: '#141413',
+        accent: '#c96442',
         onAccent: '#fffaf5',
         success: '#2c7a4c',
         warning: '#875600',
@@ -87,17 +92,17 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     quiet: true,
     dark: {
       colors: {
-        bg: '#171614',
-        panel: '#1c1b19',
-        raised: '#24221f',
-        selected: '#2c2925',
-        line: '#34312c',
-        border: '#423e38',
-        borderStrong: '#524d45',
-        strong: '#635d54',
-        faint: '#928c82',
-        muted: '#b0a99e',
-        text: '#ece7df',
+        bg: '#0b0b0b',
+        panel: '#111111',
+        raised: '#1f1f1f',
+        selected: '#1f1f1f',
+        line: '#262626',
+        border: '#333333',
+        borderStrong: '#4a4a4a',
+        strong: '#5f5f5f',
+        faint: '#7b7b79',
+        muted: '#979795',
+        text: '#ececec',
         accent: '#d97757',
         onAccent: '#1a120b',
         success: '#64a8e8',
@@ -117,18 +122,18 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     quiet: true,
     light: {
       colors: {
-        bg: '#faf8f4',
-        panel: '#f2efe8',
-        raised: '#e9e5dc',
-        selected: '#e1dcd2',
-        line: '#d8d2c6',
-        border: '#c9c2b4',
-        borderStrong: '#b1a998',
-        strong: '#918a7b',
-        faint: '#6b655b',
-        muted: '#575249',
-        text: '#1f1d1a',
-        accent: '#b8542d',
+        bg: '#ffffff',
+        panel: '#faf9f5',
+        raised: '#f4f4ec',
+        selected: '#e8e6dc',
+        line: '#e8e6dc',
+        border: '#dedcd1',
+        borderStrong: '#c2c0b6',
+        strong: '#9c9a92',
+        faint: '#73726c',
+        muted: '#5e5d59',
+        text: '#141413',
+        accent: '#c96442',
         onAccent: '#fffaf5',
         success: '#2f5fa8',
         warning: '#7d6a00',

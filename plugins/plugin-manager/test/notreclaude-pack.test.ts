@@ -71,7 +71,10 @@ describe('NOTREclaude pack', () => {
         const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
         assert.deepStrictEqual(enabled, enabledIds)
         assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
-        assert.deepStrictEqual(plugins.map(plugin => plugin.id), [...enabled, ...disabled])
+        assert.deepStrictEqual(
+          plugins.map(plugin => plugin.id),
+          [...enabled, ...disabled],
+        )
         assert.includeMembers(disabled, ['approved-command', 'codemode', 'code-intel', 'themes'], 'no Claude Code equivalent, or off by default there')
         // Every plugin the pack leaves on names the Claude Code feature it matches: no row, no plugin.
         const rows = [...(document.readme ?? '').matchAll(tableRow)].map(match => match[1])
@@ -130,7 +133,24 @@ describe('NOTREclaude pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add approvals.cycle', 'add tui.look', 'add cli.defaultInterface', 'add approvals.autoReview.enabled'],
+              [
+                'add web.theme',
+                'add web.tintOwnMessages',
+                'add web.hiddenParts',
+                'add web.looks',
+                'add web.composerPlaceholder',
+                'add web.newThreadHeading',
+                'add web.newThreadPlaceholder',
+                'add web.modeLabels',
+                'add web.toolCalls',
+                'add web.phoneBar',
+                'add web.newestAtBottom',
+                'add threads.listDisplay',
+                'add approvals.cycle',
+                'add tui.look',
+                'add cli.defaultInterface',
+                'add approvals.autoReview.enabled',
+              ],
             )
             assert.strictEqual(plan.readme, document.readme)
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'output-styles' })).status, 'disabled', 'preview changes nothing')
@@ -152,17 +172,92 @@ describe('NOTREclaude pack', () => {
             })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-presets' })).settings.installation.config, { claudeAgents: true })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'policies' })).settings.installation.config, { claudeSettings: true })
-            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, { aliases: { cost: 'usage' }, look: 'transcript' })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, {
+              aliases: { cost: 'usage' },
+              look: 'transcript',
+            })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'mcp' })).settings.installation.config, { projectMcpJson: true })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).settings.installation.config, {
+              turnSummary: { toolTiming: false, footerLine: 'time', footerMark: '✻' },
+            })
             const installedConfig = JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'config.json')))
             // The `web.*` settings belong to the web plugin, so it is stored in that plugin's config.
             assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, {
               theme: { mode: 'dark', name: 'notreclaude-dark' },
+              tintOwnMessages: false,
+              hiddenParts: [
+                'activity-rail',
+                'history-buttons',
+                'sidebar-header',
+                'thread-row-marks',
+                'tabs',
+                'thread-launchers',
+                'route-chip',
+                'share',
+                'turn-rail',
+                'column-handle',
+                'context-column',
+                'date-dividers',
+                'answer-receipts',
+                'composer-extras',
+                'status-bar',
+                'thread-search',
+                'list-sections',
+                'row-actions',
+                'archived-link',
+                'message-actions',
+                'run-outcome',
+                'work-fold',
+                'composer-more',
+                'folder-chip',
+              ],
+              looks: [
+                'flat-composer',
+                'call-chips',
+                'model-names',
+                'top-transcript',
+                'turn-mark',
+                'approval-list',
+                'soft-corners',
+                'quiet-prose',
+                'roomy-start',
+                'list-heading',
+                'header-rule',
+                'live-line',
+              ],
+              composerPlaceholder: 'Type / for commands',
+              newThreadHeading: 'What should we work on?',
+              newThreadPlaceholder: 'Describe a task or ask a question',
+              modeLabels: { ask: 'Manual', 'auto-edit': 'Auto accept edits', 'auto-review': 'Auto', 'full-access': 'Bypass permissions' },
+              toolCalls: 'open',
+              phoneBar: { places: ['threads', 'new', 'more'] },
+              newestAtBottom: false,
             })
-            assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'full-access', 'auto-review'], autoReview: { enabled: true } })
+            assert.deepStrictEqual(installedConfig.plugins.builtin.threads.config.listDisplay, { projectName: true, dense: false })
+            assert.deepStrictEqual(installedConfig.approvals, {
+              cycle: ['ask', 'auto-edit', 'plan', 'full-access', 'auto-review'],
+              autoReview: { enabled: true },
+            })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
-            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle', 'tui.look', 'cli.defaultInterface', 'approvals.autoReview.enabled'])
+            assert.deepStrictEqual(listed?.contents.settings, [
+              'web.theme',
+              'web.tintOwnMessages',
+              'web.hiddenParts',
+              'web.looks',
+              'web.composerPlaceholder',
+              'web.newThreadHeading',
+              'web.newThreadPlaceholder',
+              'web.modeLabels',
+              'web.toolCalls',
+              'web.phoneBar',
+              'web.newestAtBottom',
+              'threads.listDisplay',
+              'approvals.cycle',
+              'tui.look',
+              'cli.defaultInterface',
+              'approvals.autoReview.enabled',
+            ])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)
