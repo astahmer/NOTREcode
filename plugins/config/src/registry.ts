@@ -1,4 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@notrecode/runtime'
+import { SettingText } from '@notrecode/runtime-contracts/settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
@@ -577,16 +578,13 @@ const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>
   }
 }
 
-/** Lower case, accents stripped: what search compares. */
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
 /** Every word must match the key, plugin or description; key matches rank first. `0` means no match. */
 const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, words: ReadonlyArray<string>): number => {
-  const key = fold(info.key)
-  const text = fold(`${info.plugin} ${info.description}`)
+  const key = SettingText.fold(info.key)
+  const text = SettingText.fold(`${info.plugin} ${info.description}`)
   let score = 0
   for (const word of words) {
-    const folded = fold(word)
+    const folded = SettingText.fold(word)
     if (key === folded) score += 10
     else if (key.includes(folded)) score += 4
     else if (text.includes(folded)) score += 1
@@ -600,25 +598,11 @@ const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, 
  * `fleet.listen.host`, read whole), the same last segment, then the same prefix, then a key that merely contains the last
  * segment (`imports` contains `port`, which is not what `sever.port` meant).
  */
-const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> => {
-  const last = fold(key.split('.').at(-1) ?? key)
-  const head = fold(key.split('.')[0] ?? key)
-  const rank = (candidate: string) => {
-    const folded = fold(candidate)
-    if (fold(key).startsWith(`${folded}.`)) return -1
-    if (fold(candidate.split('.').at(-1) ?? candidate) === last) return 0
-    if (folded.startsWith(`${head}.`)) return 1
-    return folded.includes(last) ? 2 : undefined
-  }
-  return registry.settings
-    .flatMap(definition => {
-      const nearness = rank(definition.info.key)
-      return nearness === undefined ? [] : [{ key: definition.info.key, nearness }]
-    })
-    .toSorted((left, right) => left.nearness - right.nearness)
-    .slice(0, 5)
-    .map(candidate => candidate.key)
-}
+const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> =>
+  SettingText.suggestKeys(
+    registry.settings.map(definition => definition.info.key),
+    key,
+  )
 
 /**
  * The entry `plugins.builtin.<id>` of a plugin this build does not have: what a removed plugin leaves in a file. It has no

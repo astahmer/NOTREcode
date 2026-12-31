@@ -220,3 +220,39 @@ export const runtimeSettingOf = (path: ReadonlyArray<string>): string | undefine
   }
   return undefined
 }
+
+/** Lower case, accents stripped: what setting search and suggestions compare. */
+const foldSettingText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * Setting keys close to a mistyped one, nearest first: the object setting the key is a field of (`fleet.listen` for
+ * `fleet.listen.host`, read whole), the same last segment, then the same prefix, then a key that merely contains the last
+ * segment (`imports` contains `port`, which is not what `sever.port` meant). Shared by the settings registry and packs
+ * that validate setting keys, so both offer the same did-you-mean.
+ */
+const suggestSettingKeys = (keys: ReadonlyArray<string>, key: string): ReadonlyArray<string> => {
+  const last = foldSettingText(key.split('.').at(-1) ?? key)
+  const head = foldSettingText(key.split('.')[0] ?? key)
+  const folded = foldSettingText(key)
+  const rank = (candidate: string) => {
+    const text = foldSettingText(candidate)
+    if (folded.startsWith(`${text}.`)) return -1
+    if (foldSettingText(candidate.split('.').at(-1) ?? candidate) === last) return 0
+    if (text.startsWith(`${head}.`)) return 1
+    return text.includes(last) ? 2 : undefined
+  }
+  return [...new Set(keys)]
+    .flatMap(candidate => {
+      const nearness = rank(candidate)
+      return nearness === undefined ? [] : [{ key: candidate, nearness }]
+    })
+    .toSorted((left, right) => left.nearness - right.nearness)
+    .slice(0, 5)
+    .map(candidate => candidate.key)
+}
+
+/** Setting text folded for search and the closest keys offered for a mistyped one. */
+export class SettingText {
+  static readonly fold = foldSettingText
+  static readonly suggestKeys = suggestSettingKeys
+}
