@@ -1,6 +1,6 @@
 import { assert } from '@effect/vitest'
-import type { Page, WebSocketRoute } from '@playwright/test'
-import { Config, Deferred, Effect, Schema } from 'effect'
+import type { Page, Request, WebSocketRoute } from '@playwright/test'
+import { Config, Console, Deferred, Effect, Exit, Schema } from 'effect'
 import { onCalls, onFrames, openSession, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /** What the `reading-kept*.system.test.ts` files share: the thread they read, the proxy on the page's socket and the readings of the pane. */
@@ -214,6 +214,40 @@ export const aside = (page: Page) =>
     )
   })
 
+/** Keep the original failure and report how far the reload got, without logging request URLs. */
+export const reloadReading = Effect.fn('reading reload')(function* (page: Page, reason: string, selector: string, timeout: number) {
+  let phase = 'navigation'
+  let status: number | undefined
+  let worker: boolean | undefined
+  const failed = new Map<string, number>()
+  const record = (request: Request) => {
+    const key = `${request.resourceType()} ${request.failure()?.errorText ?? 'unknown'}`
+    failed.set(key, (failed.get(key) ?? 0) + 1)
+  }
+  yield* Effect.gen(function* () {
+    page.on('requestfailed', record)
+    const response = yield* Effect.promise(() => page.reload())
+    status = response?.status()
+    worker = response?.fromServiceWorker()
+    phase = 'waiting for visible content'
+    yield* seeVisible(page, selector, timeout)
+    if (reason === 'setup') {
+      phase = 'waiting for history height'
+      // Scrolling before this measurement moves the reader when the reserve gets its height.
+      yield* Effect.promise(() =>
+        page.waitForFunction(() => (document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')?.style.height ?? '') !== ''),
+      )
+    }
+  }).pipe(
+    Effect.onExit(exit => {
+      page.off('requestfailed', record)
+      return Exit.isFailure(exit)
+        ? Console.error(`Reading reload failed: ${JSON.stringify({ reason, phase, selector, status, worker, failed: Object.fromEntries(failed) })}`)
+        : Effect.void
+    }),
+  )
+})
+
 /** The thread open on its newest message, its socket proxied. */
 export const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layout = evenRows(0), stay = false, anchoring = true) {
   const session = yield* openSession(stay ? '[{"text":["Restart answer"]}]' : '[]', {
@@ -249,12 +283,7 @@ export const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
       }),
     )
-  yield* Effect.promise(() => page.reload())
-  yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
-  // The space of the older messages has its measured height: a scroll before that is moved when it gets one.
-  yield* Effect.promise(() =>
-    page.waitForFunction(() => (document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')?.style.height ?? '') !== ''),
-  )
+  yield* reloadReading(page, 'setup', `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
 
   return { ...session, id, page, link }
 })

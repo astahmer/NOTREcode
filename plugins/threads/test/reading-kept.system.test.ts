@@ -11,6 +11,7 @@ import {
   frames,
   scrollTo,
   openedOn,
+  reloadReading,
   opened,
   reconnected,
   watched,
@@ -144,8 +145,7 @@ describe('web: reading older messages', () => {
           const offset = yield* offsetOf(page, first)
           // What every reload the page decides on runs first (`saveBeforeReload`).
           yield* Effect.promise(() => page.evaluate('globalThis.__notrecodeReloadSave()'))
-          yield* Effect.promise(() => page.reload())
-          yield* seeVisible(page, '#messages [data-message-id] >> nth=0', 60_000)
+          yield* reloadReading(page, 'new build', '#messages [data-message-id] >> nth=0', 60_000)
           yield* seeVisible(page, `#messages [data-message-id]:has-text("${first}.")`, 20_000)
           yield* frames(page, 60)
           const after = yield* seen(page)
@@ -169,8 +169,7 @@ describe('web: reading older messages', () => {
           const before = yield* readingFarUp(page)
           const first = before.rows[0] ?? ''
           const offset = yield* offsetOf(page, first)
-          yield* Effect.promise(() => page.reload())
-          yield* seeVisible(page, '#messages [data-message-id] >> nth=0', 60_000)
+          yield* reloadReading(page, 'manual', '#messages [data-message-id] >> nth=0', 60_000)
           yield* seeVisible(page, `#messages [data-message-id]:has-text("${first}.")`, 20_000)
           yield* frames(page, 60)
           const after = yield* seen(page)
@@ -424,8 +423,7 @@ describe('web: reading older messages', () => {
           const line = page.locator('[id^="thread-watch-failed"]')
           for (const press of [true, false]) {
             link.watchRefused = true
-            yield* Effect.promise(() => page.reload())
-            yield* Effect.promise(() => line.waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* reloadReading(page, 'watch refused', '[id^="thread-watch-failed"]', 30_000)
             const said = yield* Effect.promise(() => line.innerText())
             yield* Console.log(`watch refused: ${said}`)
             assert.include(said, 'Trying again by itself.')
