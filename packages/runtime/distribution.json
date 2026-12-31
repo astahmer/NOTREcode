@@ -91,6 +91,7 @@
     "@notrecode/notification-routing",
     "@notrecode/notreclaude-themes",
     "@notrecode/notreui",
+    "@notrecode/output-styles",
     "@notrecode/paired-servers",
     "@notrecode/pairing",
     "@notrecode/participants",
