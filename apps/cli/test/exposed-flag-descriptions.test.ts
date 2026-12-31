@@ -40,7 +40,7 @@ describe('a generated flag describes itself', () => {
     assert.deepInclude(described('accounts.add'), {
       id: 'The account id to create: lower-case letters, digits, "-" and "_", as `notre accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
       'profile-dir':
-        'An existing CLI profile to adopt, as an absolute path left as is (e.g. <home>/.claude); omitted makes a private 0700 directory under the profiles root.',
+        'An existing CLI profile to adopt, as an absolute path left as is (e.g. <home>/.claude); omitted makes a private 0700 folder under the profiles root.',
     })
     // `notre approve` and `notre deny` are the one-use sign-in gate: an owner comparing the two-word match code reads these.
     assert.deepStrictEqual(described('web.approveAccess'), {
