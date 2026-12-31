@@ -1,0 +1,2 @@
+$ notre instructions init <thread>
+started turn <run> on <thread>: asked the agent to write <tmp>/project/AGENTS.md

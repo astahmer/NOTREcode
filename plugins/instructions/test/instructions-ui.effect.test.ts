@@ -133,7 +133,7 @@ describe('the Instructions panel is the instructions plugin’s own panel, and S
   it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
     assert.deepInclude(instructionsUi.instructionsPanel, { _tag: 'PanelKind', plugin: 'instructions', id: 'instructions', rail: true, opensIn: 'main' })
     assert.deepStrictEqual(instructionsUi.instructionsPanel.source, { _tag: 'Island', module: '@notrecode/instructions/ui/instructions' })
-    assert.deepStrictEqual(Object.keys(instructionsUi), ['instructionsPanel'], 'the files list is no Settings section any more')
+    assert.deepStrictEqual(Object.keys(instructionsUi), ['instructionsPanel', 'instructionsInitCommand'], 'the files list is no Settings section any more')
     assert.strictEqual(Island.component, Instructions)
   })
 
