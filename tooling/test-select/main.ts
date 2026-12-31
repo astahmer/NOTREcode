@@ -221,13 +221,21 @@ const summary = (selection: Selection) =>
         ].join('\n')
 
 /**
+ * What a Full selection does on this host, decided from two facts: whether the local opt-in is on (`--allow-local` or a
+ * CI opt-in) and whether this machine sends checks to the fleet. The opt-in wins; beside a fleet the whole project is
+ * refused and the fleet command named; otherwise only the touched and nearest files run here.
+ */
+export const fullRunChoice = (input: { readonly allowed: boolean; readonly fleet: boolean }): 'whole' | 'refuse' | 'narrow' =>
+  input.allowed ? 'whole' : input.fleet ? 'refuse' : 'narrow'
+
+/**
  * `vitest run` over what was selected, inheriting the terminal, so a reader sees the run itself: the selected files, or
  * the whole `unit` project for a full run. `--experimental.recordDependencies` is passed explicitly, because a run is
  * what refreshes the map the next selection reads — the checkout's config turning it on is a default, not a promise. A
  * selection with no file starts nothing: `vitest run` without a filter is the whole project, which is the one answer an
  * empty selection must never become.
  */
-export const run = Effect.fn('test-select run')(function* (input: {
+const run = Effect.fn('test-select run')(function* (input: {
   readonly root: string
   readonly selection: Selection
   readonly allowLocal: boolean
@@ -237,9 +245,11 @@ export const run = Effect.fn('test-select run')(function* (input: {
   if (input.selection._tag === 'Selected' && input.selection.files.length === 0) return 0
   let files: ReadonlyArray<string> = input.selection._tag === 'Selected' ? [...input.selection.files] : []
   if (input.selection._tag === 'Full') {
-    if (yield* Orchestrator.allowsLocal(input.allowLocal)) {
+    const allowed = yield* Orchestrator.allowsLocal(input.allowLocal)
+    const choice = fullRunChoice({ allowed, fleet: allowed ? false : yield* Orchestrator.sendsToFleet(input.root) })
+    if (choice === 'whole') {
       // The explicit opt-in runs the whole unit project here.
-    } else if (yield* Orchestrator.sendsToFleet(input.root)) {
+    } else if (choice === 'refuse') {
       yield* Orchestrator.refuseWholeRepo({
         cwd: input.root,
         what: 'A run of every unit test',
