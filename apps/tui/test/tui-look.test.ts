@@ -228,6 +228,48 @@ describe('tui.look', () => {
     assert.strictEqual(Look.turnVerb(claude, 'any'), 'Cogitated')
   })
 
+  it('records each answered approval above its call, and says lengths as the Codex CLI does', () => {
+    const codex: TuiLook = {
+      ...claude,
+      durations: 'exact',
+      approvalRecord: {
+        once: '✔ You **approved** codex to run {command} **this time**',
+        thread: '✔ You approved codex to run {command} every time this session',
+        rejected: '✗ You did not approve codex to run {command}',
+      },
+    }
+    const call: Model['messages'][number] = {
+      id: 'm1',
+      thread: 't1',
+      seq: 1,
+      parts: [{ _tag: 'ToolCall', callId: 'c1', tool: 'shell.run', input: { command: 'touch hello.txt' } }],
+      author: { kind: 'agent', id: 'default', installation: null },
+      onBehalfOf: null,
+      correlationId: 'c',
+      at: 0,
+    }
+    const parked = (preset: TuiLook): Model => ({ ...waiting(preset), messages: [call], toolStatus: { c1: 'approval' } })
+    const once = drive(parked(codex))
+    once.press('1')
+    assert.include(once.screen, '✔ You approved codex to run touch hello.txt this time', 'the ** marks draw bold, never as text')
+    assert.deepStrictEqual(
+      Look.record(codex, 'once', 'shell.run', { command: 'ls' })?.map(part => part.kind),
+      ['mark', 'text', 'strong', 'text', 'command', 'text', 'strong'],
+    )
+    const session = drive(parked(codex))
+    session.press('2')
+    assert.include(session.screen, '✔ You approved codex to run touch hello.txt every time this session')
+    const no = drive(parked(codex))
+    no.key('escape')
+    assert.include(no.screen, '✗ You did not approve codex to run touch hello.txt')
+    const plain = drive(parked(claude))
+    plain.press('1')
+    assert.notInclude(plain.screen, 'You approved', 'a look without approvalRecord draws no record')
+    assert.strictEqual(Look.duration(400, 'exact'), '<1s')
+    assert.strictEqual(Look.duration(3_605_000, 'exact'), '1h 0m 5s')
+    assert.strictEqual(Look.duration(3_605_000), '1h 0m')
+  })
+
   describe('a look with its own words for every row', () => {
     const worded: TuiLook = {
       frame: 'column',

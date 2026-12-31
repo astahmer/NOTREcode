@@ -1232,6 +1232,12 @@
         "Worked"
       ],
       "turnLine": "▸ {verb} for {duration} • {time12}",
+      "durations": "exact",
+      "approvalRecord": {
+        "once": "✔ You **approved** NOTREcodex to run {command} **this time**",
+        "thread": "✔ You **approved** NOTREcodex to run {command} **every time in this thread**",
+        "rejected": "✗ You **did not approve** NOTREcodex to run {command}"
+      },
       "palette": {
         "promptRow": "#444444"
       }

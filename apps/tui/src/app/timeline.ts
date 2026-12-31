@@ -414,6 +414,7 @@ const itemRows = (
   previous: PreviousRows,
   look: TuiLook,
   raw: boolean,
+  decisions: Model['decisions'] = {},
 ): ReadonlyArray<Line> => {
   if (raw) return rawItemRows(item, width, theme)
   const mark = selected ? '›' : ' '
@@ -505,6 +506,14 @@ const itemRows = (
     },
     Tool: item => {
       const open = expanded.includes(item.callId)
+      const decision = decisions[item.callId]
+      const record = decision === undefined ? null : Look.record(look, decision, item.tool, item.input)
+      if (record !== null) {
+        // What the person answered, above the call it let run (the Codex CLI's approval history cell).
+        if (above) rows.push({ spans: [] })
+        const styles = { mark: decision === 'rejected' ? theme.error : theme.ok, text: theme.text, strong: theme.heading, command: theme.muted }
+        rows.push({ spans: record.map(part => ({ text: part.text, style: styles[part.kind] })) })
+      }
       if (Look.verbs(look)) {
         const group = previous.group
         // Folded into the summary an earlier call of the same run drew.
@@ -908,6 +917,7 @@ interface Posted {
   readonly width: number
   readonly theme: Theme
   readonly raw: boolean
+  readonly decisions: Model['decisions']
   readonly expanded: Model['timeline']['expanded']
   /** `expanded` as a set: whether one call's card is open. */
   readonly open: ReadonlySet<string>
@@ -966,10 +976,21 @@ const sameItem = (left: Item, right: Item): boolean => {
 /** One item's rows and its block, with the selection and the sentence the next item continues from applied. */
 const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, before: PreviousRows): DrawnItem => {
   const after: PreviousRows = { ...before }
-  const lines = itemRows(item, width, theme, markedOf(model) === index, model.timeline.expanded, model.comments, above, after, model.look, model.raw).map(
-    line =>
-      // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
-      line.spans.length === 0 ? line : { ...line, item: index },
+  const lines = itemRows(
+    item,
+    width,
+    theme,
+    markedOf(model) === index,
+    model.timeline.expanded,
+    model.comments,
+    above,
+    after,
+    model.look,
+    model.raw,
+    model.decisions,
+  ).map(line =>
+    // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
+    line.spans.length === 0 ? line : { ...line, item: index },
   )
   const aliases = aliasesOf(item)
   return {
@@ -997,7 +1018,12 @@ const postedOf = (model: Model, width: number, theme: Theme): Posted => {
   const marked = markedOf(model)
   const expanded = model.timeline.expanded
   const looksSame = (posted: Posted) =>
-    posted.width === width && posted.theme === theme && posted.comments === model.comments && posted.look === model.look && posted.raw === model.raw
+    posted.width === width &&
+    posted.theme === theme &&
+    posted.comments === model.comments &&
+    posted.look === model.look &&
+    posted.raw === model.raw &&
+    posted.decisions === model.decisions
   const cached = postedCache.find(posted => looksSame(posted) && posted.expanded === expanded && posted.history === read && posted.marked === marked)
   if (cached !== undefined) {
     // Move it to the front: the entry a frame keeps asking for is the one that stays.
@@ -1035,6 +1061,7 @@ const postedOf = (model: Model, width: number, theme: Theme): Posted => {
     look: model.look,
     theme,
     raw: model.raw,
+    decisions: model.decisions,
     expanded,
     open,
     marked,

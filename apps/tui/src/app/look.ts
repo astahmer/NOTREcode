@@ -100,13 +100,18 @@ const turnVerb = (look: TuiLook, key: string): string => {
   return verbs[hash % verbs.length] ?? 'Worked'
 }
 
-/** A turn's length as a person says it: `3s`, `2m 5s`, `1h 2m`; under a second reads `1s`. */
-const duration = (ms: number): string => {
-  const seconds = Math.max(1, Math.round(ms / 1000))
+/**
+ * A turn's length as a person says it (`durations`): `rounded` reads `3s`, `2m 5s`, `1h 2m`, and `1s` under a second;
+ * `exact` reads `<1s` under a second and keeps the seconds past an hour (`1h 0m 5s`), as the Codex CLI does.
+ */
+const duration = (ms: number, style: TuiLook['durations'] = 'rounded'): string => {
+  const exact = style === 'exact'
+  const seconds = exact ? Math.floor(ms / 1000) : Math.max(1, Math.round(ms / 1000))
+  if (seconds === 0) return '<1s'
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+  return exact ? `${Math.floor(minutes / 60)}h ${minutes % 60}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
 /**
@@ -119,7 +124,7 @@ const turnLine = (look: TuiLook, key: string, ms: number, at: number): string =>
   const hours = done.getHours()
   const fields = {
     verb: turnVerb(look, key),
-    duration: duration(ms),
+    duration: duration(ms, look.durations),
     time: `${String(hours).padStart(2, '0')}:${minutes}`,
     time12: `${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`,
   }
@@ -142,6 +147,39 @@ const argument = (input: Schema.Json): string => {
       .join(', ')
   }
   return typeof input === 'string' ? input : ''
+}
+
+/** What a person answered an approval with, as the transcript records it (`approvalRecord`). */
+export type Decision = 'once' | 'thread' | 'rejected'
+
+/** One run of a record line: its mark, plain words, words the template set in `**`, or the command. */
+export interface RecordPart {
+  readonly kind: 'mark' | 'text' | 'strong' | 'command'
+  readonly text: string
+}
+
+/**
+ * The line an answered approval leaves above its call (`approvalRecord`), split so the mark takes the answer's colour,
+ * `**words**` read bold and the command dim: `✔ You **approved** codex to run {command} **this time**`. Null when the look
+ * draws no record.
+ */
+const record = (look: TuiLook, decision: Decision, tool: string, input: Schema.Json): ReadonlyArray<RecordPart> | null => {
+  const template = look.approvalRecord?.[decision]
+  if (template === undefined) return null
+  const text = template.replaceAll('{tool}', toolWords(look, tool).name)
+  const whole = argument(input)
+  // The Codex CLI cuts the command at 80 columns (approvals.rs, `truncate_text`).
+  const command = whole.length > 80 ? `${whole.slice(0, 79)}…` : whole
+  const mark = /^[✔✓✗✘] /u.exec(text)?.[0] ?? ''
+  const parts: Array<RecordPart> = mark === '' ? [] : [{ kind: 'mark', text: mark }]
+  for (const [index, piece] of text.slice(mark.length).split('**').entries()) {
+    const kind = index % 2 === 1 ? 'strong' : 'text'
+    for (const [at, run] of piece.split('{command}').entries()) {
+      if (at > 0) parts.push({ kind: 'command', text: command })
+      if (run !== '') parts.push({ kind, text: run })
+    }
+  }
+  return parts
 }
 
 /**
@@ -195,6 +233,7 @@ export class Look {
   static readonly toolWords = toolWords
   static readonly modeLabel = modeLabel
   static readonly argument = argument
+  static readonly record = record
   static readonly summary = summary
   static readonly described = described
   static readonly menuAnswers = menuAnswers

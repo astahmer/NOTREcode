@@ -178,6 +178,18 @@ export const TuiLook = Schema.Struct({
    */
   turnLine: Schema.optionalKey(Schema.String),
   /**
+   * How `{duration}` reads: `rounded` (default) never says less than `1s` and drops the seconds past an hour (`1h 2m`);
+   * `exact` says `<1s` under a second and keeps them (`1h 0m 5s`).
+   */
+  durations: Schema.optionalKey(Schema.Literals(['rounded', 'exact'])),
+  /**
+   * After an approval is answered, one line in the transcript above its call saying what was decided, by answer: `once`
+   * (Yes), `thread` (a row that remembers the tool) and `rejected` (No). `{command}` is the call's argument, cut at 80
+   * columns, and `{tool}` its tool's name; a leading `✔` or `✗` takes the answer's colour and `**words**` read bold.
+   * Unset draws no line.
+   */
+  approvalRecord: Schema.optionalKey(Schema.Struct({ once: Schema.String, thread: Schema.String, rejected: Schema.String })),
+  /**
    * The approval menu's rows between `Yes` and `No`: `remember: "thread"` also lets the same tool run unasked in this
    * thread, `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
    * a notice). `{tool}` in a label is the tool's name.

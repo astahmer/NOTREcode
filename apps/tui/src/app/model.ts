@@ -19,6 +19,7 @@ import type { Drafts } from './draft-history.ts'
 import type { FieldEdit } from './field.ts'
 import type { HelpPage } from './key-help.ts'
 import type { PaneIntent } from './pane-policy.ts'
+import type { Decision } from './look.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
@@ -291,6 +292,8 @@ export interface Model {
    * command and its answer; never posted, and gone when another thread opens.
    */
   readonly echoes: ReadonlyArray<{ readonly key: string; readonly command: string; readonly answer: string }>
+  /** What the person answered each approval of this thread with, by call id: the look's record line above the call (`approvalRecord`). */
+  readonly decisions: Readonly<Record<string, Decision>>
   readonly focus: Focus
   readonly composer: Field
   /**
@@ -448,6 +451,7 @@ const initialModel = (options: {
   questionPick: [],
   menuPick: 0,
   echoes: [],
+  decisions: {},
   focus: 'composer',
   composer: emptyField,
   vim: initialVim(options.vim ?? false),

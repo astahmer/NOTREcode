@@ -18,7 +18,7 @@ import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
 import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
-import { Look, type MenuAnswer } from './look.ts'
+import { type Decision, Look, type MenuAnswer } from './look.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import { type MentionRow, MentionsMenu } from './mentions.ts'
 import {
@@ -198,6 +198,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
     echoes: id === model.selected ? model.echoes : [],
+    decisions: id === model.selected ? model.decisions : {},
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
     earlier: null,
@@ -316,11 +317,17 @@ const cycleFocus = (model: Model, delta: number): Model => {
   return { ...model, focus: order[(index + delta + order.length) % order.length] ?? 'composer' }
 }
 
+/** The answer kept for the call the card asked about, so the look's record line can say it (`approvalRecord`). */
+const decided = (model: Model, decision: Decision): Model['decisions'] => {
+  const call = Timeline.items(model).findLast(item => item._tag === 'Tool' && item.status === 'approval')
+  return call?._tag === 'Tool' ? { ...model.decisions, [call.callId]: decision } : model.decisions
+}
+
 const approve = (model: Model, answer?: MenuAnswer): Next =>
   model.pending === null
     ? stay(model)
     : run(
-        { ...model, pending: null, focus: 'composer', notice: 'approved' },
+        { ...model, pending: null, focus: 'composer', notice: 'approved', decisions: decided(model, answer?.remember === 'thread' ? 'thread' : 'once') },
         {
           _tag: 'Approve',
           runId: model.pending.runId,
@@ -334,7 +341,10 @@ const approve = (model: Model, answer?: MenuAnswer): Next =>
 const reject = (model: Model): Next =>
   model.pending === null
     ? stay(model)
-    : run({ ...model, pending: null, focus: 'composer', notice: 'rejected' }, { _tag: 'Reject', runId: model.pending.runId, key: model.pending.key })
+    : run(
+        { ...model, pending: null, focus: 'composer', notice: 'rejected', decisions: decided(model, 'rejected') },
+        { _tag: 'Reject', runId: model.pending.runId, key: model.pending.key },
+      )
 
 /**
  * A declared answer pressed on the card: its operation runs (Skip's `runs.approve`, which withdraws the question), and
