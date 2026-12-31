@@ -47,6 +47,8 @@ const MessageListDef = Html.component({
     at: Schema.Number,
     /** The thread's turns, oldest first; none while the list is closed. */
     turns: Schema.Array(TurnSummary),
+    /** Only profiles already resolved for this reader's timeline. */
+    names: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ name: Schema.String }))),
     /** Whether those turns are read: an empty list says which of them it is, and one that is not whole yet says so. */
     read: TurnsRead,
     /** The run that answers the newest one failed, which the turns read cannot know. */
@@ -254,7 +256,8 @@ export const MessageList = MessageListDef.make({
     const reader = Option.getOrUndefined(viewer.participant)
     const authors = new Map<number, string>()
     for (const turn of turns) {
-      if (turn.by && turn.by !== reader) authors.set(turn.seq, turn.by)
+      const author = MessageRows.author(turn.by, reader, h.props.names)
+      if (author !== undefined) authors.set(turn.seq, author)
     }
     const marked = (text: string) => MessageRows.marked(text, query).map(piece => (piece.hit ? h.mark.class(styles.hit).children(piece.text) : piece.text))
     const cells = (row: MessageRow) => {

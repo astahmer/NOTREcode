@@ -48,6 +48,15 @@ const wordsOf = (row: MessageRow): string => {
 
 /** The Messages list's pure logic. */
 export class MessageRows {
+  static readonly author = (
+    by: string | undefined,
+    reader: string | undefined,
+    names: Readonly<Record<string, { readonly name: string }>> | undefined,
+  ): string | undefined => {
+    if (!by || by === reader) return undefined
+    return names && Object.hasOwn(names, by) ? names[by]?.name.trim() || by : by
+  }
+
   /** The rows whose words hold every word of `query`, each under its day; every row for an empty one. */
   static readonly matching = (rows: ReadonlyArray<MessageRow>, query: string): ReadonlyArray<MessageRow> => {
     const wanted = query

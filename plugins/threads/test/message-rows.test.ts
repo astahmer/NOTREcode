@@ -29,6 +29,16 @@ const names = (turns: ReadonlyArray<TurnSummary>) =>
   MessageRows.of({ turns, failedLatest: false }).map(row => (row._tag === 'Day' ? new Date(row.at).getDate() : row.key))
 
 describe('the Messages list', () => {
+  it('names other writers from visible profiles, keeping unknown IDs and leaving unattributed turns alone', () => {
+    const profiles = { local: { name: 'Robin' }, guest: { name: 'Bea' }, blank: { name: ' ' } }
+    assert.strictEqual(MessageRows.author('guest', 'local', profiles), 'Bea')
+    assert.strictEqual(MessageRows.author('unknown', 'local', profiles), 'unknown')
+    assert.strictEqual(MessageRows.author('blank', 'local', profiles), 'blank')
+    assert.strictEqual(MessageRows.author('guest', 'local', undefined), 'guest')
+    assert.isUndefined(MessageRows.author('local', 'local', profiles))
+    assert.isUndefined(MessageRows.author(undefined, 'local', profiles))
+  })
+
   it('reads newest first, under the day each row belongs to', () => {
     assert.deepStrictEqual(names([turn('a', 1, on(22, 20)), turn('b', 3, on(22, 21)), turn('c', 5, on(23, 9))]), [23, '5', 22, '3', '1'])
   })
