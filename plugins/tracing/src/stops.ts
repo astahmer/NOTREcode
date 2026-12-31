@@ -75,6 +75,8 @@ export interface StopsOptions {
 const tickMillis = 100
 /** A stop is written with the others of the last seconds: writing each at once would add to the next one. */
 const writeEveryMillis = 5_000
+/** Stops read at once by `traces.stops`, newest first. */
+const readPage = 200
 /** A stop whose half minute nobody has read by then gets no programs. */
 const programsWithinMillis = 120_000
 /** Pieces of work named per stop, longest first. */
@@ -268,8 +270,21 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     yield* write
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
-    // whole-table-read: the table keeps `maxStops` at most, and only `traces.stops` asks. An index would add a write to every stop.
-    const rows = yield* sql`SELECT at_ms, ms, load, pid, server, work, used, programs FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
+    // Along the ids from the newest, a page at a time, until a whole page is older than the period: stops are written in
+    // the order they happen, give or take the few seconds one waits to be written. A read of the whole table, 20,000 stops
+    // with their text, held the server 470 ms from a cold disk (live, 2026-12-28), so asking about stops caused one.
+    const rows: Array<{ readonly id: number; readonly at_ms: number }> = []
+    let before = Number.MAX_SAFE_INTEGER
+    for (;;) {
+      const page = yield* sql<{
+        readonly id: number
+        readonly at_ms: number
+      }>`SELECT id, at_ms, ms, load, pid, server, work, used, programs FROM server_stops WHERE id < ${before} ORDER BY id DESC LIMIT ${readPage}`
+      rows.push(...page.filter(row => row.at_ms >= since))
+      const last = page.at(-1)
+      if (last === undefined || page.length < readPage || page.every(row => row.at_ms < since)) break
+      before = last.id
+    }
     const [kept, unreadable] = yield* Effect.partition(rows, row => Effect.flatMap(decodeRow(row), stopOf))
     // One nobody says is another program's counts as the server's: at a restart the older server still writes such ones.
     const stops = kept.filter(stop => stop.server !== false)

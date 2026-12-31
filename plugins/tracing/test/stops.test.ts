@@ -444,3 +444,48 @@ describe('server stops', () => {
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 })
+
+// 2026-12-28: `traces.stops` read all 20,000 kept stops with their text whatever period was asked, 470 ms from a cold disk.
+describe('server stops read', () => {
+  it.effect('reads back from the newest stop only as far as the period asked, when the table is full', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* StatementCounts.start(sql)
+      const stops = yield* recorder()
+      yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+        INSERT INTO server_stops (at_ms, ms, work) SELECT i, 300, '[{"name":"op threads.list","caller":null,"ms":300,"times":1,"longestMs":300}]' FROM n`
+      for (const at of [900_000, 900_100, 900_200]) yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (${at}, 400, '[]')`
+
+      const answer = yield* stops.read({ since: 800_000, sort: 'newest' })
+      assert.strictEqual(answer.count, 3)
+      const reads = (StatementCounts.read(sql)?.statements ?? []).filter(each => /^SELECT .* FROM server_stops/.test(each.statement))
+      assert.isNotEmpty(reads)
+      // Each read is a range of ids with a limit, so the rows it answers are the rows it reads.
+      for (const read of reads) {
+        const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${read.sent}`, [Number.MAX_SAFE_INTEGER, 200])
+        assert.deepStrictEqual(
+          plan.map(step => step.detail),
+          ['SEARCH server_stops USING INTEGER PRIMARY KEY (rowid<?)'],
+        )
+      }
+      assert.isAtMost(
+        reads.reduce((sum, read) => sum + read.rows, 0),
+        400,
+      )
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
+  )
+
+  it.effect('keeps a stop written a little late among older ones of the same page', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const stops = yield* recorder()
+      for (const at of [5_000, 1_000, 6_000]) yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (${at}, 400, '[]')`
+
+      const answer = yield* stops.read({ since: 4_000, sort: 'newest' })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.at),
+        [6_000, 5_000],
+      )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+})
