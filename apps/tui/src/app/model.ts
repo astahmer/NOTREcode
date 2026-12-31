@@ -80,6 +80,8 @@ export type Overlay =
           }
         | undefined
     }
+  /** `/model` drawn under the transcript (`tui.look.modelPicker: inline`): the marked row and the effort ←/→ set. */
+  | { readonly _tag: 'ModelMenu'; readonly index: number; readonly effort: string | null }
   /** The `/statusline` or `/title` picker: its own selection, unsaved until Enter. */
   | {
       readonly _tag: 'StatusLinePicker'
@@ -269,6 +271,11 @@ export interface Model {
   readonly questionPick: ReadonlyArray<string>
   /** The row the `menu` approval marks (`tui.look`): 0 is Yes; ↑↓ move it, Enter answers it. */
   readonly menuPick: number
+  /**
+   * What a local command said in this thread (`/model` closed with `Kept model as …`), drawn after the transcript as the
+   * command and its answer; never posted, and gone when another thread opens.
+   */
+  readonly echoes: ReadonlyArray<{ readonly key: string; readonly command: string; readonly answer: string }>
   readonly focus: Focus
   readonly composer: Field
   /**
@@ -343,6 +350,10 @@ export interface Model {
   readonly statusItems: ReadonlyArray<StatusItemText>
   /** The project folder this terminal acts on, when known: the `folder` status line item reads it. */
   readonly project: string | null
+  /** The person's home folder, which the welcome block writes as `~`; `null` where the entry does not say. */
+  readonly home: string | null
+  /** The `notre` build this terminal runs (`0.0.2`); empty where the entry does not say. */
+  readonly version: string
   /** `tui.statusLine`: null when unset (the default items and every plugin status item). */
   readonly statusLine: StatusLineSetting | null
   /** `tui.look`: how the frame draws (`TuiLook`); `{}` is the panes look. */
@@ -411,6 +422,7 @@ const initialModel = (options: {
   questionFeature: null,
   questionPick: [],
   menuPick: 0,
+  echoes: [],
   focus: 'composer',
   composer: emptyField,
   vim: initialVim(options.vim ?? false),
@@ -438,6 +450,8 @@ const initialModel = (options: {
   suggestionsLoaded: false,
   statusItems: [],
   project: null,
+  home: null,
+  version: '',
   statusLine: null,
   look: {},
   terminalTitle: null,
@@ -535,6 +549,8 @@ export type Msg =
   | { readonly _tag: 'TerminalTitleSaved'; readonly setting: TerminalTitleSetting }
   | { readonly _tag: 'StatusLineCommand'; readonly result: StatusLineCommandResult }
   | { readonly _tag: 'StatusLineFactsLoaded'; readonly facts: Model['statusFacts'] }
+  /** Something changed what the footer shows (a bound key, a mode the approval menu switched to): read its facts again. */
+  | { readonly _tag: 'StatusFactsStale' }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   /** The `cli-repl.aliases` setting, read on connect and after every plugin generation. */
   | { readonly _tag: 'AliasesLoaded'; readonly aliases: Readonly<Record<string, string>> }
@@ -614,7 +630,18 @@ export type Command =
   | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }
   | { readonly _tag: 'Interrupt'; readonly runId: string }
-  | { readonly _tag: 'Approve'; readonly runId: string; readonly key: string; readonly request: string | null }
+  | {
+      readonly _tag: 'Approve'
+      readonly runId: string
+      readonly key: string
+      readonly request: string | null
+      /** `thread`: the same tool runs unasked in this thread from now on. */
+      readonly remember?: 'thread'
+      /** The approval mode a thread switches to once the call is approved (`tui.look.approvalRows`). */
+      readonly switchMode?: { readonly thread: string; readonly mode: string }
+    }
+  /** A key `tui.look.keys` binds: its operation, the input with the thread filled in. */
+  | { readonly _tag: 'RunBound'; readonly operation: string; readonly input: Schema.Json }
   | { readonly _tag: 'Reject'; readonly runId: string; readonly key: string }
   | { readonly _tag: 'ReadRun'; readonly runId: string }
   | { readonly _tag: 'FindRun'; readonly thread: string }

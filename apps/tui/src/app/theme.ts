@@ -1,5 +1,5 @@
 import { type DesignResolveOptions, type DesignStyle, resolveDesignStyle } from '../render/design-style.ts'
-import type { Style } from '../render/style.ts'
+import type { Rgb, Style } from '../render/style.ts'
 
 /** Named styles the views draw with, resolved from the shared notrecode design tokens (`@notrecode/design/tokens`). */
 export interface Theme {
@@ -24,6 +24,8 @@ export interface Theme {
   readonly statusKey: Style
   readonly overlay: Style
   readonly badge: Style
+  /** The person's message in the `column` frame: a full-width shaded row. */
+  readonly promptRow: Style
   /** Cells between a panel's border and its content: the preset's spacing step 1 (8 px = 2 cells). */
   readonly contentPadding: number
 }
@@ -57,6 +59,7 @@ const colorRoles = {
   statusKey: { color: 'fg', backgroundColor: 'bg-sidebar', fontWeight: 'semibold' },
   overlay: { color: 'fg', backgroundColor: 'bg-raised' },
   badge: { color: 'fg-inverse', backgroundColor: 'warning', fontWeight: 'semibold' },
+  promptRow: { color: 'fg', backgroundColor: 'bg-muted' },
 } satisfies Record<ThemeRole, DesignStyle>
 
 /** The color theme at a scheme and terminal depth: the TUI paints `dark`, the web's default server scheme. */
@@ -86,6 +89,7 @@ export const themeFor = (options: DesignResolveOptions): Theme => {
     statusKey: paint('statusKey'),
     overlay: paint('overlay'),
     badge: paint('badge'),
+    promptRow: paint('promptRow'),
     contentPadding: padding,
   }
 }
@@ -119,5 +123,30 @@ export const monoTheme: Theme = {
   statusKey: { inverse: true, bold: true },
   overlay: {},
   badge: { inverse: true, bold: true },
+  promptRow: {},
   contentPadding: 2,
+}
+
+const hexColor = /^#([0-9a-f]{6})$/iu
+
+const parseHex = (value: string): Rgb | undefined => {
+  const match = hexColor.exec(value)
+  if (match?.[1] === undefined) return undefined
+  const parsed = Number.parseInt(match[1], 16)
+  return { r: (parsed >> 16) & 0xff, g: (parsed >> 8) & 0xff, b: parsed & 0xff }
+}
+
+const isRole = (theme: Theme, key: string): key is ThemeRole => key !== 'contentPadding' && key in theme
+
+/**
+ * `theme` with a look's `palette` laid over it: each named role takes that colour as its text colour, `promptRow` as its
+ * background. A key that names no role, or a value that is not `#rrggbb`, changes nothing.
+ */
+export const withPalette = (theme: Theme, palette: Readonly<Record<string, string>> | undefined): Theme => {
+  if (palette === undefined) return theme
+  return Object.entries(palette).reduce<Theme>((next, [key, value]) => {
+    const color = parseHex(value)
+    if (color === undefined || !isRole(theme, key)) return next
+    return { ...next, [key]: key === 'promptRow' ? { ...theme.promptRow, bg: color } : { ...theme[key], fg: color } }
+  }, theme)
 }

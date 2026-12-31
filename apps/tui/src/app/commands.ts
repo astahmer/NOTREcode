@@ -42,6 +42,7 @@ const ConfigValue = Schema.Struct({ value: Schema.Json })
 const decodeConfigValue = Schema.decodeUnknownEffect(ConfigValue)
 const BranchChanges = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 const decodeBranchChanges = Schema.decodeUnknownEffect(BranchChanges)
+const decodeModeAnswer = Schema.decodeUnknownEffect(Schema.Struct({ mode: Schema.String }))
 const backlogOperationOf = (contributions: Schema.Json): string | undefined => {
   if (!Array.isArray(contributions)) return undefined
   for (const entry of contributions) {
@@ -258,15 +259,22 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     Interrupt: (command): Effect.Effect<void, unknown> =>
       Effect.andThen(connection.invoke(agentInterrupt, { runId: command.runId, reason: 'stopped from the TUI' }), emit({ _tag: 'Notice', text: 'stopped' })),
     // Bound to the call the card showed (multiplayer M6): a call that changed since is refused, nothing recorded.
+    // A menu row may also remember the tool for the thread, or switch the thread's approval mode once the call runs.
     Approve: (command): Effect.Effect<void, unknown> =>
-      Effect.asVoid(
-        connection.invoke(
-          runsApprove,
-          command.request === null
-            ? { runId: command.runId, approval: command.key }
-            : { runId: command.runId, approval: command.key, request: command.request },
-        ),
-      ),
+      Effect.gen(function* () {
+        yield* connection.invoke(runsApprove, {
+          runId: command.runId,
+          approval: command.key,
+          ...(command.request === null ? {} : { request: command.request }),
+          ...(command.remember === undefined ? {} : { remember: command.remember }),
+        })
+        if (command.switchMode === undefined) return
+        yield* connection.invokeEncoded('approvals.setMode', { level: 'thread', id: command.switchMode.thread, mode: command.switchMode.mode })
+        yield* emit({ _tag: 'StatusFactsStale' })
+      }),
+    // A key the look binds: its operation runs with the thread filled in, then the footer reads its facts again.
+    RunBound: (command): Effect.Effect<void, unknown> =>
+      Effect.andThen(connection.invokeEncoded(command.operation, command.input), emit({ _tag: 'StatusFactsStale' })),
     // The plugin's data names the operation; the server decodes its input and the run's own events move the card.
     RunAnswer: (command): Effect.Effect<void, unknown> => Effect.asVoid(connection.invokeEncoded(command.operation, command.input)),
     Reject: (command): Effect.Effect<void, unknown> =>
@@ -423,16 +431,25 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const readSetting = (key: string) =>
-          connection.invokeEncoded('config.resolve', { key }).pipe(
+          connection.invokeEncoded('config.resolve', command.thread === null ? { key } : { key, threadId: command.thread }).pipe(
             Effect.flatMap(decodeConfigValue),
             Effect.map(answer => answer.value),
             Effect.orElseSucceed(() => null),
           )
         const stringOf = (value: Schema.Json): string | null => (typeof value === 'string' && value !== '' ? value : null)
-        const [effort, approval, branch] = yield* Effect.all(
+        // The thread's own mode (a thread setting wins over the project's and the default), and `plan` while it plans.
+        const threadMode =
+          command.thread === null
+            ? readSetting('approvals.mode')
+            : connection.invokeEncoded('approvals.getMode', { thread: command.thread }).pipe(
+                Effect.flatMap(decodeModeAnswer),
+                Effect.map((answer): Schema.Json => answer.mode),
+                Effect.catch(() => readSetting('approvals.mode')),
+              )
+        const [effort, approval, branch, loopMode] = yield* Effect.all(
           [
             readSetting('agent-loop.reasoningEffort'),
-            readSetting('approvals.mode'),
+            threadMode,
             command.thread === null
               ? Effect.succeed<Schema.Json>(null)
               : connection.invokeEncoded('workspaces.changes', { thread: command.thread }).pipe(
@@ -440,12 +457,13 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
                   Effect.map(answer => answer.branch),
                   Effect.orElseSucceed(() => null),
                 ),
+            command.thread === null ? Effect.succeed<Schema.Json>(null) : readSetting('agent-loop.mode'),
           ],
           { concurrency: 'unbounded' },
         )
         yield* emit({
           _tag: 'StatusLineFactsLoaded',
-          facts: { effort: stringOf(effort), approval: stringOf(approval), branch: stringOf(branch) },
+          facts: { effort: stringOf(effort), approval: loopMode === 'plan' ? 'plan' : stringOf(approval), branch: stringOf(branch) },
         })
       }),
     RunStatusLine: (command): Effect.Effect<void, unknown> =>

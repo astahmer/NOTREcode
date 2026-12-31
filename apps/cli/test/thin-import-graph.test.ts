@@ -40,8 +40,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 726 500 B since 2026-12-06: the `threads.replay` contract and its marker Schema in the threads contracts (thin TUI 726 281 B
  * before its input's description, same modules).
  * 727 000 B since 2026-12-06: `threads.approvals.set` and `runs.approve`'s `remember` in their contracts (+358 B).
+ * 734 400 B since 2026-12-31: a TUI look's keys, approval rows, inline model list, turn lines and palette (thin TUI 733 749 B).
  */
-const budgetBytes = 731_200
+const budgetBytes = 734_400
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

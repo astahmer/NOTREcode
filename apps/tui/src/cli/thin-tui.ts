@@ -1,5 +1,5 @@
 import { Host, titleProcess } from '@notrecode/host'
-import { bufferedOutput, type CliFailure, cliHost, failure, Output, type PlatformServices, projectPath } from '@notrecode/cli-plugin'
+import { bufferedOutput, type CliFailure, cliHost, CliVersion, failure, Output, type PlatformServices, projectPath } from '@notrecode/cli-plugin'
 import { serverSession } from '@notrecode/runtime-contracts/shared-server'
 import { connect, type Connection } from '@notrecode/sdk/client'
 import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Record, Redacted, Stream } from 'effect'
@@ -165,6 +165,8 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         terminalTitle: settings.value.terminalTitle,
         look: settings.value.look,
         project: target.value.project,
+        home: (yield* (yield* Host).env).HOME ?? null,
+        version: yield* CliVersion,
         vim: settings.value.vim,
         input: processInput,
       })
@@ -257,6 +259,8 @@ export const runLocalTui = (
         terminalTitle: settings.value.terminalTitle,
         look: settings.value.look,
         project,
+        home: env.HOME ?? null,
+        version: yield* CliVersion,
         vim: settings.value.vim,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),

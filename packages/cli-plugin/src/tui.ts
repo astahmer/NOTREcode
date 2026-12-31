@@ -283,6 +283,10 @@ export interface TuiPickerRow {
   readonly id: string
   readonly label: string
   readonly detail: string
+  /** Whether an account can run it now: a short list (`tui.look.modelPicker: inline`) offers only these. */
+  readonly available?: boolean
+  /** One line on what it is for, drawn after its name in the short list. */
+  readonly description?: string
 }
 
 /** A `picker-source` feature: the rows a picker adds, read when the person opens it. */
