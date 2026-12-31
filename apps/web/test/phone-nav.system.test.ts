@@ -95,7 +95,16 @@ describe('the phone bottom bar', () => {
             await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
           })
 
-          // New: a round button over the bar wherever no thread is shown, as on Settings.
+          // New: a round button over the lists and views, never over Settings (still shown here), whose fields and buttons it
+          // would cover.
+          assert.isFalse(yield* visible(page, '#phone-nav-new'), 'New stays off Settings')
+          yield* Effect.promise(async () => {
+            await page.locator('#open-sidebar').click()
+            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 })
+            await page.locator('#sidebar [data-wb-rail-row]:visible', { hasText: 'Usage' }).click()
+            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
+            await page.locator('#phone-nav-new').waitFor({ state: 'visible', timeout: 5_000 })
+          })
           assert.isTrue(yield* visible(page, '#phone-nav-new'), 'New floats over the bar on a view')
           assert.isFalse(yield* visible(page, '#phone-nav-new[data-phone-nav-item]'), 'New is no slot of the bar')
           // An empty new-thread page.

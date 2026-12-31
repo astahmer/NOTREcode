@@ -341,6 +341,8 @@ const styles = {
 /** The kinds the bar's two places open: the threads plugin's list and the inbox plugin's panel. */
 const kinds = { threads: 'threads', inbox: PhonePlaces.pendingInbox } as const
 const threadKind = 'thread'
+/** Settings, as a tab or over the page, is a form: the floating New would cover its fields and buttons, as Gmail's compose leaves its settings. */
+const settingsKinds: ReadonlySet<string | undefined> = new Set(['settings', 'settings-section'])
 
 /**
  * Whether the bar draws a place. Threads and Inbox come from plugins, and on the first frame their kinds are not
@@ -723,9 +725,14 @@ const view = (
         : chosen.length === 0
           ? [options.places]
           : chosen.map(place => draw(place))),
-      // A thread's page has its own composer: the floating New draws over the lists and views only. A bar that holds
-      // New itself draws it as an ordinary item and no corner button.
-      !guest && options.active !== threadKind && !holdsNew && quick(h, model, options.shellActions, options.inbox, 'fab', false, bar?.icons?.new),
+      // A thread's page has its own composer and Settings is a form: the floating New draws over the lists and views
+      // only. A bar that holds New itself draws it as an ordinary item and no corner button.
+      !guest &&
+        options.active !== threadKind &&
+        !settingsKinds.has(options.active) &&
+        !model.settings.isOpen &&
+        !holdsNew &&
+        quick(h, model, options.shellActions, options.inbox, 'fab', false, bar?.icons?.new),
       chosen.length === 0 && !docked && more({ icon: iconMasks.dots }),
       hidesScroll &&
         h.button

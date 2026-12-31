@@ -5,7 +5,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from '@notrecode/web-testing/appeared'
-import { bootShell, shellRegistry } from './fixtures/shell-root.ts'
+import { bootShell, shellRegistry, untilDrawn } from './fixtures/shell-root.ts'
 
 /**
  * The phone's bar holds the bell's place (M68): its Inbox opens the Notifications panel. Only a person who may read
@@ -66,6 +66,39 @@ describe('a phone bar that holds New', () => {
       root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: '' } }) }))
       yield* appeared(element, '#thread-view')
       assert.isNull(element.querySelector('#phone-nav[data-new-page]'), 'the bar still steps aside for the keyboard')
+    }).pipe(Effect.scoped),
+  )
+})
+
+/** happy-dom's window is desktop-wide: the layout's breakpoint query keeps the shell on its phone while Settings loads. */
+const onPhone = Effect.acquireRelease(
+  Effect.sync(() => {
+    const original = globalThis.matchMedia
+    const phone = (query: string) => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    })
+    Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: phone })
+    return original
+  }),
+  original => Effect.sync(() => Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: original })),
+)
+
+describe('the floating New', () => {
+  it.effect('floats over a view and stays off Settings, whose fields and buttons it would cover', () =>
+    Effect.gen(function* () {
+      yield* onPhone
+      const { element, root, model } = yield* bootPhone('local')
+      root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'notification-inbox', params: {} }) }))
+      yield* appeared(element, '#phone-nav #phone-nav-new')
+      root.send(ShellMessage.OpenedSettings())
+      yield* untilDrawn(element, () => element.querySelector('#phone-nav') !== null && element.querySelector('#phone-nav-new') === null)
+      assert.isTrue(model().panels.phone, 'still on the phone')
+      assert.isNotNull(element.querySelector('#phone-nav-search'), 'the bar keeps its places')
     }).pipe(Effect.scoped),
   )
 })
