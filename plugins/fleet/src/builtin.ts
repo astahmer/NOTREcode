@@ -13,7 +13,7 @@ export const fleetBuiltin = {
   exposes: [
     'fleet.enroll',
     'fleet.workers',
-    'fleet.hosts',
+    'fleet.machines',
     'fleet.hostSet',
     'fleet.hostForget',
     'fleet.hostTools',

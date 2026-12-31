@@ -14,7 +14,7 @@ const landingQueue = defineOperation({
 })
 
 /**
- * The status bar read `fleet.hosts` again each time `fleet.watch` said that something moved, and each of those reads asked
+ * The status bar read `fleet.machines` again each time `fleet.watch` said that something moved, and each of those reads asked
  * the landing queue, for a chip that draws names and states. The watch carries them, so nobody has to ask.
  */
 describe('fleet.watch', () => {

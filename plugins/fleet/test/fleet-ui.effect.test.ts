@@ -38,7 +38,7 @@ import scenes from '../ui/scenes.ts'
 const at = 1_796_490_000_000
 const Hosts = Schema.Struct({ hosts: Schema.Array(FleetHost) })
 const populated = scenes.scenes.find(scene => scene.id === 'fleet-hosts-populated')
-const answer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.hosts')?.reply
+const answer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.machines')?.reply
 const roster = Schema.decodeUnknownSync(Hosts)(answer?.ok === true ? answer.output : null).hosts
 
 const toolsAnswer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.hostTools')?.reply
@@ -56,7 +56,7 @@ const unread = HostsMessage.Read({ readings: {}, missed: [], at, local: null })
 // The populated scene's own readings, keyed by the worker each one answers for (none: this machine).
 const sceneReadings =
   populated?.fixtures.flatMap(fixture => {
-    if (fixture.operation !== 'host.status' || fixture.reply.ok !== true) return []
+    if (fixture.operation !== 'machine.status' || fixture.reply.ok !== true) return []
     const worker = Schema.decodeUnknownOption(Schema.Struct({ worker: Schema.String }))(fixture.input)
     return [{ worker: worker._tag === 'Some' ? worker.value.worker : null, output: fixture.reply.output }]
   }) ?? []
@@ -86,14 +86,14 @@ describe('fleet: declared as islands', () => {
   it('declares the panel kind and the status bar item as islands of the plugin', () => {
     assert.deepInclude(fleetHostsPanel, {
       _tag: 'PanelKind',
-      id: 'fleet.hosts',
+      id: 'fleet.machines',
       multiple: true,
       source: { _tag: 'Island', module: '@notrecode/fleet/ui/hosts-panel' },
     })
     assert.deepInclude(fleetChip, { _tag: 'SlotItem', slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/fleet/ui/fleet-chip' } })
   })
 
-  it('declares every entry state, and the populated roster decodes as fleet.hosts', () => {
+  it('declares every entry state, and the populated roster decodes as fleet.machines', () => {
     assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), [
       'empty',
       'error',
@@ -1270,11 +1270,11 @@ describe('fleet: the status bar count', () => {
         )
         .expectNone()
         .expect(chip)
-        .toHaveText('2/4 hosts · 1 paused')
+        .toHaveText('2/4 machines · 1 paused')
         .expect(chip)
         .toHaveAttribute('data-tip', 'linux-tower · busy\nmac-mini · paused\nfamily-mac · allowed 00:00–08:00\nwsl-box · offline')
         .click(chip)
-        .emitted(IslandEvents.OpenPanel({ kind: 'fleet.hosts', params: {} }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'fleet.machines', params: {} }))
         // A failed feed is followed again later; a refused one is not.
         .subscription('hosts', FleetChipMessage.Failed({ blocked: false }))
         .expect(chip)

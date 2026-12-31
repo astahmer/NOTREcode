@@ -172,7 +172,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const volume = (): Effect.Effect<{ path: string; totalBytes: number; availableBytes: number }, DiskFailure, Kernel> =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const host = yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option)
+          const host = yield* kernel.invokeEncoded('machine.metrics', {}).pipe(Effect.option)
           const decoded = decodeOr(host, HostDisk)
           const disk = decoded?.disk
           if (disk !== null && disk !== undefined) return { path: disk.path, totalBytes: disk.totalBytes, availableBytes: disk.availableBytes }
@@ -181,7 +181,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (parsed === null)
             return yield* new DiskFailure({
               message: 'the free space of this machine could not be read',
-              hint: 'Load the host-monitor built-in (it answers `host.metrics`), or check that `df` answers in a shell on this machine.',
+              hint: 'Load the host-monitor built-in (it answers `machine.metrics`), or check that `df` answers in a shell on this machine.',
             })
 
           return { path: home, ...parsed }

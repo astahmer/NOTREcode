@@ -41,7 +41,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'handoff.brief',
   'harness.grants',
   'harness.installPlan',
-  'host.queue',
+  'machine.queue',
   'improve.signals',
   'inbox.counts',
   'instructions.list',
@@ -127,7 +127,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
 /**
  * The writes a one-shot command may run on a boot of only their plan's plugins: none yet, so every write boots every
  * built-in. A write cannot be run again when it lacks something, so one is added only after a comparison covered its
- * answer and what it stored. `agentPresets.set`, `disk.rootAssign`, `host.open` and `notifications.sendTest` are known to
+ * answer and what it stored. `agentPresets.set`, `disk.rootAssign`, `machine.open` and `notifications.sendTest` are known to
  * answer differently on their plan's set (apps/cli/bench/boot-audit.md, 2026-12-12).
  */
 export const comparedWrites: ReadonlySet<string> = new Set<string>()

@@ -38,7 +38,7 @@ import { readStoredCalls } from './stored-calls.ts'
  * their own — a host-attributed test runner, background commands and remote test runs — each named with its clock and
  * opening its own place (Host, the call, Runs); a running subagent is the delegation plugin's banner, never a row here. That live view is the
  * one place they show (owner 2026-12-17): the composer's Working card keeps to the turn's current step. Every fact is
- * an operation's answer (`processes.list`, `host.processes`,
+ * an operation's answer (`processes.list`, `machine.processes`,
  * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
@@ -346,7 +346,7 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
   const [processes, host, background, runs] = yield* Effect.all(
     [
       call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
-      call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
+      call('machine.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
         Effect.map(value => value?.processes ?? []),
       ),
       call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),

@@ -9,7 +9,7 @@ import { hostEditors, hostOpen } from '../src/contracts.ts'
 import { makeHostOpenPlugin } from '@notrecode/host-open'
 
 /**
- * `host.open`: starts a real editor command on the thread's workspace folder. Every case uses a stub program on a scratch
+ * `machine.open`: starts a real editor command on the thread's workspace folder. Every case uses a stub program on a scratch
  * `PATH` that records the argv it received and exits, so the argument shape of each launch style is proven without opening
  * a window. The refusals (a caller that is not this machine's user, a path outside the workspace, an editor this machine
  * does not have) are checked before any process starts.
@@ -64,7 +64,7 @@ const kernelWith = (directories: { readonly root: string; readonly bin: string; 
 const open = (kernel: KernelShape, project: string, input: typeof hostOpen.input.Type) =>
   kernel.invoke(hostOpen, input).pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'test' }))
 
-describe('host.open', () => {
+describe('machine.open', () => {
   it.effect('passes the workspace-relative file and line to each launch style', () =>
     Effect.gen(function* () {
       const directories = yield* scratch(['code', 'zed', 'idea'])
@@ -132,7 +132,7 @@ describe('host.open', () => {
       const kernel = yield* kernelWith(directories)
       const missing = yield* open(kernel, directories.root, { thread: 't1', path: 'src/a.ts' }).pipe(Effect.flip)
       assert.strictEqual(missing._tag, 'EditorNotFound')
-      if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'notre host editors')
+      if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'notre machine editors')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -152,12 +152,12 @@ describe('host.open', () => {
     Effect.gen(function* () {
       const directories = yield* scratch(['code'])
       const kernel = yield* kernelWith(directories)
-      // A paired device: the server granted it `host.open`, but it is not the owner, and its screen is not this one.
+      // A paired device: the server granted it `machine.open`, but it is not the owner, and its screen is not this one.
       const refused = yield* withInvocation({
         participant: { id: 'phone', kind: 'human' },
         scope: {},
         correlationId: 'test',
-      })(kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' })).pipe(Effect.provideService(CallerGrant, new Set(['host.open'])), Effect.flip)
+      })(kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' })).pipe(Effect.provideService(CallerGrant, new Set(['machine.open'])), Effect.flip)
       assert.strictEqual(refused._tag, 'OpenRefused')
       if (refused._tag === 'OpenRefused') {
         assert.strictEqual(refused.reason, 'remote-caller')
@@ -191,7 +191,7 @@ describe('host.open', () => {
       assert.strictEqual(missing._tag, 'EditorNotFound')
       if (missing._tag === 'EditorNotFound') {
         assert.deepStrictEqual(missing.detected, [])
-        assert.include(missing.hint, 'notre host editors')
+        assert.include(missing.hint, 'notre machine editors')
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

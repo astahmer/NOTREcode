@@ -59,7 +59,7 @@ const whole = (held: Held, reading: HostWatchReading): readonly [Held, WholeRead
   ]
 }
 
-/** The two ends of `host.watch`: what the server leaves out of a reading, and how the panel puts it back. */
+/** The two ends of `machine.watch`: what the server leaves out of a reading, and how the panel puts it back. */
 export class HostWatchFeed {
   static readonly start = start
   static readonly next = next

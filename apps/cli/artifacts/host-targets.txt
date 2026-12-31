@@ -1,8 +1,8 @@
-$ notre host targets (one scratch home, this Mac: no paired host, no fleet)
-$ notre host targets
+$ notre machine targets (one scratch home, this Mac: no paired host, no fleet)
+$ notre machine targets
 Local   This machine
-next: notre host metrics --host <host> or --worker <id>
-$ notre host targets --json
+next: notre machine metrics --host <host> or --worker <id>
+$ notre machine targets --json
 {
   "targets": [
     {

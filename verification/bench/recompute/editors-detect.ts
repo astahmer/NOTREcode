@@ -1,5 +1,5 @@
 /**
- * What `host.editors` pays once its one-minute window ends, on this machine's own `PATH` and app folders: a full
+ * What `machine.editors` pays once its one-minute window ends, on this machine's own `PATH` and app folders: a full
  * detection (a probe per editor per folder) against the folder-mtime key that now decides whether one is needed.
  *
  *   node verification/bench/recompute/editors-detect.ts [runs=20]

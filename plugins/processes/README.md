@@ -62,7 +62,7 @@ and the supervisor backs off 1 s between attempts. The decision is the pure `dec
   (default) fails the spawn at once; `mode: 'queue'` waits up to `waitMs` (default 60 000 ms) for a slot. Shell, language
   servers and supervised starts claim a slot through `processes.guardAcquire` and release it when the child ends or the
   process stops; a supervised process already running under the supervisor counts even after a kernel restart. Refusals
-  carry the limit, the running count and a recovery hint naming the config setting and `notre host end-surplus`.
+  carry the limit, the running count and a recovery hint naming the config setting and `notre machine end-surplus`.
 
 ### Terminal notifications
 

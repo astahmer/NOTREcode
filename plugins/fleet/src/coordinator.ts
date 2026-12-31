@@ -613,7 +613,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     new WorkerUnavailable({
       workerId,
       message: `${workerId} is outside its allowed hours, so its work stopped there`,
-      hint: `Run it on another worker, wait for its hours (\`notre fleet hosts\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
+      hint: `Run it on another worker, wait for its hours (\`notre fleet machines\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
     })
   /** The timeout one frame may carry: what the caller asked for, cut to what the host's hours leave each of its `programs`. */
   const withinHours = (workerId: string, timeoutMs: number | undefined, programs = 1): Effect.Effect<number | undefined, WorkerUnavailable> =>
@@ -1432,7 +1432,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             workspaceId,
             reason: 'worker-draining',
             message: `worker ${session.id} is draining`,
-            hint: "Pick a worker that is not draining (`notre fleet hosts` shows each one's state), then move the workspace there.",
+            hint: "Pick a worker that is not draining (`notre fleet machines` shows each one's state), then move the workspace there.",
           }),
         )
       : Option.none<WorkspaceRefusal>()
@@ -1446,7 +1446,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             workspaceId,
             reason: 'limited-hours',
             message: `worker ${workerId} takes work only in its allowed hours, and a placed workspace has no end`,
-            hint: `Pick a worker without hours (\`notre fleet hosts\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
+            hint: `Pick a worker without hours (\`notre fleet machines\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
           }),
         )
 
@@ -1826,7 +1826,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     minFreeDiskBytes,
     events,
     record: publish,
-    /** Every host that ever joined, with its weight, pause and note: `fleet.hosts` and `fleet.hostSet` read and write it. */
+    /** Every host that ever joined, with its weight, pause and note: `fleet.machines` and `fleet.hostSet` read and write it. */
     hosts: roster,
     /** Where `remote-processes.ts` keeps what it saw running on workers. */
     placedFile: options.placedFile,

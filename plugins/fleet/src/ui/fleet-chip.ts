@@ -9,7 +9,7 @@ import { fleetHostsPanel } from '../ui-metadata.ts'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
- * `2/3 hosts · 1 paused` in the status bar: how much of the fleet is connected and whether a person paused any of it,
+ * `2/3 machines · 1 paused` in the status bar: how much of the fleet is connected and whether a person paused any of it,
  * the way Tailscale's menu bar counts machines. A press opens the Fleet panel. A home with no host yet draws nothing; a
  * caller the read is refused to, or a server that hosts no coordinator, draws nothing and stops asking. It draws what
  * `fleet.watch` pushes and reads nothing itself, and follows it only while the page is shown.
@@ -40,7 +40,7 @@ const pushed = PageVisibility.follow(Stream.unwrap(KernelClient.use(client => Ef
 const summaryOf = (hosts: ReadonlyArray<WatchedHost>) => {
   const connected = hosts.filter(host => host.connected).length
   const paused = hosts.filter(host => host.paused).length
-  return [`${connected}/${hosts.length} host${hosts.length === 1 ? '' : 's'}`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
+  return [`${connected}/${hosts.length} machine${hosts.length === 1 ? '' : 's'}`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
 }
 
 /** A host outside its allowed hours is away on purpose, so it says when it works, as its row in the panel does. */

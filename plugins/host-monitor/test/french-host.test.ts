@@ -183,7 +183,7 @@ describe('an answer this version cannot read', () => {
       const limits = yield* kernel.invoke(hostLimits, {}).pipe(Effect.flip)
       assert.include(String('message' in limits ? limits.message : limits), 'could not be read')
 
-      // Planted fault: let the limits' failure through `host.watch` and the open page loses the machine's other readings.
+      // Planted fault: let the limits' failure through `machine.watch` and the open page loses the machine's other readings.
       const [followed] = yield* kernel.stream(hostWatch, { everyMs: 500, scope: 'all' }).pipe(Stream.take(1), Stream.runCollect)
       assert.deepStrictEqual(followed?.limits, [])
       assert.include(followed?.metrics.unavailable.find(entry => entry.probe === 'processes')?.reason, 'cannot read')

@@ -37,7 +37,7 @@ const openFleet = (page: Page) =>
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', 'Open Fleet')
-    const row = '#palette-list [data-value="action:panel.open:fleet.hosts"]'
+    const row = '#palette-list [data-value="action:panel.open:fleet.machines"]'
     yield* seeVisible(page, row, 30_000)
     yield* Effect.promise(() => page.locator(row).first().click())
     yield* seeVisible(page, '[data-fleet-add]', 30_000)

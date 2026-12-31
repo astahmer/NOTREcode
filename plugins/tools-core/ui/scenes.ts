@@ -133,7 +133,7 @@ const download = {
 }
 
 const editors = {
-  operation: 'host.editors',
+  operation: 'machine.editors',
   reply: {
     ok: true as const,
     output: {

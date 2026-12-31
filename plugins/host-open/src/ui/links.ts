@@ -9,7 +9,7 @@ import { hostOpenUrl } from '../contracts.ts'
 /**
  * Links in the installed app (`shell.overlays`, drawing nothing): a page installed from Chrome or Edge is a window of that
  * browser, so a link it opens in a new tab lands there whatever the machine's default browser is. While this page is such a
- * window on the server's own machine, a press on an http(s) link goes to `host.openUrl` instead, as a desktop app's link
+ * window on the server's own machine, a press on an http(s) link goes to `machine.openUrl` instead, as a desktop app's link
  * does (Slack, VS Code, Linear). In an ordinary browser tab, and on a page read from another machine, links stay the
  * browser's. A refused or failed open falls back to the browser's own tab.
  */
@@ -64,7 +64,7 @@ const presses = Stream.callback<LinksMessage>(queue =>
   ).pipe(Effect.andThen(Effect.never)),
 )
 
-/** `host.openUrl`, or the browser's own tab when this machine could not open it: a press always opens something. */
+/** `machine.openUrl`, or the browser's own tab when this machine could not open it: a press always opens something. */
 class OpenUrl extends Command.Service<OpenUrl>()('host-open-links/OpenUrl', { args: { url: Schema.String }, success: LinksMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

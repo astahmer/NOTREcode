@@ -62,23 +62,23 @@
         "calls": 2,
         "receivedBytes": 4096
       },
-      "host.limits": {
+      "machine.limits": {
         "calls": 2,
         "receivedBytes": 3072
       },
-      "host.metrics": {
+      "machine.metrics": {
         "calls": 2,
         "receivedBytes": 4096
       },
-      "host.processes": {
+      "machine.processes": {
         "calls": 2,
         "receivedBytes": 5120
       },
-      "host.targets": {
+      "machine.targets": {
         "calls": 2,
         "receivedBytes": 3072
       },
-      "host.watch": {
+      "machine.watch": {
         "calls": 2,
         "receivedBytes": 62464
       },
@@ -428,19 +428,19 @@
         "calls": 2,
         "receivedBytes": 4096
       },
-      "host.limits": {
+      "machine.limits": {
         "calls": 2,
         "receivedBytes": 3072
       },
-      "host.metrics": {
+      "machine.metrics": {
         "calls": 53,
         "receivedBytes": 315392
       },
-      "host.processes": {
+      "machine.processes": {
         "calls": 53,
         "receivedBytes": 3982336
       },
-      "host.targets": {
+      "machine.targets": {
         "calls": 2,
         "receivedBytes": 3072
       },

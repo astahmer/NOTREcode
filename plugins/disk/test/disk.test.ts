@@ -45,7 +45,7 @@ const processesList = defineOperation({
   output: Schema.Json,
 })
 const hostMetrics = defineOperation({
-  id: 'host.metrics',
+  id: 'machine.metrics',
   kind: 'query',
   description: 'test: the volume',
   input: Schema.Struct({}),

@@ -565,7 +565,7 @@ export class ListEditors extends Command.Service<ListEditors>()('files-island/Li
       const client = yield* KernelClient
 
       return () =>
-        client.invokeById('host.editors', {}, { readOnly: true }).pipe(
+        client.invokeById('machine.editors', {}, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Editors)),
           Effect.match({
             onSuccess: listing => FilesMessage.EditorsListed({ listing }),
@@ -587,7 +587,7 @@ export class OpenEditor extends Command.Service<OpenEditor>()('files-island/Open
       return ({ thread, path, editor }: { thread: string; path: string; editor: string }) =>
         Effect.gen(function* () {
           if (editor === 'file-manager') yield* client.invoke(fsReveal, { path, thread })
-          else yield* client.invokeById('host.open', { thread, path, editor })
+          else yield* client.invokeById('machine.open', { thread, path, editor })
         }).pipe(
           Effect.match({
             onSuccess: () => FilesMessage.EditorResult({ error: '' }),

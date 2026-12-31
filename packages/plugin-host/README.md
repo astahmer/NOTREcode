@@ -41,7 +41,7 @@ const program = Effect.gen(function* () {
     probation: { window: '2 minutes', maxDefects: 3 },
   })
   yield* host.reload
-  yield* Effect.forkScoped(host.watch)
+  yield* Effect.forkScoped(machine.watch)
   // Later, after `trust.grant`: serve and watch the newly trusted project source in this same host.
   yield* host.refreshSources
 })

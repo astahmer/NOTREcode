@@ -62,7 +62,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['accept', () => import('@notrecode/federation/cli/federation').then(module => module.federationAcceptCommand)],
   ['fleet enroll', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetEnrollCommand)],
   ['fleet workers', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetWorkersCommand)],
-  ['fleet hosts', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetHostsCommand)],
+  ['fleet machines', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetHostsCommand)],
   ['fleet tools', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetToolsCommand)],
   ['fleet tools-update', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetToolsUpdateCommand)],
   ['fleet tools-update-all', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetToolsUpdateAllCommand)],

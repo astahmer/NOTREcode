@@ -36,7 +36,7 @@ const pointAt = (at: number): HostSample => ({
 })
 
 /**
- * A page connection whose `host.watch` pushes one new point per interval, the first one interval after it opens, and
+ * A page connection whose `machine.watch` pushes one new point per interval, the first one interval after it opens, and
  * records what each feed asked for. A unary read dies: the panel only follows.
  */
 const pushingClient = (asked: Array<Asked>) =>
@@ -148,9 +148,9 @@ describe('Host panel feed', () => {
         const reads: Array<string> = []
         const seen: Array<typeof HostMessage.Type> = []
         const answers = new Map<string, unknown>([
-          ['host.metrics', metrics],
-          ['host.processes', { at: metrics.at, scope: 'notrecode', matched: 0, processes: [] }],
-          ['host.limits', { limits: [] }],
+          ['machine.metrics', metrics],
+          ['machine.processes', { at: metrics.at, scope: 'notrecode', matched: 0, processes: [] }],
+          ['machine.limits', { limits: [] }],
         ])
         const refusing = KernelClient.of({
           ...pushingClient([]),
@@ -175,11 +175,11 @@ describe('Host panel feed', () => {
         yield* seconds(21)
         yield* Fiber.interrupt(following)
 
-        assert.deepStrictEqual(feeds, ['host.watch'])
+        assert.deepStrictEqual(feeds, ['machine.watch'])
         assert.deepStrictEqual([...new Set(seen.map(message => message._tag))], ['Loaded'])
         assert.isAtLeast(seen.length, 9, 'one reading per 2 s')
         assert.isAtMost(seen.length, 11)
-        assert.strictEqual(reads.filter(id => id === 'host.metrics').length, seen.length)
+        assert.strictEqual(reads.filter(id => id === 'machine.metrics').length, seen.length)
       }),
     )
 

@@ -2,13 +2,13 @@ import { Schema } from 'effect'
 import { EditorId } from './editors.ts'
 
 /**
- * `host-open`'s settings (`plugins.builtin.host-open.config`). The editor is the one `host.open` uses when the page's
+ * `host-open`'s settings (`plugins.builtin.host-open.config`). The editor is the one `machine.open` uses when the page's
  * split button is pressed; without it, the last editor opened is the preferred one.
  */
 export const HostOpenOptions = Schema.Struct({
   editor: Schema.optionalKey(EditorId).annotate({
     description:
-      'The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one.',
+      'The editor the header’s Open button uses, by its id (`notre machine editors` lists them). Without it, the last editor opened is the preferred one.',
   }),
   /** Where macOS app bundles live, for a server whose PATH holds none. Default `/Applications` and `~/Applications`. */
   applicationsDirs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
@@ -26,7 +26,7 @@ export const HostOpenOptions = Schema.Struct({
   ),
   launchTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
     description:
-      'How long `host.open` waits for the editor’s command to exit before treating it as started (JetBrains CLIs block until the window closes). Default 3000.',
+      'How long `machine.open` waits for the editor’s command to exit before treating it as started (JetBrains CLIs block until the window closes). Default 3000.',
   }),
 })
 export type HostOpenOptions = typeof HostOpenOptions.Type

@@ -174,9 +174,9 @@ describe('notre fleet pause and resume', () => {
           assert.isNotNull((yield* pausedOf)?.pausedUntil)
 
           const listed: Recorded = { stdout: [], stderr: [] }
-          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet machines' }))
           assert.match(listed.stdout.join('\n'), /worker-1\s+paused · 60 min left/u)
-          assert.match(listed.stderr.join('\n'), /^1 host · 1 connected · 1 paused$/mu)
+          assert.match(listed.stderr.join('\n'), /^1 machine · 1 connected · 1 paused$/mu)
 
           const held: Recorded = { stdout: [], stderr: [] }
           yield* provide(held, fleetPauseCommand.run({ args: { host: 'worker-1' }, flags: {}, prepared: undefined, usage: 'notre fleet pause' }))
@@ -193,7 +193,7 @@ describe('notre fleet pause and resume', () => {
           // A machine named before it ever joined is listed; paused it gives no advice, resumed it says what to run.
           const hostsText = Effect.gen(function* () {
             const lines: Recorded = { stdout: [], stderr: [] }
-            yield* provide(lines, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+            yield* provide(lines, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet machines' }))
 
             return lines.stdout.join('\n')
           })
@@ -243,7 +243,7 @@ describe('notre fleet hours', () => {
           // Paused, the state column says so, and the hours stand under the table.
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'spare-mac', pauseMinutes: 0 })
           const listed: Recorded = { stdout: [], stderr: [] }
-          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet machines' }))
           assert.include(listed.stdout.join('\n'), 'spare-mac: allowed 00:00–08:00 Mon, Tue, Europe/Paris time')
 
           yield* hours({ stdout: [], stderr: [] }, { always: true })

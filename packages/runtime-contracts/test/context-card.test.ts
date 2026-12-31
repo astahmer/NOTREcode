@@ -43,7 +43,7 @@ describe('ContextCard', () => {
       plugin: 'host-open',
       id: 'where',
       title: 'Where',
-      query: { operation: 'host.where' },
+      query: { operation: 'machine.where' },
       summary: ['{label}'],
       facts: [
         { label: 'Folder', value: ['{label}'], tip: ['{folder}'], copy: ['{folder}'] },

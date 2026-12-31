@@ -35,7 +35,7 @@ import { problemsPanel } from './ui-metadata.ts'
 /** Its panel (N6): the diagnostics of the files a thread changed, and a Refresh that reads them again. */
 const problemsUi = contributeUi({ plugin: 'code-intel', entries: [problemsPanel] })
 
-/** The part of host-monitor's `host.processes` answer the snapshot pool's memory cap reads. */
+/** The part of host-monitor's `machine.processes` answer the snapshot pool's memory cap reads. */
 const ProcessMemory = Schema.Struct({
   processes: Schema.Array(Schema.Struct({ pid: Schema.Number, ppid: Schema.Number, memoryBytes: Schema.NullOr(Schema.Number) })),
 })
@@ -43,13 +43,13 @@ const decodeProcessMemory = Schema.decodeUnknownOption(ProcessMemory)
 
 /**
  * Resident bytes per server pid, its child processes included (a wrapper script's real server is its child), read from
- * host-monitor's `host.processes` so one plugin owns the process table. Without host-monitor, or when the read fails,
+ * host-monitor's `machine.processes` so one plugin owns the process table. Without host-monitor, or when the read fails,
  * the map is empty and the memory cap waits for the count cap.
  */
 const memoryOf = Effect.fn('server memory read')(function* (pids: ReadonlyArray<number>) {
   const kernel = yield* Kernel
-  if (Option.isNone(yield* Effect.option(kernel.operation('host.processes')))) return new Map<number, number>()
-  const report = yield* kernel.invokeEncoded('host.processes', { scope: 'all', sort: 'memory', limit: 2000 }).pipe(Effect.option)
+  if (Option.isNone(yield* Effect.option(kernel.operation('machine.processes')))) return new Map<number, number>()
+  const report = yield* kernel.invokeEncoded('machine.processes', { scope: 'all', sort: 'memory', limit: 2000 }).pipe(Effect.option)
   const table = Option.flatMap(report, decodeProcessMemory)
   if (Option.isNone(table)) return new Map<number, number>()
   const children = new Map<number, Array<{ readonly pid: number; readonly memoryBytes: number }>>()

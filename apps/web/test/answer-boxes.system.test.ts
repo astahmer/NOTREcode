@@ -188,9 +188,9 @@ describe('web: the boxes of the review card, focus and the panels', () => {
 
           yield* call('fleet.hostSet', { host: 'wsl-box', name: 'WSL Windows box' })
           const tools = yield* pairedTools(small, phone)
-          const opened = yield* tools.call('page.layout.open', { kind: 'fleet.hosts' })
+          const opened = yield* tools.call('page.layout.open', { kind: 'fleet.machines' })
           assert.isFalse(opened.isError, opened.content[0]?.text ?? '')
-          const panel = panelsOf(stateOf(opened)).find(each => each.kind === 'fleet.hosts')
+          const panel = panelsOf(stateOf(opened)).find(each => each.kind === 'fleet.machines')
           yield* tools.call('page.layout.activate', { panel: panel?.id ?? '' })
           yield* clickOn(small, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
           // Forget is an entry of the row's ⋯ menu: open that first.

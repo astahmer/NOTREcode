@@ -6,7 +6,7 @@
       "title": "Read the machine",
       "summary": "CPU, memory, load, disk and network with their history, and what notrecode causes, per owner.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["host.metrics", "peers.host.metrics"],
+      "operations": ["machine.metrics", "peers.host.metrics"],
       "proof": [
         {
           "kind": "unit",
@@ -32,7 +32,7 @@
       "title": "Processes with their notrecode owner",
       "summary": "Every process with CPU, memory and CPU time, naming the server, supervisor, supervised process and thread, harness CLI, test run or worker that owns it.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["host.processes", "peers.host.processes"],
+      "operations": ["machine.processes", "peers.host.processes"],
       "proof": [
         {
           "kind": "unit",
@@ -58,7 +58,7 @@
       "title": "End a process notrecode owns",
       "summary": "A person ends one process notrecode started, after a confirm; the server, the supervisor and the person's own processes are refused.",
       "surfaces": ["cli", "server", "web"],
-      "operations": ["host.kill"],
+      "operations": ["machine.kill"],
       "proof": [
         {
           "kind": "unit",
@@ -89,7 +89,7 @@
       "title": "Host panel",
       "summary": "Tiles with live history for CPU, memory, load, disk and network, notrecode's usage per owner, and a sortable, filterable process table, on desktop and phone.",
       "surfaces": ["web"],
-      "operations": ["host.metrics", "host.processes", "host.kill"],
+      "operations": ["machine.metrics", "machine.processes", "machine.kill"],
       "proof": [
         {
           "kind": "unit",
@@ -120,7 +120,7 @@
       "title": "Pick the machine to read",
       "summary": "The Host panel header picks this machine, a paired host (read through peers.call) or a fleet worker (read through the fleet coordinator, without pairing); a machine that does not answer says so, with Retry.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["host.targets", "host.metrics", "host.processes"],
+      "operations": ["machine.targets", "machine.metrics", "machine.processes"],
       "proof": [
         {
           "kind": "unit",
@@ -159,9 +159,9 @@
     {
       "id": "limits",
       "title": "Surplus processes over a spawn limit are flagged and ended in one click",
-      "summary": "`host.limits` compares the configured per-command spawn limits with the processes attributed to notrecode and lists each limit's running count and older surplus; the Host panel shows a notice with one-click End surplus, and `host.endSurplus` ends the killable surplus after re-reading ownership, person only with `confirm: true`.",
+      "summary": "`machine.limits` compares the configured per-command spawn limits with the processes attributed to notrecode and lists each limit's running count and older surplus; the Host panel shows a notice with one-click End surplus, and `machine.endSurplus` ends the killable surplus after re-reading ownership, person only with `confirm: true`.",
       "surfaces": ["agent"],
-      "operations": ["host.limits", "host.endSurplus"],
+      "operations": ["machine.limits", "machine.endSurplus"],
       "settings": ["processes.limits"],
       "vision": ["4.19"],
       "proof": [

@@ -357,7 +357,7 @@ const admissionError = (
   if (refusal._tag === 'draining')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is draining, so it takes no new work${suffix}`,
-      hint: "Pick a worker that is not draining (`notre fleet hosts` shows each one's state), wait for the drain to finish, or omit workerId to pick another.",
+      hint: "Pick a worker that is not draining (`notre fleet machines` shows each one's state), wait for the drain to finish, or omit workerId to pick another.",
     })
   if (refusal._tag === 'paused' && refusal.updating)
     return new PlacementFailed({
@@ -424,12 +424,12 @@ const admissionError = (
   if (refusal.reason === 'paused')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is paused, or its tools are being updated${suffix}`,
-      hint: 'Resume one (`notre fleet hosts` lists them, `notre fleet host-set <host> --resume`) or join another worker.',
+      hint: 'Resume one (`notre fleet machines` lists them, `notre fleet host-set <host> --resume`) or join another worker.',
     })
   if (refusal.reason === 'hours')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is outside its allowed hours, or they end before this work could${suffix}`,
-      hint: 'Wait for its hours (`notre fleet hosts` shows them), pass a shorter timeoutMs, lift them (`notre fleet hours <host> --always`), or join another worker.',
+      hint: 'Wait for its hours (`notre fleet machines` shows them), pass a shorter timeoutMs, lift them (`notre fleet hours <host> --always`), or join another worker.',
     })
   if (refusal.reason === 'draining')
     return new PlacementFailed({
@@ -496,7 +496,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: fleetHosts.id,
-    cli: { path: ['fleet', 'hosts'], positional: [] },
+    cli: { path: ['fleet', 'machines'], positional: [] },
     render: {
       _tag: 'Text',
       lines: [
@@ -580,12 +580,12 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: fleetWatch.id,
-    reason: 'subscription: the status bar draws the machines it pushes; fleet.hosts is the exposed read',
+    reason: 'subscription: the status bar draws the machines it pushes; fleet.machines is the exposed read',
   },
   {
     _tag: 'Internal',
     operation: fleetReadHost.id,
-    reason: 'the Machine panel reads one connected worker through it; host.metrics and host.processes are the exposed reads',
+    reason: 'the Machine panel reads one connected worker through it; machine.metrics and machine.processes are the exposed reads',
   },
   {
     _tag: 'Internal',
@@ -1223,7 +1223,7 @@ export const fleetPlugin = (options: FleetOptions) =>
         file: options.stateDirectory === undefined ? undefined : platformPath.join(options.stateDirectory, 'fleet', 'host-readings.json'),
       })
 
-      /** Every known host, connected first, then most recently seen: what `fleet.hosts` answers. */
+      /** Every known host, connected first, then most recently seen: what `fleet.machines` answers. */
       const hostList = Effect.gen(function* () {
         const now = WallClock.currentTimeMillis()
         const live = yield* coordinator.liveWorkers
@@ -1329,7 +1329,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const knownHost = Effect.fnUntraced(function* (id: string) {
         const host = (yield* hostList).find(each => each.id === id)
         if (host !== undefined) return host
-        return yield* new FleetFailure({ message: `the fleet knows no machine ${id}`, hint: '`notre fleet hosts` lists the machines it knows, by id.' })
+        return yield* new FleetFailure({ message: `the fleet knows no machine ${id}`, hint: '`notre fleet machines` lists the machines it knows, by id.' })
       })
       /** Each connected machine's load, and what the pages read since: written once per look, and once more when one leaves. */
       const readLoads = Effect.gen(function* () {
@@ -1551,7 +1551,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               if (host === undefined)
                 return yield* new FleetFailure({
                   message: `the fleet knows no machine ${input.host}`,
-                  hint: '`notre fleet hosts` lists the machines it knows, by id.',
+                  hint: '`notre fleet machines` lists the machines it knows, by id.',
                 })
               const label = host.name === '' ? host.id : `${host.name} (${host.id})`
               if (coordinator.isLive(host.id))

@@ -13,10 +13,10 @@ import { folderName } from '../src/folder-name.ts'
 const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'test' })
 
 /**
- * `host.where`: the context column's Where card (owner round 39, t3code's machine row and Open in editor). It names the
- * thread's folder as `host.open` would open it and the editor a bare Open in editor uses, and starts nothing.
+ * `machine.where`: the context column's Where card (owner round 39, t3code's machine row and Open in editor). It names the
+ * thread's folder as `machine.open` would open it and the editor a bare Open in editor uses, and starts nothing.
  */
-describe('host.where', () => {
+describe('machine.where', () => {
   it.effect("names the thread's folder and the editor Open in editor would use, which the Where card draws", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

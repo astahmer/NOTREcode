@@ -7,7 +7,7 @@ import { makeStagedFile } from './staged-file.ts'
  * Every machine that ever joined this coordinator, and what a person decided about each: the dshfiles Hosts page's
  * "Auto weight" (×1, ×2, ×4), Buildkite's agent pause (a timeout, or until resumed) and a free note ("Windows, crashes
  * under load, at most one suite"), plus Tailscale's machine rename and remove: a name people read, and `forget`.
- * Placement reads `policyAt`, `fleet.hosts` reads `list`, `fleet.hostSet` writes `set`, `fleet.hostForget` calls `forget`.
+ * Placement reads `policyAt`, `fleet.machines` reads `list`, `fleet.hostSet` writes `set`, `fleet.hostForget` calls `forget`.
  * Kept in `<stateDirectory>/fleet/hosts.json` when the coordinator has a state directory, in memory otherwise.
  */
 

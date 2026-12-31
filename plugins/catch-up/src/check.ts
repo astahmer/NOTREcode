@@ -191,7 +191,7 @@ const merge = (readings: ReadonlyArray<Reading>): Reading => ({
 const machines = Effect.gen(function* () {
   const sources = yield* Sources
   const unlisted = (reason: string): Reading => ({ facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason }], older: [] })
-  const listed = yield* sources.ask({ operation: 'host.targets', input: {} }).pipe(
+  const listed = yield* sources.ask({ operation: 'machine.targets', input: {} }).pipe(
     Effect.flatMap(answer =>
       Option.isNone(answer)
         ? Effect.succeedNone
@@ -201,7 +201,7 @@ const machines = Effect.gen(function* () {
     Effect.result,
   )
   if (listed._tag === 'Failure') return unlisted(listed.failure)
-  if (Option.isNone(listed.success)) return unlisted(`host.targets did not answer in ${String(patienceMs)} ms`)
+  if (Option.isNone(listed.success)) return unlisted(`machine.targets did not answer in ${String(patienceMs)} ms`)
   const { at, older, targets } = listed.success.value
   const readings = yield* Effect.forEach(
     targets,
@@ -212,10 +212,10 @@ const machines = Effect.gen(function* () {
       return read({
         // This machine through the status bar's reading: the full one lists every process, seconds on a busy machine.
         ...(target.id !== undefined
-          ? { operation: 'host.metrics', input: { worker: target.id } }
+          ? { operation: 'machine.metrics', input: { worker: target.id } }
           : target.host !== undefined
-            ? { operation: 'host.metrics', input: { host: target.host } }
-            : { operation: 'host.status', input: {}, take: 'first' as const }),
+            ? { operation: 'machine.metrics', input: { host: target.host } }
+            : { operation: 'machine.status', input: {}, take: 'first' as const }),
         schema: MachineReading,
         source: 'machines',
         keys: `machine:${key}`,
@@ -230,7 +230,7 @@ const machines = Effect.gen(function* () {
     },
     { concurrency: 8 },
   )
-  const list: Reading = { facts: [], unknown: [], older: older ? [{ source: 'machines', reason: yield* olderReason('host.targets', at) }] : [] }
+  const list: Reading = { facts: [], unknown: [], older: older ? [{ source: 'machines', reason: yield* olderReason('machine.targets', at) }] : [] }
 
   return merge([list, ...readings])
 })

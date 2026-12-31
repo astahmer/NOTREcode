@@ -1,3 +1,3 @@
 {
-  "test/screen-leftovers.test.ts": ["harness.processes","health.list","host.metrics","leftovers.list","leftovers.remove","processes.list","questions.list","runs.list","runs.recover","runs.statusLines","runs.watch","threads.counts","threads.placementFacts","threads.unlistedKinds","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems"]
+  "test/screen-leftovers.test.ts": ["harness.processes","health.list","machine.metrics","leftovers.list","leftovers.remove","processes.list","questions.list","runs.list","runs.recover","runs.statusLines","runs.watch","threads.counts","threads.placementFacts","threads.unlistedKinds","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems"]
 }

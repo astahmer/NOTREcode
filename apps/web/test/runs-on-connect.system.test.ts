@@ -130,7 +130,7 @@ const joinMachine = Effect.fn('scratch machine join')(function* (session: Sessio
       Stream.runForEach(words => Effect.sync(() => printed.push(words))),
       Effect.forkScoped,
     )
-  yield* until(`${id} joining`, Effect.flatMap(session.call('owner', 'fleet.hosts', {}), decodeHosts), ({ hosts }) =>
+  yield* until(`${id} joining`, Effect.flatMap(session.call('owner', 'fleet.machines', {}), decodeHosts), ({ hosts }) =>
     hosts.some(host => host.id === id && host.connected),
   ).pipe(Effect.tapCause(() => Console.log(`${id}'s worker printed: ${printed.join('')}`)))
   yield* fs.writeFileString(config, '{"plugins": "none"}')

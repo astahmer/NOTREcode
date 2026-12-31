@@ -46,24 +46,24 @@ import { hostMonitorUi } from './ui-metadata.ts'
 import { HostWatchFeed } from './watch-feed.ts'
 
 /**
- * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
- * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process notrecode owns.
+ * `host-monitor`: the host dashboard's server half. `machine.metrics` and `machine.processes` read this machine through one
+ * shared sampler (a reading per interval, history only while somebody reads); `machine.kill` ends one process notrecode owns.
  * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`;
  * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations, and
- * `host.watch` follows one through them while a Host panel is open. The one background read is a
+ * `machine.watch` follows one through them while a Host panel is open. The one background read is a
  * `ps` every 30 seconds that logs the parent chain of a `tsc` past 4 GiB and keeps which programs used the processors
- * since the one before (`host.programs`).
+ * since the one before (`machine.programs`).
  */
 export interface HostMonitorOptions {
   /** Two reads closer than this share one reading. Default 1000. */
   readonly intervalMs?: number | undefined
-  /** How often `host.status` samples while somebody follows it; it sends a reading only when the shown words change. Default 5000. */
+  /** How often `machine.status` samples while somebody follows it; it sends a reading only when the shown words change. Default 5000. */
   readonly statusIntervalMs?: number | undefined
   /** Points of history kept (one per reading). Default 120: four minutes at the dashboard's two seconds. */
   readonly historySize?: number | undefined
   /** The volume the Disk tile shows. Default the installation home (`NOTRECODE_HOME`, else `HOME`). */
   readonly diskPath?: string | undefined
-  /** The processes `host.processes` lists when the caller names no scope. Default `notrecode`: what notrecode runs. */
+  /** The processes `machine.processes` lists when the caller names no scope. Default `notrecode`: what notrecode runs. */
   readonly processScope?: ProcessScope | undefined
 }
 
@@ -125,10 +125,10 @@ const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>, never
   return Option.isSome(answer) ? answer.value.limits : []
 })
 
-/** `host.watch`'s pace when the caller names none. */
+/** `machine.watch`'s pace when the caller names none. */
 const watchEveryMs = 2000
 
-/** The reads `host.watch` carries that a caller with this grant is not served. A caller without a grant is this machine's own. */
+/** The reads `machine.watch` carries that a caller with this grant is not served. A caller without a grant is this machine's own. */
 const readsNotServed = (grant: ReadonlySet<string> | undefined) =>
   [hostMetrics, hostProcesses, hostLimits].filter(read => grant?.has(read.id) === false).map(read => read.id)
 
@@ -139,7 +139,7 @@ const servedItsReads = Effect.gen(function* () {
   return missing.length === 0
     ? Verdict.allow
     : Verdict.deny(
-        `this client is not served ${missing.join(', ')}, which host.watch carries. Pair it with \`@tools\` as well as \`@admin\` to follow the feed.`,
+        `this client is not served ${missing.join(', ')}, which machine.watch carries. Pair it with \`@tools\` as well as \`@admin\` to follow the feed.`,
       )
 })
 
@@ -148,13 +148,13 @@ const servedForReading = Effect.fnUntraced(function* (session: CallerSessionShap
   if (session === undefined) return
   const ended = (message: string) =>
     new HostMonitorFailure({ message, accessChanged: true, hint: 'Pair this client with `@tools` as well as `@admin`, then open the Machine panel again.' })
-  const { grant } = yield* session.check(hostWatch.id).pipe(Effect.mapError(() => ended('this client is no longer served host.watch')))
+  const { grant } = yield* session.check(hostWatch.id).pipe(Effect.mapError(() => ended('this client is no longer served machine.watch')))
   const missing = readsNotServed(grant)
-  if (missing.length > 0) return yield* ended(`this client is no longer served ${missing.join(', ')}, which host.watch carries`)
+  if (missing.length > 0) return yield* ended(`this client is no longer served ${missing.join(', ')}, which machine.watch carries`)
 })
 
 /**
- * One machine followed through its own reads, so whatever guards or extends `host.metrics` and `host.processes` covers
+ * One machine followed through its own reads, so whatever guards or extends `machine.metrics` and `machine.processes` covers
  * the feed too; the sampler makes the two of one tick the same reading. Nothing is sampled once the follower leaves.
  */
 const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInput) =>
@@ -167,7 +167,7 @@ const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInpu
         ...(table.worker === undefined ? {} : { worker: table.worker }),
       }
       const local = table.host === undefined && table.worker === undefined
-      // `host.limits` runs its own `ps`: a tick pays for it only while a limit is configured.
+      // `machine.limits` runs its own `ps`: a tick pays for it only while a limit is configured.
       const limits = Effect.gen(function* () {
         if (!local || (yield* configuredLimits).length === 0) return []
 
@@ -406,7 +406,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
           .filter(grant => hostResource.test(grant.resource) && grant.operations.includes(peersHostMetrics.id))
           .map((grant): HostTarget => ({ _tag: 'Paired', host: grant.resource, name: resourceName(grant.resource) }))
         const pairedNames = new Set(paired.map(target => target.name.toLowerCase()))
-        const roster = Option.getOrElse(Option.flatMap(yield* kernel.invokeEncoded('fleet.hosts', {}).pipe(Effect.option), decodeRoster), () => ({
+        const roster = Option.getOrElse(Option.flatMap(yield* kernel.invokeEncoded('fleet.machines', {}).pipe(Effect.option), decodeRoster), () => ({
           hosts: [],
         }))
 
@@ -490,14 +490,14 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'not-a-person',
                   `${caller.kind} ${caller.id} may not stop processes`,
-                  'Ask the person at this machine to stop it from the Machine panel or `notre host kill`.',
+                  'Ask the person at this machine to stop it from the Machine panel or `notre machine kill`.',
                 )
               if (input.host !== undefined)
                 return yield* refuse(
                   input.pid,
                   'remote',
                   'stopping a process on a paired installation is not offered',
-                  'Stop it on that machine, from its own Machine panel or `notre host kill`.',
+                  'Stop it on that machine, from its own Machine panel or `notre machine kill`.',
                 )
               const reading = yield* sampler.fresh
               if (reading.unread !== undefined)
@@ -508,7 +508,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'not-found',
                   `no process ${input.pid} runs on this machine`,
-                  'It may have stopped already; `notre host processes` lists the ones that run.',
+                  'It may have stopped already; `notre machine processes` lists the ones that run.',
                 )
               if (row.owner === null)
                 return yield* refuse(
@@ -546,7 +546,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         }),
         contribute(hostQueue).impl({
           name: 'queue',
-          // One reader for the queue and for `notre host queue` (`HeavyRuns`): no `ps` of its own, no second system.
+          // One reader for the queue and for `notre machine queue` (`HeavyRuns`): no `ps` of its own, no second system.
           run: () =>
             Effect.gen(function* () {
               const env = yield* host.env
@@ -585,7 +585,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 return yield* surplusRefuse(
                   'not-a-person',
                   `${caller.kind} ${caller.id} may not stop processes`,
-                  'Ask the person at this machine to stop them from the Machine panel or `notre host end-surplus --yes`.',
+                  'Ask the person at this machine to stop them from the Machine panel or `notre machine end-surplus --yes`.',
                 )
               // Ownership is re-read from the process table alone: ending a process needs no disk, memory or network probe.
               const reading = yield* sampler.processes
@@ -604,7 +604,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 return yield* surplusRefuse(
                   'nothing',
                   input.command === undefined ? 'no process is over a configured spawn limit now' : `no ${input.command} process is over its spawn limit now`,
-                  'Run `notre host limits` to see the configured limits and running counts.',
+                  'Run `notre machine limits` to see the configured limits and running counts.',
                 )
               const signalled = yield* Effect.forEach(
                 surplus,

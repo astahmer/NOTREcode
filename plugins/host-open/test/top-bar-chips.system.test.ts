@@ -116,7 +116,7 @@ const fixture = (page: Page, project: string) =>
   })
 
 /**
- * A stub `zed` in front of the real PATH: `host.editors` finds it (and only it, for Zed), and picking Zed writes the argv
+ * A stub `zed` in front of the real PATH: `machine.editors` finds it (and only it, for Zed), and picking Zed writes the argv
  * it was given to a file the test reads — proving the launch reached the editor command with the thread's workspace.
  */
 const stubEditor = (project: string) =>

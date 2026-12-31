@@ -27,7 +27,7 @@ export default defineScenes({
       state: 'empty',
       viewport: 'desktop',
       drawsNothing: 'with no editor there is no button to press',
-      fixtures: [{ operation: 'host.editors', reply: { ok: true, output: { editors: [], preferred: null } } }],
+      fixtures: [{ operation: 'machine.editors', reply: { ok: true, output: { editors: [], preferred: null } } }],
     },
     { id: 'host-open-loading', label: 'Looking for editors', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
@@ -36,14 +36,14 @@ export default defineScenes({
       state: 'error',
       viewport: 'desktop',
       drawsNothing: 'an unknown list of editors offers no button',
-      fixtures: [{ operation: 'host.editors', reply: { ok: false, error: 'UnknownOperation: host.editors is not served to this page' } }],
+      fixtures: [{ operation: 'machine.editors', reply: { ok: false, error: 'UnknownOperation: machine.editors is not served to this page' } }],
     },
     {
       id: 'host-open-populated',
       label: 'Open in Zed, with VS Code and the file manager in the menu',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'host.editors', reply: editors('zed') }],
+      fixtures: [{ operation: 'machine.editors', reply: editors('zed') }],
     },
     {
       id: 'host-open-phone',
@@ -51,7 +51,7 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       drawsNothing: 'a phone is never the server’s screen, so it hides the button',
-      fixtures: [{ operation: 'host.editors', reply: editors('zed') }],
+      fixtures: [{ operation: 'machine.editors', reply: editors('zed') }],
     },
   ],
 })

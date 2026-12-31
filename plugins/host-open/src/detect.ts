@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { editors, type EditorDefinition, type EditorId } from './editors.ts'
 
 /**
- * `host.editors`: which editors this machine has, found server-side by walking `PATH` and, on macOS, the app bundles a
+ * `machine.editors`: which editors this machine has, found server-side by walking `PATH` and, on macOS, the app bundles a
  * Finder-launched server's `PATH` does not hold (t3code's `buildAvailableEditors`, adapted: no D-Bus probe, no spawn, no
  * `which`). Detection is a handful of `stat`s, so it runs on every menu open and the plugin caches it for a minute.
  */

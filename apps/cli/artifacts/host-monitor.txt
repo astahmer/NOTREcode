@@ -1,5 +1,5 @@
-$ notre host metrics, host processes, host kill (one scratch home, this Mac)
-$ notre host metrics
+$ notre machine metrics, host processes, host kill (one scratch home, this Mac)
+$ notre machine metrics
 mac-1.home · darwin · 10 cores
 cpu     75.6%
 load    26.11 27.11 24.05
@@ -12,10 +12,10 @@ notre         0.1     352.1 MiB notre serve :50427
 child       0.0     1.6 MiB   ps
 child       0.0     672.0 KiB (coreutils)
 child       0.0     0 B       (node)
-next: notre host processes --scope notrecode
+next: notre machine processes --scope notrecode
 
-$ notre host processes --scope notrecode --limit 6
-80319   38.5    326.9 MiB notre host  (server: notrecode server)
+$ notre machine processes --scope notrecode --limit 6
+80319   38.5    326.9 MiB notre machine  (server: notrecode server)
 80269   1.9     113.2 MiB notre supervisor notre-host2-rCxw  (supervisor: notre supervisor notre-host2-rCxw)
 58511   1.2     70.9 MiB  notre supervisor home  (supervisor: notre supervisor home)
 74628   0.1     352.2 MiB notre serve :50427  (notre: notre serve :50427)
@@ -23,13 +23,13 @@ $ notre host processes --scope notrecode --limit 6
 80531   0.0     0 B       (node)  (child: (node))
 7 matched
 
-$ notre host processes --query zsh --limit 3
+$ notre machine processes --query zsh --limit 3
 19788   0.0     5.4 MiB   login
 19793   0.0     5.4 MiB   login
 19792   0.0     864.0 KiB zsh
 11 matched
 
-$ notre host kill 1 --yes
+$ notre machine kill 1 --yes
 error: launchd (1) was not started by notrecode
 hint: Only processes notrecode started can be ended here; use your system monitor for the others.
 

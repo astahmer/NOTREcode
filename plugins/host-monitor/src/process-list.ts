@@ -16,7 +16,7 @@ const matches = (row: HostProcess, query: string): boolean => {
   return `${row.name} ${row.command} ${owner} ${row.pid}`.toLowerCase().includes(needle)
 }
 
-/** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
+/** The `machine.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
 export const listProcesses = (reading: ProcessReading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
   const scope = input.scope ?? defaultScope
   const rows = processRows(reading).filter(row => (scope !== 'notrecode' || row.owner !== null) && matches(row, input.query ?? ''))

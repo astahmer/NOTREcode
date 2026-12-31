@@ -17,11 +17,11 @@ const reading: HostStatusReading = {
 }
 
 /**
- * Live :7340 2026-12-21: CPU, RAM and Disk each opened `host.status`, 3 per page, even after the feed was shared per client:
+ * Live :7340 2026-12-21: CPU, RAM and Disk each opened `machine.status`, 3 per page, even after the feed was shared per client:
  * the shell hands each island its own copy of the page's client (`plugin-island.ts`).
  */
 describe('the host status items', () => {
-  it.live('share one host.status feed and one settings read across CPU, memory and disk', () =>
+  it.live('share one machine.status feed and one settings read across CPU, memory and disk', () =>
     Effect.gen(function* () {
       const calls: Array<string> = []
       const client = KernelClient.of({
@@ -55,7 +55,7 @@ describe('the host status items', () => {
         Effect.retry(Schedule.spaced('10 millis')),
         Effect.timeout('5 seconds'),
       )
-      assert.deepStrictEqual(calls.toSorted(), ['config.values', 'host.status'])
+      assert.deepStrictEqual(calls.toSorted(), ['config.values', 'machine.status'])
     }).pipe(Effect.scoped),
   )
 })

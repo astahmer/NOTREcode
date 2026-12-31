@@ -187,14 +187,14 @@ export const makeProcessReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
         'words',
       ),
     ),
-    narrowed(options, 'host.limits', Schema.Unknown, Limits, ({ limits }) =>
+    narrowed(options, 'machine.limits', Schema.Unknown, Limits, ({ limits }) =>
       Effect.map(sightOf(limits.flatMap(({ surplus, leftAlone }) => [...surplus, ...leftAlone].map(threadOf))), shown => {
         const cut = (rows: ReadonlyArray<HostRow>) => rows.flatMap(row => shown(row, threadOf(row), hideCommand))
 
         return { limits: limits.map(limit => ({ ...limit, surplus: cut(limit.surplus), leftAlone: cut(limit.leftAlone) })) }
       }),
     ),
-    narrowed(options, 'host.queue', Schema.Unknown, Queue, answer =>
+    narrowed(options, 'machine.queue', Schema.Unknown, Queue, answer =>
       Effect.gen(function* () {
         const folders = yield* workspaces
         const threadOfRun = (row: HeavyRun) => threadOfFolder(folders, row.workspace) ?? null
@@ -209,7 +209,7 @@ export const makeProcessReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
         }
       }),
     ),
-    narrowed(options, 'host.metrics', Schema.Unknown, Metrics, answer =>
+    narrowed(options, 'machine.metrics', Schema.Unknown, Metrics, answer =>
       Effect.gen(function* () {
         if (yield* options.administers) return answer
         const { disk, notrecode, threads } = answer
@@ -229,7 +229,7 @@ export const makeProcessReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
       }),
     ),
     contributeEach({
-      select: ({ id }) => id === 'host.status',
+      select: ({ id }) => id === 'machine.status',
       build: () => ({
         phase: 'around',
         name: 'words-host.status',

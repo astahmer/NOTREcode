@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
-/** The test runs' notes about the hosts they were sent to: `<stateDirectory>/fleet/ssh-use/<host>.json`, read by `fleet.hosts`. Here, because the test runner writes them and the Fleet plugin reads them. */
+/** The test runs' notes about the hosts they were sent to: `<stateDirectory>/fleet/ssh-use/<host>.json`, read by `fleet.machines`. Here, because the test runner writes them and the Fleet plugin reads them. */
 const UseFile = Schema.fromJsonString(Schema.Struct({ host: Schema.String, at: Schema.Number }))
 const decodeUse = Schema.decodeUnknownOption(UseFile)
 const encodeUse = Schema.encodeSync(UseFile)

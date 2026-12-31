@@ -21,7 +21,7 @@ servers add`), opened by name, and their threads listed beside this server's own
   machine is off dials it again every 2 s and reads its rows once it answers. Opening such a row
   routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
   `agent.run|steer|interrupt|events|context|mode`, `agent.plan.approve`, `questions.get|batch|pending|list|board|watch`,
-  `questions.answer|answerMany`, `approvals.getMode|setMode`, `usage.threadRoutes`, `presence.list` and `host.where` (no
+  `questions.answer|answerMany`, `approvals.getMode|setMode`, `usage.threadRoutes`, `presence.list` and `machine.where` (no
   editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`. Only a person answers,
   approves, rejects, stops, runs a plan or changes the approval mode there, from the thread's page; an answer sent there
   takes words and choices, no file kept here; streams

@@ -42,7 +42,7 @@ import { SshUses } from '../ssh-use.ts'
 import { UpdateWords } from './update-words.ts'
 
 /**
- * The Fleet panel (`fleet.hosts`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
+ * The Fleet panel (`fleet.machines`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
  * Machines list show them — one row per host with its state in words, its name, what it is doing or waiting for, its
  * load, memory, disk and slots, and the one next step when it needs a person. Pressed open it is one view, as Linear
  * and Tailscale lay out one thing's page: its facts, its settings, each on one line that opens its own editor, and what
@@ -102,7 +102,7 @@ const Join = Schema.Struct({
 })
 type Join = typeof Join.Type
 
-/** What a machine's reading holds that a row draws, from `host.status`. */
+/** What a machine's reading holds that a row draws, from `machine.status`. */
 const HostReading = Schema.Struct({
   host: Schema.Struct({ name: Schema.String, cores: Schema.Number, platform: Schema.optionalKey(Schema.String) }),
   cpuPercent: Schema.NullOr(Schema.Number),
@@ -244,7 +244,7 @@ const hereOf = ({ here }: typeof fleetHostTools.output.Type) => (here === undefi
 
 const failed = (error: unknown) => HostsMessage.Failed({ message: describeError(error) })
 
-/** `fleet.hosts`, after `delayMillis`: one loop per panel, since `switch` drops the pending read when a change reloads. */
+/** `fleet.machines`, after `delayMillis`: one loop per panel, since `switch` drops the pending read when a change reloads. */
 export class LoadHosts extends Command.Service<LoadHosts>()('fleet-hosts/Load', {
   args: { delayMillis: Schema.Number },
   success: HostsMessage,
@@ -437,8 +437,8 @@ export class LoadTitles extends Command.Service<LoadTitles>()('fleet-hosts/Title
 
 /**
  * Every connected host's machine (through the coordinator) and this one: asked only while a Fleet panel is open, so an idle
- * fleet samples nothing for it. Each is read as the status bar reads its machine (`host.status`): the full reading
- * (`host.metrics`) lists every process, seconds of waiting on a busy machine, and a row draws none of them.
+ * fleet samples nothing for it. Each is read as the status bar reads its machine (`machine.status`): the full reading
+ * (`machine.metrics`) lists every process, seconds of waiting on a busy machine, and a row draws none of them.
  */
 export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/Readings', {
   args: { workers: Schema.Array(Schema.String) },

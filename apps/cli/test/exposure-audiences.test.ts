@@ -44,14 +44,14 @@ describe('the exposure audiences', () => {
 
   // It declared no audience, so a page signed in with a client token was refused the feed and its Host panel stood still.
   it('serves the open Host panel’s feed to @admin, and to no smaller client: it lists the machine’s processes', () => {
-    assert.include(expand(['@admin']), 'host.watch')
-    assert.notInclude(expand(['@default', '@ui', '@guest']), 'host.watch')
+    assert.include(expand(['@admin']), 'machine.watch')
+    assert.notInclude(expand(['@default', '@ui', '@guest']), 'machine.watch')
   })
 
   // The feed's own guard refuses a client one of these is missing from, so `@admin` alone still never lists the processes.
   it('serves the reads the Host panel’s feed carries through @tools only, not to @admin', () => {
     const groups = expand(['@default', '@ui', '@admin', '@guest'])
-    for (const read of ['host.metrics', 'host.processes', 'host.limits']) assert.notInclude(groups, read)
+    for (const read of ['machine.metrics', 'machine.processes', 'machine.limits']) assert.notInclude(groups, read)
   })
 
   // Owner decision 2026-12-23: a phone paired as a full client reads plans, the keep-awake sign and a thread's subagents.

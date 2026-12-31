@@ -4,7 +4,7 @@ import type { HostLimitStatus, HostProcess } from './contracts.ts'
 /**
  * The configured per-command limits against one reading's attributed processes: a process no notrecode owner started
  * is left out (unknown, not counted), matching processes are ordered by pid so the oldest stay and the newer ones are
- * the surplus `host.endSurplus` can end. An agent past the limit is counted and left alone: it may be working.
+ * the surplus `machine.endSurplus` can end. An agent past the limit is counted and left alone: it may be working.
  */
 export const surplusOf = (input: {
   readonly rows: ReadonlyArray<HostProcess>

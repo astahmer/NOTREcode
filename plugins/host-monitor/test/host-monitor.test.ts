@@ -96,8 +96,8 @@ const heldGrants = definePlugin({
   ]),
 })
 
-/** The fleet's roster, as `fleet.hosts` answers it: a connected worker, a renamed one that left, and the paired studio. */
-const fleetHosts = defineOperation({ id: 'fleet.hosts', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+/** The fleet's roster, as `fleet.machines` answers it: a connected worker, a renamed one that left, and the paired studio. */
+const fleetHosts = defineOperation({ id: 'fleet.machines', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
 const roster = definePlugin({
   id: 'fleet-stand-in',
   version: '1.0.0',
@@ -166,8 +166,8 @@ const fleetReader = (asks: Ref.Ref<ReadonlyArray<string>>) =>
             }
 
             return ask._tag === 'Metrics'
-              ? { _tag: 'Metrics', metrics: yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.orDie) }
-              : { _tag: 'Processes', processes: yield* kernel.invokeEncoded('host.processes', ask.input).pipe(Effect.orDie) }
+              ? { _tag: 'Metrics', metrics: yield* kernel.invokeEncoded('machine.metrics', {}).pipe(Effect.orDie) }
+              : { _tag: 'Processes', processes: yield* kernel.invokeEncoded('machine.processes', ask.input).pipe(Effect.orDie) }
           }),
       }),
     ]),
@@ -216,7 +216,7 @@ const orphanedHelper = (input: { readonly home: string; readonly agent: string; 
   })
 
 describe('host-monitor', () => {
-  it.live('host.status answers the status bar’s reading at once, without the dashboard’s history, processes or threads', () =>
+  it.live('machine.status answers the status bar’s reading at once, without the dashboard’s history, processes or threads', () =>
     Effect.gen(function* () {
       const kernel = yield* boot()
       const first = yield* kernel.stream(hostStatus, {}).pipe(Stream.take(1), Stream.runCollect)
@@ -228,7 +228,7 @@ describe('host-monitor', () => {
   )
 
   // Planted fault: send `metrics.history` whole in each element and the second one repeats the first one's points.
-  it.live('host.watch sends a whole reading at once, then only the points and rows that are new', () =>
+  it.live('machine.watch sends a whole reading at once, then only the points and rows that are new', () =>
     Effect.gen(function* () {
       const kernel = yield* boot()
       const [first, second] = yield* kernel.stream(hostWatch, { everyMs: 500, scope: 'notrecode' }).pipe(Stream.take(2), Stream.runCollect)
@@ -254,7 +254,7 @@ describe('host-monitor', () => {
   )
 
   // Planted fault: drop the guard and a client that is refused the process list reads it through the feed.
-  it.live('host.watch is refused to a client that is not served one of its reads, and served to one that is', () =>
+  it.live('machine.watch is refused to a client that is not served one of its reads, and served to one that is', () =>
     Effect.gen(function* () {
       const kernel = yield* boot()
       const reads = [hostMetrics.id, hostProcesses.id, hostLimits.id]
@@ -303,7 +303,7 @@ describe('host-monitor', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('host.watch follows a fleet worker through the same reads, and fails with the worker’s name when it does not answer', () =>
+  it.live('machine.watch follows a fleet worker through the same reads, and fails with the worker’s name when it does not answer', () =>
     Effect.gen(function* () {
       const asks = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
@@ -319,7 +319,7 @@ describe('host-monitor', () => {
   )
 
   // Planted fault: run the feed's loop in a fiber of its own and the machine is still read after both have left.
-  it.effect('host.watch reads the machine only while someone follows it: the last one to leave ends the reading', () =>
+  it.effect('machine.watch reads the machine only while someone follows it: the last one to leave ends the reading', () =>
     Effect.gen(function* () {
       const asks = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
@@ -487,7 +487,7 @@ describe('host-monitor', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('host.status follows a fleet worker by its light reading, and says why a worker that is gone cannot be read', () =>
+  it.live('machine.status follows a fleet worker by its light reading, and says why a worker that is gone cannot be read', () =>
     Effect.gen(function* () {
       const asks = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})

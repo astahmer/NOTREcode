@@ -81,7 +81,7 @@ const scratch = Effect.gen(function* () {
 })
 
 describe('landing ledger reads', () => {
-  // 2026-12-24: each answer parsed the whole ledger again, 2.3 MB and 15,109 events, once every 8 seconds for `fleet.hosts` alone.
+  // 2026-12-24: each answer parsed the whole ledger again, 2.3 MB and 15,109 events, once every 8 seconds for `fleet.machines` alone.
   it.live('every reader answers from one read of the ledger until a line is appended', () =>
     Effect.gen(function* () {
       const { fs, kernel, ledger, reads } = yield* scratch

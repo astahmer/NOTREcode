@@ -69,11 +69,11 @@ const jjHere = Effect.gen(function* () {
 const openFleet = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     const tools = yield* pairedTools(page, viewport)
-    const opened = yield* tools.call('page.layout.open', { kind: 'fleet.hosts' })
+    const opened = yield* tools.call('page.layout.open', { kind: 'fleet.machines' })
     const { layout } = yield* Schema.decodeUnknownEffect(LayoutState)(opened.structuredContent)
     const panel = layout.groups
       .flatMap(group => group.panels)
-      .filter(each => each.kind === 'fleet.hosts')
+      .filter(each => each.kind === 'fleet.machines')
       .at(-1)
     yield* tools.call('page.layout.activate', { panel: panel?.id ?? '' })
     yield* seeAttached(page, row)

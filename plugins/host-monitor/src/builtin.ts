@@ -21,14 +21,14 @@ const HostMonitorConfig = Schema.Struct({
   }),
   processScope: Schema.optionalKey(Schema.Literals(['notrecode', 'all'])).annotate({
     description:
-      'Which processes the Machine panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.',
+      'Which processes the Machine panel and `notre machine processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.',
   }),
 })
 type HostMonitorConfig = typeof HostMonitorConfig.Type
 
 /**
  * The `host-monitor` built-in entry, as data (the runtime builds it with its own `builtin()`). On by default: setup
- * starts nothing, and the machine is read only while the Host panel, `notre host metrics` or an agent asks.
+ * starts nothing, and the machine is read only while the Host panel, `notre machine metrics` or an agent asks.
  */
 export const hostMonitorBuiltin = {
   id: 'host-monitor',
@@ -43,15 +43,15 @@ export const hostMonitorBuiltin = {
     name: 'Machine monitor',
     capabilities: {
       operations: [
-        'host.metrics',
-        'host.status',
-        'host.watch',
-        'host.processes',
-        'host.targets',
-        'host.kill',
-        'host.limits',
-        'host.endSurplus',
-        'host.programs',
+        'machine.metrics',
+        'machine.status',
+        'machine.watch',
+        'machine.processes',
+        'machine.targets',
+        'machine.kill',
+        'machine.limits',
+        'machine.endSurplus',
+        'machine.programs',
         'peers.host.*',
         'harness.processes',
       ],
