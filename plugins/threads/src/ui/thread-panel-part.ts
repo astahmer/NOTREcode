@@ -2090,6 +2090,11 @@ const styles = {
     phoneLayout: {
       '&:is(:has([data-region-awaits]), :has([data-wb-body-loading])) [id^="composer-more"]': { visibility: 'hidden' },
     },
+    // At 360 px the two groups otherwise share the shortage, even when the model chip has reached
+    // its minimum. Let the scrolling start group absorb the rest instead of pushing Send out.
+    '@container composer-row (inline-size < 24rem)': {
+      '[data-phone] [data-part="composer-bar"][data-idle]:not(:has([data-mode="plan"])) &': { minWidth: 'min-content' },
+    },
     composerFull: { flexShrink: 0 },
     composerSends: { gap: 'px' },
     paneTight: { gap: 0.5 },
@@ -2792,6 +2797,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                       h.div
                                         .class(styles.bar)
                                         .attr('data-part', 'composer-bar')
+                                        .attr('data-idle', model.threadView.busy ? undefined : '')
                                         .attr('data-every-send', ComposerBar.drawsEverySend(model.threadView) ? '' : undefined)
                                         .children(
                                           h.div.class(classes(styles.barStart, phoneTargets)).children(
