@@ -52,7 +52,9 @@ bytes), `allowHosts`. A download that is cut or refused leaves no artifact.
       the way `animations-frames.txt` is recorded, and name it in `features.json` — then add `cli` to the feature's
       `surfaces`, which owes that recording: the surfaces ratchet (`verification/features/surfaces-cap.json`) only goes
       down, and a declared `cli` surface without evidence raises it. ^vdsav003
-- [ ] (ask00080) Prove that a guest who may not read a stored video is refused by `animations.frames`, as `artifacts.get`
-      refuses them: it needs a kernel with members, a thread that carries the artifact and an invitation, none of which
-      the tweet-context suite builds today. The read goes through the dispatched `artifacts.get`, so the guard chain
-      already applies; the test shows it. ^vdgst001
+- [x] (ask00080) Prove that a guest who may not read a stored video is refused by `animations.frames`, as `artifacts.get`
+      refuses them. Done: `plugins/members/test/guest-video.test.ts` (members, threads, artifacts and tweet-context on one
+      kernel, a video stored for a team thread, a guest invited to another). The refusal held, but its reason was lost:
+      the guest read `the stored video could not be read: ` with nothing after it, because a guard's `OperationDenied`
+      carries `reason` and `hint`, not `message`. `animations.frames` now passes both on; the test failed before that
+      and passes after. ^vdgst001
