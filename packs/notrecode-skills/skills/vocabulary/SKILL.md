@@ -71,7 +71,7 @@ few months.
 3. replicate-best turns the terms into search queries and into the list of what to look for in each reference.
 4. A council gets it to check naming and spot missing areas, never as a prompt to agree with.
 5. Code and docs use the verified term when the field has one, and add it to the search `keywords` when the product
-   word differs ([PRINCIPLES.md § One word per concept](../../../../PRINCIPLES.md#one-word-per-concept) still wins
+   word differs ([GLOSSARY.md](../../../../GLOSSARY.md) still wins
    on user-facing labels).
 6. Until a measurement shows the gain, megacook runs this step only for a field the agent does not know well. The
    measurement: three real tasks, each done with and without the list, compared by the references and defects found.

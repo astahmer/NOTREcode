@@ -6,7 +6,7 @@ const some = <Item>(found: ReadonlyArray<Item>) => (found.length === 0 ? undefin
 
 /**
  * One word per concept (owner 2026-12-18: "ensure we always use the same vocabulary/terminology for the same
- * concepts/features; should be a golden rule"). The words come from `PRINCIPLES.md` § One word per concept: every term
+ * concepts/features; should be a golden rule"). The words come from `GLOSSARY.md`: every term
  * in backticks in its **Never** column is refused in what a person or an agent reads — a `children` text, a label
  * attribute, an announcement, and the value of a `title`, `label`, `description`, `text`, `body`, `placeholder`,
  * `summary`, `reason`, `hint` or `message` key, which covers panel and card titles and operation and field
@@ -48,7 +48,7 @@ const labelsOf = (file: TreeFile): ReadonlyArray<string> => {
   return labels
 }
 
-/** Every label a source writes; the words PRINCIPLES.md bans are matched against them on each run. */
+/** Every label a source writes; the words GLOSSARY.md bans are matched against them on each run. */
 export const labels = treeRule({
   id: 'labels',
   reads: path => /^(?:apps\/[^/]+\/src|packages\/[^/]+\/src|plugins\/[^/]+\/(?:src|ui))\/.*\.ts$/u.test(path) && !/\.(?:test|gen|d)\.ts$/u.test(path),

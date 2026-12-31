@@ -14,7 +14,7 @@ describe('the vocabulary glossary', () => {
   it('keeps contextual terms, exceptions and empty rules without turning them into bans', () => {
     const rows = TreeVerdicts.glossaryOf(
       [
-        '### One word per concept',
+        '# Glossary',
         '| Concept | Say | Never |',
         '| ------- | --- | ----- |',
         '| A waiting turn | in line | queued (that is a message) |',
@@ -23,8 +23,6 @@ describe('the vocabulary glossary', () => {
         '| Notes | summary | — |',
         '| A package | plugin | extension (of the harness), `add-on`, `addon` |',
         '| A preset | Zen mode | `simple mode`; one panel alone |',
-        '## Decision test',
-        '| Outside | ignored | `outside` |',
       ].join('\n'),
     )
     assert.deepStrictEqual(

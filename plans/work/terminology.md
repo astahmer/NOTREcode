@@ -12,7 +12,7 @@ vocabulary/terminology so we need some kind of glossary and then we need to ensu
 different names for the same things; we have to look everywhere".
 
 `DECIDED` (council, 2026-12-31; the owner may veto, question `6f0a6863`): the rows of
-[PRINCIPLES.md § One word per concept](../../PRINCIPLES.md#one-word-per-concept), the verbs and the identifier
+[GLOSSARY.md](../../GLOSSARY.md), the verbs and the identifier
 renames are those of `.tmp/terminology/2026-12-30/glossary-v2.md` ([09](../09-decisions.md), "One word per concept,
 everywhere"). The sweep's findings per slice, the council round and the label dump script are in the same folder.
 
