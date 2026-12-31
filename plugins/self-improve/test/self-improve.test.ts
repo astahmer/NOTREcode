@@ -9,7 +9,7 @@ import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { memoryUsageStore } from '@notrecode/usage/store'
 import { usagePlugin } from '@notrecode/usage'
 import { usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { awaitApproval, runKind, runsPlugin, runsReject, runsRetry, runsStart } from '@notrecode/runs'
+import { awaitApproval, runKind, runsGet, runsPlugin, runsReject, runsRetry, runsStart } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -18,7 +18,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, improveVerdict, operations } from '../src/contracts.ts'
 import { makeSelfImprovePlugin, selfImprovePlugin } from '../src/index.ts'
-import { wholeTurnOperations } from '../src/settings.ts'
+import { defaultIgnoredSlow } from '../src/settings.ts'
 import { Friction } from '../src/signals.ts'
 import { database, demoClaim, demoFlaky, demoLookup, demoPlugin, inThread } from './harness.ts'
 
@@ -96,7 +96,7 @@ describe('collectors', () => {
       yield* TestClock.adjust(2_000)
       yield* Fiber.join(slow)
       assert.deepStrictEqual((yield* kernel.invoke(improveSignals, { kind: 'slow' })).signals, [])
-      assert.includeMembers([...wholeTurnOperations], ['agent.run', 'runs.start', 'runs.resume', 'runs.drive', 'runs.body'])
+      assert.includeMembers([...defaultIgnoredSlow], ['agent.run', 'runs.start', 'runs.resume', 'runs.drive', 'runs.body', 'runs.recover'])
     }).pipe(Effect.provide(database)),
   )
 
@@ -133,6 +133,21 @@ describe('collectors', () => {
         result.signals.map(signal => [signal.key, signal.hits]),
         [['correction:messages.send:incomplete-or-unfixed', 1]],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('skips missing run probes but records short ids and failed retries', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeSelfImprovePlugin({ collectors: { queries: true } })])
+      const runId = '12345678-1234-4321-8123-123456789abc'
+      const missing = yield* Effect.flip(kernel.invoke(runsGet, { runId }))
+      assert.strictEqual(missing._tag, 'RunNotFound')
+      assert.strictEqual((yield* kernel.invoke(improveSignals, {})).events, 0)
+      yield* Effect.flip(kernel.invoke(runsGet, { runId: 'abc' }))
+      yield* Effect.flip(kernel.invoke(runsRetry, { runId }))
+      const report = yield* kernel.invoke(improveSignals, {})
+      assert.strictEqual(report.signals.find(signal => signal.key === 'failure:runs.get:RunNotFound')?.hits, 1)
+      assert.strictEqual(report.signals.find(signal => signal.key === 'failure:runs.retry:RunNotFound')?.hits, 1)
     }).pipe(Effect.provide(database)),
   )
 

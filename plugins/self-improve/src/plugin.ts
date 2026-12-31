@@ -47,7 +47,7 @@ import { patternKindOf } from './patterns.ts'
 import { makeRetroWake, retroWakeMigrations } from './retro-wake.ts'
 import { SignalAdvice } from './signal-advice.ts'
 import { Friction } from './signals.ts'
-import { defaultThresholds, SelfImproveOptions, wholeTurnOperations } from './settings.ts'
+import { defaultThresholds, SelfImproveOptions, defaultIgnoredSlow } from './settings.ts'
 import { dayMillis, makeStore, migrations, type SignalQuery, type Store, utcDayStart } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -279,7 +279,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const minEvents = reviewOptions?.minEvents ?? 5
       const cooldownMillis = (retroOptions?.cooldownMinutes ?? 60) * 60 * 1_000
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
-      const ignoredSlow = new Set(options.ignoreSlow ?? wholeTurnOperations)
+      const ignoredSlow = new Set(options.ignoreSlow ?? defaultIgnoredSlow)
       // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
       const workspace = yield* Effect.serviceOption(Workspace)
       const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem)
@@ -352,12 +352,15 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               const durationMs = (yield* Clock.currentTimeMillis) - started
               if (Exit.isFailure(exit)) {
                 const error = Cause.squash(exit.cause)
-                const limited = operationId === 'runs.body' && errorTagOf(error) === 'RunBodyFailed' && RunReason.namesLimit(errorTextOf(error))
-                if (collectors.failures !== false && !Cause.hasInterruptsOnly(exit.cause) && !ignoredErrors.has(errorTagOf(error)) && !limited) {
+                const tag = errorTagOf(error)
+                // A short prefix also raises RunNotFound. Keep that actionable failure.
+                const missingRun = operationId === 'runs.get' && tag === 'RunNotFound' && errorTextOf(error).startsWith('no run ')
+                const limited = operationId === 'runs.body' && tag === 'RunBodyFailed' && RunReason.namesLimit(errorTextOf(error))
+                if (collectors.failures !== false && !Cause.hasInterruptsOnly(exit.cause) && !ignoredErrors.has(tag) && !limited && !missingRun) {
                   yield* quietly(
                     record({
                       kind: 'failure',
-                      key: `failure:${operationId}:${errorTagOf(error)}`,
+                      key: `failure:${operationId}:${tag}`,
                       excerpt: excerptOfFailure(error),
                       operationId,
                       durationMs,

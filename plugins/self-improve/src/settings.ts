@@ -16,7 +16,7 @@ export type SignalAdviceMode = typeof SignalAdviceMode.Type
  * a successful fast call beyond a clock read); the model review is the one part that spends money, so it is off until
  * `review.enabled` is set.
  */
-export const wholeTurnOperations: ReadonlyArray<string> = ['agent.run', 'runs.start', 'runs.resume', 'runs.drive', 'runs.body']
+export const defaultIgnoredSlow: ReadonlyArray<string> = ['agent.run', 'runs.start', 'runs.resume', 'runs.drive', 'runs.body', 'runs.recover']
 
 export const SelfImproveOptions = Schema.Struct({
   /** Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections. */
@@ -64,10 +64,10 @@ export const SelfImproveOptions = Schema.Struct({
     description: "Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).",
     default: ['RunSuspended'],
   }),
-  /** Operations that last a whole turn by design; their duration is the agent's work, not friction. */
+  /** A boot recovery sweep can drive several stranded turns. */
   ignoreSlow: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
-    description: 'Operations never counted as slow because they last a whole agent turn by design. Default: agent.run and the runs.* turn operations.',
-    default: wholeTurnOperations,
+    description: 'Operations excluded from slow calls. Defaults to agent turns and the boot recovery sweep.',
+    default: defaultIgnoredSlow,
   }),
   /** A call slower than this counts as friction. Default 30 000 ms. */
   slowMs: Schema.optionalKey(PositiveInt).annotate({ description: 'A call slower than this counts as friction. Default 30 000 ms.', default: 30_000 }),
