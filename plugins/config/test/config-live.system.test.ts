@@ -210,15 +210,24 @@ describe('notre config against a running notre serve', () => {
         // The edit below is a plain file write, never a `config.set` or `profiles.*` call through notrecode.
         yield* writeProfile({ backlog: { enabled: true } })
         transcript.push("$ printf '…backlog.enabled=true…' > ~/.notrecode/profiles/live.json  # an editor's save")
+        // CFL1: distinguish a silent stream, a replay of the baseline and a reload without the requested plugin.
+        const observed: Array<number> = []
+        const context = () => `live.json enabled backlog at baseline ${baseline}, observed generations [${observed.join(', ')}]`
         const applied = yield* client.generations.pipe(
+          Stream.tap(info =>
+            Effect.sync(() => {
+              observed.push(info.id)
+            }),
+          ),
           Stream.filter(info => info.id > baseline),
           Stream.runHead,
           Effect.timeout('10 seconds'),
-          Effect.map(Option.getOrThrow),
+          Effect.mapError(cause => new Error(`${context()}, waiting for a newer generation failed`, { cause })),
+          Effect.map(result => Option.getOrThrowWith(result, () => new Error(`${context()}, generation stream ended`))),
         )
         const after = yield* client.invoke(runtimeInfo, {})
         transcript.push(`server: builtins now include backlog (generation ${applied.id})`)
-        assert.include(after.plugins.builtin, 'backlog')
+        assert.include(after.plugins.builtin, 'backlog', `${context()}, server builtins [${after.plugins.builtin.join(', ')}]`)
 
         yield* recordOutput({
           directory: 'plugins/config/artifacts',
