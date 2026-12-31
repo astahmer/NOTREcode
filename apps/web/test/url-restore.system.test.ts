@@ -51,8 +51,8 @@ const restored = (page: Page) =>
   })
 
 /**
- * The page's arrangement is stored: a page loaded before that opens the thread in a panel of its own, then moves to the
- * stored one when it arrives, which is one more place for Back to walk.
+ * The page's arrangement is stored. A page loaded before that keeps its thread and its Back steps but may draw it in
+ * another panel (the ARR1 test below), so the checks of a panel wait for it.
  */
 const saved = (page: Page) => seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
 
@@ -146,6 +146,33 @@ describe('the URL restores what it names', () => {
             yield* paths.shoot(page, `url-state-${viewport.name}-04-forward.png`)
             yield* Effect.promise(() => page.close())
           }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'a reload before the arrangement is saved keeps the thread and adds no step to Back (ARR1)',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
+          const page = yield* open(variants[0])
+          yield* threadReady(page)
+          // A stored arrangement first, so the reload below has one to move the thread to.
+          yield* saved(page)
+          yield* startThread(page, 'Reload before the save')
+          yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') !== null, { timeout: 10_000 }))
+          const thread = yield* param(page, 'thread')
+          const steps = yield* Effect.promise(() => page.evaluate(() => history.length))
+          // The reload does not wait for `data-wb-saved`: the page restores from an arrangement older than the open panel.
+          yield* Effect.promise(() => page.reload())
+          yield* restored(page)
+          yield* saved(page)
+          assert.strictEqual(yield* param(page, 'thread'), thread, 'the reload kept the thread')
+          assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => history.length)), steps, 'the reload added no history entry')
+          // Back is the place before the thread was sent, not a panel move the page made by itself.
+          yield* Effect.promise(() => page.goBack())
+          yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === null, { timeout: 10_000 }))
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       liveTimeout,
