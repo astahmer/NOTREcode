@@ -120,7 +120,9 @@ describe('layout presets and keymaps in the shell', () => {
       keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: false } }),
       { id: 'page.composer.where', input: { mode: 'folder' } },
     )
-    assert.isUndefined(keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: true } }))
+    assert.isUndefined(
+      keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: true } }),
+    )
     assert.strictEqual(WebKeys.chordOf({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'BracketLeft' }), 'Mod+Shift+[')
     assert.strictEqual(WebKeys.chordOf({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: false, code: 'KeyB' }), 'Mod+Alt+B')
     assert.strictEqual(model.currentPanel, 'p1')
@@ -155,7 +157,9 @@ describe('layout presets and keymaps in the shell', () => {
           invoke: (operation: { readonly id: string }) =>
             operation.id === 'docklayout.get' ? Effect.succeed({ document: saved, updatedAt: null } as never) : Effect.die(`${operation.id} called`),
           invokeById: (operation: string) =>
-            operation === 'config.get' ? Effect.succeed({ settings } as never) : Effect.die(`${operation} called`),
+            operation === 'config.values'
+              ? Effect.succeed({ values: Object.fromEntries(settings.map(setting => [setting.key, setting.value])) } as never)
+              : Effect.die(`${operation} called`),
         } as never)
       const load = (saved: LayoutDocument | null, settings: ReadonlyArray<{ key: string; value: unknown }>) =>
         Effect.gen(function* () {
@@ -176,5 +180,6 @@ describe('layout presets and keymaps in the shell', () => {
       ShellLayout.setDefaultLayout(null)
       viewer.participant = previous
       if (lent) Reflect.deleteProperty(globalThis, 'localStorage')
-    }).pipe(Effect.scoped))
+    }).pipe(Effect.scoped),
+  )
 })
