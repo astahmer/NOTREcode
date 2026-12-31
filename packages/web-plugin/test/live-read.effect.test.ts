@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, type Duration, Effect, PubSub, Stream } from 'effect'
+import { Clock, Deferred, type Duration, Effect, PubSub, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
+import { ReadsLetGo } from '@notrecode/transport/client'
 import { LiveRead } from '../src/live-read.ts'
 import { LiveTrouble, type TroubleState } from '../src/live-trouble.ts'
 
@@ -321,7 +322,7 @@ describe('LiveRead.follow', () => {
     }),
   )
 
-  it.effect('a try a person asks for may join the lost read, so the change made meanwhile is still read after it', () =>
+  it.effect('a try a person asks for may join a read already on its way, so the change made meanwhile is still read after it', () =>
     Effect.gen(function* () {
       const trouble = yield* LiveTrouble.make
       const { state, change } = yield* followed({ takes: () => 0, breaks: read => read === 1, trouble })
@@ -332,6 +333,24 @@ describe('LiveRead.follow', () => {
       assert.deepStrictEqual(state.starts, [0, 1_000])
       yield* TestClock.adjust('3 seconds')
       assert.strictEqual(state.starts.length, 3)
+    }),
+  )
+
+  // 2026-12-31: a Retry right after a read was given up joined it, kept 2 s by the connection, and waited for nothing.
+  it.effect('every try lets go of its read when it is given up, so a Retry never joins a lost one', () =>
+    Effect.gen(function* () {
+      const letGo = yield* Deferred.make<boolean>()
+      const changes = yield* PubSub.unbounded<void>()
+      yield* LiveRead.follow({
+        changes: Stream.fromPubSub(changes),
+        read: Effect.gen(function* () {
+          return yield* ReadsLetGo
+        }),
+      }).pipe(
+        Stream.runForEach(value => Deferred.succeed(letGo, value)),
+        Effect.forkScoped,
+      )
+      assert.isTrue(yield* Deferred.await(letGo))
     }),
   )
 })

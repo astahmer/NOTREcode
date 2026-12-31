@@ -1,5 +1,6 @@
 import { heardLatest } from '@notrecode/runtime-contracts/heard'
 import { settled } from '@notrecode/runtime-contracts/settled'
+import { ReadsLetGo } from '@notrecode/transport/client'
 import { Clock, Duration, Effect, Option, Predicate, Queue, Ref, Result, Schema, Stream } from 'effect'
 import { isNotExposed } from './client.ts'
 import { LiveTrouble } from './live-trouble.ts'
@@ -82,7 +83,9 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
     const longest = Math.max(Duration.toMillis(within), Duration.toMillis(longestRetried))
     const time = Duration.millis(Math.min(longest, Duration.toMillis(within) * 2 ** failures))
 
+    // A try given up ends on the server at once: else a Retry right after joins it, kept 2 s, and waits for nothing again.
     return options.read.pipe(
+      Effect.provideService(ReadsLetGo, true),
       Effect.timeoutOrElse({
         duration: time,
         orElse: () => Effect.fail(new ReadTimedOut({ message: 'the server is slow to answer', hint: 'it is asked again by itself' })),
@@ -119,8 +122,8 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
 
         const place = yield* Effect.transposeOption(Option.map(Option.fromUndefinedOr(options.trouble), trouble => trouble.place))
         const says = (state: 'none' | 'waits' | 'reads') => (Option.isSome(place) ? place.value.says(state) : Effect.void)
-        // A Retry may join the lost read, which the connection keeps for 2 s and which knows nothing of later changes: only
-        // a pause that ran its whole time makes the next try cover them.
+        // A Retry may join a read another view has on its way, which knows nothing of later changes: only a pause that ran
+        // its whole time makes the next try cover them.
         const pause = (trouble: Trouble) => {
           const time = Effect.sleep(pauseBefore(trouble)).pipe(
             Effect.andThen(Ref.get(heard)),

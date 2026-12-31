@@ -7,7 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Socket } from 'effect/socket'
 import { Deferred, Effect, Fiber, Layer, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
-import { type ConnectOptions, connect, type StreamOptions } from '../src/client.ts'
+import { type ConnectOptions, connect, ReadsLetGo, type StreamOptions } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
@@ -444,6 +444,20 @@ describe('the client merges identical calls in flight', () => {
         yield* Fiber.interrupt(other)
         yield* Fiber.interrupt(page)
         assert.strictEqual(yield* Queue.take(t.readCancelled), 'page', 'the read given up before it still waits to be asked again')
+      }),
+    )
+
+    // 2026-12-31: a Retry right after `LiveRead` gave up joined the lost read, which lingered 2 s, and waited for nothing.
+    it.effect('a read made where reads let go ends on the server as soon as its only caller gives up, with no option of its own', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const other = yield* Effect.forkScoped(t.client.invoke(read, { key: 'other' }))
+        yield* Queue.take(t.readStarted)
+        const retried = yield* Effect.forkScoped(t.client.invoke(read, { key: 'retried' }).pipe(Effect.provideService(ReadsLetGo, true)))
+        yield* Queue.take(t.readStarted)
+        yield* Fiber.interrupt(other)
+        yield* Fiber.interrupt(retried)
+        assert.strictEqual(yield* Queue.take(t.readCancelled), 'retried', 'the plain read given up before it still lingers')
       }),
     )
 
