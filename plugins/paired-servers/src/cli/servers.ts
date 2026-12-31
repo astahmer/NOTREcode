@@ -134,10 +134,10 @@ const remove = Effect.fn('paired-servers remove')(function* (options: { readonly
     )
   const accepted = yield* ask({
     yes: options.yes,
-    question: `Forget ${options.name} (${found.url}) and delete its stored token?`,
+    question: `Remove ${options.name} (${found.url}) and delete its stored token?`,
     unattended: {
       message: `removing ${options.name} needs --yes when nobody can be asked (stdin is not a terminal, or --json)`,
-      hint: `Run \`notre servers remove ${options.name} --yes\` to forget it and delete its token.`,
+      hint: `Run \`notre servers remove ${options.name} --yes\` to remove it and delete its token.`,
     },
   })
   if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')

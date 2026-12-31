@@ -323,7 +323,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
           releases: 0,
           new: 0,
           shadowed: [],
-          detail: `${source.url} did not answer. Check the address, then try again.`,
+          detail: `${source.url} did not answer. Check the address, then retry.`,
         },
         releases: [],
         packs: [],
@@ -386,11 +386,11 @@ const make = Effect.fn('plugin index make')(function* (options: {
       )
     const response = yield* client
       .get(input.file)
-      .pipe(Effect.mapError(() => Store.failed(`${input.file} did not answer`, 'Try again later, or open the plugin’s homepage.')))
+      .pipe(Effect.mapError(() => Store.failed(`${input.file} did not answer`, 'Retry later, or open the plugin’s homepage.')))
     const declared = (response.headers['content-type'] ?? '').split(';')[0]?.trim() ?? ''
     const mediaType = imageTypes.find(each => each === declared)
     if (mediaType === undefined) return yield* Store.failed(`${input.file} is not a PNG, WebP or JPEG image`, 'Ask its author to link an image file.')
-    const bytes = new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(() => Store.failed(`${input.file} broke off`, 'Try again later.'))))
+    const bytes = new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(() => Store.failed(`${input.file} broke off`, 'Retry later.'))))
     if (bytes.byteLength > screenshotBytes)
       return yield* Store.failed(`${input.file} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
 

@@ -489,7 +489,7 @@ const Spot = (h: ReviewH, context: ReviewContext, options: { readonly spot: Revi
             closed,
             context,
             kind: 'comment',
-            note: options.lostClosedNote ?? 'The diff no longer shows these lines: copy what you need, then discard it.',
+            note: options.lostClosedNote ?? 'The diff no longer shows these lines: copy what you need, then delete it.',
           }),
     ),
     ...spot.writing.map(({ field, text }) => LineCommentForm(h, context, field, text)),
@@ -549,8 +549,8 @@ export const DraftsOffTheDiff = (
             spot,
             onItsLine: false,
             lostClosedNote: atLimit
-              ? `This unfinished comment is on a file past the ${limit} that ${forgeName} lists: copy what you need, then discard it.`
-              : 'This unfinished comment is on a file not loaded yet: copy what you need, then discard it.',
+              ? `This unfinished comment is on a file past the ${limit} that ${forgeName} lists: copy what you need, then delete it.`
+              : 'This unfinished comment is on a file not loaded yet: copy what you need, then delete it.',
           }),
         )
     )

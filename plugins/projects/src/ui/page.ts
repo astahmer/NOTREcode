@@ -120,7 +120,7 @@ export const projectsPageView = <M>(h: Html.H<M>, input: ProjectsPageInput<M>) =
       ? null
       : h.div
           .attr('role', 'tablist')
-          .attr('aria-label', 'Project views')
+          .attr('aria-label', 'Project tabs')
           .attr('data-project-tabs', '')
           .class(classes(tabStrip.list, styles.tabsInset))
           .children(

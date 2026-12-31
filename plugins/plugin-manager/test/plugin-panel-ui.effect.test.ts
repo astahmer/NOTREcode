@@ -294,7 +294,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .resolve(LoadVersions, noVersions)
         .click(Locator.attr('data-plugin-tab', 'contributions'))
         .expect(Locator.attr('data-plugin-impact', 'ai-accounts'))
-        .toHaveText('If you turn this off… 2 things leave the screen · fleet turns off too · usage loses a feature')
+        .toHaveText('If you disable this… 2 things leave the UI · fleet is disabled too · usage loses a feature')
         // The sections in the order a person meets them, none of them a raw id list.
         .expect(Locator.attr('data-plugin-sections', 'ai-accounts'))
         .toHaveAttribute('data-order', 'ui operations cli contributions used-by')

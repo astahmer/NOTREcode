@@ -45,7 +45,7 @@ export interface SecretStoresPluginOptions {
  * ("the macOS keychain (service notrecode-…)"): wrapping the label around it reads as a stutter.
  */
 export const secretStoreSummary = (label: string, location: string) =>
-  location.includes(label) ? `new keys go to ${location}` : `new keys go to ${label} (${location})`
+  location.includes(label) ? `new secrets go to ${location}` : `new secrets go to ${label} (${location})`
 
 /** The installation home, resolved the way `runtimePaths` does, without importing the runtime (a plugin may not). */
 const homeOf = Effect.gen(function* () {
@@ -58,7 +58,7 @@ const homeOf = Effect.gen(function* () {
     new SecretBackendFailure({
       backend: 'file',
       message: 'neither NOTRECODE_HOME nor HOME is set, so the file store has no home',
-      hint: 'Set NOTRECODE_HOME to the directory notrecode keeps its data in, then restart.',
+      hint: 'Set NOTRECODE_HOME to the folder notrecode keeps its data in, then restart.',
     }),
   )
 })
@@ -253,7 +253,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                 // The same store takes the earlier value back, so it is read again: accepting a write is not keeping it.
                 const after = untouched ? kept : yield* Effect.result(own.get(alias))
                 const restored = Result.isSuccess(before) && Result.isSuccess(after) && same(after.success, before.success)
-                const state = restored ? unchanged : `${target.label} could not be put back as it was, and no other store was changed`
+                const state = restored ? unchanged : `${target.label} could not be restored as it was, and no other store was changed`
                 const reason = Result.isFailure(attempt)
                   ? attempt.failure
                   : new SecretBackendFailure({
@@ -299,7 +299,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             return yield* Effect.fail(
               new SecretBackendFailure({
                 backend: 'none',
-                message: 'secrets.set needs an alias or a provider to name the key',
+                message: 'secrets.set needs an alias or a provider to name the secret',
                 hint: 'Pass `alias` (`secret:K`) or `for` (`anthropic`).',
               }),
             )
@@ -308,7 +308,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
               new SecretBackendFailure({
                 backend: 'none',
                 message: 'a value with a line break is not stored',
-                hint: 'Store a single-line key: a multi-line value is refused here and never put on a command line.',
+                hint: 'Store a single-line secret: a multi-line value is refused here and never put on a command line.',
               }),
             )
           const report = yield* composed
@@ -335,7 +335,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             const remedy =
               working.length === 0
                 ? 'No store here can be written'
-                : `Store the key in a store that works here instead: ${working.join(', ')} (\`notre config set secret-stores.writeTo ${working[0]}\`)`
+                : `Store the secret in a store that works here instead: ${working.join(', ')} (\`notre config set secret-stores.writeTo ${working[0]}\`)`
             return yield* Effect.fail(
               new SecretBackendFailure({
                 backend: writeTo ?? 'none',
@@ -343,8 +343,8 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                   writeTo === undefined
                     ? 'no secret store is ready to write to'
                     : named === undefined
-                      ? `${writeTo} is not a backend this machine has, so a new key cannot be stored there`
-                      : `${writeTo} is ${named.state}, so a new key cannot be stored there`,
+                      ? `${writeTo} is not a backend this machine has, so a new secret cannot be stored there`
+                      : `${writeTo} is ${named.state}, so a new secret cannot be stored there`,
                 hint:
                   writeTo !== undefined
                     ? `${remedy}. Run \`notre secrets backends\` to see ${writeTo}'s state and the command that fixes it.`
@@ -416,7 +416,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           return {
             check: 'secrets',
             status: 'warn' as const,
-            summary: 'no store is ready, so a pasted key has nowhere to go',
+            summary: 'no store is ready, so a pasted secret has nowhere to go',
             hint:
               blocked.length === 0
                 ? 'Enable the secret-stores plugin (`notre plugins enable secret-stores`).'
@@ -429,18 +429,18 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           return {
             check: 'secrets',
             status: 'warn' as const,
-            summary: `${chosen.backend.label} is ${chosen.probe.state}, so a new key cannot be stored`,
+            summary: `${chosen.backend.label} is ${chosen.probe.state}, so a new secret cannot be stored`,
             hint: chosen.probe.next,
           }
         if (chosen.backend.kind === 'file' && platform !== 'win32')
           return {
             check: 'secrets',
             status: 'warn' as const,
-            summary: `keys are stored in plain text at ${chosen.probe.location}`,
+            summary: `secrets are stored in plain text at ${chosen.probe.location}`,
             hint:
               blocked.length === 0
-                ? `Enable a keyring backend for ${platform} so keys stop living in a plain file (\`notre secrets backends\` lists what is available).`
-                : `Make the keyring usable so keys stop living in a plain file: ${blocked
+                ? `Enable a keyring backend for ${platform} so secrets stop living in a plain file (\`notre secrets backends\` lists what is available).`
+                : `Make the keyring usable so secrets stop living in a plain file: ${blocked
                     .map(entry => entry.probe.next)
                     .filter((next): next is string => next !== null)
                     .join('; ')}.`,

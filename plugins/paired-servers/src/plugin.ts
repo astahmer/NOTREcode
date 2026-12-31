@@ -321,7 +321,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
                 .invokeById(operation, body)
                 .pipe(
                   Effect.mapError(error =>
-                    failure(`${server.name} refused ${operation}: ${error.message}`, `Ask the user to do it on ${server.name} themselves.`),
+                    failure(`${server.name} refused ${operation}: ${error.message}`, `Ask a person to do it on ${server.name} themselves.`),
                   ),
                 )
 

@@ -116,7 +116,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'secrets.list', reply: { ok: false, error: 'ResolutionError: secrets.list is not registered' } }, ...around],
     },
-    { id: 'secret-stores-populated', label: 'Three keys, one missing', state: 'populated', viewport: 'desktop', fixtures: populated },
+    { id: 'secret-stores-populated', label: 'Three secrets, one missing', state: 'populated', viewport: 'desktop', fixtures: populated },
     { id: 'secret-stores-phone', label: 'The same on a phone', state: 'phone', viewport: 'phone', fixtures: populated },
   ],
 })

@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  */
 export const launcherBuiltin = {
   id: 'launcher',
-  description: "The new tab's launcher: a strip's + opens a list of the views this page can open, with a search; off, + opens a new thread.",
+  description: "The new tab's launcher: a strip's + opens a list of the panels this page can open, with a search; off, + opens a new thread.",
   enabledByDefault: true,
   config: Schema.Struct({}),
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'New tab launcher', capabilities: { operations: [] } },

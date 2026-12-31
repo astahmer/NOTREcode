@@ -12,7 +12,7 @@ import shareEntry, { CheckSharing, ShareEntryMessage, shareEntryComponent, Start
 
 /**
  * Share on a solo home (multiplayer M34): the thread header's Share while the people plugins are off. A press says what
- * sharing turns on before anything changes; Turn on sharing is the only write, Cancel none.
+ * sharing enables before anything changes; Enable sharing is the only write, Cancel none.
  */
 
 const solo: SharingStatus = {
@@ -42,7 +42,7 @@ describe('Share on a solo home', () => {
     }),
   )
 
-  it.effect('a press lists what sharing turns on; Cancel writes nothing, Turn on sharing starts it and steps aside', () =>
+  it.effect('a press lists what sharing enables; Cancel writes nothing, Enable sharing starts it and steps aside', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(shareEntryComponent, {})
       s.resolve(CheckSharing, ShareEntryMessage.Solo({ status: solo }))
@@ -71,12 +71,12 @@ describe('Share on a solo home', () => {
         .expect(Locator.attr('role', 'alert'))
         .toHaveText('the configuration could not be written')
         .expect(part('start'))
-        .toHaveText('Turn on sharing')
+        .toHaveText('Enable sharing')
     }),
   )
 
   // M36: the palette's "Share this thread" (`page.pluginmanager.share`) opens this Share's sheet, for its thread only, the
-  // same first-Share flow as a press: nothing is written until Turn on sharing.
+  // same first-Share flow as a press: nothing is written until Enable sharing.
   it.effect('"Share this thread" from the palette opens the sheet for its own thread', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(shareEntryComponent, {})
@@ -84,7 +84,7 @@ describe('Share on a solo home', () => {
       s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't2' } })
       s.expectIgnored()
       s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't1' } })
-      s.expect(part('sheet')).toExist().expect(part('start')).toHaveText('Turn on sharing')
+      s.expect(part('sheet')).toExist().expect(part('start')).toHaveText('Enable sharing')
       s.resolve(CheckSharing, ShareEntryMessage.Solo({ status: solo, threadId: 't1' }))
       s.click(part('start')).resolve(StartSharing, ShareEntryMessage.Started()).expect(part('open')).toBeAbsent()
     }),

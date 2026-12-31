@@ -86,7 +86,7 @@ const decideAsk = 'decide.ask'
 const urgencyQuestion = 'Is this notification urgent enough to interrupt the person during their quiet hours?'
 
 const urgencyCriteria =
-  'Urgent means the person has to act before their quiet window closes: something they own is failing now, a blocking decision waits on them, or their silence stops somebody else. A status update, a routine completion, a progress report, or a repeat of an event already routed is not urgent.'
+  'Urgent means the person has to act before their quiet hours end: something they own is failing now, a blocking decision waits on them, or their silence stops somebody else. A status update, a routine completion, a progress report, or a repeat of an event already routed is not urgent.'
 
 /** How long one advice holds for one kind and subject: a burst of the same event asks the judge once. */
 const adviceCacheMillis = 5 * 60_000
@@ -394,7 +394,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                 `kind: ${input.kind}`,
                 `severity: ${input.severity}`,
                 `subject: ${input.subject.kind} ${input.subject.id}`,
-                `quiet window: ${window.zone} ${window.start}-${window.end} (${window.days.join(', ')})`,
+                `quiet hours: ${window.zone} ${window.start}-${window.end} (${window.days.join(', ')})`,
               ]
                 .join('; ')
                 .slice(0, 1_000),
@@ -552,12 +552,12 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               return yield* Effect.fail(
                 invalid(
                   'quiet',
-                  'a quiet window that starts where it ends covers no time',
+                  'quiet hours that start where they end cover no time',
                   'Set different start and end wall times; to silence a whole day, mute the kind with notifications.mute.',
                 ),
               )
             if (input.quiet.days.length === 0)
-              return yield* Effect.fail(invalid('quiet', 'a quiet window with no weekday never applies', 'Select at least one weekday the window opens on.'))
+              return yield* Effect.fail(invalid('quiet', 'quiet hours with no weekday never apply', 'Select at least one weekday the window opens on.'))
           }
           const device = yield* writableDevice(invocation, input.device)
           yield* store.saveQuiet({ principal, quiet: input.quiet, device, at: yield* Clock.currentTimeMillis })
@@ -596,7 +596,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               // A receiver that could not read the rows reports it, with the recovery path, instead of routing blind.
               Effect.catchTag('RoutingStorageFailure', error =>
                 Effect.andThen(
-                  reportHealth({ source: 'notification.routing', problem: `routing could not read preferences: ${error.message}`, hint: error.hint }),
+                  reportHealth({ source: 'notification.routing', problem: `routing could not read settings: ${error.message}`, hint: error.hint }),
                   Effect.succeed<RouteOutcome>({ _tag: 'Failed', message: `${error.message} ${error.hint}` }),
                 ),
               ),
@@ -680,7 +680,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                     installation: invocation.participant.installation ?? null,
                   },
                   title,
-                  body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
+                  body: 'This is a test notification from Settings › Notification rules. Nothing else happened.',
                   source: { kind: 'test', id: `${kind}:${String(now)}` },
                   route: { category: 'test', channels: inboxChannels.length === 0 ? ['inApp'] : inboxChannels, sound: null },
                 })
@@ -689,7 +689,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   Effect.mapError(
                     () =>
                       new RoutingStorageFailure({
-                        message: 'the test notice could not be recorded: the inbox refused it',
+                        message: 'the test notification could not be recorded: the inbox refused it',
                         hint: 'Enable the inbox plugin (plugins.builtin.inbox), then send the test again.',
                       }),
                   ),

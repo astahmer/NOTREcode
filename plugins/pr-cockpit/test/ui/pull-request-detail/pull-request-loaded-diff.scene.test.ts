@@ -506,7 +506,7 @@ describe('Pull request panel: loading a diff too large to show', () => {
         gotLoadedDiffMessage(LoadedDiffMessage.Unavailable({ diffKey: args.diffKey, path: file.path, reason: 'time' })),
       )
       s.expect(inFile(file.path, Locator.attr('data-diff-load-error', file.path))).toHaveText('Reading this diff took too long.')
-      s.expect(inFile(file.path, Locator.attr('data-retry-diff'))).toHaveText('Try again')
+      s.expect(inFile(file.path, Locator.attr('data-retry-diff'))).toHaveText('Retry')
       s.click(inFile(file.path, Locator.attr('data-retry-diff')))
       settleFocus(s)
       const retried = pendingDiffRead(s, file.path)

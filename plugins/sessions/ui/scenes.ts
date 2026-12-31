@@ -48,7 +48,7 @@ export default defineScenes({
       label: 'DSH’s sessions could not be read: the group says why',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'sessions.dshWatch', reply: { ok: false, error: 'DshLiveDisabled: Turn it on with `notre config set sessions.dshLive true`.' } }],
+      fixtures: [{ operation: 'sessions.dshWatch', reply: { ok: false, error: 'DshLiveDisabled: Enable it with `notre config set sessions.dshLive true`.' } }],
     },
     {
       id: 'sessions-dsh-populated',

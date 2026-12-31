@@ -275,7 +275,7 @@ export const poolsCreate = defineOperation({
   id: 'pools.create',
   kind: 'mutation',
   description:
-    'Creates a resource pool on this installation (its coordinator) and joins the caller to it. Members contribute compute or model capacity with pools.offer and take it with pools.lease. Runs only when the user asked.',
+    'Creates a resource pool on this installation (its coordinator) and joins the caller to it. Members contribute compute or model capacity with pools.offer and take it with pools.lease. Runs only when a person asked.',
   input: Schema.Struct({
     id: PoolName,
     name: Schema.optionalKey(Schema.String),
@@ -291,7 +291,7 @@ export const poolsJoin = defineOperation({
   id: 'pools.join',
   kind: 'mutation',
   description:
-    "Joins a pool: a local id, or a peer's `notre://…/pool/<id>` after accepting its invitation (capabilities.accept). Runs only when the user asked.",
+    "Joins a pool: a local id, or a peer's `notre://…/pool/<id>` after accepting its invitation (capabilities.accept). Runs only when a person asked.",
   input: Schema.Struct({ pool: PoolRef }),
   output: Schema.Struct({ pool: Pool, member: Member }),
   error: PoolsError,
@@ -301,7 +301,7 @@ export const poolsLeave = defineOperation({
   id: 'pools.leave',
   kind: 'mutation',
   description:
-    "Leaves a pool: the caller's offers are withdrawn and its leases released; the ledger keeps its history. Requires confirm: true. Runs only when the user asked.",
+    "Leaves a pool: the caller's offers are withdrawn and its leases released; the ledger keeps its history. Requires confirm: true. Runs only when a person asked.",
   input: Schema.Struct({ pool: PoolRef, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ pool: PoolName, withdrawn: Count, released: Count }),
   error: PoolsError,
@@ -312,7 +312,7 @@ export const poolsInvite = defineOperation({
   kind: 'mutation',
   asksAs: 'invites someone to a pool',
   description:
-    "Invites a peer's participant (a did:key) into a pool this installation coordinates: signs a federation capability over the pool's resource for the pool operations. Hand the invitation over; the peer runs capabilities.accept then pools.join. Runs only when the user asked.",
+    "Invites a peer's participant (a did:key) into a pool this installation coordinates: signs a federation capability over the pool's resource for the pool operations. Hand the invitation over; the peer runs capabilities.accept then pools.join. Runs only when a person asked.",
   input: Schema.Struct({
     pool: PoolRef,
     grantee: Schema.String.check(Schema.isPattern(/^did:key:z/, { message: 'a peer participant is a did:key (identities.ensure on its installation)' })),
@@ -336,7 +336,7 @@ export const poolsOffer = defineOperation({
   kind: 'mutation',
   asksAs: 'offers this machine or an account to a pool',
   description:
-    "Contributes capacity to a pool: compute (worker labels, slots) or a model on the caller's own account, which stays on this installation. Runs only when the user asked.",
+    "Contributes capacity to a pool: compute (worker labels, slots) or a model on the caller's own account, which stays on this installation. Runs only when a person asked.",
   input: Schema.Struct({ pool: PoolRef, offer: OfferInput, delegate: Schema.optionalKey(OfferDelegate) }),
   output: Offer,
   error: PoolsError,
@@ -346,7 +346,7 @@ export const poolsWithdraw = defineOperation({
   id: 'pools.withdraw',
   kind: 'mutation',
   description:
-    'Withdraws an offer: no new lease picks it; leases already holding it run until they end. Requires confirm: true. Runs only when the user asked.',
+    'Withdraws an offer: no new lease picks it; leases already holding it run until they end. Requires confirm: true. Runs only when a person asked.',
   input: Schema.Struct({ pool: PoolRef, offer: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Offer,
   error: PoolsError,
@@ -371,7 +371,7 @@ export const poolsLease = defineOperation({
   id: 'pools.lease',
   kind: 'mutation',
   description:
-    "Takes capacity from a pool: picks an open offer matching the need by the pool's policy, checks reciprocity, and issues a signed lease until ttlMs with optional limits. Runs only when the user asked.",
+    "Takes capacity from a pool: picks an open offer matching the need by the pool's policy, checks reciprocity, and issues a signed lease until ttlMs with optional limits. Runs only when a person asked.",
   input: Schema.Struct({
     pool: PoolRef,
     need: LeaseNeed,
@@ -396,7 +396,7 @@ export const poolsLeases = defineOperation({
 export const poolsRelease = defineOperation({
   id: 'pools.release',
   kind: 'mutation',
-  description: 'Ends a lease before it expires, freeing its offer. Runs only when the user asked.',
+  description: 'Ends a lease before it expires, freeing its offer. Runs only when a person asked.',
   input: Schema.Struct({ pool: PoolRef, lease: Schema.NonEmptyString }),
   output: Lease,
   error: PoolsError,
@@ -407,7 +407,7 @@ export const poolsUse = defineOperation({
   kind: 'mutation',
   asksAs: 'uses a model or runs a command on another installation',
   description:
-    "Uses a lease: a model call or a command runs on the offer owner's installation (only the result comes back), is bounded by the lease, and returns a signed receipt. Spends the owner's capacity: runs only when the user or an agent turn asked.",
+    "Uses a lease: a model call or a command runs on the offer owner's installation (only the result comes back), is bounded by the lease, and returns a signed receipt. Spends the owner's capacity: runs only when a person or an agent turn asked.",
   input: Schema.Struct({ pool: PoolRef, lease: Schema.NonEmptyString, use: Use }),
   output: UseResult,
   error: PoolsError,
@@ -418,7 +418,7 @@ export const poolsExecute = defineOperation({
   id: 'pools.execute',
   kind: 'mutation',
   description:
-    "Runs one use of a lease on this installation (the offer's owner) and signs the receipt. Called by a pool's coordinator through pools.use. Runs only when the user asked.",
+    "Runs one use of a lease on this installation (the offer's owner) and signs the receipt. Called by a pool's coordinator through pools.use. Runs only when a person asked.",
   input: Schema.Struct({ pool: PoolRef, offer: Schema.NonEmptyString, lease: Lease, use: Use }),
   output: Schema.Struct({ output: UseOutput, receipt: Receipt }),
   error: PoolsError,

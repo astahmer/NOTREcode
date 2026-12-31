@@ -204,7 +204,7 @@ const exposures = exposeTools({
           { label: 'REASON', value: '{reason|default:-}' },
         ],
         empty:
-          'the loop has not fired yet: it runs on a trigger only when plugins.builtin.self-improve.config.retro.enabled is set, and every skip it records says why.',
+          'the loop has not run yet: it runs on a trigger only when plugins.builtin.self-improve.config.retro.enabled is set, and every skip it records says why.',
       },
     },
     {
@@ -723,16 +723,16 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           const skip = (reason: string) => record({ outcome: 'skipped', reason, proposals: 0, model: null })
           if (retroOptions?.enabled !== true)
             return yield* skip(
-              'the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `notre improve review` for one review by hand.',
+              'the loop runs on a trigger only when retro.enabled is set, because a run spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `notre improve review` for one review by hand.',
             )
           const lastRun = yield* store.newestRetro('ran')
           if (lastRun !== undefined && now - lastRun.at < cooldownMillis)
             return yield* skip(
-              `the last retro ran ${Math.floor((now - lastRun.at) / 60_000)} minute(s) ago and retro.cooldownMinutes is ${retroOptions?.cooldownMinutes ?? 60}, so this fire spends nothing.`,
+              `the last retro ran ${Math.floor((now - lastRun.at) / 60_000)} minute(s) ago and retro.cooldownMinutes is ${retroOptions?.cooldownMinutes ?? 60}, so this run spends nothing.`,
             )
           const events = (yield* store.signals({ since: lastRun?.at, recurringOnly: false, limit: 1, thresholds })).events
           if (events < minEvents)
-            return yield* skip(`${events} new friction event(s) since the last retro and review.minEvents is ${minEvents}, so this fire spends nothing.`)
+            return yield* skip(`${events} new friction event(s) since the last retro and review.minEvents is ${minEvents}, so this run spends nothing.`)
           if (retroOptions?.budgetId !== undefined) {
             const ceiling = yield* ceilingOf(retroOptions.budgetId)
             if (ceiling !== undefined) return yield* skip(ceiling)
@@ -863,7 +863,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           callers: [
             {
               id: 'signal',
-              question: 'Does this session really show the pattern the classifier fired on?',
+              question: 'Does this session really show the pattern the classifier matched?',
               setting: 'self-improve.signalAdvice',
               active: options.signalAdvice === 'decide',
             },

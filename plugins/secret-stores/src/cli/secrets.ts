@@ -8,8 +8,8 @@ import { Effect, Redacted, Schema, Stdio, Stream } from 'effect'
 import { Prompt } from 'effect/cli'
 
 const noValue = failure(
-  'no key was given',
-  'Pipe the key on stdin (`printf %s "$KEY" | notre secrets set --for anthropic`), or run the command on a terminal and type it at the prompt.',
+  'no secret was given',
+  'Pipe the secret on stdin (`printf %s "$KEY" | notre secrets set --for anthropic`), or run the command on a terminal and type it at the prompt.',
 )
 
 /** The whole of stdin, with the one newline a pipe adds removed: a key is one line, and the value never comes from a flag. */
@@ -19,7 +19,7 @@ const fromStdin = Effect.gen(function* () {
     Effect.mapError(() =>
       failure(
         'stdin could not be read',
-        'Pipe the key in (`printf %s "$KEY" | notre secrets set --for anthropic`), or run the command on a terminal to type it.',
+        'Pipe the secret in (`printf %s "$KEY" | notre secrets set --for anthropic`), or run the command on a terminal to type it.',
       ),
     ),
   )
@@ -41,8 +41,8 @@ const readValue = Effect.gen(function* () {
     if (text.length === 0) return yield* noValue
     return Redacted.make(text)
   }
-  const typed = yield* Prompt.run(Prompt.Password({ message: 'Key (hidden):' })).pipe(
-    Effect.catchTag('QuitError', () => Effect.fail(failure('no key was typed', 'Run `notre secrets set --for <provider>` again, or pipe the key on stdin.'))),
+  const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(
+    Effect.catchTag('QuitError', () => Effect.fail(failure('no secret was typed', 'Run `notre secrets set --for <provider>` again, or pipe the secret on stdin.'))),
   )
   const text = Redacted.value(typed)
   if (text.length === 0) return yield* noValue
@@ -64,7 +64,7 @@ export const set = defineCliCommand({
   }),
   flags: Schema.Struct({
     for: Schema.optionalKey(
-      Schema.String.annotate({ description: 'The provider the key belongs to: the alias is derived from it (`anthropic` → ANTHROPIC_API_KEY).' }),
+      Schema.String.annotate({ description: 'The provider the secret belongs to: the alias is derived from it (`anthropic` → ANTHROPIC_API_KEY).' }),
     ),
     replace: Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Overwrite an alias this installation already stores (default: refuse, and name --replace).' }),

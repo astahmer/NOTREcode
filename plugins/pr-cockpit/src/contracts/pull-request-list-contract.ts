@@ -122,7 +122,7 @@ export const prCockpitPullRequestsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The PR Cockpit list: pull requests in the repositories of every NOTREcode project (each origin remote, and the parent of a fork), filtered by state, involvement, projects, draft, review, checks, author, labels and free text, with per-repository problems and a sign-in state when the forge CLI has no login. Answers are shared for 30 seconds. Read-only.',
+    'The PR Cockpit list: pull requests in the repositories of every NOTREcode project (each origin remote, and the parent of a fork), filtered by state, involvement, projects, draft, review, checks, author, labels and free text, with per-repository problems and a sign-in state when the forge CLI is not signed in. Answers are shared for 30 seconds. Read-only.',
   input: PullRequestListInput,
   output: PullRequestListOutput,
   error: PrCockpitProjectsUnavailable,

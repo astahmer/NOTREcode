@@ -165,7 +165,7 @@ export class AskRemove extends Command.Service<AskRemove>()('packs-island/AskRem
         askPerson<typeof PacksMessage.Type>(dialogs, {
           plugin: 'plugin-manager',
           title: 'Remove this plugin pack?',
-          body: `${name}: removing a pack takes out what it added and puts back what it changed.`,
+          body: `${name}: removing a pack takes out what it added and reverts what it changed.`,
           confirmLabel: 'Remove',
           tone: 'danger',
           yes: PacksMessage.RemoveConfirmed({ name }),

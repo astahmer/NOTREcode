@@ -62,7 +62,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
           {
             key: 'channels-none',
             label: 'Inbox only',
-            detail: 'turn on OS notifications (`notre plugins enable notification-os`) in /config, or web push in the web Settings',
+            detail: 'enable OS notifications (`notre plugins enable notification-os`) in /config, or web push in the web Settings',
             section: 'channels',
             data: {},
           },
@@ -156,7 +156,7 @@ const rulesScreen: ScreenSpec = {
       input: row => {
         const decoded = ScreenSpecs.decode(QuietRow, row.data)
         const quiet = decoded.quiet
-        if (quiet === null) throw new Error('quiet hours are off: press q to turn them on first')
+        if (quiet === null) throw new Error('quiet hours are off: press q to enable them first')
         return { quiet: { ...copyQuiet(quiet), breakthrough: quiet.breakthrough === false }, ...scope(decoded.device) }
       },
       appliesTo: isQuietRow,

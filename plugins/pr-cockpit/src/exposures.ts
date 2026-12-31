@@ -31,8 +31,8 @@ import {
 } from './contracts/thread-pull-requests-contracts.ts'
 
 export const prCockpitViewExposures: ReadonlyArray<ViewExposure> = [
-  { _tag: 'View', operation: prCockpitPullRequestsList.id, reason: 'The PR Cockpit list view reads it; agents have their own forge tools.' },
-  { _tag: 'View', operation: prCockpitPullRequestsFilterOptions.id, reason: 'The PR Cockpit list view’s author and label pickers search with it.' },
+  { _tag: 'View', operation: prCockpitPullRequestsList.id, reason: 'The PR Cockpit list panel reads it; agents have their own forge tools.' },
+  { _tag: 'View', operation: prCockpitPullRequestsFilterOptions.id, reason: 'The PR Cockpit list panel’s author and label pickers search with it.' },
   { _tag: 'View', operation: prCockpitReviewRequestCount.id, reason: 'The PR Cockpit badge reads it.' },
   {
     _tag: 'View',
@@ -52,7 +52,7 @@ export const prCockpitViewExposures: ReadonlyArray<ViewExposure> = [
   { _tag: 'View', operation: prCockpitPullRequestsChecks.id, reason: 'The PR Cockpit Pull request panel lists the checks it reads.' },
   { _tag: 'View', operation: prCockpitPullRequestsFiles.id, reason: 'The PR Cockpit Pull request panel draws the changes it reads.' },
   { _tag: 'View', operation: prCockpitPullRequestsCommits.id, reason: 'The PR Cockpit Pull request panel lists the commits it reads.' },
-  { _tag: 'View', operation: prCockpitPullRequestsTimeline.id, reason: 'The PR Cockpit Discussion view lists the commits and events it reads.' },
+  { _tag: 'View', operation: prCockpitPullRequestsTimeline.id, reason: 'The PR Cockpit Discussion panel lists the commits and events it reads.' },
   { _tag: 'View', operation: prCockpitPullRequestsCommitFiles.id, reason: 'The PR Cockpit Pull request panel draws the files of one commit it reads.' },
   { _tag: 'View', operation: prCockpitPullRequestsViewedFiles.id, reason: 'The PR Cockpit Files changed list reads which files are marked as viewed.' },
   {
@@ -110,13 +110,13 @@ export const prCockpitViewExposures: ReadonlyArray<ViewExposure> = [
     operation: prCockpitPullRequestsStartThread.id,
     reason: 'The PR Cockpit Pull request panel’s Start thread button, pressed by a person; agents start threads with workspaces.startThread.',
   },
-  { _tag: 'View', operation: prCockpitForgesList.id, reason: 'PR Cockpit views gate their controls and their sign-in state on it.' },
-  { _tag: 'View', operation: prCockpitProjectsList.id, reason: 'The PR Cockpit list view’s project picker lists them.' },
+  { _tag: 'View', operation: prCockpitForgesList.id, reason: 'PR Cockpit panels base their controls and their sign-in state on it.' },
+  { _tag: 'View', operation: prCockpitProjectsList.id, reason: 'The PR Cockpit list panel’s project picker lists them.' },
   { _tag: 'View', operation: prCockpitPullRequestsInvalidate.id, reason: 'The PR Cockpit refresh buttons.' },
-  { _tag: 'View', operation: prCockpitPullRequestsRefetchSignals.id, reason: 'Open PR Cockpit views follow it to read the list again.' },
+  { _tag: 'View', operation: prCockpitPullRequestsRefetchSignals.id, reason: 'Open PR Cockpit panels follow it to read the list again.' },
   { _tag: 'View', operation: prCockpitThreadsPullRequests.id, reason: 'The PR Cockpit Linked pull requests panel lists a thread’s links.' },
   { _tag: 'View', operation: prCockpitThreadsLinkPullRequest.id, reason: 'The PR Cockpit Linked pull requests panel’s Link pull request dialog.' },
-  { _tag: 'View', operation: prCockpitThreadsUnlinkPullRequest.id, reason: 'The PR Cockpit Linked pull requests panel’s Unlink from thread.' },
+  { _tag: 'View', operation: prCockpitThreadsUnlinkPullRequest.id, reason: 'The PR Cockpit Linked pull requests panel’s Remove from thread.' },
   {
     _tag: 'View',
     operation: prCockpitThreadsPullRequestBadges.id,

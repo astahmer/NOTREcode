@@ -93,7 +93,7 @@ describe('the Send test notice (M51)', () => {
           { channel: 'email', reason: 'default' },
         ],
       }),
-      'Test notification: A run failed went to In the inbox. Held back: Desktop (quiet hours), Email (off until you turn it on).',
+      'Test notification: A run failed went to In the inbox. Held back: Desktop (quiet hours), Email (off until you enable it).',
     )
     assert.strictEqual(
       SettingsText.sentNotice({

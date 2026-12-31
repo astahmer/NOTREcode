@@ -1105,7 +1105,7 @@ const toneOf = (item: Leftover): LeftoverReason | 'safe' => {
 const sectionLabels = new Map<string, string>(
   Object.entries({
     keep: 'Keep',
-    'turn-off': 'Turn off',
+    'turn-off': 'Disable',
     run: 'Run',
     stop: 'Stop',
     delete: 'Delete',
@@ -1838,7 +1838,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
           h.p
             .attr('data-receipt-back', '')
             .class(classes(styles.warning, styles.receiptTall))
-            .children(h.span.class(styles.receiptBackLead).children('What you can recover: '), `${back}.`),
+            .children(h.span.class(styles.receiptBackLead).children('What you can keep a copy of: '), `${back}.`),
         receipt.action === 'abandon' && h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.'),
         receipt.action === 'rescue' &&
           receipt.counts.will > 0 &&

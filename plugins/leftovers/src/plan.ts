@@ -3,7 +3,7 @@ import { isReleasedThroughOwner, type Leftover, type LeftoverPlan, type ThreadPl
 
 type Verb = LeftoverPlan['verb']
 
-const labels = { keep: 'Keep', run: 'Run', 'turn-off': 'Turn off', stop: 'Stop', delete: 'Delete' } satisfies Record<Verb, string>
+const labels = { keep: 'Keep', run: 'Run', 'turn-off': 'Disable', stop: 'Stop', delete: 'Delete' } satisfies Record<Verb, string>
 
 /** Deleting is the one thing nothing brings back, so it alone reads as danger; what stays waits for a person's decision. */
 const tones = { keep: 'warning', run: 'plain', 'turn-off': 'plain', stop: 'plain', delete: 'danger' } satisfies Record<Verb, LeftoverPlan['tone']>
@@ -98,7 +98,7 @@ const failureOf = (items: ReadonlyArray<Planned & { readonly id: string }>): str
   const counts = countsOf(items).filter(({ verb }) => verb !== 'keep')
   const before = counts.flatMap(({ verb, count }) => {
     if (verb === 'keep' || verb === 'delete') return []
-    return [verb === 'turn-off' ? `turning off ${count === 1 ? 'the automation' : 'an automation'}` : steps[verb]]
+    return [verb === 'turn-off' ? `disabling ${count === 1 ? 'the trigger' : 'a trigger'}` : steps[verb]]
   })
   const deletes = counts.find(({ verb }) => verb === 'delete')?.count ?? 0
   const total = counts.reduce((sum, { count }) => sum + count, 0)
@@ -112,7 +112,7 @@ const failureOf = (items: ReadonlyArray<Planned & { readonly id: string }>): str
 }
 
 /** What turning an automation off costs: it stays in the Automations list, where a person turns it on again. */
-const turnedOff = 'can be turned on again'
+const turnedOff = 'can be enabled again'
 
 /** The least size worth a word: "8 B" beside a deleted folder only makes a person wonder what it means. */
 const worthSaying = 1024
@@ -202,8 +202,8 @@ const summaryOf = (items: ReadonlyArray<Planned>): string =>
 const nouns: ReadonlyArray<readonly [prefix: string, one: string, many: string]> = [
   ['owned:bookmark/', 'branch', 'branches'],
   ['owned:remote-branch/', 'branch', 'branches'],
-  ['trigger:', 'automation', 'automations'],
-  ['owned:trigger/', 'automation', 'automations'],
+  ['trigger:', 'trigger', 'triggers'],
+  ['owned:trigger/', 'trigger', 'triggers'],
   ['owned:step/', 'step', 'steps'],
   ['owned:tmp/', 'scratch folder', 'scratch folders'],
   ['owned:scratch/', 'scratch home', 'scratch homes'],
@@ -261,7 +261,7 @@ const backLineOf = (items: ReadonlyArray<Leftover>): string | null => {
   const off = items.filter(item => item.plan?.verb === 'turn-off')
   const files = items.reduce((sum, item) => sum + (item.plan?.verb === 'delete' ? (item.saved?.count ?? 0) : 0), 0)
   const said = [
-    off.length === 0 ? null : `${namedCount(off)}, by turning ${off.length === 1 ? 'it' : 'them'} on again`,
+    off.length === 0 ? null : `${namedCount(off)}, by enabling ${off.length === 1 ? 'it' : 'them'} again`,
     files === 0 ? null : `${counted(files, 'file', 'files')}, from ${files === 1 ? 'its copy' : 'their copies'}`,
   ].filter(part => part !== null)
   return said.length === 0 ? null : said.join('; ')

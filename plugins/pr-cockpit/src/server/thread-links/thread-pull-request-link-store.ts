@@ -137,7 +137,7 @@ export const makeSqlThreadPullRequestLinkStore: Effect.Effect<ThreadPullRequestL
           Effect.die(
             new ThreadLinkVanished({
               message: `PR Cockpit thread link vanished inside its transaction: ${threadId} ${pullRequestTargetKey(pullRequest)}`,
-              hint: 'Reload the panel and try again; if it keeps failing, restart NOTREcode.',
+              hint: 'Reload the panel and retry; if it keeps failing, restart NOTREcode.',
             }),
           ),
         onSome: found => Effect.succeed(linkOfRow(found)),

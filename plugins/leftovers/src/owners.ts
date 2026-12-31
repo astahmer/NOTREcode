@@ -105,7 +105,7 @@ const read = Effect.fn('leftovers owners read')(function* (deps: { readonly fs: 
     Effect.mapError(
       failure(
         `could not read the ownership ledger ${deps.file}`,
-        `Fix the permissions of ${deps.file} (or delete it to start an empty ledger), then run leftovers.list again: a ledger the preview cannot read would hide an orphan.`,
+        `Fix the permissions of ${deps.file} (or delete it to start an empty ledger), then run leftovers.list again: a ledger the preview cannot read would hide a leftover.`,
       ),
     ),
   )
@@ -207,7 +207,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
           ? undefined
           : new LeftoverFailure({
               message: `${existing.id} is already declared by ${existing.owner.thread === null ? 'a starter' : `thread ${existing.owner.thread}`}`,
-              hint: 'Declare only what this thread created; a resource another thread declared is released by that thread’s cleanup.',
+              hint: 'Declare only what this thread created; a resource another thread declared is released by that thread’s clean-up.',
             }),
       ),
     forget,

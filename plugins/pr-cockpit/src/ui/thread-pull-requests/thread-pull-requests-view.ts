@@ -232,7 +232,7 @@ const RowMenu = (h: H, entry: ThreadPullRequestEntry, key: string, state: RowSta
         .class(buttonClasses.dangerGhost)
         .attr('aria-busy', String(state.unlinking === key))
         .on('click', ThreadPullRequestsPanelMessage.ClickedUnlink({ pullRequest: link.pullRequest }))
-        .children(link.source === 'branch' ? 'Dismiss from thread' : 'Unlink from thread'),
+        .children(link.source === 'branch' ? 'Dismiss from thread' : 'Remove from thread'),
     )
 }
 

@@ -213,7 +213,7 @@ ${error}<form method="post" action="${escapeHtml(options.formAction)}">
 const rateLimitedPage = (options: { readonly retryAfterSeconds: number }): string =>
   document_({
     title: 'Too many requests',
-    body: `<h1>Too many requests</h1>\n<p class="meta">Try again in ${escapeHtml(String(options.retryAfterSeconds))} seconds.</p>`,
+    body: `<h1>Too many requests</h1>\n<p class="meta">Retry in ${escapeHtml(String(options.retryAfterSeconds))} seconds.</p>`,
   })
 
 /**

@@ -76,14 +76,14 @@ const tracingOff = ({ tag, message }: { tag: string; message: string }) =>
   tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('traces.list'))
 
 /** The one command that loads the runs plugin again: its own read is what the list failed to reach. */
-const runsOff = 'the runs plugin is off: turn it on with `notre plugins enable runs`'
+const runsOff = 'the runs plugin is off: enable it with `notre plugins enable runs`'
 
 /**
  * What a failed list offers next: the turn-on command when the kernel could not resolve or refused `runs.list`, the
  * panel's own Refresh button for a read that merely failed. Never the reason alone (golden rule 4).
  */
 const listStep = ({ tag, message }: { tag: string; message: string }): string =>
-  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list')) ? runsOff : 'Refresh to try again'
+  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list')) ? runsOff : 'Refresh to retry'
 
 /** A trace that failed to open still names its run, so the run is read on the CLI without the panel's row in hand. */
 const traceStep = (runId: string): string => `read the run with \`notre runs show ${runId === '' ? '<id>' : runId}\``
@@ -405,7 +405,7 @@ export const RunsNoDeps = RunsDef.make({
       tracingOff({ message, tag })
         ? $.evolve({
             busy: false,
-            notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${$.model.opening}.)`,
+            notice: `Tracing was off while this run ran: Settings › Traces enables it, and runs after that keep their span. (Run ${$.model.opening}.)`,
           })
         : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
     Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ show: $.model.show })),

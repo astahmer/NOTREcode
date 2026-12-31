@@ -14,7 +14,7 @@ const kinds = [
   { id: 'web.access-request', title: 'Someone asks to sign in', severity: 'blocking' as const },
   { id: 'reviews.requested', title: 'A review is requested', severity: 'ready' as const },
   { id: 'goals.stopped', title: 'A goal stopped', severity: 'failed' as const },
-  { id: 'queue.parked', title: 'A landing is parked', severity: 'failed' as const },
+  { id: 'queue.parked', title: 'A landing left the queue', severity: 'failed' as const },
   { id: 'budgets.threshold', title: 'A budget nears its limit', severity: 'ready' as const },
   { id: 'budgets.exceeded', title: 'A budget is exceeded', severity: 'failed' as const },
   { id: 'health.finding', title: 'A health check fails', severity: 'failed' as const },

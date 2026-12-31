@@ -158,7 +158,7 @@ const settleViewedRead = (s: StoryScene, headSha = FIXTURE_HEAD_SHA): StoryScene
 const filesStory = (options: Parameters<typeof baseFilesStory>[0] = {}) => Effect.map(baseFilesStory(options), settleViewedRead)
 
 describe('Pull request panel: chosen lines story', () => {
-  it.effect('starts a thread when none is linked and types the chosen lines context into its message box exactly, sending nothing', () =>
+  it.effect('starts a thread when none is linked and types the chosen lines context into its composer exactly, sending nothing', () =>
     Effect.gen(function* () {
       const s = yield* filesStory()
       const subject = addedSubject()

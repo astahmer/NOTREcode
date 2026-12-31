@@ -122,7 +122,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
         if (Participants.actsAsPerson(invocation.participant)) return
         return yield* new PolicyChangeDenied({
           message: `${invocation.participant.id} may not change policies`,
-          hint: 'Only a person can change policies. Ask the user to run `notre policies save` or `notre policies remove` themselves.',
+          hint: 'Only a person can change policies. Ask a person to run `notre policies save` or `notre policies remove` themselves.',
         })
       })
 

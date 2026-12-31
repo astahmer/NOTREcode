@@ -46,7 +46,7 @@ const unknownPart = (reason: 'off' | 'denied', message: string, hint: string): U
 })
 
 const offPart = (plugin: string, what: string): UnknownPart =>
-  unknownPart('off', `The ${plugin} plugin is off, so ${what} cannot be read.`, `Turn it on with \`notre plugins enable ${plugin}\`, then retry.`)
+  unknownPart('off', `The ${plugin} plugin is off, so ${what} cannot be read.`, `Enable it with \`notre plugins enable ${plugin}\`, then retry.`)
 
 const deniedPart = (operation: string, what: string): UnknownPart =>
   unknownPart(

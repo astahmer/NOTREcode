@@ -204,7 +204,7 @@ export const pairingOffer = defineOperation({
   asksAs: 'offers to pair a device',
   exposure: ['admin'],
   description:
-    'Mints a pairing offer on this installation with the named method: what to show, how long it lives, which carriers a joiner may race, and what the device will be granted. Runs only when the user asked: the offer lets someone else in.',
+    'Mints a pairing offer on this installation with the named method: what to show, how long it lives, which carriers a joiner may race, and what the device will be granted. Runs only when a person asked: the offer lets someone else in.',
   input: Schema.Struct({
     method: PairingMethodId,
     grant: PairingGrant,
@@ -226,7 +226,7 @@ export const pairingAccept = defineOperation({
   asksAs: 'pairs with another installation',
   exposure: ['admin'],
   description:
-    'Joins an offer minted elsewhere: hands the method its value (a link, a code, a blob), presents the caller name, runs the handshake and returns the installation, the device, the code both sides compare and the chosen path. Runs only when the user asked: it makes this installation a device of another.',
+    'Joins an offer minted elsewhere: hands the method its value (a link, a code, a blob), presents the caller name, runs the handshake and returns the installation, the device, the code both sides compare and the chosen path. Runs only when a person asked: it makes this installation a device of another.',
   input: Schema.Struct({
     method: PairingMethodId,
     /** The link, code or blob the offer presented. */
@@ -260,7 +260,7 @@ export const pairingDecide = defineOperation({
   exposure: ['admin'],
   approval: true,
   description:
-    'Answers one pending pairing request: allows it (the device is let in and the method runs its side) or refuses it. Runs only when the user asked: the person who compares the code is the one who decides, so it needs `confirm: true`.',
+    'Answers one pending pairing request: allows it (the device is let in and the method runs its side) or refuses it. Runs only when a person asked: the person who compares the code is the one who decides, so it needs `confirm: true`.',
   input: Schema.Struct({
     request: Schema.NonEmptyString,
     method: PairingMethodId,

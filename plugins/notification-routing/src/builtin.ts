@@ -11,7 +11,7 @@ import { NotificationRoutingConfig } from './settings.ts'
  */
 export const notificationRoutingBuiltin = {
   id: 'notification-routing',
-  description: 'Notification routing and per-person preferences: who one event reaches, and which channel may interrupt them now.',
+  description: 'Notification routing and per-person settings: who one event reaches, and which channel may interrupt them now.',
   enabledByDefault: true,
   config: NotificationRoutingConfig,
   manifest: {

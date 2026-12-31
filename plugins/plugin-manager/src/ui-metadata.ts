@@ -29,7 +29,7 @@ export const discoverPanel = {
   id: 'discover',
   title: 'Discover',
   category: 'system',
-  description: 'Every plugin this installation has and every plugin its catalogs list, to read about and switch on.',
+  description: 'Every plugin this installation has and every plugin its catalogs list, to read about and enable.',
   icon: 'search',
   multiple: true,
   params: ['plugin'],
@@ -52,7 +52,7 @@ export const pluginsSettingsSection = {
   rank: 1,
   icon: 'install',
   keywords: 'plugin extensions add-ons addons marketplace store install enable disable update revert versions packs',
-  description: 'Install, turn on or off, update and revert plugins.',
+  description: 'Install, enable or disable, update and revert plugins.',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/manager' },
 } satisfies UiContribution
 
@@ -89,7 +89,7 @@ export const sharingSettingsSection = {
   rank: 1.5,
   icon: 'home',
   keywords: 'share sharing solo shared single user turn on invite join code team people members second person installation',
-  description: 'Whether only you use this installation, and turning on sharing for a second person.',
+  description: 'Whether only you use this installation, and enabling sharing for a second person.',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/sharing-settings' },
 } satisfies UiContribution
 
@@ -236,7 +236,7 @@ export const shareThreadCommand = {
   id: 'page.pluginmanager.share',
   title: 'Share this thread',
   description:
-    'Open Share for the focused thread. On an installation only the user uses it first lists what sharing turns on; nothing changes until the user presses Turn on sharing. Run only when the user asked.',
+    'Open Share for the focused thread. On an installation only its owner uses, it first lists what sharing enables; nothing changes until the person presses Enable sharing. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({ threadId: Schema.optionalKey(Schema.NonEmptyString) })),
   authority: 'human',
   needsThread: true,
@@ -269,7 +269,7 @@ export const joinTeamPanel = {
   category: 'people',
   icon: 'users',
   description:
-    'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are turned on first.',
+    'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are enabled first.',
   keywords: 'join team code invite link teammate',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/join-team' },
 } satisfies UiContribution
@@ -284,7 +284,7 @@ export const joinTeamCommand = {
   id: 'page.pluginmanager.join',
   title: 'Join with a code',
   description:
-    'Open the Join a team form, where the user pastes the invite link a teammate sent. On an installation only the user uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until the user presses Join. Run only when the user asked.',
+    'Open the Join a team form, where a person pastes the invite link a teammate sent. On an installation only a person uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until a person presses Join. Run only when a person asked.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   run: { _tag: 'OpenPanel', kind: 'join-team' },

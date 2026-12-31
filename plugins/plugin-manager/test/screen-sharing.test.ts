@@ -18,7 +18,7 @@ import {
  * The `/sharing` screen (`plugins/plugin-manager/src/tui/sharing.ts`) over the real plugin manager on a scratch home that
  * nobody shared yet (multiplayer M42): it reads Solo and offers the first Share; `t` twice turns the team profile on, the
  * reload reads Team and offers Back to solo, and `o` twice reads Solo again. Under the offers it lists the two sets
- * (M55), what solo leaves off and what team turns on, as Settings › Sharing does.
+ * (M55), what solo leaves off and what team enables, as Settings › Sharing does.
  */
 
 /** The thread screen and the people plugins the two sets name. */
@@ -61,7 +61,7 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
     yield* term.press('return')
     const opened = yield* frameMatching(frames, seen => inScreen(seen) && labelOf(seen, 'state') === '○ Solo', 'the solo rows')
     assert.deepStrictEqual(offersOf(opened), ['state', 'share', 'team'])
-    // The sets from the real `sharing.status`: solo leaves every people plugin off, team turns on its own, minus sign-in.
+    // The sets from the real `sharing.status`: solo leaves every people plugin off, team enables its own, minus sign-in.
     assert.includeMembers(keysOf(opened), ['set:solo:members', 'set:solo:share-links', 'set:solo:team', 'set:team:members', 'set:team:multiplayer'])
     assert.notInclude(keysOf(opened), 'set:team:web-auth')
     assert.include(opened.text, 'solo leaves it off')

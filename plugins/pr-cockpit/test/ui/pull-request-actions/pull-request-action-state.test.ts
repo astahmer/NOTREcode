@@ -106,8 +106,8 @@ describe('outcomeOfPullRequestActionOutput', () => {
     expect(pullRequestActionSuccessWords(disableAutoMerge)).toBe('Auto-merge disabled')
     expect(pullRequestActionSuccessWords(deleteBranch)).toBe('Branch deleted')
     expect(pullRequestActionSuccessWords(revert)).toBe('Revert pull request opened')
-    expect(pullRequestActionFailureWords(enableAutoMerge)).toBe('Could not turn on auto-merge')
-    expect(pullRequestActionFailureWords(disableAutoMerge)).toBe('Could not turn off auto-merge')
+    expect(pullRequestActionFailureWords(enableAutoMerge)).toBe('Could not enable auto-merge')
+    expect(pullRequestActionFailureWords(disableAutoMerge)).toBe('Could not disable auto-merge')
     expect(pullRequestActionFailureWords(deleteBranch)).toBe('Could not delete this branch')
     expect(pullRequestActionFailureWords(revert)).toBe('Could not open a revert pull request')
   })
@@ -142,14 +142,14 @@ describe('handoffButtonText', () => {
   it('says which thread takes the prompt, in the label too when several threads link the pull request', () => {
     expect(handoffButtonText('fix', thread)).toEqual({
       label: 'Fix checks',
-      tip: 'Puts a prompt in the message box of “Queue merges”, for you to review and send',
+      tip: 'Puts a prompt in the composer of “Queue merges”, for you to review and send',
     })
     expect(handoffButtonText('resolve', { ...thread, linkedCount: 3 })).toEqual({
       label: 'Resolve conflicts in “Queue merges”',
-      tip: 'Puts a prompt in the message box of “Queue merges”, the most recently linked of 3 threads, for you to review and send',
+      tip: 'Puts a prompt in the composer of “Queue merges”, the most recently linked of 3 threads, for you to review and send',
     })
     expect(handoffButtonText('fix', { threadId: 't1', title: null, linkedCount: 1 }).tip).toBe(
-      'Puts a prompt in the message box of this thread, for you to review and send',
+      'Puts a prompt in the composer of this thread, for you to review and send',
     )
   })
 })

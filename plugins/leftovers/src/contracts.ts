@@ -170,7 +170,7 @@ export const OwnedInput = Schema.Struct({
   command: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description: 'The command line recorded at start; removal signals the pid only while it still matches.',
   }),
-  path: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'The directory the resource owns, when it has one.' }),
+  path: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'The folder the resource owns, when it has one.' }),
   marker: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description: 'A marker file inside `path` holding the record id; a folder without it is never deleted.',
   }),
@@ -213,7 +213,7 @@ export const leftoversDeclare = defineOperation({
   // A step is checked against the tools this installation exposes, by id: the mcp plugin may be off.
   callsOthersById: ['tools.describe'],
   description:
-    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Runs only when that thread created such a thing. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id. Kind `step` with `step: { operation, input }` registers a clean-up step: one tool call made once the thread is archived and a person confirms its clean-up, under this agent's own approvals; steps run last declared first, before anything is stopped or deleted. leftovers.list { thread } shows them all and leftovers.undeclare withdraws one.",
+    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's clean-up can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Runs only when that thread created such a thing. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id. Kind `step` with `step: { operation, input }` registers a clean-up step: one tool call made once the thread is archived and a person confirms its clean-up, under this agent's own approvals; steps run last declared first, before anything is stopped or deleted. leftovers.list { thread } shows them all and leftovers.undeclare withdraws one.",
   input: DeclareInput,
   output: OwnedRecord,
   error: LeftoverFailure,
@@ -255,7 +255,7 @@ export const leftoversOwn = defineOperation({
   id: 'leftovers.own',
   kind: 'mutation',
   description:
-    'Internal seam: records that the caller started something that outlives it (a process, a server, a daemon, a background job, a thread workspace, a scratch home) under the thread, run, test or person that owns it. leftovers.list shows it once that owner is gone, and leftovers.remove takes its id. Idempotent per id; runs only when the user asked.',
+    'Internal seam: records that the caller started something that outlives it (a process, a server, a daemon, a background job, a thread workspace, a scratch home) under the thread, run, test or person that owns it. leftovers.list shows it once that owner is gone, and leftovers.remove takes its id. Idempotent per id; runs only when a person asked.',
   seam: true,
   input: OwnedInput,
   output: OwnedRecord,
@@ -267,7 +267,7 @@ export const leftoversDisown = defineOperation({
   id: 'leftovers.disown',
   kind: 'mutation',
   description:
-    'Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing. A starter calls it when it stops something; runs only when the user asked.',
+    'Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing. A starter calls it when it stops something; runs only when a person asked.',
   seam: true,
   input: Schema.Struct({ id: LeftoverId }),
   output: Schema.Struct({ id: LeftoverId, removed: Schema.Boolean }),
@@ -283,7 +283,7 @@ export const leftoversOwnerGone = defineOperation({
   id: 'leftovers.ownerGone',
   kind: 'query',
   description:
-    'Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid). Contributors match on `thread` or `pid`; an unanswered key is unknown, and its records stay. Read-only.',
+    'Internal seam: whether the owner recorded for a leftover is gone (an archived or deleted thread, a dead test or CLI pid). Contributors match on `thread` or `pid`; an unanswered key is unknown, and its records stay. Read-only.',
   seam: true,
   input: LeftoverOwner,
   output: OwnerState,
@@ -324,7 +324,7 @@ export const leftoversRelease = defineOperation({
   id: 'leftovers.release',
   kind: 'mutation',
   description:
-    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived, a clean-up step run. Runs only when the user asked.',
+    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is removed, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived, a clean-up step run. Runs only when a person asked.',
   seam: true,
   input: Schema.Struct({ record: OwnedRecord }),
   output: Schema.Struct({ released: Schema.Boolean, message: Schema.String }),
@@ -358,7 +358,7 @@ export const leftoversList = defineOperation({
   // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
   readsSeams: true,
   description:
-    'What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts and the unpinned ones of a thread archived past the grace period, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
+    'What the installation no longer needs and can remove: leftover processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts and the unpinned ones of a thread archived past the grace period, and anything a starter recorded as owned whose owner is gone (a server, a server process, a background command, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
   input: Schema.Struct({
     kinds: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these kinds. Default: the configured ones.' }),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -367,7 +367,7 @@ export const leftoversList = defineOperation({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s leftovers (its absolute path).' }),
     thread: Schema.optionalKey(Schema.String).annotate({
       description:
-        'Only what this thread owns, at any age: the preview of its cleanup, each row with a `plan` (run, turn off, stop, delete, or keep and why). Rows of a thread that is still open are listed blocked; another thread’s rows are never listed.',
+        'Only what this thread owns, at any age: the preview of its clean-up, each row with a `plan` (run, disable, stop, delete, or keep and why). Rows of a thread that is still open are listed blocked; another thread’s rows are never listed.',
     }),
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
@@ -460,7 +460,7 @@ export const leftoversRemove = defineOperation({
   // A clean-up step runs any exposed tool, so what this calls depends on every plugin loaded.
   callsOthersById: true,
   description:
-    'Removes leftovers listed by leftovers.list: cancels parked runs, stops orphaned processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when the user asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.',
+    'Removes leftovers listed by leftovers.list: stops parked runs, stops leftover processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when a person asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.',
   input: Schema.Struct({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1)).annotate({
       description: 'The ids leftovers.list returned.',
@@ -607,7 +607,7 @@ const confirmed = {
   idempotencyKey: idempotencyKeyField,
 } as const
 
-const humanOnly = 'Only a person may run it, with `confirm: true`. Runs only when the user asked.'
+const humanOnly = 'Only a person may run it, with `confirm: true`. Runs only when a person asked.'
 
 /**
  * The receipt for a proposed action: what it would do, item by item, in the order it would do it. Changes nothing, so a
@@ -620,12 +620,12 @@ export const leftoversPreview = defineOperation({
     'The receipt of a proposed `land`, `abandon`, `rescue` or `remove` over the ids `leftovers.list` returned: the exact items, the steps in order, the bytes it would free, what is blocked and why, and a token the write takes back so a receipt cannot act on a world that moved. Changes nothing. Read-only.',
   input: Schema.Struct({
     action: LeftoverAction.annotate({
-      description: 'What to review: land keeps the work on a bookmark, abandon drops it, rescue copies the ignored files, remove deletes the copy.',
+      description: 'What to review: land keeps the work on a bookmark, abandon drops it, keeping a copy saves the ignored files, remove deletes the copy.',
     }),
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1)).annotate({ description: 'The ids to review.' }),
     olderThanDays: confirmed.olderThanDays,
     project: confirmed.project,
-    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread whose cleanup this reviews: only its rows can act.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread whose clean-up this reviews: only its rows can act.' }),
   }),
   output: LeftoverPreview,
 })
@@ -678,7 +678,7 @@ export const leftoversLandWork = defineOperation({
   kind: 'mutation',
   seam: true,
   description:
-    'Internal seam: queues the work of one kind’s ids for landing onto a durable ref, through that owner’s own operations (landing.enqueue, vcs.bookmark.set). Nothing a kind does not hold is touched; runs only when the user asked.',
+    'Internal seam: queues the work of one kind’s ids for landing onto a durable ref, through that owner’s own operations (landing.enqueue, vcs.bookmark.set). Nothing a kind does not hold is touched; runs only when a person asked.',
   input: Schema.Struct({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
     olderThanDays: confirmed.olderThanDays,
@@ -694,7 +694,7 @@ export const leftoversAbandonWork = defineOperation({
   kind: 'mutation',
   seam: true,
   description:
-    'Internal seam: drops the commits of one kind’s ids from the history, one revision at a time through the owner’s vcs.abandon; vcs.undo brings them back. Nothing is deleted; runs only when the user asked.',
+    'Internal seam: drops the commits of one kind’s ids from the history, one revision at a time through the owner’s vcs.abandon; vcs.undo brings them back. Nothing is deleted; runs only when a person asked.',
   input: Schema.Struct({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
     olderThanDays: confirmed.olderThanDays,
@@ -731,7 +731,7 @@ export const leftoversOpenSaved = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.rescue made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when the user asked.",
+    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.rescue made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when a person asked.",
   input: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path of the saved folder.' }) }),
   output: Schema.Struct({
     path: Schema.String,

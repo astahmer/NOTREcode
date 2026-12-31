@@ -13,7 +13,7 @@ type Reason = KeyRequestRefused['reason']
 
 const hints = {
   'holder-missing': 'Ask the person who runs this machine to start the key holder.',
-  stopped: 'A person stopped all use of keys. Only they can turn it on again, with the holder’s `resume` command.',
+  stopped: 'A person stopped all use of keys. Only they can enable it again, with the holder’s `resume` command.',
   'unknown-key': 'List the keys there are with `notre secrets keys`, or ask the person to add this one.',
   'not-allowed': 'See what the key allows with `notre secrets keys`. Only a person can allow more.',
   'too-many': 'Wait a minute, then send it again.',

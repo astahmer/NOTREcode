@@ -198,7 +198,7 @@ export const presenceWatch = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. Send it every `heartbeatMillis` of the answer while the thread shows. `session` tells tabs and devices apart, `runId` names the agent run on the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).',
+    'Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. Send it every `heartbeatMillis` of the answer while the thread shows. `session` tells tabs and devices apart, `runId` names the agent run on the thread. Readers of the thread only. Runs only when a person asked (opening the thread counts).',
   input: Schema.Struct({
     thread: Schema.optionalKey(ThreadRef),
     via: Schema.optionalKey(WatchVia),
@@ -257,7 +257,7 @@ export const presenceLeave = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    "Stop watching a thread now: removes the caller's lease for `session` (default session when omitted). Runs only when the user asked or closed the thread. Readers of the thread only.",
+    "Stop watching a thread now: removes the caller's lease for `session` (default session when omitted). Runs only when a person asked or archived the thread. Readers of the thread only.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), session: Schema.optionalKey(Session) }),
   output: Schema.Struct({ thread: Schema.String, left: Schema.Boolean }),
   error: PresenceError,

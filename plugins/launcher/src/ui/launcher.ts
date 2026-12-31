@@ -343,7 +343,7 @@ const skeleton = Def.fragment(h =>
     .attr('data-launcher-skeleton', '')
     .class(styles.section)
     .children(
-      h.h2.class(styles.sectionTitle).children('Views'),
+      h.h2.class(styles.sectionTitle).children('Panels'),
       h.ul
         .class(styles.grid)
         .children(
@@ -468,15 +468,15 @@ export const LauncherNoDeps = Def.make({
       .attr('data-list', '')
       .children(
         h.div.class(styles.head).children(
-          h.h1.class(styles.title).children('Choose a view'),
+          h.h1.class(styles.title).children('Choose a panel'),
           h.div.class(styles.searchBox).children(
             h.span.attr('aria-hidden', 'true').class(`${styles.searchGlyph} ${panelIcons.search}`),
             h.input
               .attr('type', 'text')
               .attr('role', 'searchbox')
               .attr('data-launcher-search', '')
-              .attr('aria-label', 'Search views')
-              .attr('placeholder', 'Search views')
+              .attr('aria-label', 'Search panels')
+              .attr('placeholder', 'Search panels')
               .class(styles.search)
               .onMount(FocusSearch({}))
               .value(model.query)
@@ -490,13 +490,13 @@ export const LauncherNoDeps = Def.make({
             ? h.p
                 .attr('data-launcher-empty', '')
                 .class(styles.empty)
-                .children(model.loaded ? 'No view matches the search' : 'Reading the views…')
+                .children(model.loaded ? 'No panel matches the search' : 'Reading the panels…')
             : h.div
                 .attr('data-launcher-views', String(views.length))
                 .class(styles.sections)
                 .children(
                   start.length !== 0 && startSection(h, start),
-                  section(h, { key: 'own', title: 'Views', views: own }),
+                  section(h, { key: 'own', title: 'Panels', views: own }),
                   section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
                 ),
       )

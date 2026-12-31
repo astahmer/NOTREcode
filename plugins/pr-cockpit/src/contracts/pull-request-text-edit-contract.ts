@@ -22,7 +22,7 @@ export const prCockpitPullRequestsEditText = defineOperation({
   personOnly: 'save the title or description in PR Cockpit',
   exposure: ['ui'],
   description:
-    'Edits one pull request’s title or description for the PR Cockpit views, as the signed-in person. Reads the pull request fresh first, refuses when the viewer may not edit it, and compares the exact text the person started from with the forge’s current text: when they differ it answers ChangedOnForge with the current text and writes nothing. Afterwards forgets the shared answers about it and tells every open view to read again. Other people see what it writes. Runs only when the user asked, from a PR Cockpit view; never an agent tool.',
+    'Edits one pull request’s title or description for the PR Cockpit panels, as the signed-in person. Reads the pull request fresh first, refuses when the viewer may not edit it, and compares the exact text the person started from with the forge’s current text: when they differ it answers ChangedOnForge with the current text and writes nothing. Afterwards clears the shared answers about it and tells every open panel to read again. Other people see what it writes. Runs only when a person asked, from a PR Cockpit panel; never an agent tool.',
   input: EditPullRequestTextInput,
   output: PullRequestTextEditOutput,
 })

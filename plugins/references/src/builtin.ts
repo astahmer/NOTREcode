@@ -9,7 +9,7 @@ import { ReferencesOptions, operations } from './contracts.ts'
  */
 export const referencesBuiltin = {
   id: 'references',
-  description: 'References: named outside directories and git clones attached to a thread as read-only material in its instructions.',
+  description: 'References: named outside folders and git clones attached to a thread as read-only material in its instructions.',
   enabledByDefault: false,
   config: ReferencesOptions,
   manifest: {

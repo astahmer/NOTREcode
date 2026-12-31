@@ -107,7 +107,7 @@ export const dshReadOnlyComponent = Html.component({ name: 'DshReadOnly', model:
           ? h.span.class(styles.working).children(h.span.class(styles.pulse).attr('aria-hidden', 'true'), 'DSH is working')
           : h.span.class(`${iconMasks.eye} ${styles.icon}`).attr('aria-hidden', 'true'),
         model.working && h.span.class(styles.dot).attr('aria-hidden', 'true').children('·'),
-        h.span.class(styles.words).children('Read-only DSH session'),
+        h.span.class(styles.words).children('DSH session that only reads'),
         model.link !== '' && h.span.class(styles.dot).attr('aria-hidden', 'true').children('·'),
         model.link !== '' &&
           h.a

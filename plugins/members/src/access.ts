@@ -1576,7 +1576,7 @@ export const makeAccess = (options: AccessOptions) => {
 
       return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
     }).pipe(
-      Effect.catch(error => Effect.succeed(Verdict.deny(`what was allowed could not be checked, so nothing was taken back: ${error.message}. Try again.`))),
+      Effect.catch(error => Effect.succeed(Verdict.deny(`what was allowed could not be checked, so nothing was taken back: ${error.message}. Retry.`))),
     )
 
   /**

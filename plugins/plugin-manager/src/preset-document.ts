@@ -118,7 +118,7 @@ const builtinPresets: ReadonlyArray<Preset> = [
   preset({
     name: 'essentials',
     version: '1.0.0',
-    description: 'The smallest recipe: the agent loop, with no optional plugin switched on.',
+    description: 'The smallest recipe: the agent loop, with no optional plugin enabled.',
     plugins: [{ id: 'agent-loop' }],
   }),
   preset({
@@ -150,7 +150,7 @@ const builtinPresets: ReadonlyArray<Preset> = [
     name: 'zen',
     version: '1.1.0',
     description:
-      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. It changes every device that uses this server. Leaving puts back what zen set unless changed since; reviews already waiting keep waiting.',
+      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. It changes every device that uses this server. Leaving reverts what zen set unless changed since; reviews already waiting keep waiting.',
     plugins: zen,
   }),
 ]
@@ -168,7 +168,7 @@ export class Presets {
  * `multiplayer-server`), and one recipe switching every plugin would also switch back the ones a person turned off.
  */
 const everythingRefusal =
-  'everything is the built-in pack that switches every plugin, so a preset named everything would switch back the ones a person turned off; rename the preset'
+  'everything is the built-in pack that enables every plugin, so a preset named everything would switch back the ones a person disabled; rename the preset'
 
 /**
  * One preset a person declared: an id, one sentence, the version of their own recipe, and the plugins it switches

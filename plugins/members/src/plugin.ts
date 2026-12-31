@@ -1400,7 +1400,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'forbidden',
                     `${who.participant.id} is not a person, and only a person decides who approves agent changes on ${input.thread}`,
-                    `Ask the user to choose it in Share, or to run \`notre threads approvals set ${input.thread} --policy ${input.policy}\` themselves.`,
+                    `Ask a person to choose it in Share, or to run \`notre threads approvals set ${input.thread} --policy ${input.policy}\` themselves.`,
                   )
                 const facts = yield* access.factsOf(input.thread)
                 if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')

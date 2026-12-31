@@ -494,7 +494,7 @@ export const NotificationRulesNoDeps = Definition.make({
                   h.p
                     .class(settingsNote)
                     .children(
-                      'Desktop notifications are off: they come from the OS notifications plugin, which stays off until the owner turns it on in Settings › General, or runs ',
+                      'Desktop notifications are off: they come from the OS notifications plugin, which stays off until the owner enables it in Settings › General, or runs ',
                       h.span.class(styles.mono).children('notre plugins enable notification-os'),
                       ' on the machine that runs the server.',
                     ),
@@ -601,7 +601,7 @@ export const NotificationRulesNoDeps = Definition.make({
                 : h.p
                     .class(settingsNote)
                     .attr('data-device-note', '')
-                    .children('A device can only be quieter than the account: what the account turns off stays off here.'),
+                    .children('A device can only be quieter than the account: what the account disables stays disabled here.'),
             ),
         !model.read
           ? []

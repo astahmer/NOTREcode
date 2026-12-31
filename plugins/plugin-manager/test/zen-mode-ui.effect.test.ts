@@ -16,7 +16,7 @@ import { AskLeave, LeaveZen, leaveWords, PreviewLeave, readActive, TurnOnZen, Ze
 const textOf = Schema.decodeUnknownSync(Schema.String)
 
 /**
- * Settings › General › Zen mode: the one switch on the page. Turn on applies the preset; Turn off previews what goes back
+ * Settings › General › Zen mode: the one switch on the page. Enable applies the preset; Disable previews what goes back
  * in presets.leave before asking in the page dialog, and only the dialog's confirm writes. A failure says why and the
  * next step under the button.
  */
@@ -76,8 +76,8 @@ const call = <A>(effect: Effect.Effect<A, never, Command.FrameworkService>) => {
   return effect as Effect.Effect<A>
 }
 
-const turnOn = HtmlLocator.role('button', { name: 'Turn on zen mode' })
-const turnOff = HtmlLocator.role('button', { name: 'Turn off zen mode' })
+const turnOn = HtmlLocator.role('button', { name: 'Enable zen mode' })
+const turnOff = HtmlLocator.role('button', { name: 'Disable zen mode' })
 const alert = Locator.attr('role', 'alert')
 
 describe('Settings › Zen mode', () => {
@@ -111,7 +111,7 @@ describe('Settings › Zen mode', () => {
     }),
   )
 
-  it.effect('Turn off previews first, Cancel writes nothing, and only the dialog confirmation leaves', () =>
+  it.effect('Disable previews first, Cancel writes nothing, and only the dialog confirmation leaves', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(zenModeComponent, {})
       s.subscription('active', ZenModeMessage.Loaded({ active: true }))
@@ -213,12 +213,12 @@ describe('Settings › Zen mode', () => {
       const ask = yield* AskLeave.pipe(Effect.provide(AskLeave.layer), Effect.provide(PageDialog.layer))
       const fiber = yield* Effect.forkChild(call(ask({ items })), { startImmediately: true })
       const pending = yield* pendingDialog
-      assert.strictEqual(pending.request.title, 'Turn off zen mode?')
+      assert.strictEqual(pending.request.title, 'Disable zen mode?')
       assert.strictEqual(
         pending.request.body,
         'This changes every device that uses this server. You can turn zen mode back on here, in Settings.\n\nBack to how it was before zen mode:\n• web\n• reviews',
       )
-      assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Turn off', tone: 'primary' })
+      assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Disable', tone: 'primary' })
       yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })
       assert.deepStrictEqual(yield* Fiber.join(fiber), ZenModeMessage.LeaveConfirmed())
       assert.isUndefined(pageDialogs.pending(), 'no second question when nothing was edited')
@@ -230,7 +230,7 @@ describe('Settings › Zen mode', () => {
       const ask = yield* AskLeave.pipe(Effect.provide(AskLeave.layer), Effect.provide(PageDialog.layer))
       const fiber = yield* Effect.forkChild(call(ask({ items: changedPreview.items })), { startImmediately: true })
       const first = yield* pendingDialog
-      assert.strictEqual(first.request.title, 'Turn off zen mode?')
+      assert.strictEqual(first.request.title, 'Disable zen mode?')
       assert.isTrue(textOf(first.request.body).startsWith('This changes every device that uses this server.'))
       assert.include(textOf(first.request.body), 'Back to how it was before zen mode:\n• web\n• threads')
       assert.include(textOf(first.request.body), 'You changed these since, they stay:\n• threads — listSort, listDisplay')

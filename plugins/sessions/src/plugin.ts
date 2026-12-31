@@ -578,7 +578,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
                       event.output.purged.map(id => `notrecode:${id}`),
                       fts,
                     )
-                    .pipe(Effect.catchTag('SessionsStorageFailure', error => Effect.logWarning(`sessions: the archive kept a purged thread: ${error.message}`)))
+                    .pipe(Effect.catchTag('SessionsStorageFailure', error => Effect.logWarning(`sessions: the archive kept a deleted thread: ${error.message}`)))
                 : Effect.void,
           }),
         ),

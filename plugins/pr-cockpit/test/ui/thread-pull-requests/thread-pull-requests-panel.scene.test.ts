@@ -261,7 +261,7 @@ describe('ThreadPullRequestsPanel scene', () => {
         .toHaveAttribute('href', 'https://github.com/octo-org/octo-repo/pull/7')
         .expect(HtmlLocator.role('button', { name: 'Copy link' }))
         .toExist()
-        .click(HtmlLocator.role('button', { name: 'Unlink from thread' }))
+        .click(HtmlLocator.role('button', { name: 'Remove from thread' }))
         .expectExact(UnlinkThreadPullRequest.make({ threadId: openSeven.threadId, pullRequest: seven }))
         .resolve(UnlinkThreadPullRequest, ThreadPullRequestsPanelMessage.SucceededUnlinkThreadPullRequest({ outcome: { _tag: 'Unlinked', source: 'manual' } }))
         .expectExact(readLinks)
@@ -271,7 +271,7 @@ describe('ThreadPullRequestsPanel scene', () => {
         .click(HtmlLocator.role('button', { name: 'Actions for #3' }))
         .expect(HtmlLocator.role('button', { name: 'Dismiss from thread' }))
         .toExist()
-        .expect(HtmlLocator.role('button', { name: 'Unlink from thread' }))
+        .expect(HtmlLocator.role('button', { name: 'Remove from thread' }))
         .toBeAbsent()
     }),
   )

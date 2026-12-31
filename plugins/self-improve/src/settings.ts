@@ -106,7 +106,7 @@ export const SelfImproveOptions = Schema.Struct({
    */
   signalAdvice: Schema.optionalKey(SignalAdviceMode).annotate({
     description:
-      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that fires, and it can only demote a pattern to a near miss, never promote one.",
+      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that runs, and it can only demote a pattern to a near miss, never promote one.",
     default: 'off',
   }),
   /** The model review that turns recorded friction into proposals: off until it is enabled. */
@@ -139,7 +139,7 @@ export const SelfImproveOptions = Schema.Struct({
       }),
       /** New friction events since the last fire before a trigger runs the review. Default 5. */
       minEvents: Schema.optionalKey(PositiveInt).annotate({
-        description: 'New friction events since the last fire before a trigger runs the review. Default 5.',
+        description: 'New friction events since the last run before a trigger runs the review. Default 5.',
         default: 5,
       }),
       /**
@@ -149,7 +149,7 @@ export const SelfImproveOptions = Schema.Struct({
        */
       dailyCeilingMicros: Schema.optionalKey(PositiveInt).annotate({
         description:
-          'Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant (`self-improve:retro`). Unset (the default): no automatic retro — a trigger, automation or agent acting for a person never reaches the model, only a person’s own `improve.review` call does.',
+          'Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant (`self-improve:retro`). Unset (the default): no automatic retro — a trigger or agent acting for a person never reaches the model, only a person’s own `improve.review` call does.',
       }),
     }).annotate({
       description: 'The model review that turns recorded friction into proposals: off until it is enabled.',
@@ -164,12 +164,12 @@ export const SelfImproveOptions = Schema.Struct({
     Schema.Struct({
       /** Run the retro on a trigger. Default off: a fire spends tokens, so nobody's installation starts spending on its own. */
       enabled: Schema.Boolean.annotate({
-        description: 'Run the retro on a trigger. Default off: a fire spends tokens, so nobody’s installation starts spending on its own.',
+        description: 'Run the retro on a trigger. Default off: a run spends tokens, so nobody’s installation starts spending on its own.',
         default: false,
       }),
       /** At most one fire per this many minutes, whatever the trigger asks for. Default 60. */
       cooldownMinutes: Schema.optionalKey(PositiveInt).annotate({
-        description: 'At most one fire per this many minutes, whatever the trigger asks for. Default 60.',
+        description: 'At most one run per this many minutes, whatever the trigger asks for. Default 60.',
         default: 60,
       }),
       /**
@@ -178,10 +178,10 @@ export const SelfImproveOptions = Schema.Struct({
        */
       budgetId: Schema.optionalKey(Schema.NonEmptyString).annotate({
         description:
-          "The budgets definition that is the loop's ceiling: a fire is skipped while it has nothing left. When it is set and cannot be read, the loop does not spend.",
+          "The budgets definition that is the loop's ceiling: a run is skipped while it has nothing left. When it is set and cannot be read, the loop does not spend.",
       }),
     }).annotate({
-      description: 'The loop running on its own: off by default, at most one fire per cooldown, never past its budget.',
+      description: 'The loop running on its own: off by default, at most one run per cooldown, never past its budget.',
       default: { enabled: false, cooldownMinutes: 60 },
     }),
   ),

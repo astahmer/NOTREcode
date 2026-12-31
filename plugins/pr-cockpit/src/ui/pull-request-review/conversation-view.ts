@@ -390,7 +390,7 @@ const LostOpenText = (
           .attr('type', 'button')
           .class(buttonClasses.ghostSm)
           .on('click', reviewing(ReviewMessage.DiscardedFieldText({ field })))
-          .children('Discard'),
+          .children('Delete'),
       ),
     )
   return options.replyId === undefined

@@ -52,8 +52,8 @@ const given: OnboardingReport = {
     step({
       plugin: 'harness',
       id: 'model-source',
-      title: 'Connect a model',
-      action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+      title: 'Add an account',
+      action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins', prompts: [] },
     }),
     step({
       plugin: 'harness',
@@ -69,12 +69,12 @@ const given: OnboardingReport = {
     step({
       plugin: 'harness',
       id: 'first-thread',
-      title: 'Explain this repo',
+      title: 'Explain this project',
       optional: true,
       action: {
         operation: 'onboarding.explainRepo',
         input: { route: '{{account}}' },
-        label: 'Explain this repo',
+        label: 'Explain this project',
         prompts: [
           {
             key: 'account',
@@ -118,7 +118,7 @@ describe('the setup page', () => {
         .expect(button('Continue'))
         .toExist()
         .expect(Locator.attr('id', 'setup-step'))
-        .toHaveText(/Connect your AI accounts/u)
+        .toHaveText(/Add your AI accounts/u)
     }),
   )
 
@@ -194,7 +194,7 @@ describe('the setup page', () => {
         .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
         .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
-        .toHaveText('Connect your AI accounts')
+        .toHaveText('Add your AI accounts')
         .expect(Locator.attr('data-inline-accounts', 'setup'))
         .toExist()
         .click(button('Skip'))
@@ -231,20 +231,20 @@ describe('the setup page', () => {
     }),
   )
 
-  it.effect('scene: Explain this repo runs on the account picked, and the closing screen opens its answer (owner round 37)', () =>
+  it.effect('scene: Explain this project runs on the account picked, and the closing screen opens its answer (owner round 37)', () =>
     Effect.gen(function* () {
       const s = yield* opened('thread')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
         .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
-        .toHaveText('Explain this repo')
+        .toHaveText('Explain this project')
         .expect(Locator.attr('data-choice', 'codex'))
         .toExist()
         .click(Locator.attr('id', 'onboarding-harness-first-thread-account-codex'))
-        .click(button('Explain this repo'))
+        .click(button('Explain this project'))
         .expectExact(RunOnboardingAction.make({ operation: 'onboarding.explainRepo', input: { route: 'codex' } }))
-        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: { id: 'thread-1', title: 'Explain this repo', runId: 'run-1' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: { id: 'thread-1', title: 'Explain this project', runId: 'run-1' } }))
         .expectExact(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
@@ -309,7 +309,7 @@ describe('the setup page', () => {
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
         .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
         .expect(title)
-        .toHaveText('Explain this repo')
+        .toHaveText('Explain this project')
     }),
   )
 
@@ -373,7 +373,7 @@ describe('the setup page', () => {
         .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expectExact(ResumeSetup.make({ screen: 'accounts' }))
         .expect(title)
-        .toHaveText('Connect your AI accounts')
+        .toHaveText('Add your AI accounts')
         .resolve(ResumeSetup, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
     }),

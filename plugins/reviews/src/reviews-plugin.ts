@@ -414,8 +414,8 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         if (file.hunks.length > 0 && !anchorExists(file, comment.line, comment.side))
           return Effect.fail(
             new ReviewInvalid({
-              message: `${comment.file}:${comment.line} (${comment.side}) is not a line the diff shows`,
-              hint: 'Anchor the comment to an added, deleted or context line of the diff (reviews.get shows the hunks).',
+              message: `${comment.file}:${comment.line} (${comment.side}) is not a line the changes show`,
+              hint: 'Anchor the comment to an added, deleted or context line of the changes (reviews.get shows the hunks).',
             }),
           )
         return Effect.void

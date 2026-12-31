@@ -551,7 +551,7 @@ export const disable = defineCliCommand({
     project: projectScopeFlag,
     'in-profile': inProfileFlag,
     'with-dependents': Schema.optionalKey(
-      Schema.Boolean.annotate({ description: 'Also turn off the plugins that require it (`notre plugins impact <id>` lists them).' }),
+      Schema.Boolean.annotate({ description: 'Also disable the plugins that require it (`notre plugins impact <id>` lists them).' }),
     ),
   }),
   prepare: bootedProfile,

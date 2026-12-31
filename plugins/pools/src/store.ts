@@ -260,7 +260,7 @@ export const makeStore = Effect.gen(function* () {
       sql`INSERT INTO pool_remotes (resource, pool, joined_at) VALUES (${pool.resource}, ${encodeJson(Pool, pool)}, ${at})
         ON CONFLICT (resource) DO UPDATE SET pool = excluded.pool`.pipe(Effect.asVoid, Effect.mapError(failed('remember the remote pool'))),
     removeRemote: (resource: string) =>
-      sql`DELETE FROM pool_remotes WHERE resource = ${resource}`.pipe(Effect.asVoid, Effect.mapError(failed('forget the remote pool'))),
+      sql`DELETE FROM pool_remotes WHERE resource = ${resource}`.pipe(Effect.asVoid, Effect.mapError(failed('remove the remote pool'))),
     remotes: sql`SELECT resource, pool FROM pool_remotes ORDER BY resource`.pipe(
       Effect.flatMap(decodeAll(RemoteRow)),
       Effect.map(rows => rows.map(row => row.pool)),

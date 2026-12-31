@@ -11,19 +11,19 @@ import { Schema } from 'effect'
  */
 
 const RuleName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
-  description: 'Short name shown in the refusal, such as “no force push”; saving a rule with the same name replaces it.',
+  description: 'Short name shown in the refusal, such as “no force push”; saving a deny policy with the same name replaces it.',
 })
 
 /** The fields of one rule, as the DSH settings schema described them. */
 const PolicyRuleFields = {
   tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
-    description: 'Operation id or agent tool name the rule covers; `*` matches any run of characters (`shell.run`, `shell_*`, `mcp.*`, `*`).',
+    description: 'Operation id or agent tool name the deny policy covers; `*` matches any run of characters (`shell.run`, `shell_*`, `mcp.*`, `*`).',
   }),
   match: Schema.String.check(Schema.isMaxLength(2_000)).annotate({
     description: 'Regular expression tested against the call’s input as JSON (`git push.*--force`). Empty denies every call of the tool.',
   }),
   reason: Schema.String.check(Schema.isMaxLength(1_000)).annotate({ description: 'Why it is denied; the agent reads it in the refusal.' }),
-  enabled: Schema.Boolean.annotate({ description: 'Off keeps the rule without applying it.' }),
+  enabled: Schema.Boolean.annotate({ description: 'Off keeps the deny policy without applying it.' }),
 }
 
 export const PolicyRule = Schema.Struct({ name: RuleName, ...PolicyRuleFields })
@@ -55,7 +55,7 @@ export const policiesList = defineOperation({
   id: 'policies.list',
   kind: 'query',
   description:
-    'List the deny policies: which operation or tool each covers, the input pattern, the reason, whether it is on and whether it comes from the configuration or was saved. Read-only.',
+    'List the deny policies: which operation or tool each covers, the input pattern, the reason, whether it is on and whether it comes from settings or was saved. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ rules: Schema.Array(ListedRule) }),
   error: PolicyStorageFailure,
@@ -77,7 +77,7 @@ export const policiesSave = defineOperation({
   id: 'policies.save',
   kind: 'mutation',
   description:
-    'Save a deny policy (a rule with the same name is replaced). Only a person can change policies: an agent call is refused, because a rule the agent could lift would not bind it. Runs only when the user asked.',
+    'Save a deny policy (a deny policy with the same name is replaced). Only a person can change policies: an agent call is refused, because a deny policy the agent could lift would not bind it. Runs only when a person asked.',
   input: Schema.Struct({
     name: RuleName,
     tool: PolicyRuleFields.tool,
@@ -93,8 +93,8 @@ export const policiesRemove = defineOperation({
   id: 'policies.remove',
   kind: 'mutation',
   description:
-    'Delete a saved deny policy. Requires confirm: true. Only a person can change policies; configuration rules are changed in the configuration. Runs only when the user asked.',
-  input: Schema.Struct({ name: RuleName, confirm: Schema.Literal(true).annotate({ description: 'Must be true: the rule stops applying at once.' }) }),
+    'Delete a saved deny policy. Requires confirm: true. Only a person can change policies; deny policies from settings are changed in Settings. Runs only when a person asked.',
+  input: Schema.Struct({ name: RuleName, confirm: Schema.Literal(true).annotate({ description: 'Must be true: the deny policy stops applying at once.' }) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: Schema.Union([PolicyChangeDenied, PolicyStorageFailure]),
 })
@@ -113,7 +113,7 @@ const ConfiguredRule = Schema.Struct({
 export const PoliciesOptions = Schema.Struct({
   /** Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool. */
   rules: Schema.optionalKey(Schema.Array(ConfiguredRule)).annotate({
-    description: 'Installation rules, read-only through operations. A pattern that does not compile denies every call of its tool.',
+    description: 'Installation deny policies, read-only through operations. A pattern that does not compile denies every call of its tool.',
   }),
   /** Participant kinds policies do not bind. Default `['human']`: a person calling a command directly is not refused. */
   exempt: Schema.optionalKey(Schema.Array(Schema.String)).annotate({

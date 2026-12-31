@@ -31,11 +31,11 @@ export const SessionsSettings = Schema.Struct({
       dsh: Schema.optionalKey(SourceSettings),
       notrecode: Schema.optionalKey(SourceSettings),
     }).annotate({
-      description: 'Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read.',
+      description: 'Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra folders to read.',
     }),
   ),
   /** The user home the default directories are under. Default `HOME`. */
-  home: Schema.optionalKey(Schema.String).annotate({ description: 'The user home the default directories are under. Default `HOME`.' }),
+  home: Schema.optionalKey(Schema.String).annotate({ description: 'The user home the default folders are under. Default `HOME`.' }),
   /** Sessions written per bulk batch; a waiting search runs between batches. Default 20. */
   batchSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
     description: 'Sessions written per bulk batch; a waiting search runs between batches. Default 20.',
@@ -46,7 +46,7 @@ export const SessionsSettings = Schema.Struct({
   }),
   dshLive: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'List DSH sessions in the thread list (a DSH group) and open each as a read-only thread that follows DSH as it writes. Off by default: it reads DSH’s session files.',
+      'List DSH sessions in the thread list (a DSH group) and open each as a thread that only reads that follows DSH as it writes. Off by default: it reads DSH’s session files.',
   }),
   dshGuiUrl: Schema.optionalKey(Schema.String).annotate({
     description: 'The DSH web GUI address “Open in DSH” links to. Default `http://127.0.0.1:3080`.',
@@ -134,7 +134,7 @@ export const sessionsSources = defineOperation({
   callsOthersById: archiveReads,
   exposure: ['default'],
   description:
-    'The session archive sources (Claude Code, Codex, opencode, pi, DSH and notrecode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
+    'The session archive sources (Claude Code, Codex, opencode, pi, DSH and notrecode threads): whether each is enabled, the folders it reads, and how many sessions are indexed. Reads nothing outside the index.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     sources: Schema.Array(SourceStatus),
@@ -153,7 +153,7 @@ export const sessionsEnable = defineOperation({
   callsOthersById: archiveReads,
   exposure: ['admin'],
   description:
-    "Enables (or with `enabled: false` disables and forgets) one archive source. Another tool's session directory is never read until its source is enabled. Runs only when the user asked.",
+    "Enables (or with `enabled: false` disables and removes) one archive source. Another tool's session folder is never read until its source is enabled. Runs only when a person asked.",
   input: Schema.Struct({ source: SessionSource, enabled: Schema.Boolean }),
   output: SourceStatus,
   error: SessionsStorageFailure,
@@ -164,7 +164,7 @@ export const sessionsIndex = defineOperation({
   kind: 'mutation',
   callsOthersById: archiveReads,
   description:
-    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when the user asked.',
+    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when a person asked.',
   input: Schema.Struct({ source: Schema.optionalKey(SessionSource), rebuild: Schema.optionalKey(Schema.Boolean) }),
   output: IndexReport,
   error: SessionsStorageFailure,
@@ -218,7 +218,7 @@ export const sessionsImport = defineOperation({
   callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
-    'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
+    'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when a person asked.',
   input: Schema.Struct({
     id: Schema.String,
     again: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Import a second copy even when this session was already imported.' }),
@@ -233,7 +233,7 @@ export const sessionsImportRecent = defineOperation({
   callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
-    'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the user asked.',
+    'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when a person asked.',
   input: Schema.Struct({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
     source: Schema.optionalKey(SessionSource),

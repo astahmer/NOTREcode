@@ -124,7 +124,7 @@ export default defineScenes({
     },
     {
       id: 'plans-populated',
-      label: 'Three plans; the open one waits at a production gate',
+      label: 'Three plans; the open one waits for a production plan approval',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [list, get(gate)],
@@ -136,6 +136,6 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [list, get(parked)],
     },
-    { id: 'plans-phone', label: 'The gate on a phone', state: 'phone', viewport: 'phone', fixtures: [list, get(gate)] },
+    { id: 'plans-phone', label: 'The plan approval on a phone', state: 'phone', viewport: 'phone', fixtures: [list, get(gate)] },
   ],
 })

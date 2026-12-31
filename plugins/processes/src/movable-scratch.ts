@@ -165,8 +165,8 @@ export const movableScratchContributions = Effect.fn('movable scratch contributi
           return yield* blocked(
             options.name,
             'path-refused',
-            `${relative} nests deeper than ${maxDepth} directories`,
-            'Declare the data directory itself, not a tree that nests into itself.',
+            `${relative} nests deeper than ${maxDepth} folders`,
+            'Declare the data folder itself, not a tree that nests into itself.',
           )
         const names = (yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).slice().sort()
         const nested = yield* Effect.forEach(
@@ -377,7 +377,7 @@ export const movableScratchContributions = Effect.fn('movable scratch contributi
           input.name,
           'path-refused',
           `${input.name} declares ${declared.length} paths, more than ${maxPaths}`,
-          'Name the directories the service actually owns; a declaration is not a backup of the workspace.',
+          'Name the folders the service actually owns; a declaration is not a backup of the workspace.',
         )
       for (const each of declared)
         if (resolvesInside(path, record.cwd, each) === undefined)

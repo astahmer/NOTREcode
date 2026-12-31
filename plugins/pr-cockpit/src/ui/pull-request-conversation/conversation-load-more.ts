@@ -173,7 +173,7 @@ export const ConversationLoadMore = (h: ReviewH, options: ConversationLoadMoreOp
     if (loading) {
       return 'Loading more…'
     }
-    return load._tag === 'Failed' ? 'Try again' : 'Load more'
+    return load._tag === 'Failed' ? 'Retry' : 'Load more'
   })()
   const button = h.button
     .attr('type', 'button')

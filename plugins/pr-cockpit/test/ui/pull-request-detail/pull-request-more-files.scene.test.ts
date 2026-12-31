@@ -293,7 +293,7 @@ describe('Pull request panel: files past the first 300', () => {
         PullRequestDetailPanelMessage.FailedReadMorePullRequestFiles({ pullRequest: target, page: 4, expectedHeadSha: FIXTURE_HEAD_SHA, message: 'away' }),
       )
       s.expect(Locator.attr('data-pr-more-files-error')).toHaveText('More files could not be read: away')
-      s.expect(Locator.attr('data-load-more-files')).toHaveText('Try again')
+      s.expect(Locator.attr('data-load-more-files')).toHaveText('Retry')
       s.click(Locator.attr('data-load-more-files'))
       expect(pendingMoreFiles(s)).toEqual({ pullRequest: target, page: 4, expectedHeadSha: FIXTURE_HEAD_SHA })
 

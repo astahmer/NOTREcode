@@ -62,7 +62,7 @@ export const processesBuiltin = {
 /** Stays loaded while `processes` is disabled, so the supervisor and what it runs can still be listed and stopped. */
 export const processesSupervisorBuiltin = {
   id: 'processes-supervisor',
-  description: 'Stops the processes supervisor (processes.shutdown) and lists its orphaned processes, also while processes is disabled.',
+  description: 'Stops the processes supervisor (processes.shutdown) and lists its leftover processes, also while processes is disabled.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

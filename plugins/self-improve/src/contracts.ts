@@ -209,7 +209,7 @@ export const improveRecord = defineOperation({
   id: 'improve.record',
   kind: 'mutation',
   description:
-    'Record one friction event (a recurring annoyance, a workaround, a confusing tool) so the next `improve.review` can weigh it. The thread comes from the caller’s scope. Runs only when the user asked or a plugin reports friction it observed.',
+    'Record one friction event (a recurring annoyance, a workaround, a confusing tool) so the next `improve.review` can weigh it. The thread comes from the caller’s scope. Runs only when a person asked or a plugin reports friction it observed.',
   input: Schema.Struct({
     kind: SignalKind,
     key: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
@@ -293,7 +293,7 @@ export const improveReview = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Turn recurring friction signals into reviewable proposals (an AGENTS.md rule, a skill update, a config change, a test, a plugin fix). Deterministic rules always run; the configured review model refines them only when `review.enabled` is set, which spends money. Writes proposals only, never files: `improve.apply` does that. A dismissed key is proposed again only after new evidence. Runs only when the user asked.',
+    'Turn recurring friction signals into reviewable proposals (an AGENTS.md rule, a skill update, a config change, a test, a plugin fix). Deterministic rules always run; the configured review model refines them only when `review.enabled` is set, which spends money. Writes proposals only, never files: `improve.apply` does that. A dismissed key is proposed again only after new evidence. Runs only when a person asked.',
   input: Schema.Struct({ since: Schema.optionalKey(Millis), limit: Limit }),
   output: Schema.Struct({
     ...coverage,
@@ -311,7 +311,7 @@ export const improveRetro = defineOperation({
   id: 'improve.retro',
   kind: 'mutation',
   description:
-    'The one way the loop runs unattended: a trigger fires it. It runs `improve.review` only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, only after `review.minEvents` new friction events, and never while the budget `retro.budgetId` names has nothing left; a skip is recorded with its reason (`improve.retros`) and spends nothing. `improve.apply` still needs a person. Runs only when the user asked or a trigger they enabled fired.',
+    'The one way the loop runs unattended: a trigger runs it. It runs `improve.review` only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, only after `review.minEvents` new friction events, and never while the budget `retro.budgetId` names has nothing left; a skip is recorded with its reason (`improve.retros`) and spends nothing. `improve.apply` still needs a person. Runs only when a person asked or a trigger they enabled ran.',
   input: Schema.Struct({}),
   output: Retro,
   error: ImproveStorageFailure,
@@ -320,7 +320,7 @@ export const improveRetro = defineOperation({
 export const improveRetros = defineOperation({
   id: 'improve.retros',
   kind: 'query',
-  description: 'Recent fires of the loop, newest first: what each one proposed, and why a skipped one did not run.',
+  description: 'Recent runs of the loop, newest first: what each one proposed, and why a skipped one did not run.',
   input: Schema.Struct({ limit: Limit }),
   output: Schema.Struct({ retros: Schema.Array(Retro) }),
   error: ImproveStorageFailure,
@@ -341,7 +341,7 @@ export const improveApply = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Apply one open proposal that carries a proof. With a patch, it is written through `fs.applyPatch` (approval guards apply) into the caller’s working copy, where `jj diff` shows it and `jj restore <paths>` reverses it; without one, the proposal is marked accepted as tracked work. A proposal with no before/after proof is refused, never applied. `confirm: true` is required. Runs only when the user asked.',
+    'Apply one open proposal that carries a proof. With a patch, it is written through `fs.applyPatch` (approval guards apply) into the caller’s working copy, where `jj diff` shows it and `jj restore <paths>` reverses it; without one, the proposal is marked accepted as tracked work. A proposal with no before/after proof is refused, never applied. `confirm: true` is required. Runs only when a person asked.',
   input: Schema.Struct({
     id: Schema.String,
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: applying writes files. Never assumed.' }),
@@ -354,7 +354,7 @@ export const improveDismiss = defineOperation({
   id: 'improve.dismiss',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Dismiss one open proposal with a reason. Its key is proposed again only after new evidence arrives. Runs only when the user asked.',
+  description: 'Dismiss one open proposal with a reason. Its key is proposed again only after new evidence arrives. Runs only when a person asked.',
   input: Schema.Struct({ id: Schema.String, reason: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)) }),
   output: Proposal,
   error: ProposalError,
@@ -364,7 +364,7 @@ export const improveVerdict = defineOperation({
   id: 'improve.verdict',
   kind: 'mutation',
   description:
-    'Record what an applied or accepted proposal did to its friction key: helped, hurt, no-observed-effect, confounded or rejected, with an optional note. Appends the verdict to the proposal and writes a `memory.note` (kind: feedback) so the next session knows why the rule exists, when the memory plugin is loaded. Runs only when the user asked.',
+    'Record what an applied or accepted proposal did to its friction key: helped, hurt, no-observed-effect, confounded or rejected, with an optional note. Appends the verdict to the proposal and writes a `memory.note` (kind: feedback) so the next session knows why the rule exists, when the memory plugin is loaded. Runs only when a person asked.',
   input: Schema.Struct({
     id: Schema.String,
     verdict: ProposalVerdict,

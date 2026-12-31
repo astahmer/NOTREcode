@@ -54,7 +54,7 @@ describe('the Leftovers panel scenes', () => {
       const cards = yield* kernel.client.invoke(uiContextCards, { threadId: 't1' })
       assert.deepStrictEqual(
         cards.map(card => [card.title, card.rows.map(row => row.value)]),
-        [['Clean-up', ['Turn off', 'Run', 'Stop', 'Delete', 'Keep']]],
+        [['Clean-up', ['Disable', 'Run', 'Stop', 'Delete', 'Keep']]],
       )
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),

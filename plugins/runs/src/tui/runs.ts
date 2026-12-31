@@ -124,7 +124,7 @@ const timelineText = (output: Schema.Json): string => {
 /** Why this row takes no pause, in the words of the next thing to press or read: never a dead end. */
 const pauseInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
-  if (key.state === 'paused') throw new Error('that run is paused already: press u to resume it from its journal, or x twice to cancel it')
+  if (key.state === 'paused') throw new Error('that run is paused already: press u to resume it from its journal, or x twice to stop it')
   if (RunStates.isTerminal(key.state))
     throw new Error(`that run already settled as ${key.state}: nothing pauses it now; Enter shows what it did, and a new message starts the next run`)
   if (key.state === 'waiting' || key.state === 'waitingApproval')
@@ -157,9 +157,9 @@ const waitingWord = (state: 'waiting' | 'waitingApproval') => (state === 'waitin
  * the other, because both refuse a waiting run.
  */
 const nextStep = (key: Schema.Schema.Type<typeof RowKey>): string => {
-  if (key.state !== 'waitingApproval') return 'press x twice to cancel it, and Enter shows its timeline'
+  if (key.state !== 'waitingApproval') return 'press x twice to stop it, and Enter shows its timeline'
   const card = key.threadId === null ? 'answer the approval card in its thread' : `answer the approval card in thread ${short(key.threadId)}`
-  return `${card}, or press x twice to cancel it`
+  return `${card}, or press x twice to stop it`
 }
 
 /** Every run of this installation: Enter reads its timeline, p and u pause and resume, x twice cancels. */
@@ -198,7 +198,7 @@ const runsScreen: ScreenSpec = {
     },
     {
       key: 'x',
-      label: 'Cancel',
+      label: 'Stop',
       operation: 'runs.cancel',
       input: cancelInput,
       confirm: true,

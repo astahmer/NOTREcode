@@ -57,7 +57,7 @@ const startFailed = (request: { readonly name: string; readonly command: string 
     name: request.name,
     command: request.command,
     message,
-    hint: "Pass `cwd` as an existing directory, or omit it to use the thread's workspace root. `notre processes list` shows what already runs.",
+    hint: "Pass `cwd` as an existing folder, or omit it to use the thread's workspace root. `notre processes list` shows what already runs.",
   })
 
 export interface ProcessDependencies {
@@ -122,8 +122,8 @@ export const processContributions = Effect.fn('process contributions')(function*
     Effect.gen(function* () {
       if (request.cwd !== undefined) {
         const absolute = path.resolve(request.cwd)
-        const info = yield* fs.stat(absolute).pipe(Effect.mapError(() => startFailed(request, `the working directory ${absolute} does not exist`)))
-        if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a directory`)
+        const info = yield* fs.stat(absolute).pipe(Effect.mapError(() => startFailed(request, `the working folder ${absolute} does not exist`)))
+        if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a folder`)
         return absolute
       }
 

@@ -136,14 +136,14 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
         },
       }),
     catch: error =>
-      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
+      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
   })
   const terminal = spawned.terminal
   if (terminal === undefined) {
     spawned.kill('SIGKILL')
     return yield* new PtyUnavailable({
       message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
-      hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
+      hint: 'Update notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
     })
   }
   closeTerminal = () => terminal.close()
@@ -201,7 +201,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
         env: terminalEnv(options.env),
       }),
     catch: error =>
-      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
+      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
   })
 
   const opened: Pty = {

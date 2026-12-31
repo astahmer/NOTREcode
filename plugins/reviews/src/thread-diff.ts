@@ -60,7 +60,7 @@ export const reviewsThreadDiff = defineOperation({
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
     revision: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'One revision (change id or commit id) to diff against its parent, instead of the thread’s whole changes against the base.',
+      description: 'One revision (change id or commit id) to compare against its parent, instead of the thread’s whole changes against the base.',
     }),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),
@@ -77,7 +77,7 @@ export const reviewsMarkViewed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) keyed by the hash of each file's hunks as `reviews.threadDiff` showed them (`hunkHash`). A file the agent changes again reads as not viewed. Runs only when the user asked.",
+    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) keyed by the hash of each file's hunks as `reviews.threadDiff` showed them (`hunkHash`). A file the agent changes again reads as not viewed. Runs only when a person asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose changes are reviewed.' }),
     files: Schema.Array(

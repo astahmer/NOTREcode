@@ -290,7 +290,7 @@ describe('Pull request conversation timeline', () => {
       s.expect(Locator.inside(Locator.attr('data-pr-timeline-failure'), Locator.attr('role', 'alert'))).toHaveText(
         'Commits and events could not be read. answered 502',
       )
-      s.click(button('Try again')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: null }))
+      s.click(button('Retry')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: null }))
       s.resolve(ReadPullRequestTimeline, succeededTimeline(makePullRequestTimeline({ events: [labeled('label-1', '2026-12-10T09:30:00Z')] })))
 
       s.expect(Locator.attr('data-pr-timeline-failure')).toBeAbsent()
@@ -344,7 +344,7 @@ describe('Pull request conversation timeline', () => {
       s.expect(Locator.inside(Locator.attr('data-pr-timeline-failure', 'earlier'), Locator.attr('role', 'alert'))).toHaveText(
         'Earlier commits and events could not be read. away',
       )
-      s.click(button('Try again')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: 'cursor-1' }))
+      s.click(button('Retry')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: 'cursor-1' }))
       s.resolve(
         ReadPullRequestTimeline,
         succeededTimeline(
@@ -731,7 +731,7 @@ describe('Pull request conversation timeline', () => {
           page: makeFoundActivityPage(makePullRequestActivity({ headSha: pushed.headSha, comments: activity.comments })),
         }),
       )
-      s.click(button('Try again')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: null }))
+      s.click(button('Retry')).expectExact(ReadPullRequestTimeline.make({ pullRequest: target, before: null }))
       s.resolve(
         ReadPullRequestTimeline,
         succeededTimeline(makePullRequestTimeline({ events: [labeled('after-retry', '2026-12-10T11:40:00Z', 'ada', 'retry')] })),

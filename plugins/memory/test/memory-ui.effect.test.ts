@@ -224,7 +224,7 @@ describe('Memory on Effect UI', () => {
         .resolve(LoadArchived, MemoryMessage.LoadedArchived({ notes: [] }))
         .expect(Locator.attr('data-item-result', 'applied'))
         .toHaveText('✓ Shortened')
-        .expect(button('View in Archived'))
+        .expect(button('Open in Archived'))
         .toExist()
         // GitHub's batch: a checked item turns Apply all into Apply selected, which sends only the picks.
         .click(Locator.attr('data-item-pick', 'i2'))

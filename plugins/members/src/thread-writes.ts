@@ -45,7 +45,7 @@ export const hiddenRun = (run: string) => Verdict.deny(`there is no run ${run} y
 const namesNoRun = Verdict.deny('name the run you answer; `notre runs list` shows the ones you read')
 
 const approversCommand = Verdict.deny(
-  'this trigger runs a command, so only somebody who may approve in every thread it names changes what it watches or does. Ask one of them; you can still rename it or turn it off.',
+  'this trigger runs a command, so only somebody who may approve in every thread it names changes what it watches or does. Ask one of them; you can still rename it or disable it.',
 )
 const adminsCommand = Verdict.deny(
   'this trigger runs a command and names no thread, so only an owner or admin of the organization changes what it watches or does. Ask one of them.',
@@ -59,10 +59,10 @@ const adminsSetUp = Verdict.deny(
 )
 
 const approversRun = Verdict.deny(
-  'this trigger runs a command, so only somebody who may approve in every thread it names fires it or turns it on. Ask one of them; you can still turn it off.',
+  'this trigger runs a command, so only somebody who may approve in every thread it names runs it or enables it. Ask one of them; you can still disable it.',
 )
 const adminsRun = Verdict.deny(
-  'this trigger runs a command and names no thread, so only an owner or admin of the organization fires it or turns it on. Ask one of them.',
+  'this trigger runs a command and names no thread, so only an owner or admin of the organization runs it or enables it. Ask one of them.',
 )
 
 /** What an action names stands where it acts; one that acts in what its source saw acts in every thread the source watches. */

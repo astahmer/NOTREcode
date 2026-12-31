@@ -216,7 +216,7 @@ describe('secrets.set with replace over several stores', () => {
   const held = (backend: SecretBackend) => Effect.map(backend.get('K'), value => Option.getOrNull(Option.map(value, Redacted.value)))
   const replace = (kernel: KernelShape) => kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'K', replace: true })
 
-  it.effect('moves the key: the new value is in the store new keys go to, and the others are cleared', () =>
+  it.effect('moves the key: the new value is in the store new secrets go to, and the others are cleared', () =>
     Effect.gen(function* () {
       const target = memoryBackend({ id: 'target', order: 10 })
       const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
@@ -271,7 +271,7 @@ describe('secrets.set with replace over several stores', () => {
       const target = memoryBackend({ id: 'target', order: 10, values: { K: 'an-earlier-longer-value' }, writes: 'shortens' })
       const { kernel } = yield* session({ backends: [target] })
       const refused = yield* Effect.flip(replace(kernel))
-      assert.include(refused.message, 'target could not be put back as it was')
+      assert.include(refused.message, 'target could not be restored as it was')
       assert.notInclude(refused.message, 'the earlier value is still in')
       assert.notInclude(JSON.stringify(refused), 'an-earli')
     }),
@@ -283,7 +283,7 @@ describe('secrets.set with replace over several stores', () => {
       const other = memoryBackend({ id: 'other', order: 20, values: { K: 'old' } })
       const { kernel } = yield* session({ backends: [target, other], writeTo: 'target' })
       const refused = yield* Effect.flip(replace(kernel))
-      assert.include(refused.message, 'target could not be put back as it was')
+      assert.include(refused.message, 'target could not be restored as it was')
       assert.strictEqual(yield* held(other), 'old')
     }),
   )

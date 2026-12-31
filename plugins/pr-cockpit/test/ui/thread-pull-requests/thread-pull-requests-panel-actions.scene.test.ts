@@ -87,7 +87,7 @@ describe('ThreadPullRequestsPanel actions', () => {
         .expect(inRow(2, button('Merge')))
         .toExist()
         .expect(inRow(3, button('Fix checks')))
-        .toHaveAttribute('data-tip', 'Puts a prompt in the message box of this thread, for you to review and send')
+        .toHaveAttribute('data-tip', 'Puts a prompt in the composer of this thread, for you to review and send')
         .expect(inRow(4, button('Resolve conflicts')))
         .toExist()
         .expect(inRow(5, Locator.attr('data-pr-status-line')))
@@ -218,7 +218,7 @@ describe('ThreadPullRequestsPanel actions', () => {
     }),
   )
 
-  it.effect('reads a row’s failing checks for Fix checks, then opens this thread and types the prompt into its message box', () =>
+  it.effect('reads a row’s failing checks for Fix checks, then opens this thread and types the prompt into its composer', () =>
     Effect.gen(function* () {
       const failing = linkOf(3, { checksState: 'failing' })
       const failingChecks = [{ name: 'test', workflow: 'CI', detailsUrl: 'https://ci.example/runs/9' }]
@@ -242,7 +242,7 @@ describe('ThreadPullRequestsPanel actions', () => {
           }),
         )
         .expect(inRow(3, Locator.attr('data-pr-action-outcome')))
-        .toHaveText('Prompt put in the message box of the thread: review it there, then send it.')
+        .toHaveText('Prompt put in the composer of the thread: review it there, then send it.')
 
       const unreadable = yield* sceneWith([failing])
       unreadable
@@ -264,7 +264,7 @@ describe('ThreadPullRequestsPanel actions', () => {
     }),
   )
 
-  it.effect('opens this thread and types a Resolve conflicts prompt into its message box, sending nothing', () =>
+  it.effect('opens this thread and types a Resolve conflicts prompt into its composer, sending nothing', () =>
     Effect.gen(function* () {
       const conflicting = linkOf(4, { mergeability: 'conflicting' })
       const s = yield* sceneWith([conflicting])

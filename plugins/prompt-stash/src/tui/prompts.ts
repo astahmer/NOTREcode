@@ -92,7 +92,7 @@ const shownText = (output: Schema.Json): string => {
 const removedText = (output: Schema.Json): string => {
   const mutation = ScreenSpecs.decode(Mutation, output)
   if (mutation.kind === 'applied') return `removed · ${mutation.prompts.length} prompt(s) left, no read brings the old body back`
-  if (mutation.kind === 'conflict') return 'this prompt changed elsewhere since this screen read it: leave and reopen /prompts, then remove it again'
+  if (mutation.kind === 'conflict') return 'this prompt changed elsewhere since this panel read it: leave and reopen /prompts, then remove it again'
   return 'the library is full, so nothing was removed: remove one prompt first'
 }
 

@@ -528,7 +528,7 @@ const DrawnPatch = (
             .style({ flex: 'none', width: 'fit-content' })
             .attr('data-retry-diff', file.path)
             .on('click', gotLoadedDiffMessage(LoadedDiffMessage.PressedTryAgain(loadedDiffRequest)))
-            .children('Try again'),
+            .children('Retry'),
       )
     }
     return h.p.class(styles.note).attr('data-diff-missing', reason).children(missingPatchTexts[reason])
@@ -943,7 +943,7 @@ const LoadMoreFilesFooter = (
           .class(`${buttonClasses.secondarySm} ${phoneTargets}`)
           .attr('data-load-more-files', '')
           .on('click', loadMore.onClick)
-          .children('Try again'),
+          .children('Retry'),
       )
   }
   return h.div
@@ -1239,7 +1239,7 @@ export const FilesChanged = (h: ReviewH, options: FilesChangedOptions) => {
       review !== null &&
         activity._tag === 'Found' &&
         activity.activity.threadsTruncated &&
-        h.p.class(styles.note).children('Some discussions are not read yet, so their threads are missing from this diff. The Discussion view has the rest.'),
+        h.p.class(styles.note).children('Some discussions are not read yet, so their threads are missing from this diff. The Discussion panel has the rest.'),
       showsNewCommits &&
         NewCommitsNotice(h, context.newCommits, {
           ...(options.showReview ? null : { message: ONE_COMMIT_NEW_COMMITS_MESSAGE }),

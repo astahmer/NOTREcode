@@ -38,7 +38,7 @@ describe('leftovers kind run', () => {
         )
 
         const removed = yield* kernel.invoke(leftoversRemove, { ids: ['run:parked-1'], confirm: true })
-        assert.deepStrictEqual(removed.outcomes, [{ id: 'run:parked-1', removed: true, message: 'Cancelled.' }])
+        assert.deepStrictEqual(removed.outcomes, [{ id: 'run:parked-1', removed: true, message: 'Stopped.' }])
         assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'parked-1' })).state, 'cancelled')
 
         // The scan re-ran: the cancelled run is no longer a leftover, so a second removal touches nothing.

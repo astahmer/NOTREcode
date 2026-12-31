@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 const request =
   'Explain this repository: what it is for, how it is laid out, how to build, run and test it, and where you would start reading. Read only; change nothing.'
 
-const title = 'Explain this repo'
+const title = 'Explain this project'
 
 const Created = Schema.Struct({ id: Schema.String })
 const Started = Schema.Struct({ runId: Schema.String })
@@ -21,8 +21,8 @@ const call = <A>(operation: string, input: Schema.Json, output: Schema.Codec<A, 
     Effect.mapError(
       error =>
         new PluginOperationFailed({
-          message: `Explain this repo could not ${operation}: ${error.message}`,
-          hint: 'Check the account in AI accounts (or `notre accounts list`), then press Explain this repo again, or skip it and start a thread yourself.',
+          message: `Explain this project could not ${operation}: ${error.message}`,
+          hint: 'Check the account in AI accounts (or `notre accounts list`), then press Explain this project again, or skip it and start a thread yourself.',
         }),
     ),
   )

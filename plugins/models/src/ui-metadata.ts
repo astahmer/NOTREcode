@@ -52,7 +52,7 @@ export const modelsEffortCommand = {
   plugin: 'models',
   id: 'page.models.effort',
   title: 'Set the reasoning effort',
-  description: `Sets how long the focused thread's model may think on its next turns: ${reasoningEfforts.join(', ')}, or default (the provider decides). A model that takes fewer runs at its nearest level. Run only when the user asked.`,
+  description: `Sets how long the focused thread's model may think on its next turns: ${reasoningEfforts.join(', ')}, or default (the provider decides). A model that takes fewer runs at its nearest level. Run only when a person asked.`,
   input: {
     type: 'object',
     properties: { effort: { type: 'string', enum: [...efforts] } },

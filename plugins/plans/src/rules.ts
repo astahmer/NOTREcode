@@ -20,7 +20,7 @@ import {
  */
 
 /** What a refusal names so the planner can fix the plan it drafted. */
-const approvalReasonHint = `Name why a person decides, with \`reason\` from ${approvalReasons.join(', ')}: ask a person only for a destructive, production, money, secrets or permission action, or when the user asked to review the work.`
+const approvalReasonHint = `Name why a person decides, with \`reason\` from ${approvalReasons.join(', ')}: ask a person only for a destructive, production, money, secrets or permission action, or when a person asked to review the work.`
 
 /**
  * A plan step that waits for a person must say why, from the fixed list: a gate without a reason is an agent asking for a
@@ -320,8 +320,8 @@ const mayApprove = (input: {
   const id = input.participant.id
   if (!Participants.actsAsPerson(input.participant))
     return new PlansRefused({
-      message: `only a person may decide a plan gate (${id} is ${input.participant.kind})`,
-      hint: 'Tell the user what the step needs decided and let them approve it (`notre plans approve`).',
+      message: `only a person may decide a plan approval (${id} is ${input.participant.kind})`,
+      hint: 'Tell a person what the step needs decided and let them approve it (`notre plans approve`).',
     })
   if (input.workers.includes(id))
     return new PlansRefused({

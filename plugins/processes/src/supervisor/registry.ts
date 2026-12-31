@@ -72,7 +72,7 @@ const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const storageFailure = (cause: { readonly message: string }) =>
   new ProcessStorageFailure({
     message: `process storage failed: ${cause.message}`,
-    hint: 'Check that the processes directory under NOTRECODE_HOME is writable and that no other program holds the database, then retry.',
+    hint: 'Check that the processes folder under NOTRECODE_HOME is writable and that no other program holds the database, then retry.',
   })
 
 const decodeRows = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>

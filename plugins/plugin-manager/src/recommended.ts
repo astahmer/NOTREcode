@@ -48,7 +48,7 @@ const make = <E extends { readonly message: string }, R>(options: {
     const pending: Array<{ readonly id: string; readonly reason: string; readonly command: string }> = []
     for (const id of picked)
       if (!choices.some(choice => choice.id === id))
-        pending.push({ id, reason: 'not a recommended plugin this installation can turn on', command: 'notre plugins recommended' })
+        pending.push({ id, reason: 'not a recommended plugin this installation can enable', command: 'notre plugins recommended' })
     // One at a time: each enable or install writes the config and loads a new generation, so two at once would race.
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each write builds on the generation the previous one loaded
     for (const choice of choices) {

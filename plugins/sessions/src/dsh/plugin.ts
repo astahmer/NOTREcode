@@ -101,7 +101,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(SessionsSettings)(options)
       if (settings.dshLive !== true) {
-        const off = new DshLiveDisabled({ hint: 'Turn it on with `notre config set sessions.dshLive true`.' })
+        const off = new DshLiveDisabled({ hint: 'Enable it with `notre config set sessions.dshLive true`.' })
         return [
           contribute(sessionsDshList).impl({ name: 'off', strength: 'default', run: () => Effect.fail(off) }),
           contribute(sessionsDshGet).impl({ name: 'off', strength: 'default', run: () => Effect.fail(off) }),

@@ -196,11 +196,11 @@ const failureOf = (cause: { readonly _tag: string; readonly message: string }) =
   cause._tag === 'SchemaError'
     ? new SharedPanelFailure({
         message: 'a stored value of a shared panel is in a form this version does not read',
-        hint: 'Update NOTREcode to the version that wrote it, then try again; the stored values are unchanged.',
+        hint: 'Update NOTREcode to the version that wrote it, then retry; the stored values are unchanged.',
       })
     : new SharedPanelFailure({
         message: `the shared panels could not be read or written: ${cause.message}`,
-        hint: 'Check that the SQLite database file is writable and not locked by another process, then try again; the stored values are unchanged.',
+        hint: 'Check that the SQLite database file is writable and not locked by another process, then retry; the stored values are unchanged.',
       })
 
 const toEntry = (row: typeof EntryRow.Type) =>
@@ -417,14 +417,14 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
       return yield* new SharedPanelRefused({
         reason: 'too-many',
         message: `This panel keeps at most ${numbers.format(limits.keys)} keys, so nothing of this call was saved.`,
-        hint: 'Remove keys the panel no longer needs, then try again.',
+        hint: 'Remove keys the panel no longer needs, then retry.',
       })
     }
     if (bytes > limits.totalBytes && bytes > before.bytes) {
       return yield* new SharedPanelRefused({
         reason: 'too-large',
         message: `The keys and values of this panel must stay within ${numbers.format(limits.totalBytes)} bytes, so nothing of this call was saved.`,
-        hint: 'Remove or shorten values the panel no longer needs, then try again.',
+        hint: 'Remove or shorten values the panel no longer needs, then retry.',
       })
     }
   })

@@ -226,7 +226,7 @@ export default definePlugin({
             // A bare word nobody installed is an npm name (`notre plugins add my-plugin`); one no package can be named keeps the
             // advice about the forms an install takes.
             const unknown = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'No Such Plugin', grant: ['trusted'] }))
-            assert.include(unknown.message, 'No Such Plugin is neither a directory, a git URL nor an npm package')
+            assert.include(unknown.message, 'No Such Plugin is neither a folder, a git URL nor an npm package')
             // The id is read only after the directory check: a directory named `greeter` under the project is the source.
             const twin = path.join(dirs.project, 'greeter')
             yield* writeGreeter({ directory: twin })

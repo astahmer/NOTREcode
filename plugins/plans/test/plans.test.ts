@@ -347,14 +347,14 @@ describe('the approval rule', () => {
 
   it('refuses an agent, a stranger and whoever did the work', () => {
     const agent = PlanRules.mayApprove({ participant: { id: 'agent:default', kind: 'agent' }, owner: 'alice', approvers, workers: [] })
-    assert.strictEqual(agent?.message, 'only a person may decide a plan gate (agent:default is agent)')
+    assert.strictEqual(agent?.message, 'only a person may decide a plan approval (agent:default is agent)')
     const relayed = PlanRules.mayApprove({
       participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
       owner: 'alice',
       approvers,
       workers: [],
     })
-    assert.include(relayed?.message, 'only a person may decide a plan gate')
+    assert.include(relayed?.message, 'only a person may decide a plan approval')
     const stranger = PlanRules.mayApprove({ participant: { id: 'carol', kind: 'human' }, owner: 'alice', approvers, workers: [] })
     assert.include(stranger?.message, 'carol is not an approver')
     const worker = PlanRules.mayApprove({ participant: { id: 'bob', kind: 'human' }, owner: 'alice', approvers, workers: ['bob'] })

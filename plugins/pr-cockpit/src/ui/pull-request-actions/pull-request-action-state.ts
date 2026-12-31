@@ -157,8 +157,8 @@ const actionFailureWords = {
   merge: 'Could not merge this pull request',
   close: 'Could not close this pull request',
   reopen: 'Could not reopen this pull request',
-  'enable-auto-merge': 'Could not turn on auto-merge',
-  'disable-auto-merge': 'Could not turn off auto-merge',
+  'enable-auto-merge': 'Could not enable auto-merge',
+  'disable-auto-merge': 'Could not disable auto-merge',
   'delete-branch': 'Could not delete this branch',
   revert: 'Could not open a revert pull request',
 } satisfies Readonly<Record<PullRequestAction['_tag'], string>>
@@ -249,5 +249,5 @@ export const handoffButtonText = (control: 'fix' | 'resolve', thread: HandoffThr
   const named = thread.title === null ? 'this thread' : `“${thread.title}”`
   const label = thread.linkedCount > 1 && thread.title !== null ? `${verb} in “${thread.title}”` : verb
   const among = thread.linkedCount > 1 ? `, the most recently linked of ${thread.linkedCount} threads` : ''
-  return { label, tip: `Puts a prompt in the message box of ${named}${among}, for you to review and send` }
+  return { label, tip: `Puts a prompt in the composer of ${named}${among}, for you to review and send` }
 }

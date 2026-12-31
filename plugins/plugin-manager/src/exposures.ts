@@ -58,13 +58,13 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'plugins.outcomes',
-    reason: 'subscription: the plugin history views and triggers follow install and revert outcomes as they land; plugins.history is the exposed read',
+    reason: 'subscription: the plugin history panels and triggers follow install and revert outcomes as they land; plugins.history is the exposed read',
   },
 
   {
     _tag: 'Internal',
     operation: 'installation.watch',
-    reason: 'subscription: a live view follows it to read installation.updates again; installation.updates is the exposed read',
+    reason: 'subscription: a live subscription follows it to read installation.updates again; installation.updates is the exposed read',
   },
 
   { _tag: 'Tool', operation: 'plugins.forget' },

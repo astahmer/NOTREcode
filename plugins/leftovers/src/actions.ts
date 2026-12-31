@@ -30,7 +30,7 @@ const receiptOf = (input: Parameters<typeof Receipts.of>[0]): LeftoverPreview =>
 const accepts = (expected: string, receipt: LeftoverPreview): boolean => expected === receipt.token || ContentHash.long(expected) === receipt.token
 
 /** What a write answers when the receipt it was handed no longer matches the world. */
-const staleMessage = 'Nothing was done: something changed after you were asked. Check the list and try again.'
+const staleMessage = 'Nothing was done: something changed after you were asked. Check the list and retry.'
 
 /** The same answer, naming the row that no longer goes as the receipt said, and the files that would have been lost with it. */
 const staleOf = (input: {
@@ -51,12 +51,12 @@ const staleOf = (input: {
     return `Nothing was done: “${item.title}” changed after you were asked: ${note ?? 'it cannot be acted on now.'}`
   const them = files === 1 ? 'it' : 'them'
 
-  return `Nothing was deleted, and nothing else was changed. “${item.title}” now holds ${files === 1 ? '1 unsaved file' : `${String(files)} unsaved files`}${item.brief === undefined ? '' : `: ${item.brief}`}. Save ${them}, then try again.`
+  return `Nothing was deleted, and nothing else was changed. “${item.title}” now holds ${files === 1 ? '1 unsaved file' : `${String(files)} unsaved files`}${item.brief === undefined ? '' : `: ${item.brief}`}. Save ${them}, then retry.`
 }
 
 /** What a write answers when the caller is not a person. */
 export const refusedToAgent = new LeftoverFailure({
-  message: 'only a person may land, abandon, rescue or remove leftovers',
+  message: 'only a person may land, abandon, keep a copy or remove leftovers',
   hint: 'Ask the person at this installation to decide in the Leftovers panel, or run `notre leftovers` themselves.',
 })
 
@@ -120,7 +120,7 @@ const rescueFiles = (input: {
 const leftoverMessage = (error: unknown): LeftoverFailure =>
   new LeftoverFailure({
     message: error instanceof Error ? error.message : String(error),
-    hint: 'Check that the folder still exists and that it can be read, then try again.',
+    hint: 'Check that the folder still exists and that it can be read, then retry.',
   })
 
 /** One write's per-id answers, in the order asked. */

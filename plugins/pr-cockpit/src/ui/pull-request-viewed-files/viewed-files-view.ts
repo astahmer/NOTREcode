@@ -146,7 +146,7 @@ export const ViewedFilesReadProblem = (h: ReviewH, options: { readonly viewed: V
         .attr('type', 'button')
         .class(buttonClasses.secondarySm)
         .on('click', gotViewedFilesMessage(ViewedFilesMessage.RetriedRead()))
-        .children('Try again'),
+        .children('Retry'),
     )
 }
 

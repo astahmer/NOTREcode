@@ -105,7 +105,7 @@ describe('ThreadPullRequestsPanel story', () => {
 
       s.send(ThreadPullRequestsPanelMessage.ClickedUnlink({ pullRequest: seven }))
       s.resolve(UnlinkThreadPullRequest, ThreadPullRequestsPanelMessage.FailedUnlinkThreadPullRequest({ message: 'the connection dropped' }))
-      expect(s.model.actionFailure).toBe('Could not unlink: the connection dropped')
+      expect(s.model.actionFailure).toBe('Could not remove: the connection dropped')
       s.expectExact(readLinks).resolve(ReadThreadPullRequests, listed)
     }),
   )

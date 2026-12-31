@@ -977,7 +977,7 @@ describe('Discover marketplace', () => {
             releases: 0,
             new: 0,
             shadowed: [],
-            detail: 'https://mirror.test/notrecode.catalog.json did not answer. Check the address, then try again.',
+            detail: 'https://mirror.test/notrecode.catalog.json did not answer. Check the address, then retry.',
           },
           adds: [],
           shadowed: [],
@@ -1088,7 +1088,7 @@ describe('Discover marketplace', () => {
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
-        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('notrecode could not load. Try again later.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('notrecode could not load. Retry later.')))
         .toExist()
         .expect(Locator.text('https://example.test/notrecode.catalog.json did not answer.', { exact: false }))
         .toBeAbsent()

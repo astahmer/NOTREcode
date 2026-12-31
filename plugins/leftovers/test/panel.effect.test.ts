@@ -177,17 +177,17 @@ describe('the Leftovers panel', () => {
           ...open,
           id: 'trigger:trg_1',
           title: 'Automation: check the build',
-          plan: { verb: 'turn-off', label: 'Turn off', why: 'can be turned on again', tone: 'plain', by: null, credit: null },
+          plan: { verb: 'turn-off', label: 'Disable', why: 'can be enabled again', tone: 'plain', by: null, credit: null },
         }),
       ]
       const s = yield* HtmlScene.make(PanelNoDeps, {})
       s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded(planned))
-      s.expect(Locator.text('Turn off 1 automation · keep 1 branch')).toExist()
+      s.expect(Locator.text('Disable 1 trigger · keep 1 branch')).toExist()
       s.expect(Locator.text('Could not be read')).toBeAbsent()
       s.expect(Locator.attr('data-leftover-verb', 'keep')).toExist()
-      s.expect(Locator.text('Will turn off')).toExist()
+      s.expect(Locator.text('Will disable')).toExist()
       s.expect(Locator.text('bookmark x is kept: it is not on main.')).toExist()
-      s.expect(Locator.attr('data-leftover-verb', 'turn-off')).toHaveText('Will turn off')
+      s.expect(Locator.attr('data-leftover-verb', 'turn-off')).toHaveText('Will disable')
       // A short clean-up is read whole: no search, no sections, no box to tick, and no size nobody measured.
       s.expect(Locator.attr('data-leftovers-few', '')).toExist()
       s.expect(Locator.attr('type', 'search')).toBeAbsent()
@@ -212,7 +212,7 @@ describe('the Leftovers panel', () => {
         leftover({
           id: 'trigger:trg_1',
           title: 'Automation: check the build',
-          plan: { verb: 'turn-off', label: 'Turn off', why: 'can be turned on again', tone: 'plain', by: null, credit: null },
+          plan: { verb: 'turn-off', label: 'Disable', why: 'can be enabled again', tone: 'plain', by: null, credit: null },
         }),
         leftover({
           id: 'owned:tmp/a',
@@ -242,21 +242,21 @@ describe('the Leftovers panel', () => {
         }),
       )
       // The question names the clean-up, the button says what it does to each kind.
-      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Turn off 1 automation, delete 1 scratch folder')
+      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Disable 1 trigger, delete 1 scratch folder')
       s.expect(Locator.attr('data-receipt', 'remove')).toHaveText(/^Clean up this thread\?/u)
       s.expect(Locator.attr('data-receipt-group', 'Automation: check the build')).toHaveText('Automation: check the build')
       s.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderscratch files')
       // What cannot be undone stands by name right above the button; what a failure skips names only the verbs planned.
       s.expect(Locator.attr('data-receipt-final', '')).toHaveText('Cannot be undone: deleting “Scratch folder”.')
       // And what a person can still get back, with the way to do it.
-      s.expect(Locator.attr('data-receipt-back', '')).toHaveText('What you can recover: 1 automation, by turning it on again.')
+      s.expect(Locator.attr('data-receipt-back', '')).toHaveText('What you can keep a copy of: 1 trigger, by enabling it again.')
       // A very low window hides that line and says the same in one, beside the button.
       s.expect(Locator.attr('data-receipt-final-short', '')).toHaveText('Deletes 1 scratch folder for good')
-      s.expect(Locator.attr('data-receipt-failure', '')).toHaveText('If turning off the automation fails, nothing is deleted.')
+      s.expect(Locator.attr('data-receipt-failure', '')).toHaveText('If disabling the trigger fails, nothing is deleted.')
       // What stays is part of the answer, with its reason.
       s.expect(Locator.attr('data-receipt-kept', 'Branch x')).toHaveText('Branch xbookmark x is kept: it is not on main.')
       // Every row stands under what happens to it, in the order the clean-up runs.
-      s.expect(Locator.attr('data-receipt-section', 'turn-off')).toHaveText(/^Turn off1 automation· can be turned on again/u)
+      s.expect(Locator.attr('data-receipt-section', 'turn-off')).toHaveText(/^Disable1 trigger· can be enabled again/u)
       s.expect(Locator.attr('data-receipt-section', 'delete')).toHaveText(/^Delete1 scratch folder/u)
       s.expect(Locator.attr('data-receipt-section', 'keep')).toHaveText(/^Keep1 branch· left as it is/u)
       // A refusal is said in the dialog, which covers the page's own error line, and its answers stay.
@@ -273,7 +273,7 @@ describe('the Leftovers panel', () => {
         id: 'trigger:trg_1',
         kind: 'trigger',
         title: 'Automation: check the build',
-        plan: { verb: 'turn-off', label: 'Turn off', why: 'can be turned on again', tone: 'plain', by: null, credit: null },
+        plan: { verb: 'turn-off', label: 'Disable', why: 'can be enabled again', tone: 'plain', by: null, credit: null },
       })
       const brief = 'after.png, before.png, before.html, after.html, report.md'
       const why = `5 unsaved files: ${brief}. Save them and the folder can be deleted`
@@ -372,7 +372,7 @@ describe('the Leftovers panel', () => {
       s.expect(Locator.attr('data-receipt-final', '')).toHaveText(
         `Cannot be undone: deleting the folder of “${folder.title}”, with any build output and caches in it.`,
       )
-      s.expect(Locator.attr('data-receipt-back', '')).toHaveText('What you can recover: 5 files, from their copies.')
+      s.expect(Locator.attr('data-receipt-back', '')).toHaveText('What you can keep a copy of: 5 files, from their copies.')
     }),
   )
 
@@ -405,7 +405,7 @@ describe('the Leftovers panel', () => {
       const wake = leftover({
         id: 'trigger:trg_1',
         title: 'Automation: check the build',
-        plan: { verb: 'turn-off', label: 'Turn off', why: 'can be turned on again', tone: 'plain', by: 'tester', credit: null },
+        plan: { verb: 'turn-off', label: 'Disable', why: 'can be enabled again', tone: 'plain', by: 'tester', credit: null },
       })
       const folder = (by: string, credit: string | null) =>
         leftover({ id: 'owned:tmp/a', title: 'Scratch folder', plan: { verb: 'delete', label: 'Delete', why: 'scratch files', tone: 'danger', by, credit } })
@@ -433,15 +433,15 @@ describe('the Leftovers panel', () => {
           return s
         })
       const one = yield* reviewed([wake, folder('tester', null)])
-      one.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/Turn off 1 automation · delete 1 scratch folder · started by tester/u)
+      one.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/Disable 1 trigger · delete 1 scratch folder · started by tester/u)
       one
         .expect(Locator.attr('data-receipt', 'remove'))
         .toHaveText(
-          /^Clean up this thread\?(?!started by).*Cannot be undone: deleting “Scratch folder”\..*for goodCancelTurn off 1 automation, delete 1 scratch folder$/u,
+          /^Clean up this thread\?(?!started by).*Cannot be undone: deleting “Scratch folder”\..*for goodCancelDisable 1 trigger, delete 1 scratch folder$/u,
         )
       one.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderscratch files')
       const two = yield* reviewed([{ ...wake, plan: { ...wake.plan!, credit: 'started by tester' } }, folder('builder', 'started by builder')])
-      two.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/Turn off 1 automation · delete 1 scratch folder(?! · started)/u)
+      two.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/Disable 1 trigger · delete 1 scratch folder(?! · started)/u)
       two.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderscratch files · started by builder')
     }),
   )
@@ -460,7 +460,7 @@ describe('the Leftovers panel', () => {
       const wake = leftover({
         id: 'trigger:trg_1',
         title: 'Automation: check the build',
-        plan: { verb: 'turn-off', label: 'Turn off', why: 'can be turned on again', tone: 'plain', by: null, credit: null },
+        plan: { verb: 'turn-off', label: 'Disable', why: 'can be enabled again', tone: 'plain', by: null, credit: null },
       })
       const commit = (id: string, landed: 'content' | 'no') => ({
         changeId: id,
@@ -490,10 +490,10 @@ describe('the Leftovers panel', () => {
       )
       const kept = Locator.attr('data-receipt-kept', 'Branch x')
       s.expect(kept).toHaveText(`Branch x${why}Compare with main`)
-      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Turn off 1 automation')
+      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Disable 1 trigger')
       // Reading the branch is not the clean-up running: the confirm button keeps its words, and the question stays open.
       s.click(Locator.inside(kept, Locator.attr('data-row-action', 'compare'))).expectExact(InspectLeftovers.make({ id: branch.id, thread: 't1' }))
-      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Turn off 1 automation')
+      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Disable 1 trigger')
       s.resolve(
         InspectLeftovers,
         PanelMessage.LoadedDetail({ id: branch.id, detail: { ...detail, commits: [commit('aaaaaaaaaaaa', 'no'), commit('bbbbbbbbbbbb', 'content')] } }),

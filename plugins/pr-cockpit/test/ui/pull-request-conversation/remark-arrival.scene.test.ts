@@ -806,7 +806,7 @@ describe('Pull request panel: remark arrival when other reads and presses happen
         }),
       )
       s.expect(notice).toHaveAttribute('data-pr-remark-arrival', 'Failed')
-      s.expect(button('Try again')).toExist()
+      s.expect(button('Retry')).toExist()
       settleArrival(s)
 
       s.click(button('Refresh')).expectHas(RefreshPullRequest.make({ pullRequest: target }))
@@ -1063,7 +1063,7 @@ describe('Pull request panel: remark arrival when other reads and presses happen
       )
       s.expect(notice).toHaveAttribute('data-pr-remark-arrival', 'Failed')
       s.expect(Locator.inside(notice, Locator.text('The discussion could not be read: rate limited'))).toExist()
-      s.expect(button('Try again')).toExist()
+      s.expect(button('Retry')).toExist()
       expect(
         s.current.pending.some(entry => entry.command.name === 'pr-cockpit/ReadPullRequestActivity' && readCommandDepth(entry.command.args) === undefined),
       ).toBe(true)
@@ -1253,9 +1253,9 @@ describe('Pull request panel: remark arrival when other reads and presses happen
         }),
       )
       s.expect(notice).toHaveAttribute('data-pr-remark-arrival', 'Failed')
-      s.expect(button('Try again')).toExist()
+      s.expect(button('Retry')).toExist()
       settleArrival(s)
-      s.click(button('Try again')).expectExact(ReadPullRequestActivity.make({ pullRequest: target, depth: 2 }))
+      s.click(button('Retry')).expectExact(ReadPullRequestActivity.make({ pullRequest: target, depth: 2 }))
       s.expect(notice).toBeAbsent()
       s.expect(button('Looking for the remark…')).toExist()
       s.resolve(ReadPullRequestActivity, succeeded(full, 2))

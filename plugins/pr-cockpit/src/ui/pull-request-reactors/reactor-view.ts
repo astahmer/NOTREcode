@@ -331,7 +331,7 @@ const ListBubble = (
                 .class(`${buttonClasses.ghostXs} ${phoneTargets}`)
                 .attr('data-pr-reactors-retry', subjectKey)
                 .on('click', gotReactorMessage(ReactorMessage.Retried({ subjectId, signature })))
-                .children('Try again'),
+                .children('Retry'),
             ]
           : h.p.class(styles.bubbleText).children('Reading who reacted…'),
     )

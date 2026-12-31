@@ -568,7 +568,7 @@ const supervisorProgram = (
     const undecodable = (id: string) =>
       new ProcessRequestInvalid({
         message: `the control request ${id} is not one this supervisor can read`,
-        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `notre processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
+        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control folder. Run `notre processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
       })
 
     /**
@@ -615,7 +615,7 @@ const supervisorProgram = (
         return []
       }
       yield* makeDirs(fs, paths).pipe(Effect.ignore)
-      yield* log(`recreated the missing control directory ${paths.control}`).pipe(Effect.ignore)
+      yield* log(`recreated the missing control folder ${paths.control}`).pipe(Effect.ignore)
 
       return []
     })
@@ -697,7 +697,7 @@ const program = Effect.gen(function* () {
     return yield* Effect.fail(
       new SupervisorStartFailed({
         message: 'usage: processes supervisor --home <NOTRECODE_HOME>',
-        hint: 'The supervisor serves one installation. Start it through `processes.start` (which passes the home for you), or add `--home` with the NOTRECODE_HOME directory to serve.',
+        hint: 'The supervisor serves one installation. Start it through `processes.start` (which passes the home for you), or add `--home` with the NOTRECODE_HOME folder to serve.',
       }),
     )
   const fs = Context.get(base, FileSystem.FileSystem)

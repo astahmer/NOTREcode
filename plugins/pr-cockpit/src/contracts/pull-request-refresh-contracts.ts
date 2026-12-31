@@ -24,7 +24,7 @@ export const prCockpitPullRequestsInvalidate = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Forgets shared PR Cockpit answers so the next read goes to the forge (every answer, or one pull request’s detail and checks), and tells every open view to read again (`prCockpit.pullRequests.refetchSignals`): the refresh buttons. Runs only when the user asked.',
+    'Clears shared PR Cockpit answers so the next read goes to the forge (every answer, or one pull request’s detail and checks), and tells every open panel to read again (`prCockpit.pullRequests.refetchSignals`): the refresh buttons. Runs only when a person asked.',
   input: PullRequestInvalidateInput,
   output: Schema.Struct({ invalidatedAt: Schema.DateTimeUtcFromString }),
 })
@@ -34,7 +34,7 @@ export const prCockpitPullRequestsRefetchSignals = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Follow when PR Cockpit views should read again: one signal each time shared answers are invalidated, or a fresh read finds a pull request changed (that pull request named). Emits nothing until then. Read-only.',
+    'Follow when PR Cockpit panels should read again: one signal each time shared answers are invalidated, or a fresh read finds a pull request changed (that pull request named). Emits nothing until then. Read-only.',
   input: Schema.Struct({}),
   output: RefetchSignal,
   onGenerationChange: 'restart',

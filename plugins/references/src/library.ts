@@ -22,7 +22,7 @@ export const kindOf = (source: string): Reference['kind'] | undefined => {
 export const promptText = (references: ReadonlyArray<Reference>): string => {
   if (references.length === 0) return ''
   return [
-    'Attached references: read-only material outside the working directory. Read them through their absolute paths when the task needs them; never edit them.',
+    'Attached references: read-only material outside the working folder. Read them through their absolute paths when the task needs them; never edit them.',
     ...references.map(reference => {
       const origin = reference.kind === 'git' ? ` (clone of ${reference.source}${reference.ref === null ? '' : ` at ${reference.ref}`})` : ''
       return `- ${reference.name}: ${reference.path}${origin}${reference.description === null ? '' : ` — ${reference.description}`}`
@@ -93,7 +93,7 @@ const stagedClone = Effect.fn('staged clone')(function* (
   const path = yield* Path.Path
   const discard = (target: string) => Effect.ignore(fs.remove(target, { recursive: true, force: true }))
   const staging = yield* Effect.mapError(fs.makeTempDirectory({ directory: options.clonesDirectory, prefix: `.${path.basename(input.path)}.staging-` }), () =>
-    cloneFailed('a staging directory could not be created in the clones folder'),
+    cloneFailed('a staging folder could not be created in the clones folder'),
   )
   const promote = Effect.gen(function* () {
     const occupied = yield* Effect.mapError(fs.exists(input.path), () => cloneFailed(`${input.path} could not be checked for an earlier clone`))
@@ -126,11 +126,11 @@ export const prepare = Effect.fn('references prepare')(function* (options: Prepa
   const kind = kindOf(draft.source)
   if (kind === undefined)
     return yield* new InvalidReferenceSource({
-      message: `${draft.source} is neither an absolute directory nor a git URL`,
-      hint: 'Pass an absolute directory path (or ~/…) or a git URL (https://, ssh://, git@host:…, file://).',
+      message: `${draft.source} is neither an absolute folder nor a git URL`,
+      hint: 'Pass an absolute folder path (or ~/…) or a git URL (https://, ssh://, git@host:…, file://).',
     })
   if (kind === 'directory' && draft.ref !== undefined)
-    return yield* new InvalidReferenceSource({ message: 'only a git reference takes a ref', hint: 'Drop --ref, or give a git URL instead of a directory.' })
+    return yield* new InvalidReferenceSource({ message: 'only a git reference takes a ref', hint: 'Drop --ref, or give a git URL instead of a folder.' })
   const target =
     kind === 'git'
       ? path.join(options.clonesDirectory, draft.name)
@@ -139,8 +139,8 @@ export const prepare = Effect.fn('references prepare')(function* (options: Prepa
         : draft.source
   if (kind === 'directory') {
     const missing = new NotADirectory({
-      message: `${target} is not a directory on this machine`,
-      hint: 'Check the path (it must be absolute or start with ~/) and that the directory exists here, not on another machine.',
+      message: `${target} is not a folder on this machine`,
+      hint: 'Check the path (it must be absolute or start with ~/) and that the folder exists here, not on another machine.',
     })
     const info = yield* Effect.mapError(fs.stat(target), () => missing)
     if (info.type !== 'Directory') return yield* missing

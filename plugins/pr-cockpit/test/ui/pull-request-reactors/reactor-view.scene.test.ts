@@ -223,9 +223,9 @@ describe('ReactorRow', () => {
         failed('comment-1', signature),
       )
       s.expect(Locator.inside(bubble('list'), Locator.text('Could not read who reacted.'))).toExist()
-      s.expect(Locator.inside(bubble('list'), button('Try again'))).toExist()
+      s.expect(Locator.inside(bubble('list'), button('Retry'))).toExist()
 
-      s.click(Locator.inside(bubble('list'), button('Try again'))).expectExact(
+      s.click(Locator.inside(bubble('list'), button('Retry'))).expectExact(
         ReadPullRequestReactors.make({ pullRequest: target, subjectId: 'comment-1', signature }),
       )
       s.expect(Locator.inside(bubble('list'), Locator.text('Reading who reacted…'))).toExist()

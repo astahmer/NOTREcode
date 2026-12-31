@@ -126,7 +126,7 @@ const logs = Effect.fn('cli logs')(function* (options: LogsOptions) {
   if (home === undefined)
     return yield* failure(
       'No installation home: neither NOTRECODE_HOME nor HOME is set.',
-      'Set NOTRECODE_HOME to the directory `notre` keeps its state in, then run `notre logs` again.',
+      'Set NOTRECODE_HOME to the folder `notre` keeps its state in, then run `notre logs` again.',
       'missing_required',
     )
   const slots = newestFirst(yield* host.serverSlots)

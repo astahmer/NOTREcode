@@ -103,7 +103,7 @@ const AccountsView = Schema.Array(
 const FailedCallMessage = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) })
 
 const accountsHint =
-  'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the directory) or disable the plugin with `notre plugins disable ai-accounts`.'
+  'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the folder) or disable the plugin with `notre plugins disable ai-accounts`.'
 
 /**
  * AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it.

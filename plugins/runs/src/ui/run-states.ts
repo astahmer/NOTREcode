@@ -13,7 +13,7 @@ export const runStateMarks = {
   paused: { glyph: '‖', word: 'Paused', tone: css.class({ color: 'warning' }) },
   completed: { glyph: '✓', word: 'Completed', tone: css.class({ color: 'success' }) },
   failed: { glyph: '✕', word: 'Failed', tone: css.class({ color: 'danger' }) },
-  cancelled: { glyph: '⊘', word: 'Cancelled', tone: css.class({ color: 'fg-subtle' }) },
+  cancelled: { glyph: '⊘', word: 'Stopped', tone: css.class({ color: 'fg-subtle' }) },
 } satisfies Record<RunSummary['state'], { readonly glyph: string; readonly word: string; readonly tone: string }>
 
 const failedReason = css.class({ color: 'danger-ink' })

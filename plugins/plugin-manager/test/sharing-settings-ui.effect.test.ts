@@ -51,7 +51,7 @@ const team: SharingStatus = {
 const part = (name: string) => Locator.attr('data-sharing-settings', name)
 
 describe('Settings › Sharing', () => {
-  it.effect('a solo home reads "Solo", lists what sharing adds and offers Turn on sharing, which is the only write', () =>
+  it.effect('a solo home reads "Solo", lists what sharing adds and offers Enable sharing, which is the only write', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.expectHas(LoadSharing.make())
@@ -63,28 +63,28 @@ describe('Settings › Sharing', () => {
         .click(part('start'))
         .expectExact(TurnOnSharing.make({ team: false }))
         .expect(part('start'))
-        .toHaveText('Turning on…')
+        .toHaveText('Enabling…')
         .resolve(
           TurnOnSharing,
           SharingSettingsMessage.Loaded({
-            status: { ...solo, on: true, reason: 'setting', summary: 'Shared: sharing is turned on for this installation', adds: [], mode: 'shared' },
+            status: { ...solo, on: true, reason: 'setting', summary: 'Shared: sharing is enabled for this installation', adds: [], mode: 'shared' },
           }),
         )
         .expect(part('summary'))
-        .toHaveText('Shared: sharing is turned on for this installation')
+        .toHaveText('Shared: sharing is enabled for this installation')
         .expect(part('start'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('Turn on for a team asks for the team profile with sharing, and reads "team" once it holds', () =>
+  it.effect('Enable for a team asks for the team profile with sharing, and reads "team" once it holds', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: solo }))
         .click(part('team'))
         .expectExact(TurnOnSharing.make({ team: true }))
         .expect(part('team'))
-        .toHaveText('Turning on…')
+        .toHaveText('Enabling…')
         .resolve(TurnOnSharing, SharingSettingsMessage.Loaded({ status: team }))
         .expect(Locator.attr('data-sharing-mode', 'team'))
         .toHaveText('Shared: the team profile is on for this installation')
@@ -99,7 +99,7 @@ describe('Settings › Sharing', () => {
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: team }))
         .expect(part('solo-note'))
         .toHaveText(
-          'Back to solo turns off what sharing, the team profile and a team join turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.',
+          'Back to solo disables what sharing, the team profile and a team join enabled. A plugin you enabled yourself stays enabled, and threads, runs and accounts stay.',
         )
         .expect(part('profile'))
         .toHaveText('Profile: team')
@@ -109,17 +109,17 @@ describe('Settings › Sharing', () => {
         .toHaveText('Switching back…')
         .resolve(
           SwitchToSolo,
-          SharingSettingsMessage.Loaded({ status: { ...solo, reason: 'setting', summary: 'Solo: sharing is turned off for this installation' } }),
+          SharingSettingsMessage.Loaded({ status: { ...solo, reason: 'setting', summary: 'Solo: sharing is disabled for this installation' } }),
         )
         .expect(part('summary'))
-        .toHaveText('Solo: sharing is turned off for this installation')
+        .toHaveText('Solo: sharing is disabled for this installation')
         // M61: the way back returns to the solo set, which has a name.
         .expect(part('profile'))
         .toHaveText('Profile: minimal')
         .expect(part('stop'))
         .toBeAbsent()
         .expect(part('start'))
-        .toHaveText('Turn on sharing')
+        .toHaveText('Enable sharing')
     }),
   )
 
@@ -150,7 +150,7 @@ describe('Settings › Sharing', () => {
     }),
   )
 
-  it.effect('a shared home reads "Shared" with its reason and offers no Turn on sharing', () =>
+  it.effect('a shared home reads "Shared" with its reason and offers no Enable sharing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: shared }))
@@ -188,17 +188,17 @@ describe('Settings › Sharing', () => {
         .expect(Locator.attr('id', 'sharing-set-solo'))
         .toHaveText('Solo (minimal) leaves off')
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'solo'), Locator.attr('data-yours', 'on')))
-        .toHaveText('Comments, stays on: you switched it on')
+        .toHaveText('Comments, stays on: you enabled it')
         .expect(Locator.attr('id', 'sharing-set-team'))
-        .toHaveText('Team turns on')
+        .toHaveText('Team enables')
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-yours', 'off')))
-        .toHaveText('Presence, stays off: you switched it off')
+        .toHaveText('Presence, stays off: you disabled it')
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-plugin', 'multiplayer')))
         .toHaveText('Multiplayer')
     }),
   )
 
-  it.effect('a refused start keeps Turn on sharing with the reason', () =>
+  it.effect('a refused start keeps Enable sharing with the reason', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: solo }))
@@ -207,7 +207,7 @@ describe('Settings › Sharing', () => {
         .expect(Locator.attr('role', 'alert'))
         .toHaveText('the configuration could not be written')
         .expect(part('start'))
-        .toHaveText('Turn on sharing')
+        .toHaveText('Enable sharing')
     }),
   )
 })

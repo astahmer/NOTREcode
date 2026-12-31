@@ -14,7 +14,7 @@ export const pastSessionsPanel = {
   rail: true,
   opensIn: 'main',
   keywords: 'past sessions import history claude codex archive',
-  description: 'Sessions imported from other harnesses.',
+  description: 'Sessions imported from other agent CLIs.',
   source: { _tag: 'Island', module: '@notrecode/sessions/ui/past-sessions' },
 } satisfies UiContribution
 
@@ -40,7 +40,7 @@ export const dshReadOnlyComposer = {
   plugin: 'sessions-dsh',
   slot: 'thread.composer',
   id: 'sessions.dsh-read-only',
-  title: 'Read-only DSH session',
+  title: 'DSH session that only reads',
   replace: 'core:composer',
   when: [{ param: 'threadId', prefix: 'dsh:' }],
   source: { _tag: 'Island', module: '@notrecode/sessions/ui/dsh-read-only' },
@@ -77,7 +77,7 @@ export const dshContextCard = {
   has: { field: 'thread' },
   summary: ['DSH · {cwd}', 'DSH'],
   facts: [
-    { label: 'Harness', value: ['DSH'], icon: 'monitor' },
+    { label: 'Agent CLI', value: ['DSH'], icon: 'monitor' },
     { label: 'Folder', value: ['{cwd}'], icon: 'folder' },
   ],
 } satisfies UiContribution

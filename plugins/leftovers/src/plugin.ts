@@ -246,7 +246,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         if (home === undefined)
           return yield* new LeftoverFailure({
             message: 'neither NOTRECODE_HOME nor HOME is set, so the ownership ledger has no home',
-            hint: 'Pass `home` to leftoversPlugin, or set NOTRECODE_HOME to the directory notrecode keeps its data in.',
+            hint: 'Pass `home` to leftoversPlugin, or set NOTRECODE_HOME to the folder notrecode keeps its data in.',
           })
         if (Option.isNone(fs) || Option.isNone(path))
           return yield* new LeftoverFailure({
@@ -619,7 +619,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             return {
               ready: new Map<string, string>(),
               refused: new Map(
-                input.ids.map(id => [id, 'A thread’s cleanup acts only on the receipt you read: run leftovers.preview and pass its token as expectedToken.']),
+                input.ids.map(id => [id, 'A thread’s clean-up acts only on the receipt you read: run leftovers.preview and pass its token as expectedToken.']),
               ),
               skipped: [],
             } satisfies Gated
@@ -945,7 +945,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const thread = invocation.scope.thread
           if (thread === undefined)
             return yield* new LeftoverFailure({
-              message: 'leftovers.declare needs a thread: the declaration is released by that thread’s cleanup, and this call has none',
+              message: 'leftovers.declare needs a thread: the declaration is released by that thread’s clean-up, and this call has none',
               hint: 'Declare from inside the thread that created the resource; a resource no thread owns is left to the leftovers sweep.',
             })
           const refusal = Option.isNone(path) ? 'this installation has no Path service' : declarationRefusal(path.value, input)

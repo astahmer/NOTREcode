@@ -47,12 +47,12 @@ const setupScreens = (report: OnboardingReport | null): ReadonlyArray<SetupScree
   return [
     { id: 'welcome', kind: 'welcome', title: 'Welcome to NOTREcode', steps: [] },
     { id: 'theme', kind: 'theme', title: 'Choose your theme', steps: [] },
-    { id: 'accounts', kind: 'accounts', title: 'Connect your AI accounts', steps: steps.filter(step => accountKeys.has(keyOf(step))) },
+    { id: 'accounts', kind: 'accounts', title: 'Add your AI accounts', steps: steps.filter(step => accountKeys.has(keyOf(step))) },
     ...beforeProject.map(single),
     { id: 'project', kind: 'project', title: 'Choose a project', steps: find('harness/trust') },
     ...afterProject.map(single),
     ...(plugins.length === 0 ? [] : [{ id: 'plugins', kind: 'plugins', title: 'Recommended plugins', steps: plugins } satisfies SetupScreen]),
-    ...(thread.length === 0 ? [] : [{ id: 'thread', kind: 'thread', title: 'Explain this repo', steps: thread } satisfies SetupScreen]),
+    ...(thread.length === 0 ? [] : [{ id: 'thread', kind: 'thread', title: 'Explain this project', steps: thread } satisfies SetupScreen]),
     { id: 'done', kind: 'done', title: 'You’re all set', steps: [] },
   ]
 }

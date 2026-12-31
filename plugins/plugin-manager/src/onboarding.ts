@@ -23,10 +23,10 @@ const harnessLead: ReadonlyArray<OnboardingStep> = [
 const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     id: 'model-source',
-    title: 'Connect a model',
-    hint: 'Adopt a Claude Code or Codex login (notre accounts adopt) or add an API key; until then nothing answers a turn.',
+    title: 'Add an account',
+    hint: 'Adopt a Claude Code or Codex sign-in (notre accounts adopt) or add an API key; until then nothing answers a turn.',
     check: { operation: 'models.recommend', path: 'usable', anyOf: [true] },
-    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins' },
     command: 'notre accounts adopt',
     // Required: nothing answers a turn without it (the offline demo is a test model). Signing in is the owner's decision,
     // so the unattended run leaves it and names it as the next step.
@@ -106,13 +106,13 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     // repo: a thread in plan mode that asks the chosen account to explain the project, so the first answer proves the
     // account works and nothing changes. Skipping it leaves no thread; the composer starts one any time.
     id: 'first-thread',
-    title: 'Explain this repo',
+    title: 'Explain this project',
     hint: 'A first task that changes nothing: the agent reads the project and explains it, so you see your account answer.',
     check: { operation: 'threads.list', input: { limit: 1 }, path: 'threads' },
     action: {
       operation: 'onboarding.explainRepo',
       input: { route: '{{account}}' },
-      label: 'Explain this repo',
+      label: 'Explain this project',
       prompts: [{ key: 'account', label: 'Answered by', choicesFrom: { operation: 'models.recommend', path: 'starts' } }],
     },
     optional: true,
@@ -123,7 +123,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     // The step that makes `notre serve` work from instinct: the same minting the CLI does on loopback, with the web UI.
     id: 'serve-web',
     title: 'Serve this installation and the web UI',
-    hint: 'Mint the owner server token (stored in NOTRECODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `notre serve` then prints a one-use web login link.',
+    hint: 'Mint the owner server token (stored in NOTRECODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `notre serve` then prints a one-use web sign-in link.',
     check: chosen('server.tokens'),
     action: { operation: 'server.ownerToken', input: {}, label: 'Mint the owner token' },
     command: 'notre serve',

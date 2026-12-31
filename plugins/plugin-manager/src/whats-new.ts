@@ -193,7 +193,7 @@ const orFailed = <A, E extends { readonly message: string }, R>(effect: Effect.E
       ? error
       : new PluginOperationFailed({
           message: error.message,
-          hint: 'Check that the NOTREcode home and the change notes directory are readable, then retry.',
+          hint: 'Check that the NOTREcode home and the change notes folder are readable, then retry.',
         }),
   )
 

@@ -247,7 +247,7 @@ describe('pr-steward', () => {
             assert.strictEqual(watched.id, 'acme/app#12')
             assert.strictEqual(
               watched.summary,
-              'PR acme/app#12 "Add durable sagas": OPEN · review REVIEW_REQUIRED · checks failing (lint) · 0 feedback · watching',
+              'pull request acme/app#12 "Add durable sagas": OPEN · review REVIEW_REQUIRED · checks failing (lint) · 0 feedback · watching',
             )
             assert.deepStrictEqual(watched.triggerIds, ['pr-steward-acme-app-12'])
             const trigger = yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-app-12' })

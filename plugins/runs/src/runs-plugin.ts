@@ -770,7 +770,7 @@ const makeEngine = (options: {
 
       return Verdict.deny(
         unread
-          ? `the turn was not started: whether ${sender}, where this call comes from, has settings of its own could not be checked (${why}). Try again, or start it from ${project}, the thread's own project`
+          ? `the turn was not started: whether ${sender}, where this call comes from, has settings of its own could not be checked (${why}). Retry, or start it from ${project}, the thread's own project`
           : `the turn was not started: ${sender}, where this call comes from, has other settings than the process about to run it (${why}). Start it from ${project}, the thread's own project`,
       )
     })
@@ -1612,10 +1612,10 @@ const makeEngine = (options: {
               runId: child.run_id,
               signalId: 'cancel',
               kind: 'cancel',
-              payload: { key: null, by: childParticipant, as: 'parent', reason: `parent ${parentRunId} was cancelled` },
+              payload: { key: null, by: childParticipant, as: 'parent', reason: `parent ${parentRunId} was stopped` },
             }),
             Effect.catchCause(cancelChild(child.run_id), cause =>
-              Effect.logWarning(`child ${child.run_id} of cancelled run ${parentRunId} was not cancelled yet; cancel it with runs.cancel`, cause),
+              Effect.logWarning(`child ${child.run_id} of stopped run ${parentRunId} was not stopped yet; stop it with runs.cancel`, cause),
             ),
           ),
         { discard: true },
@@ -2346,7 +2346,7 @@ const makeEngine = (options: {
         const kernel = yield* Kernel
         const row = yield* load(runId)
         const state = RunLifecycle.read(row.snapshot).state
-        if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
+        if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; stop it with runs.cancel before compensating it`)
         if (row.compensation === 'done') return summary(row)
         if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
         const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: request.respectLease === true }, true)
@@ -2506,7 +2506,7 @@ const makeEngine = (options: {
             runId: input.runId,
             state: view.state,
             message: `run ${input.runId} needs ${lacks.join(', ')}, which the server running on this home does not load, so it cannot continue the run`,
-            hint: 'Start the server with those plugins and answer again, answer it in a terminal that loads them (its /approve), or cancel it with `notre runs cancel <id>`; nothing was changed.',
+            hint: 'Start the server with those plugins and answer again, answer it in a terminal that loads them (its /approve), or stop it with `notre runs cancel <id>`; nothing was changed.',
           })
         }
       }
@@ -2516,7 +2516,7 @@ const makeEngine = (options: {
           runId: input.runId,
           state: view.state,
           message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (${pinned.failure.removed.length > 0 ? `not loaded here: ${pinned.failure.removed.join(', ')}` : `expected ${pinned.failure.expected}, found ${pinned.failure.actual}`})`,
-          hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
+          hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or stop it there with `notre runs cancel <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
       // Answered after its end, whatever the answer was: the agent learns that it lapsed, and the caller that nothing was approved.
@@ -3196,7 +3196,7 @@ const makeEngine = (options: {
           Effect.catchCause(cause =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt
-              : Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
+              : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs cancel ${run.run_id}\``, cause),
           ),
         ),
       )
@@ -3205,7 +3205,7 @@ const makeEngine = (options: {
       Effect.catchCause(cause =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.interrupt
-          : Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
+          : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs cancel ${run.run_id}\``, cause),
       ),
     )
 
@@ -3543,11 +3543,11 @@ const makeEngine = (options: {
         taken.push(runId)
         if (yield* hiddenThreadGone(row)) {
           yield* cancelHiddenRun(row).pipe(
-            Effect.catchTag('RunNotFound', () => Effect.logInfo(`handed-over hidden run ${runId} vanished before it could be cancelled`)),
+            Effect.catchTag('RunNotFound', () => Effect.logInfo(`handed-over hidden run ${runId} vanished before it could be stopped`)),
             Effect.catchTag('RunStateConflict', error =>
-              Effect.logInfo(`handed-over hidden run ${runId} changed state before it could be cancelled: ${error.message}`),
+              Effect.logInfo(`handed-over hidden run ${runId} changed state before it could be stopped: ${error.message}`),
             ),
-            Effect.catchTag('StaleEpoch', () => Effect.logInfo(`handed-over hidden run ${runId} was resumed elsewhere before it could be cancelled`)),
+            Effect.catchTag('StaleEpoch', () => Effect.logInfo(`handed-over hidden run ${runId} was resumed elsewhere before it could be stopped`)),
           )
           continue
         }
@@ -3646,7 +3646,7 @@ const makeEngine = (options: {
             settleStalled(runId, stalledReason(runId, stallAfterMillis)).pipe(
               Effect.withSpan('run stall settle', { attributes: { runId } }),
               Effect.catchCause(cause =>
-                Effect.logWarning(`run ${runId} looks stalled but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
+                Effect.logWarning(`run ${runId} looks stalled but could not be settled; stop it with \`notre runs cancel ${runId}\``, cause),
               ),
             ),
           { concurrency: 8, discard: true },
@@ -3661,7 +3661,7 @@ const makeEngine = (options: {
               Effect.withSpan('run hung call settle', { attributes: { runId: call.run_id, key: call.key } }),
               Effect.catchCause(cause =>
                 Effect.logWarning(
-                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; cancel it with \`notre runs cancel ${call.run_id} --force\``,
+                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; stop it with \`notre runs cancel ${call.run_id} --force\``,
                   cause,
                 ),
               ),
@@ -3801,7 +3801,7 @@ const makeEngine = (options: {
           return yield* conflict(
             row.run_id,
             state,
-            `run ${row.run_id} is ${state}${row.compensation === null ? '' : ` (saga ${row.compensation})`}; cancel it or let its saga finish before pruning it`,
+            `run ${row.run_id} is ${state}${row.compensation === null ? '' : ` (saga ${row.compensation})`}; stop it or let its saga finish before pruning it`,
           )
       }
       if (rows.length > 0 && options.requireBackup) {

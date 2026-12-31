@@ -59,7 +59,7 @@ export const builtinConformance = (options: {
             ? error
             : new PluginOperationFailed({
                 message: `the scratch runtime for the conformance run did not boot: ${error instanceof Error ? error.message : String(error)}`,
-                hint: 'Check that the temporary directory is writable and that this build ships the SQLite driver (the Node runtime does), then retry.',
+                hint: 'Check that the temporary folder is writable and that this build ships the SQLite driver (the Node runtime does), then retry.',
               }),
         ),
       )

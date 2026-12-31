@@ -660,7 +660,7 @@ const itemView = MemoryDef.fragment((h, model: MemoryModel, proposal: typeof Pro
               Button(h, { props: { type: 'button' }, onPress: MemoryMessage.ChoseView({ view: 'archived' }) })
                 .attr('data-item-action', 'view-archived')
                 .class(buttonClasses.ghostSm)
-                .children('View in Archived'),
+                .children('Open in Archived'),
             )
           : [],
       ),
@@ -908,7 +908,7 @@ export const MemoryNoDeps = MemoryDef.make({
         )
     const tablist = h.div
       .attr('role', 'tablist')
-      .attr('aria-label', 'Memory views')
+      .attr('aria-label', 'Memory tabs')
       .class(styles.tabs)
       .children(
         memoryViews.map(view =>
@@ -995,7 +995,7 @@ export const MemoryNoDeps = MemoryDef.make({
               .attr('id', 'memory-text')
               .attr('aria-label', 'Note')
               .attr('rows', '3')
-              .attr('placeholder', 'A correction, a decision, who the user is…')
+              .attr('placeholder', 'A correction, a decision, who a person is…')
               .class(styles.noteField)
               .value(model.text)
               .on('input', ({ value }) => MemoryMessage.TypedText({ value })),
@@ -1058,7 +1058,7 @@ export const MemoryNoDeps = MemoryDef.make({
                 ? Button(h, { props: { type: 'button' }, onPress: MemoryMessage.ChoseView({ view: 'archived' }) })
                     .attr('data-action', 'view-archived')
                     .class(buttonClasses.ghostSm)
-                    .children('View in Archived')
+                    .children('Open in Archived')
                 : [],
               model.view === 'review' && model.proposals.length > 0 ? h.div.class(styles.end).children(clean) : [],
             ),

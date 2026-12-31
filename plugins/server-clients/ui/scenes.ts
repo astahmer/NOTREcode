@@ -121,7 +121,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'server.clients', reply: { ok: false, error: 'OperationDenied: server.clients needs @admin' } }],
     },
-    { id: 'server-clients-populated', label: 'This browser, a login link and a paired laptop', state: 'populated', viewport: 'desktop', fixtures: populated },
+    { id: 'server-clients-populated', label: 'This browser, a sign-in link and a paired laptop', state: 'populated', viewport: 'desktop', fixtures: populated },
     { id: 'server-clients-phone', label: 'The same on a phone', state: 'phone', viewport: 'phone', fixtures: populated },
   ],
 })

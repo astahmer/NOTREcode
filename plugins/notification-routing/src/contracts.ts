@@ -48,7 +48,7 @@ export const QuietHours = Schema.Struct({
    * keeps every non-breaking event held back; it can only widen this window, never a mute, a channel preference or the
    * OS's own Focus mode.
    */
-  breakthroughByAdvice: Schema.optionalKey(Schema.Boolean.annotate({ description: "Let a judge's urgency advice break this quiet window. Default false." })),
+  breakthroughByAdvice: Schema.optionalKey(Schema.Boolean.annotate({ description: "Let a judge's urgency advice break quiet hours. Default false." })),
 })
 export type QuietHours = typeof QuietHours.Type
 
@@ -187,7 +187,7 @@ export const notificationsPreferences = defineOperation({
   kind: 'query',
   version: '1',
   description:
-    "The caller's own notification preferences: one rule per kind, channel and device, plus every quiet window they own. Runs only when the user asks what their notification settings are.",
+    "The caller's own notification settings: one rule per kind, channel and device, plus the quiet hours they own. Runs only when a person asks what their notification settings are.",
   input: Schema.Struct({}),
   output: PreferencesView,
   error: NotificationSettingRefused,
@@ -199,7 +199,7 @@ export const notificationsSetPreference = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    'Set one notification rule for the calling person: a kind selector, a channel selector and a decision, optionally narrowed to one subject or one device. Runs only when the user changes a notification setting.',
+    'Set one notification rule for the calling person: a kind selector, a channel selector and a decision, optionally narrowed to one subject or one device. Runs only when a person changes a notification setting.',
   input: Schema.Struct({
     kind: BoundedId,
     channel: BoundedId,
@@ -219,7 +219,7 @@ export const notificationsSetQuietHours = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    "Set, replace or clear (with `quiet: null`) the calling person's quiet-hours window: an IANA zone, the weekdays it opens on, and its local start and end. Runs only when the user changes their quiet hours.",
+    "Set, replace or clear (with `quiet: null`) the calling person's quiet-hours window: an IANA zone, the weekdays it opens on, and its local start and end. Runs only when a person changes their quiet hours.",
   input: Schema.Struct({ quiet: Schema.NullOr(QuietHours), device: Schema.optionalKey(BoundedId) }),
   output: PreferencesView,
   error: NotificationSettingRefused,
@@ -231,7 +231,7 @@ export const notificationsMute = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    'Mute one kind or one subject for the calling person: interruptions stop while the in-app record still arrives. Runs only when the user mutes a notification.',
+    'Mute one kind or one subject for the calling person: interruptions stop while the in-app record still arrives. Runs only when a person mutes a notification.',
   input: Schema.Struct({ kind: Schema.optionalKey(BoundedId), subject: Schema.optionalKey(NotificationSubjectRef), device: Schema.optionalKey(BoundedId) }),
   output: PreferencesView,
   error: NotificationSettingRefused,
@@ -242,7 +242,7 @@ export const notificationsUnmute = defineOperation({
   exposure: settingsPage,
   kind: 'mutation',
   version: '1',
-  description: 'Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when the user unmutes a notification.',
+  description: 'Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when a person unmutes a notification.',
   input: Schema.Struct({ kind: Schema.optionalKey(BoundedId), subject: Schema.optionalKey(NotificationSubjectRef), device: Schema.optionalKey(BoundedId) }),
   output: PreferencesView,
   error: NotificationSettingRefused,
@@ -275,7 +275,7 @@ export const notificationsSendTest = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    'Send one clearly labelled test notice through the real notification path, to the channels the router lets through for this person and one notification kind now (or every kind when none is named): it appears in the inbox marked as a test, fires the desktop notice and the push where they are on, mails it where email is on, and names each channel held back (quiet hours, a mute, email left off). Runs only when the user asked.',
+    'Send one clearly labelled test notification through the real notification path, to the channels the router lets through for this person and one notification kind now (or every kind when none is named): it appears in the inbox marked as a test, fires the desktop notification and the push where they are on, mails it where email is on, and names each channel held back (quiet hours, a mute, email left off). Runs only when a person asked.',
   input: Schema.Struct({
     kind: Schema.optionalKey(
       BoundedId.annotate({ description: 'The notification kind whose row to test, as Settings › Notification rules lists it; omitted tests every kind.' }),

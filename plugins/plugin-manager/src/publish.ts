@@ -3,7 +3,7 @@ import type { PublishIndexEntry, PublishPlan } from './contracts.ts'
 import { Sources } from './sources.ts'
 import { Store } from './store.ts'
 
-const gitHint = 'Check that git is installed and that the directory is a repository.'
+const gitHint = 'Check that git is installed and that the folder is a repository.'
 
 /** One git question whose refusal is an answer, not a failure: no repository, no remote, no such tag. */
 const ask = (cwd: string, ...args: ReadonlyArray<string>) => Sources.runCommand({ command: 'git', args, cwd, hint: gitHint }).pipe(Effect.option)
@@ -107,7 +107,7 @@ const plan = Effect.fn('plugin publish plan')(function* (options: {
   // Real, so its path inside the repository compares with what git prints (macOS temp directories are links).
   const directory = yield* fs
     .realPath(path.resolve(options.cwd, options.path ?? '.'))
-    .pipe(Effect.mapError(() => Store.failed(`${options.path ?? options.cwd} does not exist`, 'Pass the plugin directory, or run this from inside it.')))
+    .pipe(Effect.mapError(() => Store.failed(`${options.path ?? options.cwd} does not exist`, 'Pass the plugin folder, or run this from inside it.')))
   const manifest = yield* Sources.readManifest(directory)
   const version = manifest.version ?? '0.0.0'
   const tag = `v${version}`

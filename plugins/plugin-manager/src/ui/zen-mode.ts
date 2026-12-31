@@ -121,9 +121,9 @@ export class AskLeave extends Command.Service<AskLeave>()('zen-mode/AskLeave', {
       return ({ items }: { readonly items: ReadonlyArray<RevertedItem> }) =>
         askPerson<typeof ZenModeMessage.Type>(dialogs, {
           plugin: 'plugin-manager',
-          title: 'Turn off zen mode?',
+          title: 'Disable zen mode?',
           body: `This changes every device that uses this server. You can turn zen mode back on here, in Settings.\n\n${leaveWords(items)}`,
-          confirmLabel: 'Turn off',
+          confirmLabel: 'Disable',
           tone: 'primary',
           yes: ZenModeMessage.LeaveConfirmed(),
           no: ZenModeMessage.Declined(),
@@ -198,8 +198,8 @@ export const zenModeComponent = Html.component({ name: 'ZenMode', model: Model, 
   },
   view: (h, model) => {
     const on = model.active === true
-    const idle = on ? 'Turn off zen mode' : 'Turn on zen mode'
-    const busy = model.busy === 'on' ? 'Turning on…' : 'Turning off…'
+    const idle = on ? 'Disable zen mode' : 'Enable zen mode'
+    const busy = model.busy === 'on' ? 'Enabling…' : 'Disabling…'
     return h.section
       .attr('data-zen-mode', model.active === null ? 'unknown' : on ? 'on' : 'off')
       .attr('aria-label', 'Zen mode')
@@ -214,7 +214,7 @@ export const zenModeComponent = Html.component({ name: 'ZenMode', model: Model, 
                 .class(settingsNote)
                 .children(
                   on
-                    ? 'Turning it off puts back what zen mode set, on every device that uses this server. You see the list first.'
+                    ? 'Disabling it reverts what zen mode set, on every device that uses this server. You see the list first.'
                     : 'Threads, New, Projects and Search in the phone’s bottom bar, Search as a full screen, and quieter defaults. It changes every device that uses this server.',
                 ),
               h.div.class(classes(styles.actions, phoneTargets)).children(
