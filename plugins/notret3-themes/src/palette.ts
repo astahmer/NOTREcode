@@ -28,7 +28,7 @@ export const PaletteDocument = Schema.Struct({
   syntax: Schema.optionalKey(Schema.Record(Schema.String, PaletteColor)),
 })
 
-/** t3code's standard palette roles for what a minimal document leaves out; our five documents fill every role. */
+/** t3code's standard palette roles for what a minimal document leaves out; our six documents fill every role. */
 const fallbackRoles = {
   light: {
     canvas: '#fcfcfc',

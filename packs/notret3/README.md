@@ -64,7 +64,7 @@ t3code page that documents the feature, in t3code's `docs/user/` at commit
 | `leftovers` | Storage cleanup: "**Settings → Maintenance → Cleanup → Delete now** runs them immediately" | `project-settings.md#storage-cleanup` |
 | `tracing` | `t3 trace summary` | `cli.md` |
 | `cli-chat` | `t3 thread`: "Script threads on the host (`start`, `send`, …)" | `cli.md` |
-| `notret3-themes` | The five t3code palettes | `appearance.md` |
+| `notret3-themes` | The default look and the five t3code palettes | `appearance.md` |
 | `notret3-prompt-links` | Prompt links: open a thread with a drafted prompt, never sent | `prompt-links.md` |
 | `notret3-stash` | Prompt stash: Mod+S stashes or restores a draft | `composer.md#prompt-stash` |
 | `agent-loop` | Needed by `agent-runtimes` and `side-chat` (turn queue) | `requires` |
@@ -88,7 +88,7 @@ NOTREcode scripts, and five settings t3code has:
 
 - `threads.snoozePresets`: t3code's Snooze options (in an hour, in 3 hours,
   later today, tomorrow, next week; `thread-sidebar.md`)
-- `web.theme`: the Chat theme (`appearance.md`)
+- `web.theme`: the Default theme, t3code's own neutral look (`appearance.md`)
 - `web.layoutPreset`: the t3code layout
 - `web.keymapActive`: the t3code key bindings (`keybindings.md`)
 - `web.settingsOpensIn`: Settings opens as a dialog over the page, as t3code's

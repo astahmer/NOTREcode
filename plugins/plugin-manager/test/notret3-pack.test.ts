@@ -95,12 +95,12 @@ describe('the NOTREt3 pack', () => {
             { kind: 'at', day: 'tomorrow', time: '09:00' },
             { kind: 'at', day: 'monday', time: '09:00' },
           ],
-          'web.theme': { mode: 'system', name: 'notret3-chat' },
+          'web.theme': { mode: 'system', name: 'notret3-default' },
           'web.layoutPreset': 't3code',
           'web.keymapActive': { web: 't3code' },
           'web.settingsOpensIn': 'overlay',
         },
-        'the t3code Snooze presets, the Chat theme, the t3code layout, the t3code keymap and Settings as a dialog',
+        'the t3code Snooze presets, the Default theme, the t3code layout, the t3code keymap and Settings as a dialog',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -175,7 +175,7 @@ describe('the NOTREt3 pack', () => {
             }
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
             assert.deepInclude(JSON.parse(yield* fs.readFileString(configFile)).plugins.builtin.web.config, {
-              theme: { mode: 'system', name: 'notret3-chat' },
+              theme: { mode: 'system', name: 'notret3-default' },
               layoutPreset: 't3code',
               keymapActive: { web: 't3code' },
             })
