@@ -128,6 +128,17 @@ describe('the NOTREt3 sidebar', () => {
     }),
   )
 
+  it.effect('scene: the phone foot opens Settings and Usage, as t3code’s icon foot under the folds', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.inside(Locator.attr('data-sidebar-phone-foot', ''), Locator.attr('data-sidebar-settings', ''))).toExist()
+      s.click(Locator.attr('data-sidebar-settings', ''))
+      s.emitted(IslandEvents.RunCommand({ command: 'settings.open', input: {} }))
+      s.click(Locator.attr('data-sidebar-usage', ''))
+      s.emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'usage' } }))
+    }),
+  )
+
   it('sorts a dragged thread by its orderAt, and places a drop halfway between its new neighbours', () => {
     const dragged = SidebarRows.of({ threads, facts: allFacts.map(fact => (fact.thread === 't-working' ? { ...fact, orderAt: now } : fact)), now })
     assert.deepStrictEqual(
