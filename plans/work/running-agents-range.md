@@ -180,7 +180,7 @@ The two `Effect.sleep('500 millis')` S4's early-stop cases used are gone, and so
 
 Checks on the engine line: the seven named files green on `eve` and `cascade` (`b6a19fd87757b3a0`, 7 files, 75 tests, on `eve`, `cascade` and `m1`), the same files red with three of the pool's old sentences put back (`b22c5800b8a7709e`, 4 red), and one preflight on the final version, whose id the handover mail carries.
 
-- [ ] Land this engine line for `yd8exx5m`: it waits on the owner reading these shas and on the landing lead's queue, and the six earlier commits of the feature are already on main, so nothing else blocks it. Then this plan moves to `docs`/the plugin READMEs and the file goes. ^end7x4qb
+- [x] Land this engine line for `yd8exx5m`: on main as `607a02b5af35` (the pool runs itself while the minimum is set) and `76f697bbb6f6` (the compact track), with the fault repairs in `c77da584a342`; `plugins/delegation/test/pool-events.test.ts` and `plugins/runs/test/pool-range.test.ts` are on main with them. The plan stays until the three open lines above are done or moved. ^end7x4qb
 
 - [x] Redrew the control for `yd8exx5m` in Running here and Settings. The Adobe Spectrum range layout puts the title and live value on one line. The kit keeps both keyboard stops when the rings meet. Fleet run `692be469a6903386` passed the 45 focused tests including the initial bundle budget of 421,900 B gzip. ^kr7x3m2p
 
