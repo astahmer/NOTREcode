@@ -118,10 +118,24 @@ describe('web: a thread list row shows a hover card', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
-            yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
-            yield* Effect.promise(() => page.locator(`[data-row-children-waiting="${lead}"]`).click())
             const row = page.locator(line)
-            yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* Effect.promise(async () => {
+              const count = `[data-row-children="${lead}"]`
+              const group = `[data-row-children-waiting="${lead}"]`
+              const initial = await page.locator(count).getAttribute('aria-expanded')
+              try {
+                // A count press toggles the parent. Exercise opening even when it started open.
+                if (initial === 'true') await page.locator(`${count}[aria-expanded="true"]`).click()
+                await page.locator(`${count}[aria-expanded="false"]`).click()
+                await page.locator(`${count}[aria-expanded="true"]`).waitFor({ state: 'visible' })
+                await page.locator(group).click()
+                await row.waitFor({ state: 'visible', timeout: 30_000 })
+              } catch (cause) {
+                const controls = await page.locator(`${count}, ${group}, [data-row-children-loading="${lead}"], [data-row-children-failed="${lead}"]`)
+                  .evaluateAll(nodes => nodes.map(node => ({ text: node.textContent, expanded: node.getAttribute('aria-expanded') })))
+                throw new Error(`Waiting child: ${JSON.stringify({ viewport: viewport.name, lead, child, initial, waiting: waiting.waiting, controls })}`, { cause })
+              }
+            })
             assert.notInclude(yield* Effect.promise(() => row.innerText()), 'grep')
             if (viewport.touch !== true) {
               yield* Effect.promise(() => row.hover())
