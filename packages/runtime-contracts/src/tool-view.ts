@@ -223,9 +223,14 @@ const calledTools: NonNullable<ToolView['activity']> = { verb: 'Called', one: 't
 
 /**
  * A group's line, DSH's ranked summary: "Ran 3 commands, read 2 files, coordinated subagents". Each tool counts under
- * its view's `activity`; the most frequent first, ties in the order they ran.
+ * its view's `activity`; the most frequent first, ties in the order they ran. `join: 'and'` ends the list with " and "
+ * instead of a comma, the sentence a work summary reads as ("Read 1 file and ran 1 command").
  */
-const groupLabel = (options: { readonly tools: ReadonlyArray<string>; readonly viewOf: (tool: string) => ToolView | undefined }): string => {
+const groupLabel = (options: {
+  readonly tools: ReadonlyArray<string>
+  readonly viewOf: (tool: string) => ToolView | undefined
+  readonly join?: 'comma' | 'and'
+}): string => {
   const counts = new Map<string, { readonly activity: NonNullable<ToolView['activity']>; count: number }>()
   for (const tool of options.tools) {
     const activity = options.viewOf(tool)?.activity ?? calledTools
@@ -234,14 +239,15 @@ const groupLabel = (options: { readonly tools: ReadonlyArray<string>; readonly v
     entry.count += 1
     counts.set(key, entry)
   }
-  return [...counts.values()]
+  const parts = [...counts.values()]
     .toSorted((left, right) => right.count - left.count)
     .map((entry, index) => {
       const verb = index === 0 ? entry.activity.verb : entry.activity.verb.toLowerCase()
       if (entry.activity.counted === false) return `${verb} ${entry.activity.many}`
       return `${verb} ${entry.count} ${entry.count === 1 ? entry.activity.one : entry.activity.many}`
     })
-    .join(', ')
+  if (options.join !== 'and' || parts.length < 2) return parts.join(', ')
+  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
 
 export const ToolViews = {

@@ -108,4 +108,10 @@ describe('ToolViews.groupLabel', () => {
     assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'run', 'launch'], viewOf }), 'Ran 2 commands, coordinated subagents')
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(views[2]), views[2])
   })
+
+  it('reads as one sentence with join "and": the last share after " and ", ties in the order they ran', () => {
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['read', 'run'], viewOf, join: 'and' }), 'Read 1 file and ran 1 command')
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['read', 'run', 'run', 'demo.x'], viewOf, join: 'and' }), 'Ran 2 commands, read 1 file and called 1 tool')
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['run'], viewOf, join: 'and' }), 'Ran 1 command')
+  })
 })

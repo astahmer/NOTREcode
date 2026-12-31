@@ -4,6 +4,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
+import { pageLooks, wearPageLooks } from '@notrecode/web-plugin/page-looks'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { Effect, Option, Schedule, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
@@ -105,6 +106,9 @@ const clockStyle = followWebSettings(['web.clockStyle']).pipe(
   }),
 )
 
+/** The settings that only change the page's look (`page-looks.ts`), each worn on the root, followed live. */
+const looks = followWebSettings(pageLooks.map(look => look.key)).pipe(Stream.mapEffect(wearPageLooks), Stream.drain)
+
 const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
   Stream.switchMap(([on]) =>
     recording(on !== false).pipe(
@@ -125,6 +129,7 @@ const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient
   reloadOnUpdate,
   phoneLook,
   density,
+  looks,
   clockStyle,
   recorder,
 ]

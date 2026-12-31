@@ -248,6 +248,8 @@ export const TimelineItem = Schema.Union([
     failed: Schema.Number,
     /** The ones a thread that only reads did not run: a rule that held, not a failure. */
     refused: Schema.Number,
+    /** The folded calls' tool names in run order: the closed fold can say "Read 1 file and ran 1 command" from them. */
+    tools: Schema.Array(Schema.String),
     ms: Schema.Number,
     open: Schema.Boolean,
   }),
@@ -1128,7 +1130,7 @@ const foldWork = (input: {
     }
     return run
   }
-  const counts = new Map<string, { calls: number; failed: number; refused: number }>()
+  const counts = new Map<string, { calls: number; failed: number; refused: number; tools: ReadonlyArray<string> }>()
   // The preference protects an open row when a turn finishes. An explicit bulk action can hide
   // that row without losing its selection, so reopening the turn restores the same tools and thoughts.
   const retained = input.nestedSelections === undefined ? undefined : new Set(input.nestedSelections)
@@ -1136,12 +1138,13 @@ const foldWork = (input: {
   for (const [index, item] of input.items.entries()) {
     const run = runOf(item, index)
     if (run === undefined) continue
-    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0 }
+    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0, tools: [] }
     if (item._tag === 'Tool')
       counts.set(run, {
         calls: count.calls + 1,
         failed: count.failed + (item.status === 'failed' ? 1 : 0),
         refused: count.refused + (item.status === 'refused' ? 1 : 0),
+        tools: [...count.tools, item.tool],
       })
     else counts.set(run, count)
     if (item._tag === 'Tool' && input.expanded.has(item.callId) && !retained?.has(item.callId)) opened.add(run)
@@ -1156,7 +1159,7 @@ const foldWork = (input: {
     if (placed.has(key)) return open ? [item] : []
     placed.add(key)
     const span = input.runSpan.get(run)
-    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0 }
+    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0, tools: [] }
     const fold: Item = {
       _tag: 'Fold',
       key,
@@ -1164,6 +1167,7 @@ const foldWork = (input: {
       count: count.calls,
       failed: count.failed,
       refused: count.refused,
+      tools: count.tools,
       ms: span === undefined ? 0 : Math.max(0, span.end - span.start),
       open,
     }
