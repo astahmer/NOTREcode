@@ -60,7 +60,8 @@ const time = <A, E, R>(work: Effect.Effect<A, E, R>) =>
 
 const run = Effect.gen(function* () {
   const args = argsOf(globalThis.process.argv.slice(2))
-  const store = makeStore({ sql: yield* SqlClient.SqlClient })
+  // Nothing runs `fillTurns` here: the read works the turns out itself, as a one-shot command does.
+  const store = makeStore({ sql: yield* SqlClient.SqlClient, turnsFilled: false })
   yield* migrate({ plugin: 'threads', migrations: [...migrations] })
   const seeded = yield* time(seed(args.messages))
 
@@ -86,14 +87,20 @@ const run = Effect.gen(function* () {
 
   yield* Console.log(
     JSON.stringify({
-      machine: 'darwin-arm64 (the M4 orchestrator)',
+      machine: `${globalThis.process.platform}-${globalThis.process.arch}`,
       messages: args.messages,
       seedMs: Math.round(seeded.ms),
       turns: turns.length,
       turnsMs: reads.map(read => Math.round(read.ms * 10) / 10),
       turnsBytes: payload.length,
       bytesPerTurn: Math.round(payload.length / Math.max(1, turns.length)),
-      pagedMessagesMs: Math.round(pages.value && 0) + Math.round(pages.ms),
+      // What each field of the rows weighs in all, as JSON: what a lighter read would leave out.
+      fieldBytes: {
+        label: turns.reduce((sum, turn) => sum + JSON.stringify(turn.label).length, 0),
+        preview: turns.reduce((sum, turn) => sum + JSON.stringify(turn.preview).length, 0),
+        work: turns.reduce((sum, turn) => sum + JSON.stringify(turn.work ?? null).length, 0),
+      },
+      pagedMessagesMs: Math.round(pages.ms),
       pagedRead: pages.value,
       groupMs: Math.round(grouped.ms * 100) / 100,
       marks: grouped.value.length,
