@@ -344,6 +344,32 @@ const origin = (home: string): Effect.Effect<Option.Option<string>, never, FileS
     Option.map(server => server.url),
   )
 
+const siblingRecord = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, url: Schema.String })))
+
+/** Suggest another home only after local discovery fails. Never authenticate against a sibling. */
+const siblingHint = Effect.fn('served sibling discovery')(function* (home: string, command: string) {
+  const root = Option.getOrUndefined(yield* configOption('HOME'))
+  if (!root) return undefined
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const names = yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))
+  for (const name of names) {
+    if (!name.startsWith('.notrecode') || /[\r\n]/u.test(name)) continue
+    const candidate = path.resolve(root, name)
+    if (candidate === path.resolve(home)) continue
+    const text = yield* fs.readFileString(yield* recordFile(candidate)).pipe(Effect.option)
+    const record = Option.flatMap(text, siblingRecord)
+    if (Option.isNone(record) || record.value.pid <= 0 || !(yield* host.isAlive(record.value.pid))) continue
+    const url = record.value.url.replace(/\/$/u, '')
+    if (!/^https?:\/\/[^/?#@\s]+$/u.test(url)) continue
+    if ((yield* reach.state(url, undefined)) !== 'unproven') continue
+    const folder = /^[\w./-]+$/u.test(candidate) ? candidate : quoted(candidate)
+    return `A server is running in ${candidate}. Run \`NOTRECODE_HOME=${folder} notre ${command}\`.`
+  }
+  return undefined
+})
+
 /**
  * The running `notre serve` origin `notre web login` must name. With none live, the call is refused before minting anything: a
  * code whose link opens nothing is worse than a hint that names the command to start.
@@ -354,7 +380,7 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
   if (Option.isSome(live)) return live.value
   return yield* cliErrors.failure(
     `no \`notre serve\` is running for ${home}, so a login link would open nothing`,
-    'Start it with `notre serve` (it prints the address it serves), then run `notre web login` again.',
+    (yield* siblingHint(home, 'web login')) ?? 'Start it with `notre serve` (it prints the address it serves), then run `notre web login` again.',
     'server_unreachable',
   )
 })
@@ -386,6 +412,8 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
   const home = yield* installationHome
   const live = yield* origin(home)
   if (Option.isSome(live)) return `looked in ${home}, whose \`notre serve\` at ${live.value} records every request its page sends.`
+  const hint = yield* siblingHint(home, 'web requests')
+  if (hint !== undefined) return `looked in ${home}, where no server is running. ${hint}`
   const paired = yield* pairedNames
 
   /** The command that reads another installation's requests, which is where a page's requests live. */

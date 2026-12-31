@@ -447,3 +447,23 @@ describe('a command sends a secret only to a server that proved who it is', () =
     10_000,
   )
 })
+
+live(
+  'web login points from a stale default home to the sibling that answers health checks',
+  () =>
+    Effect.gen(function* () {
+      const { home, fs, path } = yield* scratch
+      const { url, received } = yield* listener(() => Effect.succeed(undefined))
+      const sibling = path.join(home, '.notrecode-serve')
+      const current = path.join(home, '.notrecode', 'servers')
+      yield* fs.makeDirectory(current, { recursive: true })
+      const stale = { schema: 3, pid: 2147483647, url, startedAt: 0, safe: false, safeHint: null }
+      yield* fs.writeFileString(path.join(current, 'served.json'), JSON.stringify(stale))
+      yield* served.record({ home: sibling, url })
+      const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } }))
+      const failure = yield* served.requireOrigin.pipe(Effect.provide(environment), Effect.flip)
+      assert.include(failure.hint, `NOTRECODE_HOME=${sibling} notre web login`)
+      assert.lengthOf(yield* received, 1)
+    }),
+  10_000,
+)
