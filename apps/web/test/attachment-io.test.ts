@@ -101,6 +101,43 @@ describe('reading dropped files', () => {
  * owner to expose it" (owner, 2026-12-07). The page now says what it can and cannot do, and the two ways out.
  */
 describe('a named picture the server will not read for the page', () => {
+  it.effect('only a failed path read with both thread and message sequence asks for a named copy', () =>
+    Effect.gen(function* () {
+      const { client } = yield* SceneKernel.make({ scene: 'named-copy', fixtures: [] })
+      const before = attachmentReads.of()
+      const calls: unknown[] = []
+      const missing = new Error('missing picture')
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          attachmentReads.provide({
+            ...before,
+            readImage: (_, input) => {
+              calls.push(input)
+              return input.path === 'found.png' ? Effect.succeed({ mediaType: 'image/png', base64: 'AA==' }) : Effect.fail(missing)
+            },
+            copyNamed: (_, input) => {
+              calls.push(input)
+              return Effect.fail(missing)
+            },
+          }),
+        ),
+        () => Effect.sync(() => attachmentReads.provide(before)),
+      )
+      const path = { uri: 'gone.png', threadId: 't1', size: 'thumbnail' as const }
+      yield* Effect.flip(loadImage(client, path))
+      yield* Effect.flip(loadImage(client, { ...path, threadId: '', seq: 7 }))
+      yield* loadImage(client, { ...path, uri: 'found.png', seq: 7 })
+      yield* Effect.flip(loadImage(client, { ...path, seq: 7 }))
+      assert.deepStrictEqual(calls, [
+        { path: 'gone.png', thread: 't1', size: 'preview' },
+        { path: 'gone.png', size: 'preview' },
+        { path: 'found.png', thread: 't1', size: 'preview' },
+        { path: 'gone.png', thread: 't1', size: 'preview' },
+        { thread: 't1', seq: 7, named: 'gone.png' },
+      ])
+    }).pipe(Effect.scoped),
+  )
+
   it('names the cause and the next steps instead of asking to expose an operation', () => {
     const refused = new OperationDenied({ operationId: 'fs.readImage', by: 'transport', reason: 'fs.readImage is not exposed by this server', hint: 'x' })
     const text = describeError(pathReadFailure(refused, 'shots/a.png'))
