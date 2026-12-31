@@ -89,8 +89,8 @@ The owner's rules of 2026-12-07, in `plugins/project-checks/src/lockfile-impact.
 
 ## Read traces, package consumers and the fallback
 
-The record lists imports; main-check's recording run also traces what each unit file reads, lists and probes
-(`NOTRECODE_TRACE_READS=1` loads `tooling/vitest/trace-reads.ts`; `tooling/land-shard/shard-unit.ts --record` merges the
+The record lists imports; a run whose verdict is stored (`tooling/cache/run-unit.ts`) also traces what each unit file
+reads, lists and probes (`NOTRECODE_TRACE_READS=1` loads `tooling/vitest/trace-reads.ts`; `merge-record.ts` merges the
 per-file traces into `node_modules/.vitest/reads.json`, which the lander restores beside the record). With a trace beside
 the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
 
@@ -179,56 +179,6 @@ paths that are not toolchain — a plugin command, a generated index, a features
 
 The selection also says so: `Selected.added` carries `['table-readers']`, `node --run test:select` prints
 `added: table-readers` at the end of its summary line, and the land gate's receipt says `plus table-readers`.
-
-## Function-level carry: dropping an import that ran none of the change
-
-The record says which modules a test file loaded, not which code in them it ran. A file selected only because it
-imports a changed module (every `why` is `imports X`) is dropped when its recorded run proves it executed none of the
-change (land's carry, after Ataraxy-Labs/shipbench). `plugins/project-checks/src/function-carry.ts` holds the rule; its
-top comment is the definition.
-
-- **Recording.** `NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate <paths>` loads
-  `tooling/vitest/trace-coverage.ts`, which takes V8's precise coverage per test file, maps every function that ran back
-  through Vite's source map, and writes `node_modules/.vitest/coverage/<file>.json`: whether the file passed, and per
-  module it loaded the blob hash plus what it observed (skeleton, called functions, the bindings its code read). The run
-  must isolate: with a shared module graph a file can call a closure another file created. Isolating the whole project
-  takes far too long, so `coverage-upkeep.ts` kept a slice of it: `prune` drops the rows the commits since the last check
-  may have made untrue, `pick` takes the files without one that load the most modules, and `fold` adds what was recorded
-  for them to `coverage.json` beside `reads.json`. Nothing runs it since 2026-12-31, and a gate and `fleet-map.ts` no longer
-  read `coverage.json`: rows nobody prunes could drop a test wrongly. It was never on because it shortens a small gate, not a batch: with 203 files recorded right before each of main's last 400
-  commits, the carry drops 26 % of the recorded seconds a single commit reaches, 21 % for 5 commits together, 13 % for
-  10 and 1 % for 20 (calculated 2026-12-24 from main's history, no test ran). Most losses are a changed import list or
-  load-time statement.
-  On three real batches of 21 to 91 modules whose reds are known, even a perfect recording brings none of the five reds
-  the budget cuts back, so the recording stays off for good (2026-12-24; calculated on a replay, not a gate run):
-
-  | Landing | Reds in the 900 s cut, today | With a perfect recording | Selected seconds, today | With a perfect recording |
-  | ------- | ---------------------------- | ------------------------ | ----------------------- | ------------------------ |
-  | 3283    | 0 of 2                       | 0 of 2                   | 6,944                   | 6,944                    |
-  | 3285    | 1 of 1                       | 1 of 1                   | 6,579                   | 6,565                    |
-  | 3287    | 3 of 6                       | 3 of 6                   | 8,453                   | 8,218                    |
-
-  Three of the five broke on module-level code, which every loader runs. When an added import or constant counts for nobody,
-  3285 falls to 2,970 s, but that rule is unsafe. The price: 4 s more on a 4.5 s file, and 1 GB compressed for all 3,219
-  unit files.
-
-- **Cut.** A module is a skeleton (top-level statements that run at load, and its import list), bindings (inert
-  top-level declarations: imports, functions, classes of methods and plain fields that extend nothing or a class `effect`
-  builds, consts of literals, functions, `new Map([…])` and `new Set([…])`, and consts built by `Schema.*` or a lazy
-  `Effect.*` from pure arguments) and functions, each hashed on its own text with nested functions and
-  comments cut out. `Schema` and `Effect` count only as the named imports from `effect`, and `Effect.run*` is never
-  pure: the rule trusts that building a schema or an Effect value runs no code of the module's own. A binding also
-  records the local imports it reads at load, and a carry fails when head's bindings read one the recording did not (a
-  new import cycle could leave it undefined).
-- **Carry.** At head, every module the file observed must be the same blob, or keep its skeleton, every function it
-  called, and what every name it read resolves to. A failed recording, an unmapped module, a missing recording or a
-  missing read trace carries nothing: coverage cannot see a file read through `fs` (a generated source a test compares
-  against), so only a file whose trace proves it read nothing changed may be dropped. The answer lists dropped files in `Selected.carried`, and `--why` prints them.
-
-`coverageOf` reads a merged `coverage.json` beside the record, or the `coverage/` folder. Without one, as in every
-gate, nothing is carried. What it still selects: a new import (it loads a
-module the recording never ran), a new or changed top-level call to the checkout's own code, and an edit inside a
-function the run called.
 
 ## A page source: the web bundle checks
 
@@ -357,10 +307,6 @@ After each gate the lander folds the rows its run recorded for unit files the ma
 read: a new test file stops running as unrecorded after its first gate. A file whose
 modules are known and whose reads are not still counts as unrecorded. Rows the map has are renewed by
 the run after the push, which adds what it saw to them (`--unite`).
-
-`tooling/test-select/size-report.ts` names the unit files that grew slow between two records (nothing starts it since the
-full run on main was removed): a known file whose recorded time passes 7.5 s, and a file added since the last
-run that takes over 1 s, with the commit that added it. It refuses nothing.
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be

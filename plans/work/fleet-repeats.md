@@ -26,7 +26,7 @@ Left, largest first (ask k440whh8). A host is one of cascade and m1.
 - [ ] A slow test start in three files: `claude-live` 1.4 h, `web-traffic-budget` 0.7 h, `serve-takeover` 0.6 h of host time a day ^f7srw9nd
 - [ ] Two typechecks in one lane wait for each other: 85 of 489 waited, about 0.9 h a day (calculated) ^f7typ2qe
 - [ ] Each keeper on the Mac lists every process with its start time at most once a second: 34 keepers, 0.05 to 0.2 of a core (calculated) ^f7kpr3wf
-- [ ] A gate's own loops (`land-git.sh`, `give-way.sh`, `gate-clock.sh`) start 1 to 5 programs a second while it runs (read, not measured) ^f7gat4xg
+- [ ] A gate's own loops (`land-git.sh`, `give-way.sh`) start 1 to 5 programs a second while it runs (read, not measured) ^f7gat4xg
 - [ ] A fleet job that waits (`fj wait`) starts two programs a second; one job ran when it was looked at ^f7fjw5yh
 - [ ] In `land-git.sh` (ask k440whh8): a gate stopped twice in a row keeps no logs, because `gate_killed` drops its trap before it copies; it should ignore the second TERM, with a two-TERM case in `gate-killed-stub.sh`. And the repair of generated files should write step files like any step. The queue covers both from outside for now. Waits for the ten counted gates of thread a01e41c2 ^f7twk3rm
 - [ ] Search every place where a page, a list or an agent's turn waits for something it does not need first (another machine, a program, a disk scan, one slow item of many): a table with place, what it waits for, measured wait, how often and who fixes it, the worst five first, and a guard that finds new ones. The orchestrator sees the table before anything is fixed (its mail ab6b3f9d, the owner's words of 24 Dec 18:23, after ask k440whh8) ^f7wfrst2

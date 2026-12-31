@@ -8,8 +8,8 @@ const pluginsDirectory = `${import.meta.dirname}/../../plugins`
 /** Tests about migrations, backups, setup and the first start: each of their homes migrates itself, as an installation does. */
 const migratesItself = /\/(?:plugins\/backup|packages\/storage)\/|[/-](?:migrations?|backup|restore|onboarding|setup|upgrade|first-(?:run|start|boot))[-.]/u
 /**
- * `NOTRECODE_TEST_DATABASE_COPY=0`: every home of the run migrates itself. Only `shard-unit.ts --record` sets it, main-check's
- * run after a push, which is on hold: until it runs again, a fault a copy hides shows only in a run that sets this by hand.
+ * `NOTRECODE_TEST_DATABASE_COPY=0`: every home of the run migrates itself. No landing sets it: a fault a copy
+ * hides shows only in a run that sets this by hand.
  */
 const copies = Effect.runSync(Config.String('NOTRECODE_TEST_DATABASE_COPY').pipe(Config.withDefault('1'))) !== '0'
 let folders: Promise<ReadonlySet<string>> | undefined

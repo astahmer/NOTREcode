@@ -3,8 +3,8 @@ import { HostSpeed } from './host-speed.ts'
 
 /**
  * The pure planning and answer math of shard-unit.ts, kept separate from the fleet orchestration: the same list,
- * durations, hosts and selected-file filter give the same claims from the queue, the same per-host static split and the
- * same Vitest-summary completeness answer.
+ * durations, hosts and selected-file filter give the same claims from the queue and the same Vitest-summary completeness
+ * answer.
  */
 
 const ListEntry = Schema.Struct({ file: Schema.String })
@@ -283,73 +283,6 @@ const late = (input: { readonly files: ReadonlyArray<PricedFile>; readonly host:
   return input.overdueMs >= again.ms + input.host.roundCost
 }
 
-export interface StaticPlan {
-  /** `seconds`: when the host's busiest worker finishes, from the durations recorded there (`hostCost`) at its workers. */
-  readonly hosts: ReadonlyArray<{ readonly name: string; readonly files: ReadonlyArray<string>; readonly seconds: number }>
-}
-
-/** `plan_static`: one run per host, longest first, each file to the host whose least busy worker finishes earliest. */
-const planStatic = (input: {
-  readonly listText: string
-  readonly durationsText: string
-  readonly hostDurationsText: string
-  readonly hostsText: string
-  readonly tree: string
-  readonly only: string
-  readonly picked: ReadonlyArray<string> | undefined
-  readonly bound: ReadonlySet<string>
-}): Option.Option<StaticPlan> => {
-  const selected = selection(input)
-  if (!selected.ok) return Option.none()
-  const hosts = parseHosts(input.hostsText)
-  const lanes = hosts.map(({ name, workers }) => ({ name, lanes: Array<number>(workers).fill(0) }))
-  const files = price({ selected, hostDurationsText: input.hostDurationsText, hosts, bound: input.bound })
-  const share = assign({ files, hosts: lanes })
-
-  return Option.some({
-    hosts: lanes.map(host => ({
-      name: host.name,
-      files: (share.get(host.name) ?? []).map(({ file }) => file),
-      seconds: Math.round(Math.max(0, ...host.lanes) / 1000),
-    })),
-  })
-}
-
-/** The hosts whose share would still run when the run's timeout kills it: a plan with any cannot give a verdict. */
-const unfit = (input: { readonly plan: StaticPlan; readonly timeoutSeconds: number }) =>
-  input.plan.hosts.filter(host => host.seconds > input.timeoutSeconds).map(host => ({ name: host.name, seconds: host.seconds }))
-
-/**
- * The hosts a record run adds, step by step, when the ones that answered cannot finish inside the timeout: those that
- * land now, then the reserve; each at 2 workers, then at its most, beside the ones before it. A host that lands joins at
- * once: its share starts no file while a gate runs, so the gate never waits for it.
- */
-const reserveSteps = (input: {
-  readonly reserve: ReadonlyArray<{ readonly name: string; readonly maxWorkers: number; readonly landing: boolean; readonly spare: boolean }>
-}) => {
-  const taken: Array<{ readonly name: string; readonly workers: number; readonly landing: boolean }> = []
-
-  return [...input.reserve]
-    .sort((left, right) => Number(left.spare) - Number(right.spare))
-    .flatMap(({ name, maxWorkers, landing }) => {
-      const before = [...taken]
-      if (maxWorkers > 0) taken.push({ name, workers: maxWorkers, landing })
-
-      return [...new Set([Math.min(2, maxWorkers), maxWorkers])].filter(workers => workers > 0).map(workers => [...before, { name, workers, landing }])
-    })
-}
-
-/**
- * Where an incomplete static share runs again: the first host that completed its own, else the same host, except that
- * a timeout (rc 124) on the same host with the same list only times out again.
- */
-const retryHost = (input: { readonly host: string; readonly firstRc: string; readonly complete: ReadonlyArray<string> }): Option.Option<string> => {
-  const other = input.complete.find(name => name !== input.host)
-  if (other !== undefined) return Option.some(other)
-
-  return input.firstRc === '124' ? Option.none() : Option.some(input.host)
-}
-
 // The gate's log carries its terminal colors; a control character is exactly what this strips.
 // oxlint-disable-next-line no-control-regex -- the ANSI escape is the character to remove, not a pattern mistake
 const ansi = /\u001b\[[0-9;]*m/gu
@@ -367,9 +300,6 @@ const lacks = (log: string): string | undefined => {
 
   return line === undefined ? undefined : lacking.exec(line)?.[0]
 }
-
-/** `grep -c .`: the lines that hold at least one character. */
-const countNonEmptyLines = (text: string) => text.split('\n').filter(line => line.length > 0).length
 
 /**
  * `complete <log> <files>`: Vitest's own summary is its LAST `Test Files` line, and it counts every file the run was
@@ -402,12 +332,7 @@ export const ShardPlan = {
   late,
   measuredLoad,
   listedFiles,
-  planStatic,
-  unfit,
-  reserveSteps,
-  retryHost,
   complete,
   lacks,
   stripAnsi,
-  countNonEmptyLines,
 }

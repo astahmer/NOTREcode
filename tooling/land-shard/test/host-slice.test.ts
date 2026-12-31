@@ -36,16 +36,6 @@ describe('the slice of a remote shell', () => {
       }),
     )
 
-    it.effect('a helper of main-check goes to the fleet jobs, at the idle weight and the lowest priority', () =>
-      Effect.gen(function* () {
-        const helper = yield* calls(HostSlice.background)
-        assert.strictEqual(helper.said, 'ran off')
-        assert.match(helper.calls, /Slice s fj\.slice .*OOMPolicy s kill/u)
-        assert.include(helper.calls, 'set-property --runtime fj.slice CPUWeight=idle')
-        assert.match(helper.calls, /renice -n 19 -g \d+/u)
-      }),
-    )
-
     it.effect('a shell below a placed one is not moved again', () =>
       Effect.gen(function* () {
         assert.notInclude((yield* calls(HostSlice.gate, { NOTRECODE_HOST_SLICES: 'off' })).calls, 'busctl')

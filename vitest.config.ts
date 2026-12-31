@@ -39,22 +39,18 @@ const shared = {
   isolate: false,
   // The address bar is page-global state a view writes (`url-state.ts`): a test that leaves its search behind would make
   // the next test boot on it, so every test starts on the bare page (`tooling/vitest/reset-url.ts`).
-  // `NOTRECODE_TRACE_READS=1` (main-check's recording run) also traces what each file reads, lists and probes
+  // `NOTRECODE_TRACE_READS=1` (a run whose verdict is stored, `tooling/cache/run-unit.ts`) also traces what each file reads, lists and probes
   // (`tooling/vitest/trace-reads.ts`), the inputs no import records; every other run loads nothing extra.
-  // `NOTRECODE_YIELD_TO_GATE=<lock>` (the same run) starts no test file while a landing gate holds this host; it goes
-  // first, so nothing of the file has begun when it waits (`tooling/vitest/yield-to-gate.ts`).
   // The last one ends a file once the imports it started have settled (`tooling/vitest/settle-imports.ts`). Both places
   // count, so the list is loaded in order: Vitest's default loads all of them at once.
   sequence: { setupFiles: 'list' as const },
   setupFiles: [
-    ...((process.env['NOTRECODE_YIELD_TO_GATE'] ?? '') === '' ? [] : ['./tooling/vitest/yield-to-gate.ts']),
     // Before what loads modules: the other setup files and the test then arrive a graph at a time.
     './tooling/vitest/graph-fetch.ts',
     './tooling/vitest/reset-url.ts',
     './tooling/vitest/database-template.ts',
     './apps/cli/test/register-cli-boot.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
-    ...(process.env['NOTRECODE_TRACE_COVERAGE'] === '1' ? ['./tooling/vitest/trace-coverage.ts'] : []),
     './tooling/vitest/settle-imports.ts',
   ],
   pool: 'threads' as const,

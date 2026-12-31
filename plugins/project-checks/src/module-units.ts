@@ -2,9 +2,8 @@ import type { BindingPattern, Directive, Expression, Statement } from 'oxc-parse
 
 /**
  * A module as the statements that make it up, for `related.ts`: what each top-level statement declares and reads, and
- * which of them differ between two versions of the module. `function-carry.ts` cuts a module for another question (did
- * the code this run called change?) and keeps every statement that runs at load as one block; here a
- * `const list = defineOperation(…)` is a name of its own, because the question is who reads it.
+ * which of them differ between two versions of the module. A `const list = defineOperation(…)` is a name of its own, because
+ * the question is who reads it.
  */
 
 type Parser = typeof import('oxc-parser')

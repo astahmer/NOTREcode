@@ -46,15 +46,11 @@
         "tooling/vitest/load-sensitive-main.ts",
         // `node --run regen` runs the generator `test-boot-index` by path (tooling/regen/generated.ts).
         "tooling/test-boot/index-main.ts",
-        // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
-        // recording run), a branch knip's vitest plugin does not follow.
+        // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1
+        // (`tooling/cache/run-unit.ts` sets it), a branch knip's vitest plugin does not follow.
         "tooling/vitest/trace-reads.ts",
         // `tooling/gate-cache/recorded.ts` preloads this recorder into every Node process of a check, by URL.
         "tooling/gate-cache/record-reads.ts",
-        // Likewise `tooling/vitest/trace-coverage.ts`, loaded only when NOTRECODE_TRACE_COVERAGE=1.
-        "tooling/vitest/trace-coverage.ts",
-        // Likewise `tooling/vitest/yield-to-gate.ts`, loaded only when NOTRECODE_YIELD_TO_GATE names the gate's lock.
-        "tooling/vitest/yield-to-gate.ts",
         // `tooling/cache/run-unit.ts` hands this reporter to its Vitest child by path; no module imports it.
         "tooling/cache/verdict-reporter.ts",
         // `node tooling/land-queue/gates-main.ts record|stats|backfill` runs from the lander and landq.sh by path.
@@ -91,7 +87,7 @@
         // `node tooling/preflight/precheck.ts <branch>...` gates a line on an idle lander before it is queued.
         "tooling/preflight/precheck.ts",
         // `node tooling/land-shard/shard-unit.ts` is the fleet sharder main-check and land-git run by path; its modules
-        // (`runner.ts`, `lander-config.ts`, `shard-plan.ts`, `shard-record.ts`) are reached through this entry.
+        // (`runner.ts`, `lander-config.ts`, `shard-plan.ts`) are reached through this entry.
         "tooling/land-shard/shard-unit.ts",
         // `node tooling/land-shard/rerun-alone.ts` is the lander triage's alone rerun, launched by path from land-git.sh.
         "tooling/land-shard/rerun-alone.ts",

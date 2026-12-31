@@ -198,11 +198,6 @@ export const adapters: ReadonlyArray<string> = [
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
-  // The coverage recorder of main-check's recording run asks V8's inspector for each file's precise coverage and reads the
-  // modules it loaded to map it: Node's own profiler, in the test worker, which no Effect service observes.
-  "tooling/vitest/trace-coverage.ts: from 'node:fs",
-  "tooling/vitest/trace-coverage.ts: from 'node:inspector",
-  "tooling/vitest/trace-coverage.ts: from 'node:module",
   // A tool run in the test's own process prints into a string: Node's `Console` over that stream formats values, groups and
   // tables as the started tool does, and Effect has no such formatter.
   "tooling/vitest/run-program.ts: from 'node:console",
@@ -218,7 +213,7 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/gate-cache/test/recorded.test.ts: from 'node:child_process",
   "tooling/gate-cache/test/recorded.test.ts: from 'node:fs",
   "tooling/gate-cache/test/recorded.test.ts: from 'node:fs/promises",
-  // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
+  // The read tracer of a run whose verdict is stored wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
   "tooling/vitest/trace-reads.ts: from 'node:module",
@@ -226,9 +221,6 @@ export const adapters: ReadonlyArray<string> = [
   // calls neither, and their reads are the ones no trace in this process can see.
   "tooling/vitest/trace-reads.ts: from 'node:child_process",
   "tooling/vitest/trace-reads.ts: from 'node:worker_threads",
-  // main's full run waits for a landing gate between two test files: the wait blocks the test worker before the next file
-  // is imported, which no Effect service can do (they are async, and a previous file's fake timers would hold them).
-  "tooling/vitest/yield-to-gate.ts: from 'node:fs",
   // The hard bench task set's starting programs: each `fixtures/<task>/test/*.test.js` is the workspace content the eval
   // hands to the agent under test, which edits it, and the task's `node --test` scorer runs it in a child process. The
   // imports are that child's, not this repository's — task data, the same escape as the codemode fixtures below. The
@@ -249,8 +241,6 @@ export const adapters: ReadonlyArray<string> = [
     'verification/bench/evals/hard-tasks/fixtures/hard-rank-ties/test/rank.test.js',
     'verification/bench/evals/hard-tasks/fixtures/hard-tz-dst/test/day.test.js',
   ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
-  // The hand-run carry bench undoes each commit with `git apply -R` on a scratch copy, synchronously between replays.
-  "verification/bench/test-select/carry.ts: from 'node:child_process",
   // The page socket's own test: it has to read the WebSocket wire the page writes — the handshake's accept key and each
   // frame, masked, in order — because the question is what bytes leave the socket. Effect's `ws` server hides frames.
   "packages/web-testing/test/page-socket-cut.test.ts: from 'node:crypto",
@@ -429,8 +419,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
   // drives Playwright and reads a Chromium trace.
   'verification/bench/theme-frames/frames.ts',
-  // The carry bench takes its record, window and `--apply` index from `argv` and prints its table to stdout.
-  'verification/bench/test-select/carry.ts',
   // The payload bench reads its own `argv`, spawns one child per candidate with the interpreter that runs it, and samples
   // its own peak RSS: the process it measures is the one it lives in, which Effect does not model.
   'verification/bench/payload/node.ts',
@@ -495,9 +483,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The ledger-mirror bench takes the ledger copy and its run count from `argv`, as `node … run.ts <ledger> --runs 3`;
   // the import it measures is `makeLedgerMirror` through Effect services.
   'verification/bench/ledger-mirror/run.ts',
-  // A Vitest setup file, loaded in the test worker before any Effect runs: it reads the lock folder from its environment
-  // and asks with signal 0 whether the gate's pid lives, synchronously (its `node:fs` entry above says why).
-  'tooling/vitest/yield-to-gate.ts',
   // A measured CLI child prints its own resident memory as it exits, from the hook this bench gives it on its command line:
   // no Effect runtime of ours lives in that child, and Linux carries the parent's peak into `resourceUsage().maxRSS`.
   'verification/bench/slim-distribution/measure.ts',

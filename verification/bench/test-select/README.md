@@ -442,7 +442,12 @@ landing stub `tooling/land-queue/test/budget-full-stub.sh` is run by hand, so no
 
 ## Function-level carry (2026-12-21)
 
-`carry.ts` replays the last 40 commits against one recording of this checkout (`packages/` unit files, 255 recorded,
+Never used in a gate and removed on 2026-12-31, with its recorder, its bench `carry.ts` and the full run of main that would
+have kept its recording fresh. It shortens a small gate, not a batch: with 203 files recorded right before each of main's
+last 400 commits it drops 26 % of the recorded seconds one commit reaches, 13 % for 10 commits together and 1 % for 20
+(calculated 2026-12-24 from main's history). The measurements stay for whoever thinks of it again.
+
+`carry.ts` replayed the last 40 commits against one recording of this checkout (`packages/` unit files, 255 recorded,
 `--isolate` + coverage). Each commit is undone on the recording (`git apply -R`) so the selector faces the same edits; 9
 commits forced the whole suite (toolchain paths) and 19 had no source file left to undo. Seconds are the recording run's
 durations, which isolate and coverage inflate, so only the ratio counts.
@@ -485,9 +490,3 @@ Where it decides: `fix(workspace): start a thread workspace` 44 → 11, `feat(in
 Soundness: for each of the 10 changes that carried files, the undone diff was applied and only the carried files run:
 177 of 177 passing (33, 6, 34, 14, 14, 14, 14, 25, 5, 18). The recording's 4 red files (`requires-install`,
 `browser-safe-server`, `no-node-imports`, `screenshot-write`) are red on main too, and a failed file carries nothing.
-
-```sh
-NOTRECODE_TRACE_READS=1 NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate packages/
-node verification/bench/test-select/carry.ts --map node_modules/.vitest/vitest/<hash>/dependencies.json \
-  --durations node_modules/.vitest/vitest/<hash>/results.json --commits 40
-```

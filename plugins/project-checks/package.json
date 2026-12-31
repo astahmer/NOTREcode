@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./function-carry": "./src/function-carry.ts",
     "./tracked-links": "./src/tracked-links.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./test-budget": "./src/test-budget.ts",

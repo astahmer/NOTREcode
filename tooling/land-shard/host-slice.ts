@@ -23,7 +23,4 @@ const enter = (slice: string, killScore: number) =>
 /** A part of a landing gate: before every fleet job on that host. */
 const gate = enter('gate.slice', 500)
 
-/** A helper of main-check: with the fleet jobs (`run_slice` in test-remote/host.sh), at the idle weight and the lowest priority. */
-const background = `${enter('fj.slice', 800)}[ "$slices" = here ] && systemctl --user set-property --runtime fj.slice CPUWeight=idle >/dev/null 2>&1; renice -n 19 -g $$ >/dev/null 2>&1; `
-
-export const HostSlice = { gate, background }
+export const HostSlice = { gate }

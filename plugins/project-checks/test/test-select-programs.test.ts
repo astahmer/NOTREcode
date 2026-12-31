@@ -6,7 +6,7 @@ import { TestSelectCore } from '../src/test-select.ts'
 /**
  * A changed shell or Python file selects the unit files that run it in a child process, which no import and no read
  * trace names (2026-12-23: an edit of `land-git.sh` left out the tests that start it through a stub, and one of
- * `gate-clock.sh` the test whose module names the script and hands it to another module to spawn).
+ * another script the test whose module names the script and hands it to another module to spawn).
  */
 
 const root = '/checkout'

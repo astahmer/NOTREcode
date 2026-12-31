@@ -75,7 +75,6 @@ export const shellSleeps = new Map([
   ['tooling/land-queue/give-way.sh', { count: 1, why: 'one for the command a gate runs' }],
   ['tooling/land-queue/land-git.sh', { count: 10, why: 'one gate a host: it waits for its own steps, a stop or a push' }],
   ['tooling/land-queue/land-project.sh', { count: 2, why: 'one landing a host: it looks every 15 s for its turn, and for a push within a set time' }],
-  ['tooling/land-shard/gate-clock.sh', { count: 3, why: 'one for the command a gate runs; a look starts one program' }],
   ['tooling/test-remote/disk.sh', { count: 1, why: 'three looks at most, after a stop' }],
   ['tooling/test-remote/host.sh', { count: 7, why: 'one process samples the CPU, waits are one Perl process that starts nothing, and the rest have a bound' }],
   ['tooling/test-remote/job-runner.sh', { count: 11, why: 'one job in each lane of a host; a waiting call looks at one file' }],

@@ -2,18 +2,16 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { LanderTestLog } from '@notrecode/integration-queue/lander-test-log'
 import { Clock, Console, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
-import { GateClock } from './gate-clock.ts'
 import { HostCommands } from './host-commands.ts'
 import { HostSlice } from './host-slice.ts'
 import { SystemProject } from '../land-queue/system-project.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
-import { ShardPlan, type StaticPlan } from './shard-plan.ts'
-import { mergeRecordCaches } from './shard-record.ts'
+import { ShardPlan } from './shard-plan.ts'
 import { ShardSkips } from './shard-skips.ts'
 
 /**
- * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--stored | --record]` — the whole `unit` Vitest project
+ * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --stored]` — the whole `unit` Vitest project
  * of one checkout split across the fleet hosts in parallel and merged into `<out-dir>`:
  *   tests.log      every shard's output, one `=== shard <host>` header each
  *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread, and the
@@ -21,8 +19,6 @@ import { ShardSkips } from './shard-skips.ts'
  *   lost.note      one line per other host that stopped before the end, written as it is lost: a gate refused meanwhile
  *                  never gets to shards.note, and its verdict names the host all the same
  *   rc             0 green, 1 a test failed (every file ran), 75 a file never completed (host failure)
- *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
- *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
  *
  * `SHARD_PNPM` names the package manager the local host runs (a path; `pnpm` on PATH by default), so a caller that must
  * run its own cannot be overtaken by a host whose PATH puts another one first (`tooling/land-shard/test/shard-unit.test.ts`
@@ -50,24 +46,11 @@ import { ShardSkips } from './shard-skips.ts'
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`); the only host left runs everything at once. A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
  * when no host is left each of them tries the rest once more. So does a helper whose batch is late while another host has
- * nothing to claim (`ShardPlan.late`): its run is ended first, and the files it ended red stay red. `--record` keeps one run per host (the static split) and merges every shard's
- * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
- * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
- * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
- *
- * A record run gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no
- * new test file and goes on when the gate ends (tooling/vitest/yield-to-gate.ts). That wait does not count against
- * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`. It does count
- * against SHARD_TOTAL_TIMEOUT (90 min for the whole run): a run still going then is ended and is no record. The split
- * reads each host's own times (`host-durations.json` beside SHARD_DURATIONS, written by every record run).
- *
- * `SHARD_EARLIER=<out-dir>` (`--record`): an earlier round of the same commit, which ran some of the files first. Its files
- * do not run again: its log, reds and records join this run's, so the answer covers every file. A round without a verdict
- * (its `rc` is not 0 or 1) is left out, and every file runs. The caller vouches that the commit is the same.
+ * nothing to claim (`ShardPlan.late`): its run is ended first, and the files it ended red stay red.
  *
  * `--stored`, a gate's shards: each shard runs its files through the verdict store (`tooling/cache/run-unit.ts`), which
  * serves what its host already passed and keeps what passes there. The caller vouches that it installed `<tree>` from the
- * frozen lockfile. Without it, and with `--record`, a shard is plain Vitest: main-check is what checks the store.
+ * frozen lockfile. Without it a shard is plain Vitest.
  *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
  */
@@ -85,7 +68,7 @@ const configKeys = [
   'LANDER_TEST_MAP',
 ]
 
-const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --stored | --record [--record-age <seconds>]]'
+const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --stored]'
 
 const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
@@ -102,10 +85,6 @@ const probeCommand = (remotePath: string) =>
 /** A helper installs and writes its results: cascade ran full during gate 3283 (2026-12-24) and gave no result. */
 const minDiskGiB = 10
 
-const readsDirectory = 'node_modules/.vitest/reads'
-const coverageDirectory = 'node_modules/.vitest/coverage'
-const cacheDirectory = 'node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709'
-
 const secs = (seconds: number) => `${Math.floor(seconds / 60)}m${String(((seconds % 60) + 60) % 60).padStart(2, '0')}s`
 
 const formatTwo = (value: number) => value.toFixed(2)
@@ -117,30 +96,6 @@ const lastLine = (text: string) => {
 }
 
 const collapseNote = (text: string) => text.replace(/;+/gu, ';').replace(/ *;*$/u, '')
-
-/** What `SHARD_EARLIER` ran: undefined unless its verdict covers every file it was given. */
-const earlierRound = Effect.fn('shard-unit earlier round')(function* (folder: string) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const read = (file: string) => fs.readFileString(path.join(folder, file)).pipe(Effect.orElseSucceed(() => ''))
-  const names = (directory: string) => fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-  const rc = (yield* read('rc')).trim()
-  if (rc !== '0' && rc !== '1') return { rc, used: undefined }
-  const lists = (yield* names(path.join(folder, 'queue'))).filter(name => /^record-.*\.files$/u.test(name))
-  const listed = yield* Effect.forEach(lists, name => read(path.join('queue', name)))
-  const kept = yield* names(folder)
-  // A share that ran again elsewhere left its first cache behind, without the log.
-  const caches = kept.filter(name => name.endsWith('.log.cache') && kept.includes(name.slice(0, -'.cache'.length)))
-
-  return {
-    rc,
-    used: {
-      files: new Set(listed.flatMap(text => text.split('\n').filter(Boolean))),
-      log: yield* read('tests.log'),
-      caches: caches.map(name => path.join(folder, name)),
-    },
-  }
-})
 
 /** Why a host was lost: its log's first error line, without the brackets and semicolons the verdict line is built with. */
 const lostReason = (input: { readonly log: string; readonly rc: string }) => {
@@ -210,10 +165,8 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 64 })
   }
   let tag = 'lander'
-  let record = false
   let prepare = false
   let stored = false
-  let recordAge: number | undefined
   let index = 2
   while (index < args.length) {
     const arg = args[index] ?? ''
@@ -226,34 +179,17 @@ const program = Effect.gen(function* () {
       }
       tag = value
       index += 2
-    } else if (arg === '--record') {
-      record = true
-      index += 1
     } else if (arg === '--prepare') {
       prepare = true
       index += 1
     } else if (arg === '--stored') {
       stored = true
       index += 1
-    } else if (arg === '--record-age') {
-      const value = Number(args[index + 1])
-      if (!Number.isInteger(value) || value < 0) {
-        yield* Console.error(usage)
-
-        return yield* new ToolExit({ code: 64 })
-      }
-      recordAge = value
-      index += 2
     } else {
       yield* Console.error(`shard-unit: unknown ${arg}`)
 
       return yield* new ToolExit({ code: 64 })
     }
-  }
-  if (stored && record) {
-    yield* Console.error('shard-unit: --record is the run that checks the verdict store, so it cannot be --stored: drop one of them')
-
-    return yield* new ToolExit({ code: 64 })
   }
 
   const out = path.resolve(outArg)
@@ -267,7 +203,6 @@ const program = Effect.gen(function* () {
   }
   const readText = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
-  const removePath = (file: string, recursive = true) => fs.remove(file, { recursive, force: true }).pipe(Effect.ignore)
   const makeDir = (dir: string) => fs.makeDirectory(dir, { recursive: true }).pipe(Effect.catchTag('PlatformError', () => Effect.void))
   const touch = (file: string) => writeText(file, '')
   const nowSeconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
@@ -309,14 +244,6 @@ const program = Effect.gen(function* () {
     )
   yield* makeDir(queue)
 
-  const trace = record ? yield* envString('SHARD_TRACE', '1') : '0'
-  const coverage = record ? yield* envString('SHARD_COVERAGE', '1') : '0'
-  // main's own run takes no shortcut a gate takes, so a fault the shortcut hides turns red on main: it migrates every home
-  // instead of copying a migrated database (tooling/vitest/database-template.ts), boots every built-in instead of those a
-  // test file is recorded to use (tooling/vitest/test-boot.ts), and transforms every module instead of
-  // reading Vitest's module cache, whose key misses some inputs (https://github.com/vitest-dev/vitest/issues/11575).
-  const withoutShortcuts = record ? { NOTRECODE_TEST_DATABASE_COPY: '0', NOTRECODE_TEST_BOOT: 'full', VITEST_FS_MODULE_CACHE: 'false' } : {}
-  const coverageFlags = coverage === '1' ? ['--isolate'] : []
   // What a host would be sent: the commit's tree, and every change and untracked file on top. '' when git cannot say.
   const treeId = Runner.capture({
     command: 'sh',
@@ -326,11 +253,10 @@ const program = Effect.gen(function* () {
     ],
     cwd: tree,
   }).pipe(Effect.map(result => (result.code === 0 ? result.stdout.trim() : '')))
-  const prepared = prepare || record ? '' : yield* envString('SHARD_PREPARED')
+  const prepared = prepare ? '' : yield* envString('SHARD_PREPARED')
   const id = prepare || prepared !== '' ? yield* treeId : ''
   if (prepare) yield* writeText(path.join(out, 'tree.id'), id)
   const samePrepared = id !== '' && prepared !== '' && (yield* readText(path.join(prepared, 'tree.id'))) === id
-  const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
   const rounds = Number(yield* envString('SHARD_ROUNDS', '2'))
   const remoteRoundMs = Number(yield* envString('SHARD_REMOTE_ROUND_MS', String(defaultRemoteRoundMs)))
@@ -338,10 +264,7 @@ const program = Effect.gen(function* () {
   const only = yield* envString('SHARD_ONLY')
   const pnpm = yield* envString('SHARD_PNPM', 'pnpm')
   const excludePattern = compilePattern(yield* envString('SHARD_EXCLUDE'))
-  const reservePattern = compilePattern(yield* envString('SHARD_RESERVE'))
   const promote = (yield* envString('SHARD_PROMOTE', '1')) === '1'
-  const totalTimeout = Number(yield* envString('SHARD_TOTAL_TIMEOUT', '5400'))
-  const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const hasTimeout = yield* Runner.detectTimeout
   // Only the lander itself signs: a signing key is never used on a shard's copy of the tree (tooling/cache/README.md,
   // "Provisioning a worker"), so a shard elsewhere reads that host's store and signs nothing.
@@ -352,19 +275,15 @@ const program = Effect.gen(function* () {
       : ['exec', 'vitest', 'run', '--project', 'unit']),
     `--maxWorkers=${String(w)}`,
     ...pool,
-    ...(record ? ['--experimental.recordDependencies', ...coverageFlags] : []),
   ]
   const remoteDir = `${remoteRoot}/shard-${tag}`
   // The tree a prepared host holds. A run that ships there removes it first, so it never names a tree half replaced.
   const remoteId = `${remoteDir}.tree`
   // Marks this remote shell as a live gate shard so an ad-hoc test:remote run on the host yields (test-remote/host.sh).
   const gateMarker = "mkdir -p /tmp/land-shard-gates && : >/tmp/land-shard-gates/$$ && trap 'rm -f /tmp/land-shard-gates/$$' EXIT; "
-  // main-check is no gate: its shard runs with the fleet jobs, behind the gate of that host.
-  const background = tag === 'main-check'
   const rpath =
-    (background ? HostSlice.background : gateMarker + HostSlice.gate) +
-    `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}` +
-    (promote && !background ? promotion : '')
+    `${gateMarker}${HostSlice.gate}${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}` +
+    (promote ? promotion : '')
 
   const sshCommand = (port: string) => `ssh -p ${port} -o ConnectTimeout=6 -o BatchMode=yes`
   const rsshArgs = (target: string, port: string, script: string) => [
@@ -385,21 +304,12 @@ const program = Effect.gen(function* () {
   // The gate's floor runs on this host beside the shards: the local shard claims its first files once this file exists.
   const localAfter = yield* envString('SHARD_LOCAL_AFTER')
 
-  const landingHere = Effect.gen(function* () {
-    const pid = Number((yield* readText(path.join(landLock, 'pid'))).trim())
-    if (!Number.isInteger(pid) || pid <= 0) return false
-
-    return yield* Effect.try(() => process.kill(pid, 0)).pipe(Effect.orElseSucceed(() => false))
-  })
-
   // What each host that answered lacks of `HostCommands.names`: a test that needs one skips there, and ends green.
   const missing: Record<string, ReadonlyArray<string>> = {}
   const probeHost = (entry: HostEntry, cores: string, maxw: string) =>
     Effect.gen(function* () {
       if (entry.target === 'local') {
         missing[entry.name] = HostCommands.read((yield* Runner.capture({ command: 'sh', args: ['-c', HostCommands.probe()] })).stdout) ?? []
-        // Only a record run asks: the gate's own shard on its lander would see its own gate here.
-        if (record && (yield* landingHere)) return { workers: 0, why: 'landing' }
         const sysctl = yield* Runner.capture({ command: 'env', args: ['LC_ALL=C', 'sysctl', '-n', 'vm.loadavg'] })
         let load = ''
         if (sysctl.code === 0) {
@@ -447,13 +357,11 @@ const program = Effect.gen(function* () {
   const targets: Record<string, string> = {}
   const ports: Record<string, string> = {}
   const speeds: Record<string, string> = {}
-  // Hosts whose queued batches run in worker processes instead of threads. A record run has its own command, without it.
+  // Hosts whose queued batches run in worker processes instead of threads.
   const forks = new Set<string>()
   const workers: Record<string, number> = {}
   const active: Array<string> = []
   const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number; readonly cores: string }> = []
-  const reserve: Array<{ readonly name: string; readonly workers: number; readonly maxWorkers: number; readonly landing: boolean; readonly spare: boolean }> =
-    []
   let skipNote = ''
 
   // The list and every probe start together: a host that is off holds its probe for the whole ConnectTimeout, and one
@@ -501,20 +409,9 @@ const program = Effect.gen(function* () {
     speeds[name] = speed
     if (pool === 'forks') forks.add(name)
     if (!['', 'threads', 'forks'].includes(pool)) skipNote += ` ${name} pool ${pool} unknown, threads used;`
-    if (probed.workers === 0 && record && probed.why === 'landing') {
-      const spare = matches(reservePattern, name)
-      skipNote += ` ${name}${spare ? ' reserve' : ''} (landing);`
-      reserve.push({ name, workers: 0, maxWorkers: Number(maxw), landing: true, spare })
-      continue
-    }
     if (probed.workers === 0) {
       skipNote += ` ${name} skipped (${probed.why});`
       skipped.push({ name, why: probed.why, maxWorkers: Number(maxw), cores })
-      continue
-    }
-    if (matches(reservePattern, name)) {
-      skipNote += ` ${name} reserve;`
-      reserve.push({ name, workers: probed.workers, maxWorkers: Number(maxw), landing: false, spare: true })
       continue
     }
     workers[name] = probed.workers
@@ -625,16 +522,7 @@ const program = Effect.gen(function* () {
     return
   }
 
-  // A record run picks its reserve by the plan, after the list (below); a host that lands joins there too.
   let capacity = active.reduce((sum, h) => sum + (workers[h] ?? 0), 0)
-  if (!record && capacity < minCapacity) {
-    for (const entry of reserve) {
-      workers[entry.name] = entry.workers
-      active.push(entry.name)
-      capacity += entry.workers
-      skipNote = skipNote.replace(` ${entry.name} reserve;`, ` ${entry.name} reserve taken (others under ${minCapacity} workers);`)
-    }
-  }
   if (capacity < minCapacity) {
     for (const entry of skipped) {
       if (entry.why.includes('unreachable') || entry.why === 'landing' || entry.why.startsWith('disk-')) continue
@@ -649,13 +537,11 @@ const program = Effect.gen(function* () {
   const landing = skipped.filter(entry => entry.why === 'landing')
   for (const entry of landing)
     skipNote = skipNote.replace(` ${entry.name} skipped (landing);`, ` ${entry.name} left alone (landing, ${String(capacity)}w left);`)
-  // A record run with a reserve plans on it below instead of waiting.
-  const recordReserve = record && reserve.length > 0
   const landingWait = Number(yield* envString('SHARD_LANDING_WAIT', '300'))
   const landingPoll = Number(yield* envString('SHARD_LANDING_POLL', '15'))
   const waitStart = yield* Clock.currentTimeMillis
   let waited = 0
-  while (active.length === 0 && !recordReserve && landing.length > 0 && waited < landingWait) {
+  while (active.length === 0 && landing.length > 0 && waited < landingWait) {
     yield* Effect.sleep(Duration.seconds(Math.min(landingPoll, landingWait - waited)))
     waited = Math.round(((yield* Clock.currentTimeMillis) - waitStart) / 1000)
     for (const entry of landing) {
@@ -670,8 +556,8 @@ const program = Effect.gen(function* () {
       skipNote += ` ${entry.name} free after ${String(waited)}s at ${String(probed.workers)}w;`
     }
   }
-  if (active.length === 0 && !recordReserve && landing.length > 0) skipNote += ` waited ${String(waited)}s for a landing gate to end;`
-  if (active.length === 0 && !recordReserve) {
+  if (active.length === 0 && landing.length > 0) skipNote += ` waited ${String(waited)}s for a landing gate to end;`
+  if (active.length === 0) {
     yield* writeText(path.join(out, 'shards.note'), `no shard host reachable:${skipNote}\n`)
     yield* writeText(path.join(out, 'rc'), '75\n')
 
@@ -692,7 +578,6 @@ const program = Effect.gen(function* () {
 
   const listText = yield* readText(listFile)
   const durationsText = yield* readText(durations)
-  const hostDurations = path.join(path.dirname(durations), 'host-durations.json')
   const filesEnv = yield* envString('SHARD_FILES')
   let picked: ReadonlyArray<string> | undefined
   if (filesEnv !== '') {
@@ -705,22 +590,15 @@ const program = Effect.gen(function* () {
     }
     picked = fileText.value.split('\n').filter(line => line !== '')
   }
-  const earlierFolder = record ? yield* envString('SHARD_EARLIER') : ''
-  const earlier = earlierFolder === '' ? undefined : yield* earlierRound(path.resolve(earlierFolder))
-  const done = earlier?.used
-  if (done !== undefined) picked = (picked ?? ShardPlan.listedFiles({ listText, tree })).filter(file => !done.files.has(file))
-  if (earlier !== undefined) {
-    skipNote += done === undefined ? ` earlier round not used (rc ${earlier.rc || 'missing'});` : ` ${String(done.files.size)} file(s) of an earlier round;`
-  }
   const namedIn = Effect.fnUntraced(function* (name: string) {
-    const list = record ? '' : yield* envString(name)
+    const list = yield* envString(name)
     const text = list === '' ? '' : yield* readText(list)
 
     return new Set(text.split('\n').filter(file => file !== ''))
   })
   const likelyRed = yield* namedIn('SHARD_LIKELY_RED')
   const firstFiles = new Set([...likelyRed, ...(yield* namedIn('SHARD_FIRST'))])
-  const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
+  const awayEnv = yield* envString('SHARD_AWAY_FILES')
   // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
   const quarantined = yield* SystemProject.quarantinedIn(tree)
   const awayListed =
@@ -747,7 +625,7 @@ const program = Effect.gen(function* () {
           command: runner,
           args: [...unitRun(w, false, poolFlags), ...files],
           cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace },
+          env: { NOTRECODE_TRACE_READS: '0' },
           timeout: { seconds: batchTimeout, available: hasTimeout },
           file: log,
         })
@@ -765,7 +643,7 @@ const program = Effect.gen(function* () {
         } else {
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
-            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true, poolFlags).join(' ')} $(cat ${remoteList})`,
+            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=0 timeout ${String(batchTimeout)} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true, poolFlags).join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
         }
@@ -896,266 +774,16 @@ const program = Effect.gen(function* () {
       state.times = { install: installed - started, run: finished - installed, end: finished - start }
     })
 
-  const runStatic = (h: string, listPath: string, log: string, w: number) =>
-    Effect.gen(function* () {
-      const started = yield* nowSeconds
-      let installed = started
-      let rc = 0
-      // What is left of the whole run's limit when the tests start; a clock given 0 would have none.
-      const totalLeft = Effect.map(nowSeconds, now => Math.max(1, totalTimeout - (now - start)))
-      if (targets[h] === 'local') {
-        yield* removePath(path.join(tree, readsDirectory))
-        yield* removePath(path.join(tree, coverageDirectory))
-        const files = (yield* readText(listPath)).split(/\s+/u).filter(Boolean)
-        // A Mac without coreutils never had a limit here (runner.ts); it keeps none.
-        const [command = '', ...clock] = GateClock.argv({
-          script: GateClock.localScript,
-          lock: landLock,
-          seconds: hasTimeout ? timeoutSeconds : 0,
-          total: yield* totalLeft,
-        })
-        rc = yield* Runner.toFile({
-          command,
-          args: [...clock, runner, ...unitRun(w, false), ...files],
-          cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...withoutShortcuts, ...GateClock.yieldEnv(landLock) },
-          file: log,
-        })
-      } else {
-        if (!(yield* shipAndInstall(h, log))) {
-          rc = 75
-          yield* writeText(log, `shard-unit: shipping the tree to ${h} or installing there failed\n`, true)
-          installed = yield* nowSeconds
-        } else {
-          installed = yield* nowSeconds
-          const clock = GateClock.argv({ script: GateClock.treeScript, lock: landLock, seconds: timeoutSeconds, total: yield* totalLeft })
-          const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
-          const script = Runner.withClient(
-            `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} ${Object.entries(
-              {
-                ...withoutShortcuts,
-                ...GateClock.yieldEnv(landLock),
-              },
-            )
-              .map(([name, value]) => `${name}=${value} `)
-              .join('')}${clock.join(' ')} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true).join(' ')} $(cat ${remoteList})`,
-          )
-          rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
-          if (record) {
-            yield* makeDir(`${log}.cache`)
-            const sshE = sshCommand(ports[h] ?? '22')
-            yield* Runner.ignore({
-              command: 'rsync',
-              args: [
-                '-a',
-                '-e',
-                sshE,
-                `${targets[h] ?? ''}:${remoteDir}/${cacheDirectory}/dependencies.json`,
-                `${targets[h] ?? ''}:${remoteDir}/${cacheDirectory}/results.json`,
-                `${log}.cache/`,
-              ],
-            })
-            if (trace === '1')
-              yield* Runner.ignore({
-                command: 'rsync',
-                args: ['-az', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${readsDirectory}/`, `${log}.cache/reads/`],
-              })
-            if (coverage === '1')
-              yield* Runner.ignore({
-                command: 'rsync',
-                args: ['-az', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${coverageDirectory}/`, `${log}.cache/coverage/`],
-              })
-          }
-        }
-      }
-      if (targets[h] === 'local' && record) {
-        yield* makeDir(`${log}.cache`)
-        yield* fs.copyFile(path.join(tree, cacheDirectory, 'dependencies.json'), path.join(`${log}.cache`, 'dependencies.json')).pipe(Effect.ignore)
-        yield* fs.copyFile(path.join(tree, cacheDirectory, 'results.json'), path.join(`${log}.cache`, 'results.json')).pipe(Effect.ignore)
-        if (trace === '1' && (yield* exists(path.join(tree, readsDirectory)))) {
-          yield* fs.copy(path.join(tree, readsDirectory), path.join(`${log}.cache`, 'reads'), { overwrite: true }).pipe(Effect.ignore)
-        }
-        if (coverage === '1' && (yield* exists(path.join(tree, coverageDirectory)))) {
-          yield* fs.copy(path.join(tree, coverageDirectory), path.join(`${log}.cache`, 'coverage'), { overwrite: true }).pipe(Effect.ignore)
-        }
-      }
-      yield* writeText(`${log}.rc`, `${String(rc)}\n`)
-      const finished = yield* nowSeconds
-      yield* writeText(`${log}.secs`, `${String(installed - started)} ${String(finished - installed)}\n`)
-      yield* makeDir(`${log}.cache`)
-      yield* writeText(`${log}.cache/speed`, `${speeds[h] ?? ''}\n`)
-      yield* writeText(`${log}.cache/host`, `${h}\n`)
-      yield* writeText(`${log}.cache/files`, yield* readText(listPath))
-    })
-
   const joinFibers = (fibers: ReadonlyArray<Fiber.Fiber<void, never>>) =>
     Effect.forEach(fibers, fiber => Fiber.join(fiber), { concurrency: 'unbounded', discard: true })
 
   const listed = picked ?? ShardPlan.listedFiles({ listText, tree })
   const bound = new Set(yield* Effect.filter(listed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)), { concurrency: 32 }))
 
-  if (record) {
-    const hostDurationsText = yield* readText(hostDurations)
-    const planFor = (names: ReadonlyArray<string>) =>
-      ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText: hostLines(names), tree, only, picked, bound })
-    yield* writeText(path.join(out, 'plan.txt'), '')
-    const base = planFor(active)
-    if (Option.isNone(base)) {
-      yield* writeText(path.join(out, 'shards.note'), 'shard plan failed\n')
-      yield* writeText(path.join(out, 'rc'), '75\n')
-
-      return yield* new ToolExit({ code: 75 })
-    }
-    const fits = (plan: StaticPlan) => plan.hosts.length > 0 && ShardPlan.unfit({ plan, timeoutSeconds }).length === 0
-    const age = recordAge === undefined ? 'record age unknown' : `record ${String(Math.floor(recordAge / 60))}m old`
-    let planned = base.value
-    let ruleNote = ` ${age}: reserve not needed;`
-    if (!fits(planned)) {
-      const tried = ShardPlan.reserveSteps({ reserve }).find(step => {
-        for (const host of step) workers[host.name] = host.workers
-        const plan = planFor([...active, ...step.map(host => host.name)])
-        if (Option.isNone(plan) || !fits(plan.value)) return false
-        planned = plan.value
-        return true
-      })
-      if (tried === undefined) {
-        const overrun = ShardPlan.unfit({ plan: base.value, timeoutSeconds })
-        const shares = overrun.map(host => `${host.name} ${String(workers[host.name] ?? 0)}w ~${secs(host.seconds)}`).join(', ')
-        const why = overrun.length === 0 ? 'no host that answered can finish in time' : `${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)}`
-        yield* writeText(path.join(out, 'shards.note'), `not started: ${age}; ${why};${skipNote}\n`)
-        yield* writeText(path.join(out, 'rc'), '69\n')
-
-        return yield* new ToolExit({ code: 69 })
-      }
-      active.push(...tried.map(host => host.name))
-      ruleNote = ` ${age}: ${tried.map(host => `${host.name} taken${host.landing ? ' while landing' : ''}, ${String(host.workers)}w`).join(', ')};`
-    }
-    skipNote += ruleNote
-    yield* writeText(path.join(out, 'hosts.active'), hostLines(active))
-    for (const host of planned.hosts) {
-      yield* writeText(path.join(queue, `record-${host.name}.files`), `${host.files.join('\n')}\n`)
-    }
-    const counts: Record<string, number> = {}
-    for (const host of planned.hosts) counts[host.name] = host.files.length
-    const running = active.filter(h => (counts[h] ?? 0) > 0)
-    const fibers: Array<Fiber.Fiber<void, never>> = []
-    for (const h of running) {
-      if (targets[h] === 'local') continue
-      fibers.push(yield* Effect.forkChild(runStatic(h, path.join(queue, `record-${h}.files`), path.join(out, `${h}.log`), workers[h] ?? 0)))
-    }
-    for (const h of running) {
-      if (targets[h] === 'local') continue
-      yield* waitForAny([path.join(out, `${h}.log.shipped`)])
-    }
-    for (const h of running) {
-      if (targets[h] !== 'local') continue
-      fibers.push(yield* Effect.forkChild(runStatic(h, path.join(queue, `record-${h}.files`), path.join(out, `${h}.log`), workers[h] ?? 0)))
-    }
-    yield* joinFibers(fibers)
-
-    let note = ''
-    let ends = ''
-    let maxEnd = 0
-    let minEnd = 99999
-    const finals: Array<string> = []
-    let totalReached = false
-    for (const h of running) {
-      const log = path.join(out, `${h}.log`)
-      const secsParts = (yield* readText(`${log}.secs`)).trim().split(/\s+/u)
-      const inst = Number(secsParts[0] ?? '0') || 0
-      const run = Number(secsParts[1] ?? '0') || 0
-      const total = inst + run
-      ends += ` ${h} ${secs(total)}`
-      if (total > maxEnd) maxEnd = total
-      if (total < minEnd) minEnd = total
-      const gates = GateClock.waited(yield* readText(log))
-      note += ` ${h} ${String(workers[h] ?? 0)}w ${String(counts[h] ?? 0)}f i${String(inst)}s ${secs(run)}${gates === 0 ? '' : ` (gates ${secs(gates)})`};`
-      if (ShardPlan.complete({ log: yield* readText(log), expected: counts[h] ?? 0 })) {
-        finals.push(log)
-        continue
-      }
-      const complete: Array<string> = []
-      for (const other of running) {
-        if (other !== h && ShardPlan.complete({ log: yield* readText(path.join(out, `${other}.log`)), expected: counts[other] ?? 0 })) complete.push(other)
-      }
-      const firstRc = (yield* readText(`${log}.rc`)).trim()
-      if ((yield* nowSeconds) - start >= totalTimeout || GateClock.totalReached(yield* readText(log))) {
-        totalReached = true
-        finals.push(log)
-        continue
-      }
-      const retry = ShardPlan.retryHost({ host: h, firstRc, complete })
-      if (Option.isNone(retry)) {
-        note += ` NO RETRY ${h} (first rc ${firstRc}: the same list on the same host only times out again);`
-        finals.push(log)
-        continue
-      }
-      const alt = retry.value
-      yield* fs.rename(log, `${log}.first`).pipe(Effect.ignore)
-      yield* runStatic(alt, path.join(queue, `record-${h}.files`), path.join(out, `${h}-retry.log`), workers[alt] ?? 0)
-      const retrySecs = (yield* readText(path.join(out, `${h}-retry.log.secs`))).trim().split(/\s+/u)
-      const retryRun = Number(retrySecs[1] ?? '0') || 0
-      note += ` RETRY ${h} on ${alt} (first rc ${firstRc}); ${secs(retryRun)};`
-      const retryLog = path.join(out, `${h}-retry.log`)
-      if (GateClock.totalReached(yield* readText(retryLog))) totalReached = true
-      finals.push(retryLog)
-    }
-    let tests = done?.log ?? ''
-    for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
-    yield* writeText(path.join(out, 'tests.log'), tests)
-    const skips = ShardSkips.note({
-      logs: yield* Effect.forEach(finals, log => Effect.map(readText(log), text => ({ host: path.basename(log, '.log'), log: text }))),
-      files: new Set((yield* Effect.forEach(running, h => readText(path.join(queue, `record-${h}.files`)))).flatMap(text => text.split('\n'))),
-    })
-    let rc = done !== undefined && earlier?.rc === '1' ? 1 : 0
-    for (const log of finals) {
-      const host = path.basename(log, '.log').replace(/-retry$/u, '')
-      if (!ShardPlan.complete({ log: yield* readText(log), expected: counts[host] ?? 0 })) {
-        rc = 75
-        break
-      }
-      if ((yield* readText(`${log}.rc`)).trim() !== '0') rc = 1
-    }
-    let cut = ''
-    if (rc === 75 && totalReached) {
-      const planned = (yield* Effect.forEach(running, h => readText(path.join(queue, `record-${h}.files`)))).flatMap(text => text.split('\n').filter(Boolean))
-      const reader = path.resolve(import.meta.dirname, '..', '..', 'plugins', 'integration-queue', 'src', 'lander-main.ts')
-      // An answer that fails names nothing: every file then counts as not run, never as green.
-      const ended = yield* Runner.capture({ command: 'node', args: [reader, 'ended-files', path.join(out, 'tests.log')] })
-      const ran = new Set(ended.stdout.split('\n'))
-      const notRun = planned.filter(file => !ran.has(file)).sort()
-      yield* writeText(path.join(out, 'not-run.txt'), notRun.map(file => `${file}\n`).join(''))
-      cut = ` TOTAL LIMIT ${secs(totalTimeout)} reached: ${String(planned.length - notRun.length)} of ${String(planned.length)} files ran;`
-      rc = 77
-    }
-    const elapsed = secs((yield* nowSeconds) - start)
-    const noteLine = (speeds: string) =>
-      `sharded ${elapsed}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${speeds}${skips}${HostCommands.note({ missing, hosts: running })}`.replace(
-        /;$/u,
-        '',
-      )
-    yield* writeText(path.join(out, 'shards.note'), `${noteLine('')}\n`)
-    if (rc !== 75 && rc !== 77) {
-      const reference = entries.find(entry => Number(entry.speed) === 1)?.name
-      const recorded = yield* mergeRecordCaches({
-        out,
-        directories: [...(done?.caches ?? []), ...finals.map(log => `${log}.cache`)],
-        previous: hostDurations,
-        reference,
-      })
-      const measured = Object.entries(recorded).map(([name, speed]) => `${name} ${speed.toFixed(2)}`)
-      yield* writeText(path.join(out, 'shards.note'), `${noteLine(`; recorded speeds ${measured.join(', ')}`)}\n`)
-    }
-    yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
-    if (rc !== 0) return yield* new ToolExit({ code: rc })
-
-    return
-  }
-
   const plan = ShardPlan.planQueue({
     listText,
     durationsText,
-    hostDurationsText: yield* readText(hostDurations),
+    hostDurationsText: yield* readText(path.join(path.dirname(durations), 'host-durations.json')),
     hostsText: hostsActiveText,
     tree,
     only,

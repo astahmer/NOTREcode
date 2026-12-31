@@ -1,12 +1,11 @@
 # land-shard
 
-`shard-unit.ts` runs the whole `unit` Vitest project of one checkout split across the fleet hosts in parallel, and
-merges the answer. The lander's gates use it for a file list worth splitting. Nothing starts `--record` any more: it was the
-full run after every push, removed on 2026-12-31 because the owner wants no whole-project run on any host. What only it used
-is listed for removal as `nc4drw8p` in [test-cost](../../plans/work/test-cost.md).
+`shard-unit.ts` runs the `unit` Vitest project of one checkout split across the fleet hosts in parallel, and merges the
+answer. The lander's gates use it for a file list worth splitting. The full run of main after every push, which used it too,
+is gone since 2026-12-31 (the owner wants no whole-project run on any host), and so is its `--record`.
 
 ```sh
-node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]
+node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --stored]
 ```
 
 Why: on 2026-12-07 almost every line fell back to the whole unit project, which ran on cascade alone: 13–23 min per
@@ -24,12 +23,11 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `SHARD_LANDING_WAIT` (300) s, then exits 75 (a host failure, never a red).
    The last column names the Vitest pool of the host's batches in a gate: `forks` starts worker processes, which run a
    many-core Linux host's files 11 to 19 % sooner at 3 workers for about 0.4 GB more, and gain nothing at one (eve,
-   102 files, three rounds each, 2026-12-23). Without it, and in every record run, the project's own pool stays.
-   `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
-   capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with eve down and cascade loaded still
-   completes; `test/reserve-stub.sh [<shard-unit.ts>]`).
+   102 files, three rounds each, 2026-12-23). Without it the project's own pool stays.
+   `SHARD_EXCLUDE=<regex>` leaves hosts out (`test/capacity-stub.sh [<shard-unit.ts>]`).
 2. **One shared queue, planned again at every claim (2026-12-23).** `vitest list --filesOnly --project unit` names the
-   files. Each file has its own time per host: the one recorded there (`host-durations.json`), else its time on another
+   files. Each file has its own time per host: the one recorded there (`host-durations.json`, last written by the
+   full run and still read; nothing renews it), else its time on another
    host by the median ratio of the files both ran, else `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run,
    in reference-host milliseconds; an unknown file counts as 3 s) by the table's speed. A free host plans every file left
    over all hosts, longest first, each to the host that would end it earliest, counting when each host is free and what a
@@ -42,7 +40,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    planned at more than 5 minutes does it keep the rounds: a batch is ended after `SHARD_BATCH_TIMEOUT` (900 s), and a host
    can be slower than its record.
    A file that calls `skipIf` or `runIf` is not moved because it is cheap somewhere: a host that skips its cases records
-   it as cheap. It goes to the host where it takes longest, while that host is present, in the static split too.
+   it as cheap. It goes to the host where it takes longest, while that host is present.
    `SHARD_AWAY_FILES` names files this host runs itself (the line's own test files in a gate): the host-bound ones among
    them also run on one other host that answers, and `away.note` says where, or that none did. A quarantined file is
    left out: the unit project runs it on no host.
@@ -51,7 +49,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    likely reds), however short they are.
    A host whose run leaves no Vitest summary (OOM, ssh drop) stops claiming and its files go back to the queue; when every
    host dropped, each one that can start tries the rest once more. One Vitest per small chunk was the first design:
-   11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.
+   11m19s against 9m06s for one share per host fixed at the start, because Vitest's startup was paid per chunk.
    Every other host lost this way, or while installing, gets a line in `lost.note` at once, and the gate's verdict leads
    with it, landed or refused: `helper lost: eve after 0 files (InputsFailed: git log … exited 128)`.
    A helper that is only slow is taken for lost too, once another host has nothing to claim and the batch is late by
@@ -88,35 +86,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    file is named so in `away.note`; the lander runs that file itself in every gate. Both notes then name the commands a
    host of the run lacks (`missing commands: jq on eve`), which refuses nothing. The list is `host-commands.ts`: a test
    that skips without a command adds it there, and `setup-lander.ts` names the missing ones too.
-6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
-   (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
-   `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, in the
-   ms of the reference host (the table's first with speed 1): each host's times by its speed measured on
-   its share of this run, or the table's speed when the reference has run fewer than 20 of those files. `shards.note` ends
-   with them (`recorded speeds eve 3.88, cascade 1.00`). Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
-   `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
-   [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
-   The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`), each
-   boot composes every built-in (`NOTRECODE_TEST_BOOT=full`) and Vitest's module cache is off
-   (`VITEST_FS_MODULE_CACHE=false`), so what passed a gate only because of one of them turns red on main.
-   It gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no new test
-   file; the files already running end, and the share goes on after the gate
-   ([yield-to-gate.ts](../vitest/yield-to-gate.ts), a Vitest setup file, so no test's own limit counts the wait).
-   `gate-clock.sh` leaves that time out of `SHARD_TIMEOUT`, and the note says it: `m1 2w 1800f i0s 17m02s (gates 4m10s)`.
-   The split gives out the longest files first, each priced by the host that would run it: its own recorded time there
-   (`host-durations.json`, written by every record run and kept beside the test map), else its time on another host by the
-   median ratio of the files both ran (20 at least), else the reference duration by the table's speed.
-   A host that lands is no reason to wait: when the free hosts cannot finish inside `SHARD_TIMEOUT`, those that land join
-   at once, then the reserve (`SHARD_RESERVE`), each at 2 workers, then at its most. The gate never waits for them: it
-   takes its lock, the test files already running end beside it, and no other one starts. `SHARD_TOTAL_TIMEOUT` (90 min)
-   ends the whole run, the time under gates included: rc 77, `tests.log` holds what ran, `not-run.txt` names every other
-   file, and there is no record to install.
-   A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
-   not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
-   on a host that completed its own, never again on itself.
-
-Measured on 2026-12-07 (the lander m1-prime M1 Pro, eve-fixe Ryzen 7 3800X under WSL, cascade Ryzen 5 2600). These rows
-are the static split; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):
+   Measured on 2026-12-07 (the lander m1-prime M1 Pro, eve-fixe Ryzen 7 3800X under WSL, cascade Ryzen 5 2600). These rows
+   are from before the queue, with one share per host fixed at the start; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):
 
 | Run                          | Total  | m1 (lander)          | eve                      | cascade                      |
 | ---------------------------- | ------ | -------------------- | ------------------------ | ---------------------------- |
@@ -128,7 +99,7 @@ are the static split; the numbers of the queue are in [verification/bench/unit-s
 
 The second landing ran beside the first sharded main-check, so both shared every host and the load-based share left
 the lander two workers. Since then the lander always keeps its configured workers (its load is mostly its own gates),
-and main-check runs with `SHARD_EXCLUDE=m1`, on eve and cascade only. The main-check row also found a race: `rsync`
+and main-check ran with `SHARD_EXCLUDE=m1`, on eve and cascade only. The main-check row also found a race: `rsync`
 shipped the tree while the lander's own shard was writing `apps/web/dist`, so the remote shards now ship first, the
 ignored build folders stay home, and rsync's "files vanished" exit counts as shipped. Speeds in `shard-hosts.tsv` came
 from the probe: m1 4.8, eve 1.2, cascade 1.0.
@@ -138,20 +109,13 @@ from the probe: m1 4.8, eve 1.2, cascade 1.0.
 They live outside the repository (on the lander `~/fleet/bin`, on the lead's Mac the fleet folder); each change keeps
 the previous version beside it as `<script>.bak-shard`.
 
-| Script          | Change (2026-12-07)                                                                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `land-git.sh`   | The FULL lane runs `shard-unit.ts "$W" "$G/shards" --tag lander` instead of rsync + one `vitest run` on cascade; the                   |
-|                 | shard note joins `SELECTNOTE`, so the VERDICT prints per-shard times; rc 75 writes `tests.host` (HOST_FAILED).                         |
-|                 | A batch whose stacked lines both moved a size budget (a budget-file conflict, or two members touching one) takes the                   |
-|                 | incoming side, then runs `set-budgets.ts` once on the integrated tree and commits `build: size budgets for the landing                 |
-|                 | batch …`with the`Budget-Raise:` trailers.                                                                                              |
-| `main-check.ts` | (Removed 2026-12-31.) Ran on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.ts --record` instead of on cascade |
-|                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.                      |
-|                 | It passes its last complete record's age (`--record-age`) for the note, and the seconds left of its own total limit                    |
-|                 | (`SHARD_TOTAL_TIMEOUT`). An INCOMPLETE run, or one that limit cut, installs nothing and pauses                                         |
-|                 | new runs for `MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES` (30 min), whatever the sha; `MAIN_CHECK_IGNORE_PAUSE=1` runs now.                   |
-|                 | One at a time, for main's newest commit only, and a new time-limit red is rerun alone first                                            |
-|                 | ([land-queue](../land-queue/README.md)).                                                                                               |
+| Script        | Change (2026-12-07)                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `land-git.sh` | The FULL lane runs `shard-unit.ts "$W" "$G/shards" --tag lander` instead of rsync + one `vitest run` on cascade; the   |
+|               | shard note joins `SELECTNOTE`, so the VERDICT prints per-shard times; rc 75 writes `tests.host` (HOST_FAILED).         |
+|               | A batch whose stacked lines both moved a size budget (a budget-file conflict, or two members touching one) takes the   |
+|               | incoming side, then runs `set-budgets.ts` once on the integrated tree and commits `build: size budgets for the landing |
+|               | batch …`with the`Budget-Raise:` trailers.                                                                              |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture
 stamp count as generated in a batch (take the incoming side, regenerate once): every line regenerates
@@ -167,7 +131,7 @@ stages two such lines through the lander's own `stage` in a scratch repository (
 shards a selection whose work is over about 60 s on its host alone (that host's own seconds per file, and 2 to start each,
 over its workers; `LAND_SHARD_ABOVE`), because 400-900 selected files took 180-520 s there against about 215 s for the
 whole project sharded. m1 keeps its 4 workers for the lander's own shard. Since 2026-12-07 (`land-git.sh.bak-r67`) the
-lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wipes), it restores main-check's
+lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wipes), it restores
 `reads.json` beside the map, and the VERDICT names every `fallback:` path the selector answered by owning package.
 
 ## Rerunning a new red alone, here then elsewhere
@@ -186,10 +150,6 @@ p90 to arrive, before a run of 4 s. A host that gives no vitest summary does not
 every failure stands (exit 75). The VERDICT says where: `tests: FLAKY n passed alone on m1 (…)` or
 `… first new: <id>; reran alone on m1,cascade`.
 The system gate still reruns on the lander (its bundle tests need the lander's build).
-
-`--main` in front was the removed full run's one rerun of the files with a red (nothing calls it now): one try, on the quietest
-host, this one included (no landing gate first, then load1 / cores), in main's own shard folder, giving way to gates as
-main's shards do.
 
 The callers name the red tests in `RERUN_RED_IDS`. A run in which one of them was skipped (`skipIf`, `runIf`) is no try for
 its file: the next host gets it, and when every host that answered skips it, the file stays red and the note says so.

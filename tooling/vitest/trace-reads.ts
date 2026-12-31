@@ -12,7 +12,7 @@ import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cach
 import type { WorkerState } from './worker-state.ts'
 
 /**
- * The inputs a unit test file reads without importing them, traced once on main's full run (owner, 2026-12-07: "an
+ * The inputs a unit test file reads without importing them, traced as it runs (owner, 2026-12-07: "an
  * unrecorded input gets recorded"). Vitest records the modules a file imports; this records, per test file, the
  * checkout files it read, the folders it listed and the paths it probed (exists, stat, access — including paths that
  * do not exist yet), the three ways a data file, an added file or a deleted one reaches a test. The selector
@@ -26,12 +26,12 @@ import type { WorkerState } from './worker-state.ts'
  * What a module kept from an earlier file of the worker is an input too: this checkout's modules are dropped after each
  * file, so the next one reads again, and an installed package's reads count for every later file.
  *
- * Loaded only when `NOTRECODE_TRACE_READS=1` (vitest.config.ts): main-check sets it for its recording run, and no other
- * run pays for it. Each worker wraps `node:fs` once; a call is charged to the test file the worker is running
+ * Loaded only when `NOTRECODE_TRACE_READS=1` (vitest.config.ts): `tooling/cache/run-unit.ts` sets it for the runs whose verdict it
+ * stores, and no other run pays for it. Each worker wraps `node:fs` once; a call is charged to the test file the worker is running
  * (`__vitest_worker__.filepath`, which Vitest sets before a file's setup, collection and run), so the reads a file makes
  * while importing count too. Each file's trace is written after its last hook, sorted, with checkout-relative paths, to
- * `node_modules/.vitest/reads/<file>.json`; `tooling/land-shard/shard-unit.ts` merges them into `reads.json` beside
- * Vitest's own record. What it cannot see: a child process's reads, a worker thread's, a native addon's (a bundler), and the main process's (config
+ * `node_modules/.vitest/reads/<file>.json`; `tooling/test-select/merge-record.ts` merges them into `reads.json`
+ * beside Vitest's own record. What it cannot see: a child process's reads, a worker thread's, a native addon's (a bundler), and the main process's (config
  * and global setup, which the selector already treats as the toolchain).
  */
 
@@ -50,9 +50,6 @@ declare global {
   var __notrecodeProcessState: Map<string, unknown> | undefined
   // Node's own functions, kept from before the wrap: this file is loaded once per test file, the wrap happens once.
   var __notrecode_trace_fs__: typeof fs | undefined
-  // Set while another recorder (tooling/vitest/trace-coverage.ts) reads the modules a file loaded: those reads are the
-  // recorder's, not the test's.
-  var __notrecode_trace_reads_paused__: boolean | undefined
 }
 
 interface Trace {
@@ -251,7 +248,7 @@ const amended = (key: string, spawned: boolean) => {
 /** Marks the running test file, and every later one of the worker when an installed package did it. */
 const mark = (flag: 'spawned' | 'started' | 'told') => {
   const file = globalThis.__vitest_worker__?.filepath
-  if (file === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
+  if (file === undefined) return
   const key = keyOf(file)
   if (flag === 'told' || !amended(key, flag === 'spawned')) traceFor(key)[flag] = true
   if (!packages[flag] && fromPackage()) packages[flag] = true
@@ -275,7 +272,7 @@ const own = (trace: Trace, path: string) => {
 /** The trace of the running test file, if a call counts for one. */
 const running = () => {
   const file = globalThis.__vitest_worker__?.filepath
-  return file === undefined || globalThis.__notrecode_trace_reads_paused__ === true ? undefined : traceFor(keyOf(file))
+  return file === undefined ? undefined : traceFor(keyOf(file))
 }
 
 /** A call is about to make something at a path outside the checkout: the file's own from the first missing folder on, unless it is there already. */
@@ -334,7 +331,6 @@ const chargeOutside = (kind: ReadKind | 'walked', target: Target): void => {
 }
 
 const charge = (kind: ReadKind | 'walked', target: Target): void => {
-  if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
   if (path === undefined) return chargeOutside(kind, target)
@@ -519,7 +515,7 @@ const isInstalled = (real: string) => installed.some(folder => `${real}/`.starts
 /** Charges a copied, linked or moved path: its content, or that of every file below it, can be read elsewhere from now on. */
 const take = (name: string, args: ReadonlyArray<Target>) => {
   const source = FsCalls.takenFrom({ name, args, cwd: root, realFolder: path => realOf(path) ?? path })
-  if (source === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
+  if (source === undefined) return
   const real = realOf(source)
   if (real === undefined) return charge('probed', source)
   if (isInstalled(real)) return

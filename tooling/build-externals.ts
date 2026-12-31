@@ -18,7 +18,7 @@
  *
  * `oxc-parser` finds its native half the same way. Inlined, every CLI command that loads the test selector's plugin stopped
  * with "Cannot find native binding"; external, it resolves from `apps/cli/node_modules`. It is *not* imported statically
- * anywhere either (`plugins/project-checks/src/function-carry.ts` loads it when it runs): a compiled binary resolves every
+ * anywhere either (`plugins/project-checks/src/parser.ts` loads it when it runs): a compiled binary resolves every
  * static import of its bundle at startup, where no `node_modules` sits.
  *
  * `playwright-core` reads `browsers.json` and starts its own scripts from its package directory, which an inlined copy no

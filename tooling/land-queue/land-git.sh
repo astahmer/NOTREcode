@@ -754,8 +754,6 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   date +%s >"$G/tests.start"; rm -f "$G/unit.cut"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
-  # A record of executed functions would let the selector drop files (`carried`), and no run on main keeps one true.
-  rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json
   record_copy
   : >"$G/phases.tsv"; phase start
   tree_guards || { { echo "plugins/project-checks/src/tree-guards.ts does not load, so no tree guard can run:"; cat "$G/guards.err"; } | tee "$G/tests.log" >&2; return 1; }

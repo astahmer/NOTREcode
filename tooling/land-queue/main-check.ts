@@ -278,7 +278,7 @@ const program = Effect.gen(function* () {
       // added just now has no node_modules to run it with, and no leftover to drop either.
       `node plugins/integration-queue/src/lander-main.ts clean-checkout >"$O.clean.log" 2>&1 || git clean -fdq -e node_modules`,
       `mkdir -p "$O"`,
-      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/host-durations.json" "$O/reads.json" "$O/coverage.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
+      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
       `pnpm install --frozen-lockfile --prefer-offline ${input.install ?? ''} >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
     ]
     const landLock = `"\${SHARD_LAND_LOCK:-/tmp/land-git.lock}"`

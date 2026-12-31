@@ -1,7 +1,7 @@
 import { Array, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import type { Selection } from './contracts.ts'
-import { FunctionCarry } from './function-carry.ts'
 import { ModuleCut, type ModuleUnits, type Outline, type Taken, type Unit } from './module-units.ts'
+import { loadParser } from './parser.ts'
 
 /**
  * Which selected test files a change can reach by name. The record says a test file loaded a changed module; most of a
@@ -361,7 +361,7 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
     }),
   )
   if (candidates.size === 0) return selection
-  const parser = yield* Effect.promise(FunctionCarry.loadParser)
+  const parser = yield* Effect.promise(loadParser)
   if (parser === undefined) return selection
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

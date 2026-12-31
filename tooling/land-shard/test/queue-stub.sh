@@ -16,7 +16,7 @@ pass=0 fail=0
 wc() { command wc "$@" | tr -d ' '; }
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
-# A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):
+# A real shard's env reaches the tests it runs locally (land-git.sh exports LANDER_CONFIG):
 # this fake fleet starts from none of them.
 unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
 mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/eve@eve" "$S/hosts/me@cascade"
@@ -346,8 +346,6 @@ check "stored: every batch trusts signed passes only and says its install was fr
 check "stored: a shard on another host never signs, and only that one" '[ "$(grep -vc "^local " "$S/stored")" -ge 1 ] && ! grep -v "^local " "$S/stored" | grep -v -- --unsigned && ! grep "^local " "$S/stored" | grep -- --unsigned'
 printf 'local b.test.ts\neve b.test.ts\ncascade b.test.ts\n' >"$S/rules"; out=$S/run7r; node "$SU" "$S/tree" "$out" --stored 2>/dev/null; rc7=$?; : >"$S/rules"
 check "stored: a red file still ends the run at 1, named in the log" '[ "$rc7" = 1 ] && grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
-: >"$S/stored"; node "$SU" "$S/tree" "$S/run8" --record --stored 2>"$S/run8.err"; rc8=$?
-check "a recording run refuses the store" '[ "$rc8" = 64 ] && grep -q "cannot be --stored" "$S/run8.err" && [ ! -s "$S/stored" ]'
 
 # 9. The table's last column: a host marked `forks` runs its batches in worker processes, the others keep the project's
 # pool, and a word nobody knows keeps it too and is named. Which hosts get a batch is a race, so one run has eve alone.

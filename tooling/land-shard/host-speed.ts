@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { Results } from '../test-select/hold-durations.ts'
+import { Results } from '../test-select/results.ts'
 
 /**
  * How fast the shard hosts are to each other, measured on the files they both ran. `host-durations.json` is

@@ -4,7 +4,7 @@ import { Effect } from 'effect'
  * Who runs a program: a file the repository keeps for a child process (`*.sh`, `*.py`), which no import names and no read
  * trace sees. A unit file runs it when it, or a module it loaded, spells the program's name and finds the checkout, and
  * when anything it loaded can start a process: the module that names a script often hands the command line to another one
- * that spawns it (`tooling/land-shard/gate-clock.ts`). A program that names the changed one stands for it, however long
+ * that spawns it. A program that names the changed one stands for it, however long
  * the chain: a test starts `own-timeout-stub.sh`, and the stub sources `land-git.sh` (2026-12-23: an edit of the lander
  * selected none of the tests that only name their stub).
  */
