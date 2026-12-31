@@ -36,6 +36,7 @@ the owner decides on the push). Next: the open decisions under ^37ds81b2, then t
     - awkward "only reads" on archived and replay threads and on "DSH session that only reads"
   - Not swept yet, waiting on a second executor pass: `plugins/*/features.json`, plugin README prose in launcher..shared-panels, `docs/start/quick-start.transcript.txt` (re-record) and the `plugins/*/artifacts/generated/` proofs (`node --run proofs:generate`).
   - The full list is in `.tmp/terminology/2026-12-30/left-alone.md`
+  - Not run here, waiting on a fleet host: 13 system test files still expect the old words (list in `.tmp/terminology/2026-12-30/stale-tests.txt`, the `.system.` lines), the typecheck of the stack, and the CLI artifact `apps/cli/artifacts/setup-pty-walk.txt` (setup's step "Connect a model" is now "Add an account"). The 28 unit files that failed after the sweep are green (`.tmp/terminology/2026-12-30/stale-run4.log`).
 - [ ] Identifier renames: `host.*` → `machine.*`, `login` → `sign-in`, `upgrade` → `update`, `triggers.fire` → `triggers.run`, `harness.*` → `agent-clis.*`, `leftovers.rescue`, config `scope` → `layer`, `threads.purge` → `threads.delete`, `runs.cancel` into `runs.stop` if the effect is the same ^eyvtnx4a
 - [ ] One visual review of the renamed visible labels (desktop and phone) ^jds2y64e
 - [ ] Rerun the sweep in the next quality session to catch new synonyms ^5yrxjvgp
