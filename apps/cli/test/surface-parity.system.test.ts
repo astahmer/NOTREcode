@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn, startCli } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
@@ -70,16 +70,39 @@ const Response = Schema.fromJsonString(
 )
 const decodeResponse = Schema.decodeUnknownOption(Response)
 
+/** Leave the active step in the log even if the outer deadline interrupts it before its own timeout. */
+const phaseLogger = () => {
+  let cliNanos = 0n
+  const ms = (nanos: bigint) => nanos / 1_000_000n
+  return <A, E, R>(name: string, work: Effect.Effect<A, E, R>, cli = false) =>
+    Effect.gen(function* () {
+      yield* Effect.logInfo(`surface parity starting ${name}, CLI total ${ms(cliNanos)} ms`)
+      const start = yield* Clock.currentTimeNanos
+      return yield* work.pipe(
+        Effect.onExit(exit =>
+          Effect.gen(function* () {
+            const elapsed = (yield* Clock.currentTimeNanos) - start
+            if (cli) cliNanos += elapsed
+            yield* Effect.logInfo(`surface parity ${name} ${exit._tag} in ${ms(elapsed)} ms, CLI total ${ms(cliNanos)} ms`)
+          }),
+        ),
+      )
+    })
+}
+
 /**
  * `notre mcp serve` as a client named `client`: newline-delimited JSON-RPC on its stdin, its answers read off stdout.
  * `claude-code` is the client the tool-context test proves gets the flat list (it defers listings with its own tool
  * search), so this test reads the whole catalog rather than the core plus search/describe/call.
  */
-const mcpSession = (options: { readonly node: string; readonly root: string; readonly env: Readonly<Record<string, string>>; readonly client: string }) =>
+const mcpSession = (
+  options: { readonly node: string; readonly root: string; readonly env: Readonly<Record<string, string>>; readonly client: string },
+  phase: ReturnType<typeof phaseLogger>,
+) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const requests = yield* Queue.unbounded<string>()
-    const cli = yield* builtCli
+    const cli = yield* phase('MCP resolve CLI', builtCli)
     const child = yield* spawner.spawn(
       ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
         cwd: options.root,
@@ -94,7 +117,7 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
           endOnDone: false,
         },
       }),
-    )
+    ).pipe(work => phase('MCP spawn', work))
     const responses = yield* Queue.unbounded<typeof Response.Type>()
     yield* child.stdout.pipe(
       Stream.decodeText(),
@@ -116,7 +139,10 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
 
         return response.result ?? null
       })
-    yield* request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: options.client, version: '1.0.0' } })
+    yield* phase(
+      'MCP initialize',
+      request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: options.client, version: '1.0.0' } }),
+    )
     yield* Queue.offer(requests, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }))
 
     const listTools = Effect.flatMap(request('tools/list', {}), Schema.decodeUnknownEffect(ToolsList))
@@ -151,7 +177,11 @@ describe('the installed surface reaches every channel', () => {
             yield* fs.writeFileString(path.join(source, name), text)
           }
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_OPEN: '0' }
-          const notre = (...args: ReadonlyArray<string>) => within(args.join(' '), runCliIn({ home, project, args, env }))
+          const phase = phaseLogger()
+          const notre = (...args: ReadonlyArray<string>) => {
+            const name = args.includes('--remote-url') ? 'remote tools.list' : args.map(arg => (arg === source ? '<fixture>' : arg)).join(' ')
+            return phase(name, within(name, runCliIn({ home, project, args, env })), true)
+          }
 
           // Installing is the step every channel follows; `plugins info` names the operations it now serves.
           const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
@@ -178,13 +208,13 @@ describe('the installed surface reaches every channel', () => {
           assert.strictEqual(JSON.parse(ran.stdout), 'alpha', 'the generated command runs the installed operation')
 
           // MCP: a client that reads the flat list. `tools/list` names an operation exactly as the catalog does.
-          const agent = yield* mcpSession({ node, root, env, client: 'claude-code' })
-          const mcp = new Set((yield* agent.listTools).tools.map(tool => tool.name))
+          const agent = yield* mcpSession({ node, root, env, client: 'claude-code' }, phase)
+          const mcp = new Set((yield* phase('MCP tools/list', agent.listTools)).tools.map(tool => tool.name))
           assert.deepStrictEqual(unreached(mcp), [], 'MCP tools/list reaches both fixture operations')
 
           // The served owner: `notre serve` mints its own owner token for a loopback bind, and the CLI's remote call uses it.
-          const server = yield* startCli({ home, project, args: ['serve', '--port', '0'], env })
-          const url = yield* within('serve --port 0', server.nextLine)
+          const server = yield* phase('server creation', startCli({ home, project, args: ['serve', '--port', '0'], env }))
+          const url = yield* phase('server ready', within('serve --port 0', server.nextLine))
           const listed = yield* notre('--json', 'ops', 'run', 'tools.list', '{"scope":"exposed"}', '--remote-url', url)
           assert.isTrue(listed.success, listed.output)
           const owner = new Set(Schema.decodeUnknownSync(ToolCatalog)(listed.stdout).tools.map(tool => tool.operation))
