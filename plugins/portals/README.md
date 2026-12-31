@@ -127,7 +127,10 @@ portals.attach   { link, port? }                                             →
    `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Notre-Portal-Viewer` (the kind, never the id).
 4. **A slow browser slows the app, both carriers.** A WebSocket the browser reads slowly is not queued here: the client
    that reads the local app pauses at 64 KiB, the mux grants frames the same 1 MiB window as a response body, and the
-   writer waits for the browser's socket to drain (`src/node.ts`). Uploads and frames towards the app have no bound yet.
+   writer waits for the browser's socket to drain (`src/node.ts`). The other way holds the same 1 MiB window: the viewer
+   waits for the owner's credit before it sends more of an upload or more frames, and the owner returns that credit as the
+   local app reads. A WebSocket frame larger than one 16 KiB record travels in pieces; one above the window is refused
+   with code 1009 and the reason.
 
 ## Public links
 

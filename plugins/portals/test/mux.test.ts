@@ -2,14 +2,14 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Effect, Layer, Queue, Ref, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
 import { HttpClient, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { PortalBrowserWebSocket } from '../src/browser.ts'
 import { type PortalForwardOptions, forwardPortal } from '../src/forward.ts'
 import { type PortalClient, type PortalDuplex, clientMux, serveMux } from '../src/mux.ts'
 import { type PortalWsFrame, defaultMaxPayload, decodeWire, encodeWire, recordKind } from '../src/wire.ts'
-import { numberOf, numberedSocket, pausedBrowser, sentBeforeStall } from './slow-reader.ts'
+import { numberOf, numbered, numberedSocket, pausedBrowser, sentBeforeStall } from './slow-reader.ts'
 
 /**
  * The portal mux carries many HTTP exchanges and long-lived WebSocket frames over one channel of small binary records.
@@ -423,6 +423,97 @@ describe('portal mux', () => {
         }
         const told = yield* Queue.take(app.received)
         assert.strictEqual(told._tag === 'Close' ? told.code : told._tag, 1009, 'the dev server reads why its socket closed')
+      }),
+    ),
+  )
+
+  /** A mux pair whose owner holds every request and frame until `reading` opens, and counts what the viewer wrote. */
+  const heldOwner = () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>()
+      const received = yield* Queue.unbounded<Uint8Array>()
+      const frames = yield* Queue.unbounded<PortalWsFrame>()
+      const written = yield* Queue.unbounded<number>()
+      const toHost = yield* Queue.unbounded<Uint8Array>()
+      const toViewer = yield* Queue.unbounded<Uint8Array>()
+      yield* serveMux({
+        duplex: { send: record => Queue.offer(toViewer, record).pipe(Effect.asVoid), receive: Queue.take(toHost) },
+        open: request =>
+          request.upgrade
+            ? Effect.succeed({
+                _tag: 'Ws' as const,
+                headers: {},
+                receive: Effect.never,
+                send: (frame: PortalWsFrame) => Deferred.await(reading).pipe(Effect.andThen(Queue.offer(frames, frame)), Effect.asVoid),
+              })
+            : Deferred.await(reading).pipe(
+                Effect.andThen(Stream.runForEach(request.body, bytes => Queue.offer(received, bytes))),
+                Effect.as({ _tag: 'Http' as const, status: 204, headers: {}, body: Stream.empty }),
+              ),
+      }).pipe(Effect.forkScoped)
+      const client = yield* clientMux({
+        duplex: {
+          send: record => Queue.offer(written, Math.max(0, record.length - 5)).pipe(Effect.andThen(Queue.offer(toHost, record)), Effect.asVoid),
+          receive: Queue.take(toViewer),
+        },
+      })
+      /** Bytes the viewer wrote once it stopped writing: half a second without a record is the end, as in `sentBeforeStall`. */
+      const writtenBeforeStall = Effect.gen(function* () {
+        let total = 0
+        for (;;) {
+          const next = yield* Queue.take(written).pipe(Effect.timeoutOption('500 millis'))
+          if (Option.isNone(next)) return total
+          total += next.value
+        }
+      })
+
+      return { client, reading, received, frames, writtenBeforeStall }
+    })
+
+  it.live('an upload the local app does not read stops the viewer near one window, then arrives byte-equal', () =>
+    provided(
+      Effect.gen(function* () {
+        const { client, reading, received, writtenBeforeStall } = yield* heldOwner()
+        const pieces = Array.from({ length: 64 }, (_, index) => bytesOf({ seed: index, size: 64 * 1024 }))
+        const answered = yield* client.request({ method: 'POST', path: '/upload', body: Stream.fromIterable(pieces) }).pipe(Effect.forkScoped)
+
+        assert.isAtMost(yield* writtenBeforeStall, 1024 * 1024 + 64 * 1024, 'the 4 MiB the owner did not read stay within one 1 MiB window')
+
+        yield* Deferred.succeed(reading, undefined)
+        const conversation = yield* Fiber.join(answered)
+        assert.strictEqual(conversation.head.status, 204)
+        // The owner answered after reading the whole body, so every piece is already queued.
+        const total = yield* Queue.size(received)
+        const parts = yield* Queue.takeN(received, total)
+        assert.deepStrictEqual(
+          parts.reduce((all: Uint8Array, part) => concat(all, part), new Uint8Array(0)),
+          pieces.reduce((all: Uint8Array, part) => concat(all, part), new Uint8Array(0)),
+        )
+      }),
+    ),
+  )
+
+  it.live('WebSocket frames the local app does not read stop the viewer near one window, then arrive in order', () =>
+    provided(
+      Effect.gen(function* () {
+        const { client, reading, frames, writtenBeforeStall } = yield* heldOwner()
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        if (upgraded._tag !== 'Upgraded') return assert.fail('the upgrade was refused')
+        const total = 512
+        const size = 8 * 1024
+        const sending = yield* Effect.forEach(Array.from({ length: total }, (_, index) => index), index => upgraded.send({ _tag: 'Binary', bytes: numbered(index, size) }), {
+          discard: true,
+        }).pipe(Effect.forkScoped)
+
+        assert.isAtMost(yield* writtenBeforeStall, 1024 * 1024 + size, 'the 4 MiB of frames the owner did not read stay within one 1 MiB window')
+
+        yield* Deferred.succeed(reading, undefined)
+        yield* Fiber.join(sending)
+        const got = yield* Effect.forEach(Array.from({ length: total }), () => Queue.take(frames))
+        assert.deepStrictEqual(
+          got.map(frame => (frame._tag === 'Binary' ? numberOf(frame.bytes) : frame._tag)),
+          Array.from({ length: total }, (_, index) => index),
+        )
       }),
     ),
   )
