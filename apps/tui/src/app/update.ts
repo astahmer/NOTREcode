@@ -18,6 +18,7 @@ import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
 import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
+import { Look } from './look.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import { type MentionRow, MentionsMenu } from './mentions.ts'
 import {
@@ -1420,6 +1421,13 @@ const updateCard = (model: Model, key: KeyPress): Next => {
   if (model.pending !== null && answers !== undefined) {
     const pressed = answers.find(each => each.key === letter)
     if (pressed !== undefined) return pressAnswer(model, pressed.answer)
+  } else if (model.pending !== null && Look.menu(model.look)) {
+    // The numbered menu: a digit answers its row, ↑↓ move the mark, Enter answers the marked row (0 Yes, 1 No), and
+    // Esc cancels the call as the menu's last line says.
+    const marked = key.id === 'return' ? model.menuPick : -1
+    if (letter === '1' || letter === 'y' || marked === 0) return approve({ ...model, menuPick: 0 })
+    if (letter === '2' || letter === 'n' || marked === 1 || key.id === 'escape') return reject({ ...model, menuPick: 0 })
+    if (key.id === 'up' || key.id === 'down') return stay({ ...model, menuPick: key.id === 'up' ? 0 : 1 })
   } else if (model.pending !== null) {
     if (letter === 'a' || letter === 'y') return approve(model)
     if (letter === 'r' || letter === 'n') return reject(model)

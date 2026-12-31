@@ -10,7 +10,7 @@ import {
   approvalCycleDefault,
   approvalPresetDefaults,
 } from '@notrecode/runtime-contracts/approvals'
-import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { CliFileSettings, TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
@@ -316,6 +316,7 @@ export const InstallationConfigFile = Schema.Struct({
    * `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it.
    * `statusItems` names the status items offered hidden that the status line draws anyway (`plugin-manager.sharing-mode`).
    * `composer.vim` turns on modal Vim editing in the composer (`/vim` toggles it); off by default.
+   * `look` is how it draws (`TuiLook`): boxed panes by default, or one column with rules, marks and a footer.
    */
   tui: Schema.optionalKey(
     Schema.Struct({
@@ -323,6 +324,7 @@ export const InstallationConfigFile = Schema.Struct({
       statusItems: Schema.optionalKey(Schema.Array(Schema.String)),
       statusLine: Schema.optionalKey(StatusLineSetting),
       terminalTitle: Schema.optionalKey(TerminalTitleSetting),
+      look: Schema.optionalKey(TuiLook),
       composer: Schema.optionalKey(Schema.Struct({ vim: Schema.optionalKey(Schema.Boolean) })),
     }),
   ),

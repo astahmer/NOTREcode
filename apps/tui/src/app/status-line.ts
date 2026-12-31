@@ -58,6 +58,8 @@ const statusLineSession = (model: Model): StatusLineSession => {
 
 /** Whether any configured status line or terminal title item needs a fact no screen has read yet. */
 const needsStatusFacts = (model: Model): boolean => {
+  // The look's footer names the approval mode in its own words, so it needs the facts whatever the status line holds.
+  if (model.look.status === 'footer') return true
   const items = [...(model.statusLine?.items ?? []), ...(model.terminalTitle?.items ?? [])]
   return items.some(id => id === 'approval' || id === 'effort' || id === 'branch' || id === 'git-branch')
 }

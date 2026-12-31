@@ -1,4 +1,4 @@
-import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { installationHomeOf, readFileSettings, type TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import type { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { Effect, Path } from 'effect'
 
@@ -14,6 +14,8 @@ export interface TuiFileSection {
   readonly statusLine: StatusLineSetting | null
   /** `tui.terminalTitle`: ordered terminal title items; null when unset (off). */
   readonly terminalTitle: TerminalTitleSetting | null
+  /** `tui.look`: how the frame draws; `{}` when unset (the panes look). */
+  readonly look: TuiLook
 }
 
 /**
@@ -35,6 +37,7 @@ export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>
       statusItems: read.settings.tui?.statusItems ?? [],
       statusLine: read.settings.tui?.statusLine ?? null,
       terminalTitle: read.settings.tui?.terminalTitle ?? null,
+      look: read.settings.tui?.look ?? {},
     } satisfies TuiFileSection
   }).pipe(
     Effect.orElseSucceed((): TuiFileSection => ({
@@ -43,5 +46,6 @@ export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>
       statusItems: [],
       statusLine: null,
       terminalTitle: null,
+      look: {},
     })),
   )

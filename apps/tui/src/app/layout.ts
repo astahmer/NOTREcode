@@ -2,8 +2,11 @@ import { type TuiSlot, TuiContributions } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { Rect } from '../render/screen.ts'
+import { Text } from '../render/text.ts'
+import { ApprovalAnswers } from './approval-answers.ts'
+import { Look } from './look.ts'
 import type { Model } from './model.ts'
-import { PanePolicy } from './pane-policy.ts'
+import { type PaneFrame, PanePolicy } from './pane-policy.ts'
 import { Pastes } from './pastes.ts'
 
 const aboveRows = 3
@@ -40,12 +43,30 @@ const aboveHeight = (model: Model) => {
 /** The card's box: the reason it needs the person, its first rows and a line of keyed actions. */
 const cardHeight = (card: ContextCardView | null) => (card === null ? 0 : 2 + 1 + Math.min(cardRows, card.rows.length) + (card.actions.length > 0 ? 1 : 0))
 
+/** Whether the `menu` approval holds the screen: in the column frame it takes the composer's and the footer's rows, as a prompt does. */
+const menuOpen = (model: Model): boolean =>
+  model.pending !== null && Look.column(model.look) && Look.menu(model.look) && ApprovalAnswers.pending(model) === undefined
+
+/** The frame with the transcript down to the last row and no composer or status line drawn. */
+const withoutComposer = (frame: PaneFrame): PaneFrame =>
+  frame.tooSmall
+    ? frame
+    : {
+        ...frame,
+        timeline: { ...frame.timeline, height: frame.status.y + frame.status.height - frame.timeline.y },
+        composer: { ...frame.composer, y: frame.status.y + frame.status.height, height: 0 },
+        status: { ...frame.status, y: frame.status.y + frame.status.height, height: 0 },
+      }
+
 const layoutOf = (model: Model) => {
   const size = { width: model.width, height: model.height }
   const intent = model.panes.intent
   const provisional = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: 3 })
-  const rows = Pastes.view(model.composer, model.pastes, Math.max(1, provisional.composer.width - 4)).rows.length
-  const frame = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2 })
+  // The column frame's composer draws its prompt where the box drew its border and padding.
+  const margin = Look.column(model.look) ? Text.width(Look.prompt(model.look)) : 4
+  const rows = Pastes.view(model.composer, model.pastes, Math.max(1, provisional.composer.width - margin)).rows.length
+  const resolved = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2 })
+  const frame = menuOpen(model) ? withoutComposer(resolved) : resolved
   const spare = frame.composer.height > 0 ? Math.max(0, frame.composer.y - 1) : 0
   const wantedCard = cardHeight(threadCard(model))
   const showCard = wantedCard > 0 && wantedCard <= spare

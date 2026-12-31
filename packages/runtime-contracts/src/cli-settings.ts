@@ -67,6 +67,51 @@ export const CliFileSettings = Schema.Struct({
 })
 export type CliFileSettings = typeof CliFileSettings.Type
 
+/**
+ * `tui.look`: how `notre tui` draws, as data a pack or a person sets, never a hard-wired brand. Every field is optional and
+ * an unset field keeps the default panes look, so `{}` draws what `notre tui` always drew.
+ */
+export const TuiLook = Schema.Struct({
+  /** `panes` (default): each region in its own box. `column`: no boxes, the transcript as one column and the composer between two rules. */
+  frame: Schema.optionalKey(Schema.Literals(['panes', 'column'])),
+  /** The pane `notre tui` opens on: `auto` (default) follows the width, `transcript` starts with the thread alone (`ctrl+b` still shows the list). */
+  startPane: Schema.optionalKey(Schema.Literals(['auto', 'transcript'])),
+  /** What the composer's rows start with in the `column` frame, such as `❯ `. Default `> `. */
+  prompt: Schema.optionalKey(Schema.String),
+  /** `labels` (default): a speaker's name above what it said. `marks`: the person's message after the prompt, the agent's answer after `●`. */
+  speakers: Schema.optionalKey(Schema.Literals(['labels', 'marks'])),
+  /** `calls` (default): `▸ tool input ✓` per call. `verbs`: finished calls of a turn folded into one `Ran 2 shell commands` line, a running or waiting call as `● Tool(argument)`. */
+  toolRows: Schema.optionalKey(Schema.Literals(['calls', 'verbs'])),
+  /** `keys` (default): `[a] approve  [r] reject`. `menu`: the request in a panel with a numbered menu (`1. Yes`, `2. No`) that ↑↓ and Enter or the digit answer. */
+  approval: Schema.optionalKey(Schema.Literals(['keys', 'menu'])),
+  /** `bar` (default): the status line as a filled bar of chips. `footer`: dim text under the composer, items joined by ` · `. */
+  status: Schema.optionalKey(Schema.Literals(['bar', 'footer'])),
+  /** The footer's words for an approval mode, by mode id (`{"ask": "⏸ manual mode on"}`); a mode with no entry shows its id. */
+  modeLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** What the footer says after the mode, such as `? for shortcuts`; unset draws the keys of what the person is doing. */
+  hint: Schema.optionalKey(Schema.String),
+  /** A welcome block above an empty thread: the name, the model and the folder. Off by default. */
+  welcome: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The words a tool is drawn with, by tool id: `name` in `● Bash(touch a)` and the approval panel's title (`Bash command`
+   * from `title`), `verb`, `noun` and `nouns` in the folded summary (`Ran 2 shell commands`). A tool with no entry keeps its id
+   * and is summarized as `Called 2 tools`.
+   */
+  tools: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        name: Schema.optionalKey(Schema.String),
+        title: Schema.optionalKey(Schema.String),
+        verb: Schema.optionalKey(Schema.String),
+        noun: Schema.optionalKey(Schema.String),
+        nouns: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
+})
+export type TuiLook = typeof TuiLook.Type
+
 /** `<home>/config.json`'s `tui` section, as far as a client reads it before any runtime exists. */
 const TuiFileSettings = Schema.Struct({
   /** Whether the full-screen TUI captures the mouse (wheel scroll, clicks). Default on; `--mouse`/`--no-mouse` win. */
@@ -80,6 +125,8 @@ const TuiFileSettings = Schema.Struct({
   statusLine: Schema.optionalKey(StatusLineSetting),
   /** `tui.terminalTitle`: ordered terminal title item ids written with OSC 0; unset or empty is off. */
   terminalTitle: Schema.optionalKey(TerminalTitleSetting),
+  /** `tui.look`: the frame, marks, tool rows, approval and footer `notre tui` draws (`TuiLook`); unset is the panes look. */
+  look: Schema.optionalKey(TuiLook),
   /** `tui.composer.vim`: modal Vim editing in the composer (normal, insert and replace); off by default. */
   composer: Schema.optionalKey(
     Schema.Struct({

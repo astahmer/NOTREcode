@@ -96,6 +96,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
   const statusItems = file.statusItems
   const statusLine = file.statusLine
   const terminalTitle = file.terminalTitle
+  const look = file.look
   const project = yield* projectPath.pipe(Effect.orElseSucceed(() => ''))
   const vim = file.vim ?? false
   const url = settings.url
@@ -120,6 +121,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
       statusItems,
       statusLine,
       terminalTitle,
+      look,
       project,
       vim,
       input: processInput,
@@ -135,6 +137,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
       statusItems,
       statusLine,
       terminalTitle,
+      look,
       project,
       vim,
       input: processInput,

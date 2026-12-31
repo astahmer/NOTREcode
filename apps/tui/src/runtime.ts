@@ -1,4 +1,5 @@
 import type { Connection } from '@notrecode/sdk/client'
+import type { TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import type { TuiFeatureActionOutcome as ActionOutcome } from '@notrecode/cli-plugin/tui'
 import { TerminalTitle, type StatusLineSetting, type TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import type { UiController } from '@notrecode/ui-control'
@@ -47,6 +48,8 @@ export interface TuiOptions {
   readonly statusLine?: StatusLineSetting | null
   /** `tui.terminalTitle`: the ordered terminal title items; unset or empty writes no title. */
   readonly terminalTitle?: TerminalTitleSetting | null
+  /** `tui.look`: the frame, marks, tool rows, approval and footer it draws; unset is the panes look. */
+  readonly look?: TuiLook
   /** The project folder the terminal acts on, when the entry knows it. */
   readonly project?: string | null
   /** `tui.composer.vim`: start with modal Vim editing in the composer; `/vim` toggles it live. */
@@ -160,6 +163,8 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         }),
         statusLine: options.statusLine ?? null,
         terminalTitle: options.terminalTitle ?? null,
+        look: options.look ?? {},
+        panes: { intent: options.look?.startPane === 'transcript' ? 'transcript' : 'auto' },
         project: options.project ?? null,
       }
 

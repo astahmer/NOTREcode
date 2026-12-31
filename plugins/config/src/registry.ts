@@ -1,5 +1,6 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@notrecode/runtime'
 import { ApprovalPreset, approvalPresetDefaults } from '@notrecode/runtime-contracts/approvals'
+import { TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import { SettingText } from '@notrecode/runtime-contracts/settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@notrecode/runtime/schemas'
@@ -252,6 +253,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description:
       'The TUI terminal title (OSC 0): ordered item ids (activity, thread-name, project-name, current-dir, model, git-branch, status). Unset or an empty list leaves the terminal title alone (off by default).',
     jsonSchema: jsonSchemaOf(TerminalTitleSetting),
+  },
+  {
+    path: ['tui', 'look'],
+    description:
+      'How `notre tui` draws: frame (panes in boxes, or one column with the composer between two rules), startPane (auto or transcript), prompt (the composer prompt in the column frame), speakers (name labels, or the prompt and a ● mark), toolRows (one row per call, or finished calls folded into "Ran 2 shell commands"), approval (letter keys, or a panel with a numbered menu), status (a filled bar, or a dim footer), modeLabels (footer words per approval mode), hint (the footer words after the mode, in place of the key hints), tools (per tool id: the name, approval title, verb and nouns those rows and summaries use) and welcome (a welcome block at the top of the transcript). Unset is the boxed panes look; a pack such as NOTREclaude sets it.',
+    jsonSchema: jsonSchemaOf(TuiLook),
   },
   {
     path: ['tui', 'composer', 'vim'],
