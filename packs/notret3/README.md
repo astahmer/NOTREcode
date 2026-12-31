@@ -134,8 +134,9 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go; on a desktop the row under the box is small and muted
 - `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons
 - `web.settingsNav`: each section has its own icon
-- `web.composerHint`: the empty message box says "Ask anything. @ files,
-  $ skills, / commands", as t3code's does (`composer.md`)
+- `web.composerPlaceholder` and `web.replyPlaceholder`: the empty message box
+  says "Ask anything. @ files, $ skills, / commands", on a new thread and in
+  an open one, as t3code's does (`composer.md`)
 - `web.composerStart`: a bare paperclip at the message box's start
 - `web.contextPlacement`: thread details float as a card over the thread's
   top right instead of a docked column

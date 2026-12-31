@@ -52,6 +52,7 @@ import { YourMessages } from './your-messages-button.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { ReloadIsland } from './reload-island.ts'
+import { newPageQuestionOf } from './new-page-question.ts'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import { KeptSegments } from './kept-segments.ts'
 import {
@@ -255,7 +256,7 @@ export const ThreadPanelModel = Schema.Struct({
   newPageTint: Schema.Boolean,
   /** `web.clockStyle`: how every clock time of this page reads; a change redraws the page's times in place. */
   clockStyle: ClockStyle,
-  /** `threads.newPageQuestion`, `threads.newPageMark` and `threads.newPageWidth`: what the heading asks, its mark, and the page's width (0: the column's). */
+  /** `threads.newPageQuestion` (`{project}` standing for the project's name; empty keeps the built-in words), `threads.newPageMark` and `threads.newPageWidth`: what the heading asks, its mark, and the page's width (0: the column's). */
   newPageLook: NewPageLook,
   /** The projects' pictures by folder (`projects.list`), read for the heading; a folder it does not name draws its badge. */
   newPagePictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
@@ -724,7 +725,7 @@ const init = (): ThreadPanelStep => {
       newPageHeading: false,
       newPageTint: false,
       clockStyle: 'none',
-      newPageLook: { question: 'What should change', mark: true, width: 0 },
+      newPageLook: { question: '', mark: true, width: 0 },
       newPagePictures: {},
       phoneHeader: 'title',
       edgeBands: [],
@@ -1385,7 +1386,6 @@ const styles = {
   }),
   // `web.startHeading: regular` on a phone (t3code's hero): the bare question on one line, the project on its own line under it.
   newPageInline: css.class({ '[data-start-heading="regular"] [data-phone] &': { display: 'none' } }),
-  newPageBare: css.class({ display: 'none', '[data-start-heading="regular"] [data-phone] &': { display: 'inline' } }),
   newPageUnder: css.class({
     display: 'none',
     '[data-start-heading="regular"] [data-phone] &': { display: 'block', margin: 0, marginTop: '-12px', color: 'fg', fontWeight: 'medium', $raw: { fontSize: '16px' } },
@@ -2788,12 +2788,29 @@ const missingView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Threa
 const projectLabelOf = (project: string): string => (project === '' ? '' : projectName(project).name)
 
 /**
+ * The heading's words around the project's name, so the name takes its own look and a phone can move it (with the
+ * " in " before it) under the heading; none when there is no project or the words do not name it.
+ */
+const newPageWordsOf = (
+  question: string,
+  name: string,
+): { readonly lead: string; readonly join: string; readonly after: string } | undefined => {
+  const words = question === '' ? 'What should change in {project}?' : question
+  const at = words.indexOf('{project}')
+  if (name === '' || at < 0) return undefined
+  const before = words.slice(0, at)
+  const join = / (?:in|for|on) $/.exec(before)?.[0] ?? ''
+  return { lead: before.slice(0, before.length - join.length), join, after: words.slice(at + '{project}'.length).replaceAll('{project}', name) }
+}
+
+/**
  * A new page's heading above the composer: its project's mark (`threads.newPageMark`) and the question
- * (`threads.newPageQuestion`, "What should change" by default) "in <project>?", or the bare question with no project.
+ * (`threads.newPageQuestion`, "What should change in <project>?" by default, `{project}` standing for its name).
  */
 const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
   const name = projectLabelOf(model.threadView.project)
   const { question, mark } = model.newPageLook
+  const words = newPageWordsOf(question, name)
   return h.div
     .key('new-page-heading')
     .class(styles.newPageHeading)
@@ -2804,15 +2821,15 @@ const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
       h.h2
         .class(styles.newPageHeadline)
         .children(
-          ...(name === ''
-            ? [`${question}?`]
+          ...(words === undefined
+            ? [newPageQuestionOf(question, name)]
             : [
-                question,
-                h.span.class(styles.newPageInline).children(' in ', h.span.class(styles.newPageProject).children(name), '?'),
-                h.span.class(styles.newPageBare).children('?'),
+                words.lead,
+                h.span.class(styles.newPageInline).children(words.join, h.span.class(styles.newPageProject).children(name)),
+                words.after,
               ]),
         ),
-      name !== '' && h.p.class(styles.newPageUnder).children(name),
+      words !== undefined && h.p.class(styles.newPageUnder).children(name),
     )
 }
 

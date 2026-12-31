@@ -24,8 +24,8 @@ const ThreadFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 /** What the new page's heading, a phone thread's header and the jump row read of the settings, apart from the panel that draws them. */
 export const PageHeads = {
   /**
-   * `threads.newPageHeading`, `threads.newPageTint` and the heading's question, mark and width: both off, and the
-   * defaults, when the server cannot say.
+   * `threads.newPageHeading`, `threads.newPageTint` and the heading's words, mark and width: both off, and the
+   * built-in words, when the server cannot say.
    */
   newPageSettings: Stream.fromEffect(
     settings(['threads.newPageHeading', 'threads.newPageTint', 'threads.newPageQuestion', 'threads.newPageMark', 'threads.newPageWidth']).pipe(
@@ -33,7 +33,7 @@ export const PageHeads = {
         heading: heading === true,
         tint: tint === true,
         look: {
-          question: typeof question === 'string' && question !== '' ? question : 'What should change',
+          question: typeof question === 'string' ? question.trim() : '',
           mark: mark !== false,
           width: typeof width === 'number' && width > 0 ? width : 0,
         },

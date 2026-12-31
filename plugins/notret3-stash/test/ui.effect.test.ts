@@ -51,7 +51,6 @@ const facts = (overrides: Partial<ComposerFacts> = {}): ComposerFacts => ({
   preparing: 0,
   arriving: [],
   busyEnter: 'queue',
-  composerHint: '',
   sendsQueued: 0,
   ...overrides,
 })

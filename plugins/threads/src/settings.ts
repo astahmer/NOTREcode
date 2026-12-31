@@ -84,10 +84,9 @@ export const ThreadsConfig = Schema.Struct({
     description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer, and name the page “<project> / New thread” in its header on a wide screen, and on a phone whose header is the crumb. Default false.',
     default: false,
   }),
-  newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+  newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))).annotate({
     description:
-      'The question the new page’s heading asks, followed by “in <project>?” when a project is chosen (`threads.newPageHeading`). Default “What should change”.',
-    default: 'What should change',
+      'The words of the new page\'s heading (`threads.newPageHeading`), with `{project}` standing for the project\'s name, such as “What should we build in {project}?”. Unset, it asks “What should change in <project>?”.',
   }),
   newPageMark: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Draw the project’s mark over the new page’s heading (`threads.newPageHeading`). Off, the heading is its question alone. Default true.',

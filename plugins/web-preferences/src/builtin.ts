@@ -105,11 +105,16 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
-  composerHint: Schema.optionalKey(
-    Schema.String.annotate({
+  composerPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(120)).annotate({
       description:
-        'What an empty message box says while no turn runs, on a new thread and in a thread alike. Empty keeps the built-in hint (Ask anything, or Reply, then @ mention · / commands). Every open page follows a change.',
-      default: '',
+        'What a new thread\'s empty message box says before you type, such as a distribution\'s own invitation. Unset, it reads "Ask anything   @ mention · / commands". A reply box and a busy turn keep their own lines. Every open page follows a change.',
+    }),
+  ),
+  replyPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(120)).annotate({
+      description:
+        'What an open thread\'s empty message box says before you type, such as a distribution\'s own follow-up line. Unset, it reads "Reply   @ mention · / commands". A side chat and a busy turn keep their own lines. Every open page follows a change.',
     }),
   ),
   tintOwnMessages: Schema.optionalKey(
@@ -501,7 +506,8 @@ export const webBuiltin = {
     'threadMarks',
     'threadMarksPlace',
     'busyEnter',
-    'composerHint',
+    'composerPlaceholder',
+    'replyPlaceholder',
     'tintOwnMessages',
     'afterSend',
     'forceStopAfter',

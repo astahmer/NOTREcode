@@ -18,7 +18,6 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 
 const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
-  composerHint: '',
   scope: '',
   threadId: 't1',
   opened: 0,
