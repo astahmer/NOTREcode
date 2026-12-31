@@ -391,7 +391,8 @@ const styles = {
     composerTouchFull: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
   }),
   // The auto-retry chip (owner: a tick in the chat, no fixed window: the follow-up runs as soon as the limit the account
-  // names expires): quiet and unlit while this thread does not resume after a reset, accented while it does.
+  // names expires). Its switch alone says on or off: the chip stays quiet in both states, never tinted (owner, 2026-12-31:
+  // a tinted chip around a lit switch says the same thing twice).
   quotaChip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -405,7 +406,6 @@ const styles = {
     fontSize: 'sm',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
-    '&[data-on="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink' },
     '&:disabled': { opacity: 0.5, cursor: 'default' },
   }),
   quotaWord: css.class({ phone: { display: 'none' }, touch: { display: 'none' } }),
@@ -659,7 +659,6 @@ const ThreadContextNoDeps = ThreadContextDef.make({
               ? `${words}: this thread goes on by itself, on another account with room or at the reset`
               : `${words}: press to go on by itself after a quota stop`,
           )
-          .attr('data-on', on ? 'true' : 'false')
           .class(styles.quotaChip)
           .children(h.span.class(switchSmallTrack).attr('aria-hidden', 'true'), h.span.class(styles.quotaWord).children('Auto-retry')),
       )

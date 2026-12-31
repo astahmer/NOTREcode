@@ -28,6 +28,9 @@ describe('web: the auto-retry switch', () => {
           const page = yield* session.openAt({ name: 'desktop', width: 1280, height: 800 }, `/?view=thread&thread=${encodeURIComponent(id)}`)
 
           yield* seeVisible(page, `${toggle}[aria-checked="true"]`, 30_000)
+          // The switch alone says on: the chip around it keeps no tint of its own.
+          const chipFill = yield* Effect.promise(() => page.locator(toggle).evaluate(el => getComputedStyle(el).backgroundColor))
+          assert.strictEqual(chipFill, 'rgba(0, 0, 0, 0)', 'an on chip is not tinted')
           yield* shoot(page, 'switch-on.png')
           yield* Effect.promise(() => page.locator(toggle).click())
           yield* seeVisible(page, `${toggle}[aria-checked="false"]`, 10_000)
