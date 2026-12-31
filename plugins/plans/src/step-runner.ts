@@ -569,16 +569,20 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
       yield* activity(PlanKeys.rejectedActivityOf(input.step.key, round), Effect.succeed({ by: outcome.by, reason: outcome.reason }), {
         output: RejectedOutput,
       })
-      park += 1
-      allowed =
-        Math.max(allowed, round) +
-        (yield* parked({
-          plan: input.plan,
+      // Keep the journal key stable on replay. Only the signal's recorded sender can authorize a repair.
+      let granted = 0
+      while (granted === 0) {
+        park += 1
+        const answer = yield* parkedOn({
           step: input.step,
           park,
+          key: PlanKeys.parkedWaitOf(input.step.key, park),
           reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}${stopped}`,
-          hint: `Ask them what to change, then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
-        }))
+          hint: `Only a person may continue with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
+        })
+        if (answer.person) granted = answer.rounds
+      }
+      allowed = Math.max(allowed, round) + granted
       repair = true
       continue
     }

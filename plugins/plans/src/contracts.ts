@@ -552,6 +552,8 @@ const rejectedActivityOf = (stepKey: string, attempt: number) => `${stepActivity
 const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(stepKey)}:parked-${park}`
 /** The wait a parked step sits on; one that waits for work only a person may do is named apart, so nobody else continues it. */
 const parkedWaitOf = (stepKey: string, park: number) => `${stepKey}:extend-${park}`
+/** The run journal prefixes a named wait with `wait:`. Match the step and park at the end of the key. */
+const stepOfParkedWait = (key: string) => /(?:^|:)([a-z0-9-]+):extend-\d+$/.exec(key)?.[1]
 const personWaitOf = (stepKey: string, park: number) => `${stepKey}:person-${park}`
 const waitsForPerson = (waitKey: string) => /:person-\d+$/.test(waitKey)
 const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
@@ -577,6 +579,7 @@ export class PlanKeys {
   static readonly rejectedActivityOf = rejectedActivityOf
   static readonly parkedActivityOf = parkedActivityOf
   static readonly parkedWaitOf = parkedWaitOf
+  static readonly stepOfParkedWait = stepOfParkedWait
   static readonly personWaitOf = personWaitOf
   static readonly waitsForPerson = waitsForPerson
   static readonly afterActivityOf = afterActivityOf

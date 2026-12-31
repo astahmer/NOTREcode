@@ -256,6 +256,20 @@ describe('plans', () => {
         ['done', 'rejected'],
       )
 
+      const agent = withInvocation(agentIn(thread.id))
+      const request = { id: started.id, rounds: 1, justification: 'Try again' }
+      const refused = yield* Effect.flip(kernel.invoke(plansExtend, request).pipe(agent))
+      assert.strictEqual(refused._tag, 'PlansRefused')
+      assert.include(refused.message, 'waits for a person')
+
+      // Replaying the journal must use the sender recorded by runs, even if the payload claims otherwise.
+      const data = { rounds: 1, justification: request.justification, by: 'alice', person: true }
+      yield* kernel.invoke(runsSignal, { event: 'plan.extend', runId: started.runId, data }).pipe(agent)
+      const held = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(held.steps[1]?.state, 'rejected')
+      assert.strictEqual(held.steps[1]?.rounds, parked.steps[1]?.rounds)
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(plansExtend, request).pipe(agent)))._tag, 'PlansRefused')
+
       // A parked step waits for a person's decision, and the one command that continues it is plans.extend.
       yield* kernel
         .invoke(plansExtend, { id: started.id, rounds: 1, justification: 'The version is pinned now, ask the release owner again.' })
@@ -263,6 +277,7 @@ describe('plans', () => {
       yield* untilApproval(started.runId)
       const again = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
       assert.strictEqual(again.steps[1]?.state, 'waiting', 'the repair round asked the same person again')
+      assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval?.key, `plan.${started.id}.ship.2`)
 
       yield* kernel.invoke(plansApprove, { id: started.id, key: 'ship' }).pipe(withInvocation(alice))
       yield* untilState(started.runId, 'completed')

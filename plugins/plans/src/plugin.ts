@@ -489,11 +489,23 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               `plan ${row.id} is ${run.state} and parked on no step`,
               'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (notre plans show says which).',
             )
-          if (PlanKeys.waitsForPerson(run.pendingWait.key) && !(yield* callerIsPerson))
-            return yield* refused(
-              `plan ${row.id} waits for a person to do an action it was refused (${invocation.participant.id} is ${invocation.participant.kind})`,
-              `Tell the user what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
-            )
+          if (!(yield* callerIsPerson)) {
+            const key = run.pendingWait.key
+            if (PlanKeys.waitsForPerson(key))
+              return yield* refused(
+                `plan ${row.id} waits for a person to do an action it was refused (${invocation.participant.id} is ${invocation.participant.kind})`,
+                `Tell the user what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
+              )
+            // Match only the parked step. A sibling's rejection cannot block an unrelated stall.
+            const definition = yield* definitionOf(run)
+            const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state, runId: run.runId, turnTokens: null })
+            const parkedStep = PlanKeys.stepOfParkedWait(key)
+            if (steps.some(step => step.state === 'rejected' && step.key === parkedStep))
+              return yield* refused(
+                `plan ${row.id} waits for a person after a rejected gate`,
+                `Ask the user whether to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
+              )
+          }
           yield* kernel.invoke(runsSignal, {
             event: planExtendEvent,
             runId: row.runId,
