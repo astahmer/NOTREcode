@@ -1289,7 +1289,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                     ? ShellChrome.sidebarTop(h, {
                         collapsed: state.collapsed,
                         toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })),
-                        historyMenu: model.historyMenu,
+                        actions: region(h, model, {
+                          name: ShellRegions.sidebarTop,
+                          input: {},
+                          key: 'sidebar-top',
+                          core: ShellChrome.sidebarTopItems(h, { historyMenu: model.historyMenu }),
+                        }),
                         menu: HistoryMenu.menu(h, model),
                       })
                     : null,

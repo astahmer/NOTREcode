@@ -597,6 +597,7 @@ const topStyles = {
   // breath so the palette icon never reads as the first tab's icon (Opus r-y3).
   lead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto', gap: 0.25, marginRight: 1 }),
   spacer: css.class({ flex: 1 }),
+  items: css.class({ display: 'contents' }),
 }
 
 /** One of the sidebar head's icon buttons: its words are its accessible name and DSH's tip under it. */
@@ -626,9 +627,65 @@ const topButton = <M>(
  * `thread.new`, `palette.open`), as a key or the palette runs it; the chevron between them opens the places the page
  * walked (`history-menu.ts`), in the order the arrows step them.
  */
+const sidebarTopItems = (h: Html.H<ShellMessage>, options: { readonly historyMenu: boolean }) =>
+  ({
+    'core:history': () =>
+      h.span.class(topStyles.items).children(
+        topButton(h, {
+          id: 'history-back',
+          label: 'Back',
+          icon: 'arrowLeft',
+          onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } }),
+        }),
+        topButton(h, {
+          id: 'history-forward',
+          label: 'Forward',
+          icon: 'arrowRight',
+          onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } }),
+        }),
+        // DSH's history dropdown: the places this page showed, newest first, a press going back to one. The list is drawn
+        // open (or not) by the shell, beside this row.
+        topButton(h, {
+          id: 'history-menu',
+          label: 'Recent places',
+          icon: 'chevronDown',
+          onClick: ShellMessage.ToggledHistoryMenu({ open: !options.historyMenu }),
+        })
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', String(options.historyMenu)),
+      ),
+    'core:new-thread': () =>
+      viewer.guest()
+        ? null
+        : topButton(h, {
+            id: 'sidebar-new-thread',
+            label: 'New thread',
+            icon: 'compose',
+            onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+            command: pageCommandId('thread.new'),
+          }),
+    'core:palette': () =>
+      topButton(h, {
+        id: 'sidebar-palette',
+        label: 'Command palette',
+        icon: 'command',
+        onClick: ShellMessage.OpenedPalette({ from: '' }),
+        command: pageCommandId('palette.open'),
+      }),
+  }) satisfies Readonly<Record<string, () => View.Content<ShellMessage, KernelClient> | null>>
+
+/**
+ * The head itself: the toggle, then `actions`, the `shell.sidebar-top` region the shell draws from
+ * `sidebarTopItems` (so a layout or a pack hides any of them), then the history list.
+ */
 const sidebarTop = (
   h: Html.H<ShellMessage>,
-  options: { readonly collapsed: boolean; readonly toggle: ShellMessage; readonly historyMenu: boolean; readonly menu: HistoryMenuNode },
+  options: {
+    readonly collapsed: boolean
+    readonly toggle: ShellMessage
+    readonly actions: View.Content<ShellMessage, KernelClient>
+    readonly menu: HistoryMenuNode
+  },
 ): DockHeads<ShellMessage, KernelClient> => {
   const toggle = topButton(h, {
     id: 'sidebar-toggle',
@@ -636,47 +693,7 @@ const sidebarTop = (
     icon: 'sidebar',
     onClick: options.toggle,
   }).attr('aria-expanded', String(!options.collapsed))
-  const group = [
-    topButton(h, {
-      id: 'history-back',
-      label: 'Back',
-      icon: 'arrowLeft',
-      onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } }),
-    }),
-    topButton(h, {
-      id: 'history-forward',
-      label: 'Forward',
-      icon: 'arrowRight',
-      onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } }),
-    }),
-    // DSH's history dropdown: the places this page showed, newest first, a press going back to one. The list is drawn
-    // open (or not) by the shell, beside this row.
-    topButton(h, {
-      id: 'history-menu',
-      label: 'Recent places',
-      icon: 'chevronDown',
-      onClick: ShellMessage.ToggledHistoryMenu({ open: !options.historyMenu }),
-    })
-      .attr('aria-haspopup', 'menu')
-      .attr('aria-expanded', String(options.historyMenu)),
-    !viewer.guest()
-      ? topButton(h, {
-          id: 'sidebar-new-thread',
-          label: 'New thread',
-          icon: 'compose',
-          onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-          command: pageCommandId('thread.new'),
-        })
-      : null,
-    topButton(h, {
-      id: 'sidebar-palette',
-      label: 'Command palette',
-      icon: 'command',
-      onClick: ShellMessage.OpenedPalette({ from: '' }),
-      command: pageCommandId('palette.open'),
-    }),
-    options.menu,
-  ]
+  const group = [options.actions, options.menu]
   return options.collapsed
     ? {
         bar: h.div.class(topStyles.bar).attr('data-sidebar-top', '').children(toggle),
@@ -733,6 +750,7 @@ export class ShellChrome {
   static readonly threadMenuButton = threadMenuButton
   static readonly panelToggle = panelToggle
   static readonly sidebarTop = sidebarTop
+  static readonly sidebarTopItems = sidebarTopItems
   static readonly button = shellButton
   static readonly footControls = footControls
   static readonly commandButton = commandButton
