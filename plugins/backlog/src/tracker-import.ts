@@ -1,3 +1,4 @@
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
 import { freshComments, syncImports } from '@notrecode/outside-sync/imports'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Cause, Clock, Effect, Option } from 'effect'
@@ -14,7 +15,6 @@ import {
   type SyncReport,
   type TrackerChange,
   type TrackerIssue,
-  type TrackerSource,
 } from './contracts.ts'
 import { ItemRefs } from './refs.ts'
 import type { Backlog } from './service.ts'

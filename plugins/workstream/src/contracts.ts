@@ -247,9 +247,7 @@ export const workstreamThread = defineOperation({
  * a projection of them with per-field ownership. The core names no tracker; a backend plugin registers one descriptor and
  * the half of the seam it implements (`defineWorkBackend` in `backend.ts`), so several sync the same node at once.
  */
-const WorkBackendKind = Schema.Literals(['linear', 'github']).annotate({
-  description: 'The tracker family: `github` (Issues) first; `linear` stays in the union for its adapter.',
-})
+const WorkBackendKind = Schema.NonEmptyString
 
 /** One registered tracker backend: `id` is what a sync selects and what a work file's `links:` will name (B2). */
 export const WorkBackend = Schema.Struct({

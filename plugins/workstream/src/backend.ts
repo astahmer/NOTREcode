@@ -1,17 +1,9 @@
+import { registerTrackerSources, type TrackerSource } from '@notrecode/outside-sync/sources'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { type Kernel } from '@notrecode/kernel/kernel-service'
 import type { Written, WriteRequest } from '@notrecode/outside-sync/contracts'
-import { Effect } from 'effect'
-import {
-  type BackendPull,
-  type Projection,
-  type RecapItem,
-  WorkBackend,
-  WorkstreamFailure,
-  workstreamBackendPull,
-  workstreamBackendWrite,
-  workstreamBackends,
-} from './contracts.ts'
+import type { Effect } from 'effect'
+import { type BackendPull, type Projection, type RecapItem, WorkstreamFailure, workstreamBackendPull, workstreamBackendWrite } from './contracts.ts'
 import type { WorkFile, WorkId } from './markdown.ts'
 import { WorkstreamProjection } from './projection.ts'
 
@@ -63,14 +55,11 @@ export const projectionsOf = (input: {
  * every remote call is an operation a guard, an approval or an observer sees.
  */
 export const defineWorkBackend = (definition: {
-  readonly backend: WorkBackend
+  readonly backend: TrackerSource
   readonly pull: (input: { readonly cursor: string | null }) => Effect.Effect<BackendPull, WorkstreamFailure, Kernel>
   readonly write: (input: { readonly request: WriteRequest }) => Effect.Effect<Written, WorkstreamFailure, Kernel>
 }): ReadonlyArray<Contribution> => [
-  contribute(workstreamBackends).finalize({
-    name: definition.backend.id,
-    map: backends => Effect.succeed([...backends.filter(each => each.id !== definition.backend.id), definition.backend]),
-  }),
+  registerTrackerSources(definition.backend.id, 'workstream', [definition.backend]),
   contribute(workstreamBackendPull).impl({
     name: definition.backend.id,
     match: { keys: [definition.backend.id] },

@@ -1,4 +1,5 @@
-import { githubTrackerFailure, type TrackerFailure, type TrackerSource } from '@notrecode/backlog/contracts'
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
+import { githubTrackerFailure, type TrackerFailure } from '@notrecode/backlog/contracts'
 import { makeGithubGh } from '@notrecode/host/github-cli'
 import type { PullPage, RemoteEntity, WriteRequest, Written } from '@notrecode/outside-sync/contracts'
 import { WorkstreamFailure } from '@notrecode/workstream/contracts'
@@ -201,5 +202,5 @@ export const GithubWorkBackend = Effect.fn('workstream github backend')(function
       Effect.withSpan('workstream github write', { attributes: { op: request.op } }),
     )
 
-  return { pull, write }
+  return { pull, write, source }
 })

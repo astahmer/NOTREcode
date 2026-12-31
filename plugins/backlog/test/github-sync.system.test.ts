@@ -1,10 +1,11 @@
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlClient } from 'effect/sql'
 import { Deferred, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { backlogComment, backlogGet, backlogList, backlogMove, backlogReconcile, backlogSources, backlogSync, type TrackerSource } from '../src/contracts.ts'
+import { backlogComment, backlogGet, backlogList, backlogMove, backlogReconcile, backlogSources, backlogSync } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 // Every sync spawns the fake `gh` (a Node child) a few times; one test runs about ten of them on a loaded machine.

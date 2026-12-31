@@ -1,20 +1,11 @@
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlClient } from 'effect/sql'
 import { Deferred, Effect, Redacted, type Scope } from 'effect'
-import {
-  backlogComment,
-  backlogGet,
-  backlogList,
-  backlogMove,
-  backlogReady,
-  backlogSync,
-  backlogTrackerPush,
-  backlogUpdate,
-  type TrackerSource,
-} from '../src/contracts.ts'
+import { backlogComment, backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, backlogUpdate } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { atOnce, scratch, session } from './harness.ts'
 

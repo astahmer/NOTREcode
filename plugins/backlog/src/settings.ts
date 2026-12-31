@@ -2,7 +2,8 @@ import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { Column, type ColumnCategory, HistoryLayout, TrackerSource } from './contracts.ts'
+import { TrackerSource } from '@notrecode/outside-sync/sources'
+import { Column, type ColumnCategory, HistoryLayout } from './contracts.ts'
 import { DispatchLane } from './executor-dispatch.ts'
 
 export const defaultColumns: ReadonlyArray<Column> = [
@@ -72,7 +73,9 @@ export const BacklogSettings = Schema.Struct({
     description: '`b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on.',
   }),
   /** Issue trackers synced with the board (`backlog.sync`). */
-  sources: Schema.optionalKey(Schema.Array(TrackerSource)).annotate({ description: 'Issue trackers synced with the board (`backlog.sync`).' }),
+  sources: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ...TrackerSource.fields, id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)) })),
+  ).annotate({ description: 'Issue trackers synced with the board (`backlog.sync`).' }),
   /** Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota. */
   pollMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))).annotate({
     description: 'Reconcile (runs, claims and trackers) every N minutes. Off by default: polling a tracker spends API quota.',

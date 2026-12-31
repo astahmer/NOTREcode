@@ -1,6 +1,7 @@
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
 import { Effect, Schema } from 'effect'
 import { makeGithubGh } from '@notrecode/host/github-cli'
-import { githubTrackerFailure, type TrackerChange, TrackerFailure, type TrackerIssue, type TrackerSource } from './contracts.ts'
+import { githubTrackerFailure, type TrackerChange, TrackerFailure, type TrackerIssue } from './contracts.ts'
 
 /**
  * GitHub issues through the official `gh` CLI (golden rule 7: the user's own login, never an extracted token). The

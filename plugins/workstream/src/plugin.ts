@@ -1,3 +1,4 @@
+import { trackerSources } from '@notrecode/outside-sync/sources'
 import { contribute } from '@notrecode/kernel/contribution'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
@@ -725,7 +726,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
   definePlugin({
     id: 'workstream',
     version: '0.1.0',
-    operations,
+    operations: [...operations, trackerSources],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WorkstreamOptions)(options)
       const roots = settings.roots ?? ['plans']
@@ -1105,7 +1106,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const root = yield* rootOf(input.root)
           const kernel = yield* Kernel
-          const registered = yield* kernel.invoke(workstreamBackends, {})
+          const registered = yield* registeredBackends(kernel, true)
           const selected = input.backend === undefined ? registered : registered.filter(backend => backend.id === input.backend)
           if (input.backend !== undefined && Array.isReadonlyArrayEmpty(selected))
             return yield* new WorkstreamFailure({
@@ -1875,7 +1876,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const selectedBackends = (selected: string | undefined) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const registered = yield* kernel.invoke(workstreamBackends, {})
+          const registered = yield* registeredBackends(kernel, true)
           const chosen = selected === undefined ? registered : registered.filter(backend => backend.id === selected)
           if (selected !== undefined && chosen.length === 0)
             return yield* new WorkstreamFailure({
@@ -2134,7 +2135,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           strength: 'default',
           run: input => Effect.map(readWindow(input), result => ({ from: result.from, to: result.to, ...WorkstreamRecap.changelog(result) })),
         }),
-        contribute(workstreamBackends).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(trackerSources).impl({ name: 'empty', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(workstreamBackends).impl({
+          name: 'registry',
+          strength: 'default',
+          run: () => Effect.flatMap(Kernel, kernel => registeredBackends(kernel, false)),
+        }),
         contribute(workstreamSync).impl({ name: 'jj', strength: 'default', run: sync }),
         /**
          * The durable pass `workstream.sync` starts when it may write: one run per binding, exclusive by key, each write
@@ -3000,3 +3006,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       ]
     }),
   })
+
+function registeredBackends(kernel: KernelShape, forSync: boolean) {
+  return Effect.map(kernel.invoke(trackerSources, {}), rows =>
+    rows.filter(row => !forSync || row.workstream).map(({ source }) => ({ id: source.id, kind: source.kind })),
+  )
+}

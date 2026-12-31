@@ -1,3 +1,4 @@
+import { registerTrackerSources, trackerSources } from '@notrecode/outside-sync/sources'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { entries as catalogRows } from './exposures.ts'
 import { backlogMentions } from './mentions.ts'
@@ -186,7 +187,7 @@ const textOf = (parts: ReadonlyArray<{ readonly _tag: string }>) =>
   parts.flatMap(part => (part._tag === 'Text' && 'text' in part && typeof part.text === 'string' ? [part.text] : [])).join('\n')
 
 /** The operations this plugin provides: the board and item seams plus the reviewed-order dispatch. */
-const backlogOperations = [...operations, backlogDispatchOrder] as const
+const backlogOperations = [...operations, backlogDispatchOrder, trackerSources] as const
 
 /**
  * The backlog: items on a configurable board, claims so two agents never take the same item, item → thread + workspace
@@ -206,10 +207,11 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
       const backlog = yield* makeBacklog({ store: makeStore(sql), settings })
       const github = yield* makeGithubTracker
       const linear = yield* makeLinearTracker({ resolveSecret }).pipe(Effect.provide(http ?? FetchHttpClient.layer))
-      const sources = settings.sources ?? []
 
       const sync = (only: string | undefined) =>
         Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sources = (yield* kernel.invoke(trackerSources, {})).filter(row => row.backlog).map(row => row.source)
           const chosen = sources.filter(source => only === undefined || source.id === only)
           if (only !== undefined && chosen.length === 0)
             return yield* new BacklogFailure({
@@ -354,13 +356,23 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         contribute(backlogStartSelection).impl({ name: 'default', strength: 'default', run: backlog.startSelection }),
         contribute(backlogReconcile).impl({ name: 'default', strength: 'default', run: input => reconcile(input.sources !== false) }),
         contribute(backlogSync).impl({ name: 'default', strength: 'default', run: input => sync(input.source) }),
+        contribute(trackerSources).impl({ name: 'empty-board', strength: 'normal', run: () => Effect.succeed([]) }),
+        registerTrackerSources('configured', 'backlog', settings.sources ?? []),
         contribute(backlogSources).impl({
           name: 'sqlite',
           strength: 'default',
           run: () =>
-            Effect.map(backlog.store.sourceState(), state =>
-              sources.map(source => ({ source, lastSync: state.get(source.id)?.last_sync ?? null, lastError: state.get(source.id)?.last_error ?? null })),
-            ),
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const sources = yield* kernel.invoke(trackerSources, {})
+              const state = yield* backlog.store.sourceState()
+
+              return sources.map(({ source }) => ({
+                source,
+                lastSync: state.get(source.id)?.last_sync ?? null,
+                lastError: state.get(source.id)?.last_error ?? null,
+              }))
+            }),
         }),
         contribute(backlogWatch).impl({
           name: 'pubsub',

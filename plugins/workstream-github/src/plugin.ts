@@ -21,7 +21,7 @@ export const workstreamGithubPlugin = (options: WorkstreamGithubOptions = {}) =>
       const backend = yield* GithubWorkBackend({ repo, command: settings.command, args: settings.args })
 
       return defineWorkBackend({
-        backend: { id, kind: 'github' },
+        backend: { ...backend.source, id },
         pull: input => backend.pull(input),
         write: input => backend.write(input.request),
       })

@@ -8,10 +8,12 @@
     "./contracts": "./src/contracts.ts",
     "./imports": "./src/imports.ts",
     "./reconcile": "./src/reconcile.ts",
+    "./sources": "./src/sources.ts",
     "./store": "./src/store.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:"

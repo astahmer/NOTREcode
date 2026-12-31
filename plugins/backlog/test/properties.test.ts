@@ -1,3 +1,4 @@
+import type { TrackerSource } from '@notrecode/outside-sync/sources'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -14,7 +15,6 @@ import {
   backlogVersion,
   Item,
   type ItemDetail,
-  type TrackerSource,
 } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { as, scratch, session } from './harness.ts'
