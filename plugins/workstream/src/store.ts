@@ -1,13 +1,13 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ThreadNode, WorkstreamFailure } from './contracts.ts'
+import { WorkstreamFailure } from './contracts.ts'
 import { boardCacheMigration } from './board-cache.ts'
 import { WorkstreamHistory } from './history.ts'
 
 /**
- * Which work nodes a thread works on: one row per (thread, node), with the node's kind, title and file as they were when
- * it was linked, so the thread's card reads without opening the repository.
+ * Which work nodes a thread works on: one row per (thread, node) and where it was resolved. The node's title, kind and
+ * path are read from the work item itself, never copied here.
  */
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -48,10 +48,22 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The work files are the one place a node's title, kind and path are read from; a link keeps only which node it is.
+    // migration-guard-allow: one row per thread–work-item link, 56 rows on the owner's busy installation (2026-12-31), so dropping three columns rewrites it once in milliseconds
+    id: '007-workstream-thread-link-copy',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.andThen(
+          sql`ALTER TABLE workstream_thread_links DROP COLUMN kind`,
+          Effect.andThen(sql`ALTER TABLE workstream_thread_links DROP COLUMN title`, sql`ALTER TABLE workstream_thread_links DROP COLUMN path`),
+        ),
+      ),
+    ),
+  },
 ]
 
-const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })
-const decodeNodes = Schema.decodeUnknownEffect(Schema.Array(ThreadNode))
+const Row = Schema.Struct({ id: Schema.String, root: Schema.String, linkedAt: Schema.Number })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeThreadRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ threadId: Schema.String })))
 const decodeAllRows = Schema.decodeUnknownEffect(
@@ -66,19 +78,18 @@ const storageFailure = (cause: { readonly message: string }) =>
 
 export const makeLinkStore = (sql: SqlClient.SqlClient) => {
   const list = (threadId: string) =>
-    sql`SELECT node_id AS id, kind, title, path, linked_at AS "linkedAt" FROM workstream_thread_links WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
+    sql`SELECT node_id AS id, root, linked_at AS "linkedAt" FROM workstream_thread_links WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
       Effect.flatMap(decodeRows),
-      Effect.flatMap(decodeNodes),
       Effect.mapError(storageFailure),
     )
-  const link = (threadId: string, root: string, nodes: ReadonlyArray<typeof ThreadNode.Type>) =>
+  const link = (threadId: string, root: string, nodes: ReadonlyArray<{ readonly id: string; readonly linkedAt: number }>) =>
     sql
       .withTransaction(
         Effect.forEach(
           nodes,
           node =>
-            sql`INSERT INTO workstream_thread_links (thread_id, node_id, kind, title, path, linked_at, root, seq)
-              VALUES (${threadId}, ${node.id}, ${node.kind}, ${node.title}, ${node.path}, ${node.linkedAt}, ${root},
+            sql`INSERT INTO workstream_thread_links (thread_id, node_id, linked_at, root, seq)
+              VALUES (${threadId}, ${node.id}, ${node.linkedAt}, ${root},
                       (SELECT COALESCE(MAX(seq), 0) + 1 FROM workstream_thread_links WHERE thread_id = ${threadId}))
               ON CONFLICT (thread_id, node_id) DO NOTHING`,
         ),
