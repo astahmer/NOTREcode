@@ -491,6 +491,55 @@ describe('web: the account chips in the status bar', () => {
     )
 
     it.effect(
+      'at 390 px sixteen accounts leave the conversation its height and every chip is reachable in More',
+      () =>
+        Effect.gen(function* () {
+          const ids = Array.from({ length: 16 }, (_, index) => `claude-phone-${index + 1}`)
+          const profiles = Object.fromEntries(ids.map(id => [id, { loggedIn: true }]))
+          const { openAt, invoke, pageErrors } = yield* openSession(JSON.stringify([]), {
+            artifacts,
+            env: yield* onFixtureClis(profiles),
+          })
+          yield* invoke('config.set', { key: 'ai-accounts.statusBar', value: 'all' })
+          const add = (id: string) => invoke('accounts.add', { id, kind: 'claude', displayName: id })
+          yield* add(ids[0]!)
+          const { id: thread } = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))(
+            yield* invoke('threads.create', { title: 'Phone quota strip' }),
+          )
+          yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Room for the conversation' }] })
+          const page = yield* openAt(phone, `/?panel=p1&view=thread&thread=${encodeURIComponent(thread)}`)
+          const conversationHeight = () =>
+            Effect.gen(function* () {
+              yield* seeText(page, '#messages', 'Room for the conversation')
+              yield* seeVisible(page, '#message-draft', 30_000)
+              const scroll = page.locator(`[data-thread-panel="${thread}"] [data-part="thread-scroll"]`)
+              const box = yield* Effect.promise(() => scroll.boundingBox())
+              assert.isNotNull(box)
+              return box?.height ?? 0
+            })
+          const one = yield* conversationHeight()
+          for (const id of ids.slice(1)) yield* add(id)
+          yield* Effect.promise(() => page.reload())
+          const many = yield* conversationHeight()
+          assert.isAtLeast(many, one - 1, 'extra accounts take no space from the closed drawer’s conversation')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-chip]:visible').count()), 0)
+
+          // More can scroll. A trial tap checks hit testing after scrolling without opening any card.
+          yield* Effect.promise(async () => {
+            await page.locator('#open-sidebar').first().tap()
+            await page.locator('[data-sidebar="open"]').waitFor()
+            for (const id of ids) {
+              const chip = page.locator(`[data-statusbar] [data-account-chip="${id}"]`)
+              await chip.tap({ trial: true })
+            }
+          })
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // One scratch server, sixteen fixture accounts and a touch browser.
+      120_000,
+    )
+
+    it.effect(
       'chips folded into "+N" while the bar was narrow come back once it has room again',
       () =>
         Effect.gen(function* () {
