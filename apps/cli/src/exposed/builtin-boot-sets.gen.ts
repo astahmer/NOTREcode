@@ -815,6 +815,7 @@ export const builtinContributors: Contributors = {
   "vcs.abandon.set": ["mcp","members","self-improve","tools"],
   "vcs.bookmark.set": ["mcp","members","self-improve","tools"],
   "vcs.describe": ["mcp","members","self-improve","tools"],
+  "vcs.describe.set": ["mcp","members","self-improve","tools"],
   "vcs.diff": ["members"],
   "vcs.duplicate": ["mcp","members","self-improve","tools"],
   "vcs.edit": ["mcp","members","self-improve","tools"],

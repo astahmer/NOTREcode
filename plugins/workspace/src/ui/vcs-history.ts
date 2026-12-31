@@ -28,11 +28,12 @@ import {
   VcsKind,
   VcsLandmark,
   VcsRevision,
-  VcsAbandonRefusal,
+  VcsSetRefusal,
   rewriteRefusal,
   trunkCommit,
   vcsAbandon,
   vcsAbandonSet,
+  vcsDescribeSet,
   vcsBookmarkSet,
   vcsDescribe,
   vcsDiff,
@@ -264,7 +265,14 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ConfirmedMarksAbandon: {},
   CancelledMarksAbandon: {},
   /** What `vcs.abandon.set` answered: the revisions that left the history, and each that stayed with why. */
-  AbandonedSet: { abandoned: Schema.Array(Schema.String), failed: Schema.Array(VcsAbandonRefusal) },
+  AbandonedSet: { abandoned: Schema.Array(Schema.String), failed: Schema.Array(VcsSetRefusal) },
+  /** The bar's Describe…: its form opened, typed in, closed, and sent; nothing is rewritten before Save. */
+  AskedMarksDescribe: {},
+  TypedMarksDescribe: { text: Schema.String },
+  CancelledMarksDescribe: {},
+  SubmittedMarksDescribe: {},
+  /** What `vcs.describe.set` answered: the revisions that took the description, and each that kept its own with why. */
+  DescribedSet: { described: Schema.Array(Schema.String), failed: Schema.Array(VcsSetRefusal) },
 })
 
 /** A patch the panel read: which revision and file (`''` for the whole revision), and its text once it answered. */
@@ -533,6 +541,24 @@ export class RunAbandonSet extends Command.Service<RunAbandonSet>()('vcs-history
       return ({ root, thread, revisions }: { readonly root: string; readonly thread: string; readonly revisions: ReadonlyArray<string> }) =>
         client.invoke(vcsAbandonSet, { ...placeOf(root, thread), revisions, confirm: true }).pipe(
           Effect.map(answer => VcsHistoryMessage.AbandonedSet({ abandoned: answer.abandoned, failed: answer.failed })),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.RewriteFailed({ problem: problemOf(error) }))),
+        )
+    }),
+  )
+}
+
+/** The bar's second verb: `vcs.describe.set` gives every marked revision one description in one jj operation. */
+export class RunDescribeSet extends Command.Service<RunDescribeSet>()('vcs-history/RunDescribeSet', {
+  args: { root: Schema.String, thread: Schema.String, revisions: Schema.Array(Schema.String), message: Schema.String },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root, thread, revisions, message }: { readonly root: string; readonly thread: string; readonly revisions: ReadonlyArray<string>; readonly message: string }) =>
+        client.invoke(vcsDescribeSet, { ...placeOf(root, thread), revisions, message }).pipe(
+          Effect.map(answer => VcsHistoryMessage.DescribedSet({ described: answer.described, failed: answer.failed })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.RewriteFailed({ problem: problemOf(error) }))),
         )
     }),
@@ -1105,6 +1131,8 @@ const VcsHistoryModel = Schema.Struct({
   markAnchor: Schema.NullOr(Schema.String),
   /** The bar's confirmation is open: the next press abandons the marked revisions. */
   abandoning: Schema.Boolean,
+  /** The bar's Describe… form is open with this text: Save gives every marked revision this description. */
+  describing: Schema.NullOr(Schema.String),
   cursor: Schema.String,
   detail: Schema.NullOr(Detail),
   detailProblem: Schema.NullOr(Problem),
@@ -1429,6 +1457,9 @@ const markedRevisions = (model: VcsHistoryModel): ReadonlyArray<VcsRevision> =>
 /** The bar's verb, focused when the confirmation opens, so Enter confirms and Escape cancels. */
 const abandonRef = Html.ref('VcsMarksAbandon', 'button')
 
+/** The bar's Describe… field, focused when its form opens. */
+const describeRef = Html.ref('VcsMarksDescribe', 'textarea')
+
 /** The most revisions one press may carry: `vcs.abandon.set` takes 20, and the bar says so before the press. */
 const mostMarks = 20
 
@@ -1480,6 +1511,60 @@ const abandonSetCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, marked
 })
 
 /**
+ * The bar's Describe…: one description for every marked revision, the row's Describe… field and Save, Cancel and Escape.
+ * The list says which revisions take it, as the abandon card does, so Save is never a guess.
+ */
+const describeSetForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, marked: ReadonlyArray<VcsRevision>, text: string) =>
+  h.form
+    .attr('aria-label', `Describe ${marked.length} ${oneRevision(marked.length)}`)
+    .attr('data-vcs-describe-set', String(marked.length))
+    .class(styles.card)
+    .on('submit', () => VcsHistoryMessage.SubmittedMarksDescribe())
+    .children(
+      h.p.class(styles.cardHead).children(h.strong.class(styles.cardTitle).children(`Describe ${marked.length} ${oneRevision(marked.length)}`)),
+      h.ol
+        .attr('aria-label', 'Revisions that take this description')
+        .class(styles.cardList)
+        .children(
+          ...marked.map(revision =>
+            h.li
+              .key(revision.changeId)
+              .class(styles.cardItem)
+              .children(
+                h.span.class(styles.cardItemText).children(revision.description === '' ? (revision.empty ? 'wip' : 'No description') : revision.description),
+                h.code.class(classes(styles.cardItemId, idText)).children(revision.shortId),
+              ),
+          ),
+        ),
+      h.textarea
+        .ref(describeRef)
+        .attr('rows', '3')
+        .attr('aria-label', 'Description')
+        .class(styles.textarea)
+        .value(text)
+        .on('input', ({ value }) => VcsHistoryMessage.TypedMarksDescribe({ text: value })),
+      h.p.class(styles.cardSummary).children('Each one’s whole description is replaced. Undo in the toolbar brings the old ones back.'),
+      h.div.class(styles.cardActions).children(
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledMarksDescribe() })
+          .attr('data-vcs-action', 'cancel-describe-set')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+        Button(h, { props: { type: 'submit', disabled: model.rewriting } })
+          .attr('data-vcs-action', 'save-describe-set')
+          .class(buttonClasses.primarySm)
+          .children(`Describe ${marked.length}`),
+      ),
+    ),
+)
+
+/** Escape in the bar closes what is open first: the confirmation, then the description form, then the marks. */
+const marksEscape = (model: VcsHistoryModel) => {
+  if (model.abandoning) return VcsHistoryMessage.CancelledMarksAbandon()
+  if (model.describing !== null) return VcsHistoryMessage.CancelledMarksDescribe()
+  return VcsHistoryMessage.ClearedMarks()
+}
+
+/**
  * The bar over a selection (Linear's bulk bar): how many revisions are marked, the one verb every one of them allows,
  * and the way out. A revision the guard refuses keeps the verb off the bar, and the bar says which one and why.
  */
@@ -1498,14 +1583,20 @@ const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         .class(styles.marksReason)
         .children(
           ...(refused.length === 0
-            ? [`Abandon at most ${mostMarks} revisions at once.`]
+            ? [`Change at most ${mostMarks} revisions at once.`]
             : refused.map(({ revision, why }) =>
                 h.span
                   .key(revision.changeId)
                   .class(styles.refusedLine)
-                  .children('Can’t abandon “', h.span.class(styles.refusedTitle).children(revision.description || 'No description'), `”: ${why}`),
+                  .children('Can’t rewrite “', h.span.class(styles.refusedTitle).children(revision.description || 'No description'), `”: ${why}`),
               )),
         )
+  const describe = allowed
+    ? Button(h, { props: { type: 'button', disabled: model.rewriting }, onPress: VcsHistoryMessage.AskedMarksDescribe() })
+        .attr('data-vcs-marks-action', 'describe')
+        .class(buttonClasses.ghostSm)
+        .children(`Describe ${marked.length}…`)
+    : undefined
   const abandon = allowed
     ? Button(h, { props: { type: 'button', disabled: model.rewriting }, onPress: VcsHistoryMessage.AskedMarksAbandon() })
         .attr('data-vcs-marks-action', 'abandon')
@@ -1521,14 +1612,17 @@ const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     .attr('aria-label', 'Selected revisions')
     .attr('data-vcs-marks', String(marked.length))
     .class(styles.marks)
-    .on('keydown', ({ key }) =>
-      key === 'Escape' ? (model.abandoning ? VcsHistoryMessage.CancelledMarksAbandon() : VcsHistoryMessage.ClearedMarks()) : undefined,
-    )
+    .on('keydown', ({ key }) => (key === 'Escape' ? marksEscape(model) : undefined))
     .children(
       h.span.class(styles.marksCount).children(`${marked.length} ${oneRevision(marked.length)}`),
       ...(model.abandoning
         ? [abandonSetCard(h, model, marked)]
-        : [...(reason === undefined ? [] : [reason]), h.span.class(styles.marksActions).children(...(abandon === undefined ? [] : [abandon]), clear)]),
+        : model.describing !== null
+          ? [describeSetForm(h, model, marked, model.describing)]
+          : [
+              ...(reason === undefined ? [] : [reason]),
+              h.span.class(styles.marksActions).children(...(describe === undefined ? [] : [describe]), ...(abandon === undefined ? [] : [abandon]), clear),
+            ]),
     )
 })
 
@@ -2198,7 +2292,7 @@ const reading = (step: Step): Step => {
 }
 
 /** Another repository: the selection, the notice and the page size were the previous one's. */
-const moved = { selected: null, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
+const moved = { selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
 
 const clearRevision = (step: Step) =>
   step.model.selected === null && step.model.focus === '' ? step : step.evolve({ focus: '' }).run(vcsUrl.save({ revision: '' }))
@@ -2321,7 +2415,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       selected: null,
       marked: [],
       markAnchor: null,
-      abandoning: false,
+      abandoning: false, describing: null,
       cursor: '',
       detail: null,
       detailProblem: null,
@@ -2441,10 +2535,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
           : ask($.evolve({ picking: null }), root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' })
       // A plain click is one revision: it opens that one and lets go of a selection.
       if ($.model.selected === changeId || root === undefined)
-        return $.evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [] }).run(
+        return $.evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
           vcsUrl.save({ revision: '' }),
         )
-      return $.evolve({ selected: changeId, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [] }).run(
+      return $.evolve({ selected: changeId, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
         vcsUrl.save({ revision: changeId }),
         ShowRevision.make({ root, changeId }),
       )
@@ -2465,9 +2559,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const revisions = visibleRevisions($.model)
       const from = anchor === null ? -1 : revisions.findIndex(revision => revision.changeId === anchor)
       const to = revisions.findIndex(revision => revision.changeId === changeId)
-      if (!range || from === -1 || to === -1) return $.evolve({ marked: mark($.model.marked), markAnchor: changeId, abandoning: false })
+      if (!range || from === -1 || to === -1) return $.evolve({ marked: mark($.model.marked), markAnchor: changeId, abandoning: false, describing: null })
       const span = revisions.slice(Math.min(from, to), Math.max(from, to) + 1).map(revision => revision.changeId)
-      return $.evolve({ marked: [...new Set([...$.model.marked, ...span])], markAnchor: changeId, abandoning: false })
+      return $.evolve({ marked: [...new Set([...$.model.marked, ...span])], markAnchor: changeId, abandoning: false, describing: null })
     },
     ExtendedMark: ($, { commitId, direction }) => {
       if (standsInForReads($.model.log)) return $.evolve({})
@@ -2478,9 +2572,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (next === undefined || here === undefined) return $.evolve({})
       // The row it leaves from joins the selection too: a range the keyboard draws has no other anchor.
       const marked = [...new Set([...$.model.marked, here.changeId, next.changeId])]
-      return $.evolve({ marked, markAnchor: next.changeId, abandoning: false }).run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
+      return $.evolve({ marked, markAnchor: next.changeId, abandoning: false, describing: null }).run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
     },
-    ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, abandoning: false }),
+    ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, abandoning: false, describing: null }),
     // A row's hover verb runs the same pick the menu runs, so its confirmation and its guard are the same ones.
     PickedQuickAction: ($, { changeId, action }) => {
       if (standsInForReads($.model.log)) return $.evolve({})
@@ -2489,14 +2583,14 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (log === null || log === undefined || revision === undefined) return $.evolve({})
       return rowAction($.evolve({}), log.root, revision, action)
     },
-    AskedMarksAbandon: $ => $.evolve({ abandoning: true, notice: '', problem: null }).run(HtmlCommand.focus(abandonRef, () => VcsHistoryMessage.Focused())),
-    CancelledMarksAbandon: $ => $.evolve({ abandoning: false }),
+    AskedMarksAbandon: $ => $.evolve({ abandoning: true, describing: null, notice: '', problem: null }).run(HtmlCommand.focus(abandonRef, () => VcsHistoryMessage.Focused())),
+    CancelledMarksAbandon: $ => $.evolve({ abandoning: false, describing: null }),
     ConfirmedMarksAbandon: $ => {
       if (standsInForReads($.model.log)) return $.evolve({})
       const root = $.model.log?.root
       const marked = markedRevisions($.model)
-      if (root === undefined || marked.length === 0 || $.model.rewriting) return $.evolve({ abandoning: false })
-      return $.evolve({ abandoning: false, rewriting: true, notice: '', problem: null }).run(
+      if (root === undefined || marked.length === 0 || $.model.rewriting) return $.evolve({ abandoning: false, describing: null })
+      return $.evolve({ abandoning: false, describing: null, rewriting: true, notice: '', problem: null }).run(
         RunAbandonSet.make({ root, thread: targetOf($.model)?.thread ?? '', revisions: marked.map(revision => revision.changeId) }),
       )
     },
@@ -2507,7 +2601,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         $.evolve({
           marked: [],
           markAnchor: null,
-          abandoning: false,
+          abandoning: false, describing: null,
           rewriting: false,
           notice: done,
           problem:
@@ -2515,6 +2609,35 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         }),
       )
     },
+    AskedMarksDescribe: $ => {
+      const marked = markedRevisions($.model)
+      // One revision's own words start the form, as the row's Describe… does; several start empty, since no one text is theirs.
+      const [only] = marked
+      const text = marked.length === 1 && only !== undefined ? only.description : ''
+      return $.evolve({ describing: text, abandoning: false, notice: '', problem: null }).run(HtmlCommand.focus(describeRef, () => VcsHistoryMessage.Focused()))
+    },
+    TypedMarksDescribe: ($, { text }) => ($.model.describing === null ? $.evolve({}) : $.evolve({ describing: text })),
+    CancelledMarksDescribe: $ => $.evolve({ describing: null }),
+    SubmittedMarksDescribe: $ => {
+      if (standsInForReads($.model.log)) return $.evolve({})
+      const root = $.model.log?.root
+      const message = $.model.describing
+      const marked = markedRevisions($.model)
+      if (root === undefined || message === null || marked.length === 0 || $.model.rewriting) return $.evolve({ describing: null })
+      return $.evolve({ describing: null, rewriting: true, notice: '', problem: null }).run(
+        RunDescribeSet.make({ root, thread: targetOf($.model)?.thread ?? '', revisions: marked.map(revision => revision.changeId), message }),
+      )
+    },
+    // The marks stay: the same revisions are often what the next verb is for, and the graph shows their new words.
+    DescribedSet: ($, { described, failed }) =>
+      reading(
+        $.evolve({
+          rewriting: false,
+          notice: described.length === 0 ? '' : `${described.length} ${oneRevision(described.length)} described`,
+          problem:
+            failed.length === 0 ? null : { message: failed.map(each => each.message).join('\n'), hint: failed.find(each => each.hint !== '')?.hint ?? '' },
+        }),
+      ),
     ToggledTarget: ($, { open }) => $.evolve({ targetOpen: open }),
     ToggledActions: ($, { open }) => $.evolve({ actionsOpen: open }),
     PickedLandmark: ($, { id }) => {
@@ -2646,7 +2769,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
       return reading($.evolve({ limit: Math.min(mostRevisions, $.model.limit + pageSize) }))
     },
-    AppliedRevset: $ => reading(clearRevision($.evolve({})).evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, detail: null })),
+    AppliedRevset: $ => reading(clearRevision($.evolve({})).evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null })),
   },
   view: (h, model) => {
     const log = model.log
@@ -2805,6 +2928,7 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
       RunWrite.layer,
       RunRewrite.layer,
       RunAbandonSet.layer,
+      RunDescribeSet.layer,
       CopyId.layer,
       FocusedThread.layer,
       ScopedProject.layer,

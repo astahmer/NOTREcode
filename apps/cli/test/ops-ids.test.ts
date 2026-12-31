@@ -633,6 +633,7 @@ vcs.abandon
 vcs.abandon.set
 vcs.bookmark.set
 vcs.describe
+vcs.describe.set
 vcs.diff
 vcs.duplicate
 vcs.edit

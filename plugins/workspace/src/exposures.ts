@@ -340,6 +340,23 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'vcs.describe.set',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'described',
+          lines: ['described {.}'],
+          empty: 'no revision was described.',
+        },
+        { each: 'failed', lines: ['{revision}: {message}[[\n{hint}]]'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'vcs.undo',
     cli: { capabilities: ['tools', 'workspace'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] },

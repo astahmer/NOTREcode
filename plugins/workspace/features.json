@@ -436,7 +436,8 @@
         "vcs.bookmark.set",
         "vcs.tag.set",
         "vcs.revert",
-        "vcs.abandon.set"
+        "vcs.abandon.set",
+        "vcs.describe.set"
       ],
       "proof": [
         {
@@ -513,6 +514,16 @@
           "kind": "unit",
           "file": "plugins/workspace/test/vcs-history.effect.test.ts",
           "test": "scene: the bar’s Abandon asks first, runs vcs.abandon.set over the marked revisions, and says which stayed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: the bar’s Describe… opens a form, runs vcs.describe.set with the typed words, and keeps the marks"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "vcs.describe.set: one press gives the revisions that may be rewritten one description, the held one keeps its own, and one undo brings them back"
         },
         {
           "kind": "unit",

@@ -6,6 +6,7 @@ import {
   vcsAbandonSet,
   vcsBookmarkSet,
   vcsDescribe,
+  vcsDescribeSet,
   vcsDuplicate,
   vcsEdit,
   vcsNew,
@@ -367,6 +368,57 @@ describe('vcs history', () => {
         assert.isTrue(Exit.isFailure(refused))
         assert.include(JSON.stringify(refused), 'it is held by workspace second')
         assert.strictEqual(byDescription((yield* kernel.invoke(vcsLog, { root })).revisions, 'held').changeId, held.changeId)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'vcs.describe.set: one press gives the revisions that may be rewritten one description, the held one keeps its own, and one undo brings them back',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // main ← one ← two ← held, and a second workspace whose working copy sits on `held`.
+        for (const name of ['one', 'two', 'held']) {
+          yield* fs.writeFileString(path.join(root, `${name}.txt`), `${name}\n`)
+          yield* jj.text(['describe', '-m', name], { cwd: root })
+          yield* jj.text(['new'], { cwd: root })
+        }
+        const log = yield* kernel.invoke(vcsLog, { root })
+        const one = byDescription(log.revisions, 'one')
+        const two = byDescription(log.revisions, 'two')
+        const held = byDescription(log.revisions, 'held')
+        const second = `${root}-second`
+        yield* Effect.addFinalizer(() => fs.remove(second, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'second', '-r', held.changeId, second], { cwd: root })
+        yield* jj.text(['edit', held.changeId], { cwd: second })
+
+        const nowhere = 'ffffffffffffffffffffffffffffffffffffffff'
+        const answer = yield* kernel.invoke(vcsDescribeSet, {
+          root,
+          revisions: [one.changeId, held.changeId, two.changeId, nowhere, one.changeId],
+          message: 'wip: split later',
+        })
+        assert.deepStrictEqual(answer.described, [one.changeId, two.changeId])
+        assert.deepStrictEqual(
+          answer.failed.map(each => each.revision),
+          [held.changeId, nowhere],
+        )
+        assert.match(answer.failed[0]?.message ?? '', /kept its description: it is held by workspace second/u)
+
+        const after = (yield* kernel.invoke(vcsLog, { root })).revisions
+        const descriptionOf = (changeId: string) => after.find(revision => revision.changeId === changeId)?.description
+        assert.strictEqual(descriptionOf(one.changeId), 'wip: split later')
+        assert.strictEqual(descriptionOf(two.changeId), 'wip: split later')
+        assert.strictEqual(descriptionOf(held.changeId), 'held')
+
+        // One `jj describe` for the press, so ONE `vcs.undo` brings both earlier descriptions back.
+        yield* kernel.invoke(vcsUndo, { root })
+        const restored = (yield* kernel.invoke(vcsLog, { root })).revisions
+        assert.strictEqual(restored.find(revision => revision.changeId === one.changeId)?.description, 'one')
+        assert.strictEqual(restored.find(revision => revision.changeId === two.changeId)?.description, 'two')
       }).pipe(Effect.provide(services)),
     60_000,
   )

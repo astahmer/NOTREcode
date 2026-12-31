@@ -17,6 +17,7 @@ import VcsHistoryIsland, {
   LoadRoots,
   ReadPatch,
   RunAbandonSet,
+  RunDescribeSet,
   RunRewrite,
   ReadOpening,
   RunWrite,
@@ -1120,6 +1121,55 @@ describe('VCS graph on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '3')
       s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'true')
       s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'false')
+    }),
+  )
+
+  it.effect('scene: the bar’s Describe… opens a form, runs vcs.describe.set with the typed words, and keeps the marks', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const mark = (changeId: string) =>
+        s.fire(Locator.inside(row(changeId), Locator.attr('role', 'option')), 'click', {
+          button: 0,
+          x: 0,
+          y: 0,
+          shift: false,
+          ctrl: false,
+          alt: false,
+          meta: true,
+          pointerType: 'mouse',
+        })
+      mark('wwwwwwww')
+      mark('bbbbbbbb')
+      // The second verb sits beside Abandon, under the same guard.
+      s.expect(Locator.attr('data-vcs-marks-action', 'describe')).toHaveText('Describe 2…')
+      s.click(Locator.attr('data-vcs-marks-action', 'describe'))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      // Nothing is rewritten yet: the form lists both revisions and starts empty, since no one text is theirs.
+      s.expect(Locator.attr('data-vcs-describe-set')).toHaveAttribute('data-vcs-describe-set', '2')
+      s.expect(Locator.inside(Locator.attr('data-vcs-describe-set'), Locator.attr('aria-label', 'Description'))).toHaveValue('')
+      s.click(Locator.attr('data-vcs-action', 'cancel-describe-set'))
+      s.expect(Locator.attr('data-vcs-describe-set')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '2')
+      s.click(Locator.attr('data-vcs-marks-action', 'describe'))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.type(Locator.inside(Locator.attr('data-vcs-describe-set'), Locator.attr('aria-label', 'Description')), 'wip: split later')
+      s.click(Locator.attr('data-vcs-action', 'save-describe-set')).expectExact(
+        RunDescribeSet.make({ root, thread, revisions: ['wwwwwwww', 'bbbbbbbb'], message: 'wip: split later' }),
+      )
+      s.resolve(
+        RunDescribeSet,
+        VcsHistoryMessage.DescribedSet({
+          described: ['wwwwwwww'],
+          failed: [{ revision: 'bbbbbbbb', message: 'bbbb kept its description: jj protects it.', hint: 'Pick another revision.' }],
+        }),
+      ).expectHas(LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('1 revision described')
+      s.expect(Locator.attr('data-vcs-problem')).toHaveText(/bbbb kept its description: jj protects it/u)
+      // The marks stay for the next verb.
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '2')
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
     }),
   )
 

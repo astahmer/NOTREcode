@@ -356,6 +356,7 @@ export const defaultOperationRights = {
   'vcs.abandon.set': 'steer',
   'vcs.bookmark.set': 'steer',
   'vcs.describe': 'steer',
+  'vcs.describe.set': 'steer',
   'vcs.duplicate': 'steer',
   'vcs.edit': 'steer',
   'vcs.fetch': 'steer',

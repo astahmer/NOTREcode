@@ -56,5 +56,13 @@ revisions, as in jj-view", `b:jmbm`).
 
 - [ ] Multi-select on a phone: the bar is desktop only for now, because Shift and Cmd have no touch equivalent; the menu
   stays the way to act on one revision there, until a long-press or a selection mode exists. ^a7kd3m2p
-- [ ] A second verb in the bar. Abandon is the only operation that takes several revisions, so Describe over a selection
-  waits on a `vcs.describe.set` written the way `vcs.abandon.set` is; Rebase onto one target is the next after it. ^q7fm2bhd
+- [x] A second verb in the bar: Describe N… opens a form in the bar (prefilled with the one description when one
+  revision is marked, empty for several) and runs `vcs.describe.set`, written the way `vcs.abandon.set` is: each entry
+  resolved by itself, the same `rewriteRefusal` guard ("kept its description"), then ONE `jj describe` over the ones that
+  may change, so one `vcs.undo` brings every old description back; the marks stay for the next verb. Its own door in
+  `access.ts`/`policy.ts` (`steer`). Proof: `vcs-history.system.test.ts` "vcs.describe.set: one press gives the revisions
+  that may be rewritten one description…" (real jj, held workspace, stale id, duplicate, undo) and the scene "the bar's
+  Describe… opens a form, runs vcs.describe.set with the typed words, and keeps the marks", both green 2026-12-31.
+  Rebase onto one target stays the next verb. ^q7fm2bhd
+- [ ] A third verb in the bar: Rebase the marked revisions onto one target, through a `vcs.rebase.set` written the way
+  `vcs.describe.set` is. Starts when someone picks it up from this file (drain slice d07 put it off). ^rb7xn3kq

@@ -315,6 +315,7 @@ describe('server profile over loopback', () => {
               'vcs.abandon.set',
               'vcs.bookmark.set',
               'vcs.describe',
+              'vcs.describe.set',
               'vcs.duplicate',
               'vcs.edit',
               'vcs.fetch',
