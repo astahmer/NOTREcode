@@ -103,8 +103,8 @@ export const runsPause = defineOperation({
   error: RunError,
 })
 
-export const runsCancel = defineOperation({
-  id: 'runs.cancel',
+export const runsStop = defineOperation({
+  id: 'runs.stop',
   kind: 'mutation',
   exposure: ['default'],
   description:

@@ -219,7 +219,7 @@ export const bestofCompare = defineOperation({
 export const bestofCancel = defineOperation({
   id: 'bestof.cancel',
   kind: 'mutation',
-  description: `Stops every running attempt of a batch (\`runs.cancel\`) and marks the batch stopped, so nothing it started keeps going. Keeps the threads, runs and workspaces as evidence. ${mutates}`,
+  description: `Stops every running attempt of a batch (\`runs.stop\`) and marks the batch stopped, so nothing it started keeps going. Keeps the threads, runs and workspaces as evidence. ${mutates}`,
   input: Schema.Struct({
     batch: BatchId,
     reason: Schema.optionalKey(Schema.String).annotate({ description: 'Why it was stopped, recorded on each run.' }),

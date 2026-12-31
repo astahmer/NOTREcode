@@ -740,7 +740,7 @@ export const integrationsCancel = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Removes one queued integration or stops a running one, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is removed at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A finished entry cannot be removed; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the person asked.',
+    'Removes one queued integration or stops a running one, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is removed at once, a running one through `runs.stop` and settles `cancelled` at its next step boundary. A finished entry cannot be removed; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
       description: 'The integration id `integrations.list` prints, or a unique prefix of at least 8 characters.',

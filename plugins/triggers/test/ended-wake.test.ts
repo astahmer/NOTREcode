@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsCancel, runsStart } from '@notrecode/runs'
+import { runsStop, runsStart } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsUnarchive } from '@notrecode/threads/contracts'
 import { Duration, Effect, Option, Ref, Schema, Sink, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -110,7 +110,7 @@ describe('a wait that nothing can end any more', () => {
       const fires = yield* supervise(kernel)
 
       assert.isTrue(Option.isNone(yield* nextWithin(fires.next, '10 minutes')), 'a run that still goes is waited for')
-      yield* as(kernel.invoke(runsCancel, { runId: 'run-1' }))
+      yield* as(kernel.invoke(runsStop, { runId: 'run-1' }))
       const ended = Option.getOrThrow(yield* nextWithin(fires.next, '5 minutes'))
       assert.deepInclude(ended, { outcome: 'ended', reason: 'the run it waits for is over' })
       assert.deepStrictEqual(yield* enabled(kernel), [false])

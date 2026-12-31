@@ -7,7 +7,7 @@ import { SqlClient } from 'effect/sql'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
-import { runsCancel, runsGet, runsResume, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
+import { runsStop, runsGet, runsResume, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
 import { activity } from '../src/authoring.ts'
 import { fileLines, fixtureAppend, healthProbe, healthReport, type HealthEntryType, type HealthReportType, platform, restart, scratch } from './fixtures.ts'
 import { RunStates } from '../src/contracts.ts'
@@ -274,7 +274,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
           db,
           version: '2.0.0',
           plugins,
-          use: session => Effect.andThen(session.kernel.invoke(runsCancel, { runId: 'stop-1' }), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
+          use: session => Effect.andThen(session.kernel.invoke(runsStop, { runId: 'stop-1' }), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
         })
         assert.strictEqual(elsewhere.state, 'cancelled')
       }).pipe(Effect.provide(platform)),
@@ -297,7 +297,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
           version: '2.0.0',
           plugins,
           use: session =>
-            Effect.andThen(Effect.exit(session.kernel.invoke(runsCancel, { runId: 'stop-1' })), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
+            Effect.andThen(Effect.exit(session.kernel.invoke(runsStop, { runId: 'stop-1' })), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
         })
         assert.strictEqual(elsewhere.state, 'waiting', 'the cancel is recorded for the live driver, not applied here')
       }).pipe(Effect.provide(platform)),
@@ -308,7 +308,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
         const { db, file } = yield* scratch
         const start = { kind: 'fixture.undoableThenEvent', input: { path: file, event: 'never' }, runId: 'stop-2' }
         yield* restart({ db, plugins, use: session => session.kernel.invoke(runsStart, start) })
-        const elsewhere = yield* restart({ db, version: '2.0.0', plugins, use: session => session.kernel.invoke(runsCancel, { runId: 'stop-2' }) })
+        const elsewhere = yield* restart({ db, version: '2.0.0', plugins, use: session => session.kernel.invoke(runsStop, { runId: 'stop-2' }) })
         assert.strictEqual(elsewhere.run.state, 'waiting', 'never cancelled here and refused (PlanDrift) after')
         assert.include(elsewhere.run.reason ?? '', 'cancel recorded')
         assert.deepStrictEqual(
@@ -316,7 +316,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
           ['done'],
         )
 
-        const pinned = yield* restart({ db, plugins, use: session => session.kernel.invoke(runsCancel, { runId: 'stop-2' }) })
+        const pinned = yield* restart({ db, plugins, use: session => session.kernel.invoke(runsStop, { runId: 'stop-2' }) })
         assert.strictEqual(pinned.run.state, 'cancelled')
         assert.deepStrictEqual(pinned.run.compensation, { state: 'done', error: null })
         assert.deepStrictEqual(
@@ -355,7 +355,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 1 }, runId: 'cancel-1' })
-            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'cancel-1' })
+            const cancelled = yield* session.kernel.invoke(runsStop, { runId: 'cancel-1' })
             yield* TestClock.adjust('2 minutes')
             const after = yield* session.kernel.invoke(runsSignal, { event: 'unused' })
 
@@ -450,7 +450,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 5 }, runId: 'stale-done' })
-            yield* session.kernel.invoke(runsCancel, { runId: 'stale-done' })
+            yield* session.kernel.invoke(runsStop, { runId: 'stale-done' })
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 5 }, runId: 'still-running' })
           }),
       })

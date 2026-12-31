@@ -68,7 +68,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         // Not parity: `runs approve` shows the call it binds to and asks first, so a pipe without --yes is refused (multiplayer M6).
         yield* check('runs-approve-answered', ['runs', 'approve', waiting])
         yield* check('runs-retry', ['runs', 'retry', waiting])
-        yield* check('runs-cancel', ['runs', 'cancel', waiting])
+        yield* check('runs-stop', ['runs', 'stop', waiting, '--yes'])
         yield* check('runs-resume-cancelled', ['runs', 'resume', waiting])
         yield* check('runs-show-missing', ['runs', 'show', 'no-such-run'])
 

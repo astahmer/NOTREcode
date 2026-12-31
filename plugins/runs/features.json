@@ -134,7 +134,7 @@
     {
       "id": "pause-cancel-retry-skip",
       "title": "Pause, cancel, retry, skip",
-      "summary": "runs.pause and runs.cancel take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode. `notre runs retry` and `notre runs resume` hand the run to this home's `notre serve` under the rule `notre chat` follows, so the serve drives it; --local drives it in the command's process. A run waiting out a rate limit counts down in the thread, with Retry now and Stop.",
+      "summary": "runs.pause and runs.stop take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode. `notre runs retry` and `notre runs resume` hand the run to this home's `notre serve` under the rule `notre chat` follows, so the serve drives it; --local drives it in the command's process. A run waiting out a rate limit counts down in the thread, with Retry now and Stop.",
       "surfaces": ["cli", "agent", "server"],
       "evidence": {
         "cli": {
@@ -143,7 +143,7 @@
           "recordings": ["plugins/runs/artifacts/runs-follow.txt"]
         }
       },
-      "operations": ["runs.pause", "runs.cancel", "runs.retry", "runs.skip"],
+      "operations": ["runs.pause", "runs.stop", "runs.retry", "runs.skip"],
       "proof": [
         {
           "kind": "unit",
@@ -442,7 +442,7 @@
       "title": "A run's deadline cancels it",
       "summary": "A run carries a deadline: the kind default timeout, overridden by timeoutMillis, and runs.retry re-arms it rather than finding it expired. A parked run past its stored deadline is cancelled and its saga compensated, a deadline survives a restart, and a running body is interrupted and journaled as the timer.",
       "surfaces": ["agent", "server"],
-      "operations": ["runs.start", "runs.cancel", "runs.retry", "runs.resume"],
+      "operations": ["runs.start", "runs.stop", "runs.retry", "runs.resume"],
       "proof": [
         {
           "kind": "unit",

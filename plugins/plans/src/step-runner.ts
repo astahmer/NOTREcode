@@ -5,7 +5,7 @@ import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, repeatable } from '@notrecode/kernel/operation'
-import { runsCancel, runsGet, runsSignal, runsStart, type WaitReason } from '@notrecode/runs/contracts'
+import { runsStop, runsGet, runsSignal, runsStart, type WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Template } from '@notrecode/triggers/template'
@@ -175,7 +175,7 @@ const turnStoppedWithPlan = Effect.fn('plan round turn stopped with plan')(funct
   const stop = scope.stopRequested.pipe(
     Effect.andThen(
       kernel
-        .invoke(runsCancel, { runId: input.runId, reason: `plan ${input.plan.planId} was cancelled` })
+        .invoke(runsStop, { runId: input.runId, reason: `plan ${input.plan.planId} was cancelled` })
         .pipe(Effect.retry({ while: error => error._tag === 'RunNotFound', schedule: Schedule.spaced('200 millis') })),
     ),
     Effect.ignore,

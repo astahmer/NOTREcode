@@ -4,7 +4,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { Clock, Effect } from 'effect'
-import { runsCancel, runsList } from './contracts.ts'
+import { runsStop, runsList } from './contracts.ts'
 
 const dayMillis = 86_400_000
 
@@ -52,7 +52,7 @@ const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
         const item = byId.get(id)
         if (item === undefined || !item.removable) return Effect.succeed({ id, removed: false, message: 'Not a current leftover: run leftovers.list again.' })
         return kernel
-          .invoke(runsCancel, {
+          .invoke(runsStop, {
             runId: id.slice('run:'.length),
             reason:
               (input.thread ?? null) === null

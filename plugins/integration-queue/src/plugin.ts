@@ -11,7 +11,7 @@ import type { Participant } from '@notrecode/kernel/invocation'
 import { eventsPublish } from '@notrecode/mcp/contracts/events'
 import { type CheckRun, CheckIsolationUnavailable, checksDone, checksRun, NoChecksDeclared } from '@notrecode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/authoring'
-import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
+import { type ActivityTimedOut, runsStop, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
 import {
@@ -815,7 +815,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           // No journal row for the run: the process stopped between the claim and `runs.start`, and a landing is never
           // replayed from its claim (a publish before the journal commit is ambiguous).
           if (before._tag === 'Failure') return yield* gap()
-          if (cancelled) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+          if (cancelled) yield* kernel.invoke(runsStop, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
           if (options.reconcile && inFlight(before.success.state)) {
             const reconciled = yield* Effect.result(
               kernel.invoke(runsReconcile, { runId: entry.runId, thread: entry.thread, project: entry.project }).pipe(withInvocation(serviceInvocation(entry))),
@@ -1269,7 +1269,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           if (entry.status === 'queued') return yield* settle(entry, { status: 'cancelled', note: 'cancelled before it started' })
           const detail = entry.runId === null ? undefined : yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
           const live = detail !== undefined && detail._tag === 'Success' && inFlight(detail.success.state)
-          if (entry.runId !== null) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+          if (entry.runId !== null) yield* kernel.invoke(runsStop, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
           // A driver that is gone applies nothing: the cancel settles the row here, without waiting for another boot.
           if (!live) return yield* settle(entry, { status: 'cancelled', note: 'cancelled: its driver is gone' })
 

@@ -8,7 +8,7 @@ import { Deferred, Effect, Fiber, Layer, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
-import { runsCancel, runsGet, runsList, runsPlugin, type RunsOptions, runsRecover, runsStart, runsWatch } from '../src/index.ts'
+import { runsStop, runsGet, runsList, runsPlugin, type RunsOptions, runsRecover, runsStart, runsWatch } from '../src/index.ts'
 
 /**
  * A plugin that pauses the run before line `B` while armed, and lets the same plugin object (the run's pin) continue
@@ -115,14 +115,14 @@ const orphan = (
   })
 
 describe('a running run whose process ended', () => {
-  it.live('runs.cancel settles it: the row is cancelled and runs.list stops reporting it as running', () =>
+  it.live('runs.stop settles it: the row is cancelled and runs.list stops reporting it as running', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
       const pause = yield* pauseAtB
       yield* orphan(db, file, pause)
       // The server that is still up: it did not start the run and never drove it.
       const server = yield* lifetime({ db, plugins: [pause.plugin] })
-      yield* server.kernel.invoke(runsCancel, { runId: 'run-1' })
+      yield* server.kernel.invoke(runsStop, { runId: 'run-1' })
       assert.strictEqual((yield* server.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'cancelled')
       const running = yield* server.kernel.invoke(runsList, { states: ['running'] })
       assert.deepStrictEqual(

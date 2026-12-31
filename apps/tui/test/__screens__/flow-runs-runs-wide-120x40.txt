@@ -13,7 +13,7 @@
 │              │   ✓ fixture.gated · completed run-gate · no thread · since <at>            │              │
 │              │   ✗ fixture.ship · failed     Error: exit status 3: the compiler rejected line 3 · ru… │              │
 │              │                                                                                        │              │
-│              │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close                   │              │
+│              │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Stop twice  [esc] close                     │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>         esc close · ↑↓ move · ⏎ Open trace · p Pause · u Resume · x Cancel twice
+ local  ● idle  default  pair <lease>           esc close · ↑↓ move · ⏎ Open trace · p Pause · u Resume · x Stop twice

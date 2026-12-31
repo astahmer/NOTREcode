@@ -8,7 +8,7 @@ import { activity, awaitApproval, runChild, runKind } from '../src/authoring.ts'
 import {
   recoverRuns,
   runsApprove,
-  runsCancel,
+  runsStop,
   runsChildren,
   runsCompensate,
   runsGet,
@@ -404,7 +404,7 @@ describe('sagas: compensation of committed activities', () => {
               runId: 'cancel-1',
             })
             assert.strictEqual(parked.state, 'waitingApproval')
-            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'cancel-1' })
+            const cancelled = yield* session.kernel.invoke(runsStop, { runId: 'cancel-1' })
             assert.strictEqual(cancelled.run.state, 'cancelled')
             assert.deepStrictEqual(cancelled.run.compensation, { state: 'done', error: null })
 
@@ -532,7 +532,7 @@ describe('nested runs', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.parent', input: { path: file, lines: ['deploy-y'] }, runId: 'parent-2' })
-            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'parent-2' })
+            const cancelled = yield* session.kernel.invoke(runsStop, { runId: 'parent-2' })
             assert.strictEqual(cancelled.run.state, 'cancelled')
             const child = yield* session.kernel.invoke(runsGet, { runId: 'parent-2/child:1' })
             assert.deepStrictEqual([child.state, child.reason], ['cancelled', 'parent parent-2 was stopped'])

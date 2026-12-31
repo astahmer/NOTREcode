@@ -24,7 +24,7 @@ import { activity, awaitEvent, awaitTimer, type RunControl, runKind, RunScope } 
 import {
   recoverRuns,
   ActivityTimedOut,
-  runsCancel,
+  runsStop,
   runsPlugin,
   runsResume,
   runsRetry,
@@ -323,7 +323,7 @@ const recordExit = (exit: Exit.Exit<unknown, unknown>, errors: Array<string>) =>
 
 const invokeStep = (kernel: KernelShape, step: DriveStep): Effect.Effect<unknown, unknown> => {
   if (step._tag === 'signal') return kernel.invoke(runsSignal, { event: 'go', data: step.data })
-  if (step._tag === 'cancel') return kernel.invoke(runsCancel, { runId: RUN_ID })
+  if (step._tag === 'cancel') return kernel.invoke(runsStop, { runId: RUN_ID })
   if (step._tag === 'retry') return kernel.invoke(runsRetry, { runId: RUN_ID })
   const base = { kind: KIND, input: {}, runId: RUN_ID }
   const input: typeof base & { readonly timeoutMillis?: number } = step.timeoutMillis === undefined ? base : { ...base, timeoutMillis: step.timeoutMillis }

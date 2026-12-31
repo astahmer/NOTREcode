@@ -96,7 +96,7 @@ describe('web: a visual review you sent', () => {
           const { runId } = Schema.decodeUnknownSync(Started)(yield* invoke('agent.run', { threadId: stoppedThread, agent: 'default' }))
           const stoppedId = yield* reviewIn(stoppedThread, stopped.ask.question)
           yield* reviewIn(stoppedThread, waiting.question)
-          yield* invoke('runs.cancel', { runId, force: true })
+          yield* invoke('runs.stop', { runId, force: true })
           // Outside: asked straight through the API, by no turn of this thread.
           const outsideThread = threads.get(outside.name) ?? ''
           yield* invoke('questions.ask', { threadId: outsideThread, wait: false, questions: [outside.ask] })

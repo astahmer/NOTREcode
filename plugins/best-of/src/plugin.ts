@@ -32,7 +32,7 @@ import {
 import { diffstatOf } from './diffstat.ts'
 import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
-import { runsCancel, runsGet, RunStates } from '@notrecode/runs/contracts'
+import { runsStop, runsGet, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -471,7 +471,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
             candidate =>
               Effect.map(
                 Effect.option(
-                  kernel.invoke(runsCancel, input.reason === undefined ? { runId: candidate.runId } : { runId: candidate.runId, reason: input.reason }),
+                  kernel.invoke(runsStop, input.reason === undefined ? { runId: candidate.runId } : { runId: candidate.runId, reason: input.reason }),
                 ),
                 done => (Option.isSome(done) && decodeSignalled(done.value) === 'cancelled' ? candidate.runId : undefined),
               ),

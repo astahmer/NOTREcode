@@ -1,6 +1,6 @@
 import { Participants, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsCancel, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { runsStop, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Stagger } from './stagger.ts'
@@ -251,7 +251,7 @@ export const startChildren = ({
 
     const abort = Effect.ignore(
       Effect.gen(function* () {
-        yield* Effect.forEach(startedRunIds, id => Effect.ignore(kernel.invoke(runsCancel, { runId: id })), { discard: true })
+        yield* Effect.forEach(startedRunIds, id => Effect.ignore(kernel.invoke(runsStop, { runId: id })), { discard: true })
         yield* Effect.forEach(startedRunIds, settled, { discard: true })
         yield* Effect.forEach(createdThreads, thread => UndoneWorkspace.remove(kernel, thread), { discard: true })
         yield* Effect.forEach(

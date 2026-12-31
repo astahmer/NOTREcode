@@ -15,7 +15,7 @@ import {
   type RunDetail,
   RunStateConflict,
   RunStates,
-  runsCancel,
+  runsStop,
   runsGet,
   runsList,
   runsRecord,
@@ -367,12 +367,12 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
       }),
   }),
   /**
-   * `runs.cancel` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
+   * `runs.stop` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
    * ends: so the CLI of a cancelled turn is stopped here, through the connection this server follows it on, or through
    * its keeper when no drive here follows it (a run cancelled after a restart). A CLI that reads an interrupt ends its
    * turn and stays, with its background commands; `force` ends the CLI and all of them, and the thread names them.
    */
-  contribute(runsCancel).around({
+  contribute(runsStop).around({
     name: sources.definition.id,
     band: 'policy',
     wrap: next => input =>
@@ -441,11 +441,11 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
           .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
         // Only this agent's runs: another external runtime (or the native loop) handles its own.
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
-        // `runs.cancel` records the cancel, then stops the CLI: one stopped before the signal is journaled could reach the
+        // `runs.stop` records the cancel, then stops the CLI: one stopped before the signal is journaled could reach the
         // settle boundary and complete the run before the cancel is seen.
         const cancel = { runId: input.runId, force: input.force === true }
         const cancelled = yield* kernel
-          .invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
+          .invoke(runsStop, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
           .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
 
         return { runId: input.runId, state: cancelled.run.state }

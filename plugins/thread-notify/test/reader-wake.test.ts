@@ -11,7 +11,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { awaitEvent, runKind, RunStates, runsCancel, runsGet, runsList, runsStart, WaitOutcome } from '@notrecode/runs'
+import { awaitEvent, runKind, RunStates, runsStop, runsGet, runsList, runsStart, WaitOutcome } from '@notrecode/runs'
 import { type Message, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
@@ -369,7 +369,7 @@ describe('thread-notify: when a waiting notice wakes its reader', () => {
             yield* waitNotices(kernel, lead.id, 5)
             yield* TestClock.adjust('1 second')
 
-            yield* kernel.invoke(runsCancel, { runId: running.runId, reason: 'stopped before reading', force: true })
+            yield* kernel.invoke(runsStop, { runId: running.runId, reason: 'stopped before reading', force: true })
             yield* waitFor('the lead turn to be cancelled', kernel.invoke(runsGet, { runId: running.runId }), run => run.state === 'cancelled')
             yield* Effect.repeat(Effect.yieldNow, { times: 200 })
             assert.lengthOf(yield* turnsOf(kernel, lead.id), 1, 'a force-cancelled reader is not restarted')
@@ -684,7 +684,7 @@ describe('thread-notify: when a waiting notice wakes its reader', () => {
             yield* waitNotices(kernel, lead.id, 1)
             yield* TestClock.adjust('1 second')
             assert.lengthOf(yield* turnsOf(kernel, lead.id), 0, 'a pending background job keeps the reader asleep')
-            yield* kernel.invoke(runsCancel, { runId: started.runId })
+            yield* kernel.invoke(runsStop, { runId: started.runId })
           }),
         )
 
@@ -848,7 +848,7 @@ describe('thread-notify: when a waiting notice wakes its reader', () => {
               }),
             )
             yield* Deferred.await(held)
-            yield* kernel.invoke(runsCancel, { runId: 'held-turn', reason: 'user stopped it', force: true })
+            yield* kernel.invoke(runsStop, { runId: 'held-turn', reason: 'user stopped it', force: true })
             yield* waitNotices(kernel, lead.id, 1)
             const turns = yield* waitTurns(kernel, lead.id, 1)
             yield* settled(kernel, turns[0]?.runId ?? assert.fail('no reader turn'))

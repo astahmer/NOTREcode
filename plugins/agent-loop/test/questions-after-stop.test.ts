@@ -7,7 +7,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform, temporaryDatabaseFile } from '@notrecode/storage-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { runKind, runsCancel, runsGet, runsPlugin, runsStart } from '@notrecode/runs'
+import { runKind, runsStop, runsGet, runsPlugin, runsStart } from '@notrecode/runs'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { threadsPlugin } from '@notrecode/threads'
@@ -121,7 +121,7 @@ const askIn = (kernel: KernelShape, threadId: string, ask: typeof questionsAsk.i
 
 const stop = (kernel: KernelShape, runId: string) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(runsCancel, { runId, force: true }).pipe(withInvocation(alice))
+    yield* kernel.invoke(runsStop, { runId, force: true }).pipe(withInvocation(alice))
     const run = yield* kernel.invoke(runsGet, { runId }).pipe(withInvocation(alice))
     assert.strictEqual(run.state, 'cancelled')
   })

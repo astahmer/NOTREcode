@@ -42,7 +42,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                                                      |
 | `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                                           |
 | `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                                               |
-| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then stops the CLI's process group. Other runs fall through.                                              |
+| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.stop`, then stops the CLI's process group. Other runs fall through.                                                |
 | `agent.steer`                  | `around`                                             | For its own runs: `next-step` posts the message and starts the follow-up turn (same CLI session) once this one settles; `now` fails `SteerUnsupported`.          |
 | `notifications.terminal`       | call                                                 | Terminal notification escapes (OSC 9/99/777) on the CLI's stdout/stderr, stripped before parsing, recorded as source `agent`/<id> in the thread.                 |
 | `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                                              |
@@ -760,7 +760,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    its own `agent.external.<id>`, records the cancel and stops the child; everything else (another runtime's runs, native turns)
    falls through. One run kind per agent is what lets Claude Code and Codex load together: a shared kind would be two
    `runs.body` impls for one key (`ImplConflict`), and one runtime's stop would swallow the other's runs.
-3. **Cancel applies at a boundary after the process.** `runs.cancel` alone cannot cut an activity in flight. Stop
+3. **Cancel applies at a boundary after the process.** `runs.stop` alone cannot cut an activity in flight. Stop
    stops the process group first (Effect's spawner is detached by default on non-Windows), then the run observes the
    cancel at `settle`. Without an stop, cancellation lands after the CLI finishes, like a tool call in the native
    loop.

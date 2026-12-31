@@ -162,7 +162,7 @@ export const unasked = {
     'pools.leave',
     'pools.release',
     'pools.withdraw',
-    'runs.cancel',
+    'runs.stop',
     'runs.pause',
     'runs.reject',
     'secrets.grants.revoke',

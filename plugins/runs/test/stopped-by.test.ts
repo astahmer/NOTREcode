@@ -4,7 +4,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { RunStates, runsCancel, runsGet, runsWatch, runsStart } from '../src/index.ts'
+import { RunStates, runsStop, runsGet, runsWatch, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /** `deploy` parks the fixture run on an approval, so a stop lands on a parked run at once. */
@@ -27,7 +27,7 @@ describe('who stopped a run', () => {
         use: session =>
           Effect.gen(function* () {
             yield* session.kernel.invoke(runsStart, parked(file, 'by-person'))
-            yield* session.kernel.invoke(runsCancel, { runId: 'by-person', reason: 'wrong branch' }).pipe(withInvocation(human('alice')))
+            yield* session.kernel.invoke(runsStop, { runId: 'by-person', reason: 'wrong branch' }).pipe(withInvocation(human('alice')))
             assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'by-person' })).stoppedBy, { id: 'alice', as: 'person' })
             const event = yield* finalEvent(session.kernel, 'by-person')
             assert.deepStrictEqual(event._tag === 'Some' && event.value.event._tag === 'Lifecycle' ? event.value.event.stoppedBy : undefined, {
@@ -36,7 +36,7 @@ describe('who stopped a run', () => {
             })
 
             yield* session.kernel.invoke(runsStart, parked(file, 'by-agent'))
-            yield* session.kernel.invoke(runsCancel, { runId: 'by-agent' }).pipe(withInvocation(agent('reviewer')))
+            yield* session.kernel.invoke(runsStop, { runId: 'by-agent' }).pipe(withInvocation(agent('reviewer')))
             assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'by-agent' })).stoppedBy, { id: 'reviewer', as: 'agent' })
 
             yield* session.kernel.invoke(runsStart, { ...parked(file, 'by-timer'), timeoutMillis: 60_000 })
@@ -49,7 +49,7 @@ describe('who stopped a run', () => {
 
             // The surface names itself: the page a reader looks at then says the terminal stopped it, not them.
             yield* session.kernel.invoke(runsStart, parked(file, 'by-cli'))
-            yield* session.kernel.invoke(runsCancel, { runId: 'by-cli' }).pipe(withInvocation(human('alice', { channel: 'cli' })))
+            yield* session.kernel.invoke(runsStop, { runId: 'by-cli' }).pipe(withInvocation(human('alice', { channel: 'cli' })))
             assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'by-cli' })).stoppedBy, { id: 'alice', as: 'person', via: 'cli' })
           }),
       })

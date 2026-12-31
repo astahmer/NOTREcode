@@ -643,6 +643,7 @@ export const builtinContributors: Contributors = {
   "runs.skip": ["mcp","members","self-improve"],
   "runs.start": ["checkpoints","inbox","mcp","members","self-improve","thread-titles","tools"],
   "runs.statusLines": ["agent-loop"],
+  "runs.stop": ["agent-loop","inbox","mcp","members","self-improve"],
   "runs.storage": ["artifacts"],
   "runs.storeLists": ["mcp","self-improve"],
   "runs.takeHeld": ["mcp","members","self-improve","tools"],

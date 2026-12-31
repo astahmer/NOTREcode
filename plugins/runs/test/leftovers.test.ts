@@ -19,7 +19,7 @@ const plugins = [runsPlugin({ timerPollInterval: '1 day' }), approvalPlugin()]
 
 describe('leftovers kind run', () => {
   it.effect(
-    'a run parked on an approval longer than the threshold is listed and cancelled through runs.cancel; a fresh park is not listed',
+    'a run parked on an approval longer than the threshold is listed and cancelled through runs.stop; a fresh park is not listed',
     () =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel([...plugins, leftoversPlugin({ kinds: ['run'] })])

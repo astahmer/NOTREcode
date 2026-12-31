@@ -149,7 +149,7 @@ const besideServe = (options: { readonly installation: Approvals; readonly serve
       })
 
     /** Stopped, the process of a turn ends. */
-    const stop = (runs: typeof Runs.Type) => Effect.forEach(runs, ({ runId }) => notre(target, ['runs', 'cancel', runId]))
+    const stop = (runs: typeof Runs.Type) => Effect.forEach(runs, ({ runId }) => notre(target, ['runs', 'stop', runId]))
 
     return { notre, served, target, thread, startedBy, asksFirst, stop }
   })

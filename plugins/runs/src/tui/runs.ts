@@ -199,7 +199,7 @@ const runsScreen: ScreenSpec = {
     {
       key: 'x',
       label: 'Stop',
-      operation: 'runs.cancel',
+      operation: 'runs.stop',
       input: cancelInput,
       confirm: true,
       after: 'reload',

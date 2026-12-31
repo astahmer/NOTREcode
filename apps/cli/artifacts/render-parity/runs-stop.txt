@@ -1,0 +1,3 @@
+$ notre runs stop <id>
+stopped run <id> ✗ cancelled
+

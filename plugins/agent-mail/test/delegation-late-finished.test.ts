@@ -9,7 +9,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { runsCancel, runsWatch } from '@notrecode/runs/contracts'
+import { runsStop, runsWatch } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
@@ -433,7 +433,7 @@ describe('a child whose turn failed and then went on by itself', () => {
               const kernel = yield* Kernel
               const { parent, child, firstRun } = yield* delegated('Delegate quota cancelled')
               yield* Deferred.await(reached)
-              yield* kernel.invoke(runsCancel, { runId: firstRun, reason: 'stopped before it answered' })
+              yield* kernel.invoke(runsStop, { runId: firstRun, reason: 'stopped before it answered' })
               yield* Deferred.succeed(release, undefined)
               const cancelled = yield* waitText(parent, text => text.includes('### apples — cancelled'))
               assert.isTrue(Option.isSome(cancelled), 'the cancelled turn was never reported')

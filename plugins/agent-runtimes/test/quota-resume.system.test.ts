@@ -13,7 +13,7 @@ import { configSet } from '@notrecode/config/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsCancel, runsGet, runsList, runsWatch } from '@notrecode/runs'
+import { runsStop, runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { interruptPartKind, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Fiber, Option, Ref, Schedule, type Scope, Stream } from 'effect'
@@ -397,7 +397,7 @@ describe.concurrent('a turn every account refused for quota resumes after the re
               Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
             )
             yield* post(fixture.threadId, 'second')
-            yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'not now' })
+            yield* kernel.invoke(runsStop, { runId: follow.runId, reason: 'not now' })
             // A bounded wait for what must not come: the turn this stop used to start took under a second.
             const started = yield* turns.pipe(
               Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 2 }),

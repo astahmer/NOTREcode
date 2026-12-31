@@ -15,7 +15,7 @@ import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-ru
 import { activity, awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
 import {
   runsApprove,
-  runsCancel,
+  runsStop,
   runsCompensate,
   runsDecideMany,
   runsGet,
@@ -326,7 +326,7 @@ describe('a short command beside a live server', () => {
       const parked = yield* command.kernel.invoke(runsGet, { runId: 'run-1' })
       assert.strictEqual(parked.state, 'waitingApproval')
       assert.deepStrictEqual((yield* fileLines(file)).length, 1)
-      assert.strictEqual((yield* command.kernel.invoke(runsCancel, { runId: 'run-1' })).run.state, 'cancelled')
+      assert.strictEqual((yield* command.kernel.invoke(runsStop, { runId: 'run-1' })).run.state, 'cancelled')
       assert.notDeepEqual(yield* claimsOf(live.sql), before)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
@@ -498,7 +498,7 @@ describe('a short command beside a live server', () => {
           assert.strictEqual(done.state, 'completed')
           assert.notInclude(done.reason ?? '', 'waits')
           assert.isUndefined(done.held, 'the hold is over with the claim')
-        } else assert.strictEqual((yield* restarted.kernel.invoke(runsCancel, { runId: 'run-1' })).run.state, 'cancelled')
+        } else assert.strictEqual((yield* restarted.kernel.invoke(runsStop, { runId: 'run-1' })).run.state, 'cancelled')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
@@ -1301,7 +1301,7 @@ describe('a command a person watches, beside a live server', () => {
         const host = yield* hostStarting({ db, project: strictProject, plugins: [undoablePlugin] })
         yield* doneInStrict({ db, file, plugins: [undoablePlugin, host.plugin] })
         const live = yield* process({ db, lifetime: server, plugins: [undoablePlugin, host.plugin, ...extra] })
-        yield* live.kernel.invoke(runsCancel, { runId: 'run-1' })
+        yield* live.kernel.invoke(runsStop, { runId: 'run-1' })
         const undone = yield* live.kernel
           .invoke(runsGet, { runId: 'run-1' })
           .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => run.compensation?.state === 'done' }), Effect.timeout('8 seconds'))
@@ -1324,7 +1324,7 @@ describe('a command a person watches, beside a live server', () => {
         plugins: [undoablePlugin, host.plugin],
         driving: { ...drivingIn(plainProject), trusted: () => Effect.succeed(false) },
       })
-      yield* live.kernel.invoke(runsCancel, { runId: 'run-1' })
+      yield* live.kernel.invoke(runsStop, { runId: 'run-1' })
       const waiting = yield* live.kernel.invoke(runsGet, { runId: 'run-1' })
       assert.strictEqual(waiting.compensation?.state, 'pending')
       assert.include(waiting.compensation?.error ?? '', `cd '${strictProject}' && notre runs compensate run-1 --yes`)

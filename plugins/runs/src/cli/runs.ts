@@ -7,7 +7,7 @@ import {
   type RunEventBody,
   type RunState,
   runsApprove,
-  runsCancel,
+  runsStop,
   runsGet,
   runsList,
   runsWatch,
@@ -226,11 +226,11 @@ export const runsFollowCommand = defineCliCommand({
 })
 
 /**
- * Stops a run another process drives. `runs.cancel` takes the whole id it is given, so this resolves the prefix a list
+ * Stops a run another process drives. `runs.stop` takes the whole id it is given, so this resolves the prefix a list
  * prints first, asks (a person on a terminal, `--yes` otherwise), and answers a run that already settled instead of
  * refusing it: "nothing to stop" is the answer a second run of the same command deserves.
  */
-const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string; readonly yes: boolean }) {
+const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string; readonly yes: boolean; readonly force: boolean }) {
   const caller = yield* Caller
   const ask = yield* Confirm
   const out = yield* Output
@@ -248,7 +248,11 @@ const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string
   })
   if (!accepted)
     return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
-  const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with notre runs stop' })
+  const signalled = yield* caller.invoke(runsStop, {
+    runId: detail.runId,
+    reason: 'stopped with notre runs stop',
+    ...(options.force ? { force: true } : {}),
+  })
   // A cancel held back for a process with the run's plugins (its compensation runs there) is recorded, not applied yet.
   const held = !RunStates.isTerminal(signalled.run.state) && (signalled.run.reason ?? '').startsWith('cancel recorded')
   yield* render(
@@ -345,6 +349,9 @@ export const runsStopCommand = defineCliCommand({
   }),
   flags: Schema.Struct({
     yes: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Stop it without asking (required when nobody can be asked: a pipe, --json).' }),
+    force: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Stop a hung run now, without waiting for its next activity boundary; also ends the background commands its thread started.',
+    }),
   }),
-  run: ({ args, flags }) => stop({ runId: args.id, yes: flags.yes ?? false }),
+  run: ({ args, flags }) => stop({ runId: args.id, yes: flags.yes ?? false, force: flags.force ?? false }),
 })

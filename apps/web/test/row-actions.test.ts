@@ -6,7 +6,7 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { pluginsConfigure, pluginsInfo, pluginsPermissions, pluginsRemove, pluginsUpdate } from '@notrecode/plugin-manager/contracts'
 import { pluginRowKind } from '@notrecode/plugin-manager/ui-metadata'
-import { runsCancel, runsFork, runsGet, runsPause, runsResume, runsRetry, runsTimeline } from '@notrecode/runs/contracts'
+import { runsStop, runsFork, runsGet, runsPause, runsResume, runsRetry, runsTimeline } from '@notrecode/runs/contracts'
 import { pluginsDisable, pluginsEnable } from '@notrecode/runtime/plugin-switch-contracts'
 import { runRowKind } from '@notrecode/runs/ui-metadata'
 import { threadsArchive, threadsDiff, threadsExport, threadsFork, threadsRename, threadsSetProject, threadsUnarchive } from '@notrecode/threads/contracts'
@@ -38,7 +38,7 @@ const described = (operation: AnyOperation): PaletteTool => {
   }
 }
 
-const tools = [threadsRename, inboxGet, runsRetry, threadsFork, backlogMove, pluginsUpdate, runsCancel, backlogGet, threadsArchive, pluginsInfo].map(described)
+const tools = [threadsRename, inboxGet, runsRetry, threadsFork, backlogMove, pluginsUpdate, runsStop, backlogGet, threadsArchive, pluginsInfo].map(described)
 
 describe('row actions', () => {
   it('a thread row lists the curated actions in their order, each by the field its own input names the thread', () => {
@@ -51,7 +51,7 @@ describe('row actions', () => {
   })
 
   it('a run row lists its curated actions in their order', () => {
-    expect(rowActions({ kind: runRowKind, tools }).map(action => action.operation)).toEqual(['runs.cancel', 'runs.retry'])
+    expect(rowActions({ kind: runRowKind, tools }).map(action => action.operation)).toEqual(['runs.stop', 'runs.retry'])
   })
 
   it('an operation that takes the id but is not on the curated list is not an action', () => {
@@ -80,7 +80,7 @@ describe('row actions', () => {
       threadsExport,
       threadsSetProject,
       threadsDiff,
-      runsCancel,
+      runsStop,
       runsRetry,
       runsPause,
       runsResume,

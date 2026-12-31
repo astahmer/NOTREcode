@@ -31,7 +31,7 @@ $ notre orgs roles list acme
 role    built-in  operations
 owner   yes       *
 admin   yes       *
-member  yes       threads.get, threads.export, threads.fork, threads.tree, threads.diff, threads.access, messages.list, messages.watch, presence.get, agent.context, agent.events, agent.children, runs.get, runs.list, runs.watch, runs.timeline, runs.children, messages.send, threads.create, agent.run, agent.steer, agent.interrupt, agent.mode, agent.delegate, threads.handoff, runs.start, runs.cancel, runs.pause, runs.resume, runs.retry, runs.signal, runs.approve, runs.reject, agent.plan.approve, threads.rename, threads.archive, threads.unarchive, threads.link
+member  yes       threads.get, threads.export, threads.fork, threads.tree, threads.diff, threads.access, messages.list, messages.watch, presence.get, agent.context, agent.events, agent.children, runs.get, runs.list, runs.watch, runs.timeline, runs.children, messages.send, threads.create, agent.run, agent.steer, agent.interrupt, agent.mode, agent.delegate, threads.handoff, runs.start, runs.stop, runs.pause, runs.resume, runs.retry, runs.signal, runs.approve, runs.reject, agent.plan.approve, threads.rename, threads.archive, threads.unarchive, threads.link
 viewer  yes       threads.get, threads.export, threads.fork, threads.tree, threads.diff, threads.access, messages.list, messages.watch, presence.get, agent.context, agent.events, agent.children, runs.get, runs.list, runs.watch, runs.timeline, runs.children
 reader            messages.list, threads.get
 

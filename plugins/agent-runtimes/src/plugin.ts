@@ -92,7 +92,7 @@ import { postOutputCapStopped } from './output-cap-notice.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { LogNotice } from './keeper/log-notice.ts'
-import { runsCancel, runsGet, runsList, runsRecord, runsSignal, runsStart, RunStates, type RunSummary, runsWatch } from '@notrecode/runs/contracts'
+import { runsStop, runsGet, runsList, runsRecord, runsSignal, runsStart, RunStates, type RunSummary, runsWatch } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { SessionSpool } from './session-spool.ts'
@@ -1954,7 +1954,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 parked,
                 runId =>
                   kernel
-                    .invoke(runsCancel, { runId, reason: 'a turn asked for since replaced this one, which waited for a spent plan' })
+                    .invoke(runsStop, { runId, reason: 'a turn asked for since replaced this one, which waited for a spent plan' })
                     .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error)))),
                 { discard: true },
               )

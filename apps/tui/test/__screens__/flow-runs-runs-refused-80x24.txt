@@ -8,7 +8,7 @@
 │ │   ✗ fixture.ship · failed     Error: exit status 3: the compiler reject… │ │
 │ │  ! that run already settled as completed: nothing pauses it now; Enter   │ │
 │ │ shows what it did, and a new message starts the next run                 │ │
-│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close     │ │
+│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Stop twice  [esc] close       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

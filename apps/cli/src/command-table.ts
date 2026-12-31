@@ -157,7 +157,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: '',
     summary: 'On a terminal: the interactive REPL. With -p/--print: one headless turn (prompt from the argument or stdin). Otherwise: this help.',
-    target: ops(...turnOperations, 'runs.cancel', 'usage.report', 'approvals.setMode', 'agent.interrupt'),
+    target: ops(...turnOperations, 'runs.stop', 'usage.report', 'approvals.setMode', 'agent.interrupt'),
     json: '-p --output-format json: {type:"result", subtype, is_error, result, session_id, threadId, runId, state, num_turns, usage, total_cost_usd, duration_ms, structured_output?}; stream-json: JSONL events (`notre guide headless`)',
     repl: false,
     remote: { localOnly: "the REPL and a headless turn drive this machine's own agent loop" },

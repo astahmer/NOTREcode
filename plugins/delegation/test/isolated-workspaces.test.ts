@@ -315,7 +315,7 @@ describe('a delegated batch in isolated workspaces', () => {
               ),
           }),
           // In line, and inside the guards of both operations: a refused stop never gets here.
-          contribute(runsCancel).around({
+          contribute(runsStop).around({
             name: 'forced',
             wrap: next => input => (input.force === true ? Ref.update(forced, seen => [...seen, input.runId]) : Effect.void).pipe(Effect.andThen(next(input))),
           }),

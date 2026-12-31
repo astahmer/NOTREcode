@@ -49,7 +49,7 @@ export const runRowKind = {
   icon: 'play',
   attribute: 'data-run',
   fields: ['runId'],
-  rowActions: ['runs.cancel', 'runs.retry', 'runs.pause', 'runs.resume', 'runs.get', 'runs.timeline', 'runs.fork'],
+  rowActions: ['runs.stop', 'runs.retry', 'runs.pause', 'runs.resume', 'runs.get', 'runs.timeline', 'runs.fork'],
 } as const
 
 /** The runs list panel: its own `./ui/runs` export, loaded when a panel first draws it. */

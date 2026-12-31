@@ -14,7 +14,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   type RunDetail,
   runsApprove,
-  runsCancel,
+  runsStop,
   runsGet,
   runsPause,
   runsReject,
@@ -472,7 +472,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const row = yield* resolve(input)
-          yield* kernel.invoke(runsCancel, { runId: row.runId, reason: input.reason ?? `cancelled by ${invocation.participant.id}` })
+          yield* kernel.invoke(runsStop, { runId: row.runId, reason: input.reason ?? `cancelled by ${invocation.participant.id}` })
 
           return (yield* describe(row)).summary
         })

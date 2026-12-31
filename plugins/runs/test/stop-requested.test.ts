@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type Duration, Effect, Fiber, Layer, Schema, Stream, Tracer } from 'effect'
 import { activity, runKind, RunScope } from '../src/authoring.ts'
-import { runsCancel, runsGet, runsPlugin, runsStart, runsWatch } from '../src/index.ts'
+import { runsStop, runsGet, runsPlugin, runsStart, runsWatch } from '../src/index.ts'
 import { makeJournal } from '../src/journal.ts'
 import { linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
@@ -94,13 +94,13 @@ describe('stopRequested', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  it.effect('runs.cancel cuts an activity that watches stopRequested at once', () =>
+  it.effect('runs.stop cuts an activity that watches stopRequested at once', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch
       const { kernel } = yield* server(db)
       const drive = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: 'fixture.stoppable', input: {}, runId: 'stoppable-cancel' }))
       yield* holdStarted(kernel, 'stoppable-cancel')
-      const cancelled = yield* kernel.invoke(runsCancel, { runId: 'stoppable-cancel', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
+      const cancelled = yield* kernel.invoke(runsStop, { runId: 'stoppable-cancel', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
       assert.isTrue(cancelled.recorded)
       const final = yield* Fiber.join(drive)
       assert.strictEqual(final.state, 'cancelled')
@@ -120,7 +120,7 @@ describe('stopRequested', () => {
       const { kernel } = yield* server(db)
       const drive = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: 'fixture.breaks-when-stopped', input: {}, runId: 'stopped-then-broke' }))
       yield* holdStarted(kernel, 'stopped-then-broke')
-      yield* kernel.invoke(runsCancel, { runId: 'stopped-then-broke', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
+      yield* kernel.invoke(runsStop, { runId: 'stopped-then-broke', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
       const final = yield* Fiber.join(drive)
       assert.strictEqual(final.state, 'cancelled')
       assert.strictEqual(final.reason, 'user stopped it')
@@ -156,7 +156,7 @@ describe('stopRequested', () => {
       const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)
       yield* kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines }, runId: 'busy-neighbour' })
       assert.isAtMost(looks - before, 1)
-      yield* kernel.invoke(runsCancel, { runId: 'stoppable-quiet', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
+      yield* kernel.invoke(runsStop, { runId: 'stoppable-quiet', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
       assert.strictEqual((yield* Fiber.join(drive)).state, 'cancelled')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

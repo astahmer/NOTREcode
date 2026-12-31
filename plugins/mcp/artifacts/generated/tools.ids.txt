@@ -443,7 +443,6 @@ reviews.requestChanges
 reviews.submit
 reviews.threadDiff
 runs.approve
-runs.cancel
 runs.children
 runs.compensate
 runs.diffRecords
@@ -463,6 +462,7 @@ runs.signal
 runs.simulate
 runs.skip
 runs.start
+runs.stop
 runs.storage
 runs.timeline
 runtime.info

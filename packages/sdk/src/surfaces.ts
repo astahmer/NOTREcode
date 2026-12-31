@@ -5,7 +5,7 @@ import { eventsPublish, eventsRecent, eventsWatch } from '@notrecode/mcp/contrac
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
 import {
   runsApprove,
-  runsCancel,
+  runsStop,
   runsGet,
   runsKinds,
   runsList,
@@ -71,7 +71,7 @@ export const surfaces = {
     watch: runsWatch,
     approve: runsApprove,
     reject: runsReject,
-    cancel: runsCancel,
+    cancel: runsStop,
     pause: runsPause,
     resume: runsResume,
     retry: runsRetry,

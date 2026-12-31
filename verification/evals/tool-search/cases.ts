@@ -60,7 +60,7 @@ export const cases: ReadonlyArray<ToolSearchCase> = [
     expect: ['agent.delegate'],
     note: 'Parallelism as an intent: nothing says `delegate`.',
   },
-  { query: 'cancel a run that is stuck', expect: ['runs.cancel'], note: '`stuck` is a symptom, not a word in the catalog.' },
+  { query: 'cancel a run that is stuck', expect: ['runs.stop'], note: '`stuck` is a symptom, not a word in the catalog.' },
   {
     query: 'pause this run and pick it up tomorrow',
     expect: ['runs.pause', 'runs.resume'],

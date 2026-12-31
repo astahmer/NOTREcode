@@ -31,7 +31,7 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     Below the minimum, `delegation.fill` starts ready backlog items a person
     asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the
     default) turns it off: nothing starts on its own. A start it makes is an
-    ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it
+    ordinary turn, cancelled with `runs.stop`. `runs.pool` is the decision it
     follows, and its answer names why nothing started.
   runs.pool                    object, installation/project, live, no default
     The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a

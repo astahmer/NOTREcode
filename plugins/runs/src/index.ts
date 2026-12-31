@@ -25,7 +25,7 @@ export {
   RunRecord,
   SkipRejected,
   TimelineEntry,
-  runsCancel,
+  runsStop,
   runsGet,
   runsFence,
   runsLease,
