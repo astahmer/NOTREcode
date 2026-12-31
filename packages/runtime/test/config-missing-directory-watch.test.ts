@@ -1,8 +1,37 @@
 import type { ConfigTarget } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Queue, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ConfigStores } from '../src/config-store.ts'
 import { platform, scratch } from './harness.ts'
+
+/**
+ * A file system whose watchers arm at once and then report only what the test offers. macOS can report a watched
+ * directory late or never (plans/17 CW1), so a case that checks what the store does without a platform event owns the
+ * signal instead of waiting for the operating system's.
+ */
+const controlledWatch = (
+  listening: ReadonlyMap<string, Queue.Queue<FileSystem.WatchEvent>>,
+  onWatch?: (path: string, state: 'acquired' | 'released') => void,
+) =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, real => ({
+      ...real,
+      watch: (path: string, options?: { readonly onReady?: (() => void) | undefined }) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            yield* Effect.sync(() => {
+              onWatch?.(path, 'acquired')
+              options?.onReady?.()
+            })
+            const queue = listening.get(path)
+
+            return (queue === undefined ? Stream.never : Stream.fromQueue(queue)).pipe(Stream.ensuring(Effect.sync(() => onWatch?.(path, 'released'))))
+          }),
+        ),
+    })),
+  )
 
 /**
  * A store whose directory is not there yet follows that directory's parent, and the parent reports one thing only: an
@@ -81,22 +110,24 @@ describe('a config store whose watched directory is not there yet', () => {
     10_000,
   )
 
-  it.live(
+  it.effect(
     'picks up a fresh installation home the same way: its first config.json arrives once the home appears',
     () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const dirs = yield* scratch
-          // The home directory itself does not exist yet; its parent, the temp root, does.
-          const store = yield* ConfigStores.file({ home: dirs.home })
-          const events = yield* Queue.unbounded<ConfigTarget>()
-          yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
-          yield* store.armed
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // The home directory itself does not exist yet; its parent, the temp root, does. The watcher reports nothing:
+        // the store's stamp check publishes the new home's first document anyway.
+        const store = yield* ConfigStores.file({ home: dirs.home, lookEvery: '1 second' }).pipe(
+          Effect.provide(Layer.merge(platform, controlledWatch(new Map()).pipe(Layer.provide(platform)))),
+        )
+        const events = yield* Queue.unbounded<ConfigTarget>()
+        yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+        yield* store.armed
 
-          yield* dirs.writeJson(dirs.installationFile, { approvals: { mode: 'auto-edit' } })
-          assert.deepStrictEqual(yield* nextTarget(events, 'the installation target for the first home/config.json'), { scope: 'installation' })
-        }).pipe(Effect.provide(platform)),
-      ),
+        yield* dirs.writeJson(dirs.installationFile, { approvals: { mode: 'auto-edit' } })
+        yield* TestClock.adjust('1 second')
+        assert.deepStrictEqual(yield* Queue.take(events), { scope: 'installation' })
+      }).pipe(Effect.provide(platform)),
     10_000,
   )
 
@@ -132,38 +163,59 @@ describe('a config store whose watched directory is not there yet', () => {
     10_000,
   )
 
-  it.live(
+  it.effect(
     'releases both watchers with the store scope: a save afterwards publishes nothing and no finalizer throws',
     () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const dirs = yield* scratch
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const notrecode = path.join(dirs.project, '.notrecode')
-          const configFile = path.join(notrecode, 'config.json')
-          const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
-          const events = yield* Queue.unbounded<ConfigTarget>()
-          // A consumer whose own scope ends: the parent watcher and the one it re-arms into are acquired in it, so both
-          // are released here, and the file it was following is nobody's to report after that.
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
-              yield* store.armed
-              yield* fs.makeDirectory(notrecode, { recursive: true })
-              yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
-              assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the file that created .notrecode'), {
-                scope: 'project',
-                project: dirs.project,
-              })
-              yield* settle(events)
-            }),
-          )
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const notrecode = path.join(dirs.project, '.notrecode')
+        const configFile = path.join(notrecode, 'config.json')
+        const projectEvents = yield* Queue.unbounded<FileSystem.WatchEvent>()
+        const listening = new Map<string, Queue.Queue<FileSystem.WatchEvent>>([
+          [dirs.project, projectEvents],
+          [notrecode, yield* Queue.unbounded<FileSystem.WatchEvent>()],
+        ])
+        const acquired: Array<string> = []
+        let released = 0
+        const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project, lookEvery: '1 second' }).pipe(
+          Effect.provide(
+            Layer.merge(
+              platform,
+              controlledWatch(listening, (watched, state) => {
+                if (state === 'acquired') acquired.push(watched)
+                else released += 1
+              }).pipe(Layer.provide(platform)),
+            ),
+          ),
+        )
+        const events = yield* Queue.unbounded<ConfigTarget>()
+        // A consumer whose own scope ends: the parent watcher and the one it re-arms into are acquired in it, so both
+        // are released here, and the file it was following is nobody's to report after that.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+            yield* store.armed
+            yield* fs.makeDirectory(notrecode, { recursive: true })
+            yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
+            // The platform says the directory appeared; the child watcher arms and lists what is inside.
+            yield* Queue.offer(projectEvents, { _tag: 'Update', path: notrecode })
+            assert.deepStrictEqual(yield* Queue.take(events), {
+              scope: 'project',
+              project: dirs.project,
+            })
+            yield* Queue.clear(events)
+          }),
+        )
 
-          yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'plan' } }))
-          assert.isTrue(yield* nothingArrived(events), 'a save after the scope closed published nothing')
-        }).pipe(Effect.provide(platform)),
-      ),
+        assert.include(acquired, dirs.project, 'the parent watcher was installed')
+        assert.include(acquired, notrecode, 'the watcher re-armed at the directory that appeared')
+        assert.strictEqual(released, acquired.length, 'every watcher was released with the scope')
+        yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'plan' } }))
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* Queue.size(events), 0, 'a save after the scope closed published nothing')
+      }).pipe(Effect.provide(platform)),
     10_000,
   )
 })
