@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { configResolve, type ResolvedSetting, resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { runsSignal, runsWatch } from '@notrecode/runs/contracts'
+import { runsCancel, runsSignal, runsWatch } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsFactsNotify } from '@notrecode/threads/facts'
@@ -273,6 +273,35 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         })
 
       const decidedBy = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
+
+      /** A cancelled run has nobody left to decide its open review: reject it with the reason so it leaves the pending list. */
+      const closeCancelledRun = Effect.fn('close cancelled run reviews')(function* (runId: string, reason: string | undefined) {
+        const by = yield* decidedBy
+        const now = yield* Clock.currentTimeMillis
+        const note = reason === undefined || reason.trim() === '' ? 'The run was cancelled.' : `The run was cancelled: ${reason}`
+        const open = (yield* store.list({ runId, limit: 100 })).filter(review => openStatuses.includes(review.status))
+        yield* Effect.forEach(
+          open,
+          review =>
+            Effect.gen(function* () {
+              const updated = yield* store.update(review.id, current =>
+                openStatuses.includes(current.status)
+                  ? Effect.succeed({ ...current, status: 'rejected' as const, decidedAt: now, decidedBy: by, note })
+                  : Effect.succeed(current),
+              )
+              if (Option.isNone(updated) || updated.value.status !== 'rejected') return
+              yield* reviewChanged(updated.value.threadId)
+              yield* ReviewNotices.resolve({ reviewId: updated.value.id, threadId: updated.value.threadId, round: updated.value.round }).pipe(
+                Effect.flatMap(receipt =>
+                  receipt._tag === 'Failed'
+                    ? Effect.logWarning(`review ${updated.value.id}: its inbox row stays open until it is read`, { message: receipt.message })
+                    : Effect.void,
+                ),
+              )
+            }),
+          { discard: true },
+        )
+      })
 
       /** Posts `text` plus the review's undelivered comments to the reviewed thread as the caller; marks them delivered. */
       const sendBack = (review: Review, text: string) =>
@@ -876,6 +905,15 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsComment).admit({ name: 'humans-decide', guard: () => Humans.only('comment on a review') }),
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
+        contribute(runsCancel).around({
+          name: 'cancelled-run',
+          wrap: next => input =>
+            Effect.tap(next(input), () =>
+              closeCancelledRun(input.runId, input.reason).pipe(
+                Effect.catchCause(cause => Effect.logWarning(`reviews: closing the reviews of cancelled run ${input.runId} failed`, cause)),
+              ),
+            ),
+        }),
         // The per-thread view, the bar's diff stat, and the cards that carry what waits for a person.
         contributeUi({
           plugin: 'reviews',

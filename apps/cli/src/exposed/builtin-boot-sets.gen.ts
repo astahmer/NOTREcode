@@ -613,7 +613,7 @@ export const builtinContributors: Contributors = {
   "runs.archiveSteps": ["mcp","self-improve"],
   "runs.asked": ["inbox","mcp","members","self-improve","tools"],
   "runs.body": null,
-  "runs.cancel": ["agent-loop","inbox","mcp","members","self-improve"],
+  "runs.cancel": ["agent-loop","inbox","mcp","members","reviews","self-improve"],
   "runs.children": ["members"],
   "runs.compactDatabase": ["mcp","self-improve"],
   "runs.compensate": ["mcp","members","self-improve","tools"],
