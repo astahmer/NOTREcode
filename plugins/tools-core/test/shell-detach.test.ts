@@ -245,6 +245,29 @@ open("release").read()'`,
   )
 
   it.live(
+    'wakes the originating thread at the deadline when a step reports completion but its session stays open',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, queued, root } = yield* detaching(50)
+        const caller = agentIn('t1', root)
+        const moved = yield* kernel
+          .invoke(shellRun, { command: `echo finished; ${untilTold}`, timeoutMs: 2_500 })
+          .pipe(withInvocation(caller))
+        if (moved._tag !== 'Backgrounded') return assert.fail(`expected a detached session, got ${moved._tag}`)
+
+        // Wait for the wake before reading output so the caller never has to poll the session.
+        const told = yield* Queue.take(queued)
+        assert.strictEqual(told.threadId, 't1')
+        assert.strictEqual(told.by.kind, 'automation')
+        assert.include(told.text, `Background job ${moved.jobId} was stopped at its timeout`)
+        const read = yield* kernel.invoke(shellOutput, { jobId: moved.jobId }).pipe(withInvocation(caller))
+        assert.deepInclude(read, { status: 'timedOut', stdout: 'finished\n' })
+        assert.strictEqual(yield* Queue.size(queued), 0)
+      }),
+    spawning,
+  )
+
+  it.live(
     'goes on as a background job, and its end is posted once to the thread that started it',
     () =>
       Effect.gen(function* () {
