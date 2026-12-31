@@ -40,8 +40,7 @@ const customLayoutPreset: LayoutPreset = { id: 'custom', name: 'Custom', documen
 describe('web.layoutPresets, web.layoutPreset and the keymap settings', () => {
   it('are absent from an empty config, so today’s layout and keys stay the defaults', () => {
     const decoded = Option.getOrThrow(decode({}))
-    for (const field of ['layoutPresets', 'layoutPreset', 'keymapPresets', 'keymapActive', 'keymapBindings'] as const)
-      assert.notProperty(decoded, field)
+    for (const field of ['layoutPresets', 'layoutPreset', 'keymapPresets', 'keymapActive', 'keymapBindings'] as const) assert.notProperty(decoded, field)
     // SAFETY: the document's schema is the JSON schema of this config, with the properties it annotates.
     const schema = Schema.toJsonSchemaDocument(webBuiltin.config).schema as {
       readonly properties: Readonly<Record<string, { readonly description?: string }>>
@@ -108,6 +107,6 @@ describe('web.layoutPresets, web.layoutPreset and the keymap settings', () => {
     assert.isDefined(offered)
     const presets = (offered ?? []).filter(offer => offer.point === keymapPresets.id).map(offer => offer.value)
     assert.deepStrictEqual(presets, [...builtinKeymapPresets])
-    assert.strictEqual((presets[0] as KeymapPreset | undefined)?.id, 't3code')
+    assert.strictEqual(Schema.decodeUnknownSync(KeymapPreset)(presets[0]).id, 't3code')
   })
 })
