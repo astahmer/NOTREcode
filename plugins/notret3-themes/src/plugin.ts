@@ -11,13 +11,13 @@ import { loadPaletteThemes } from './palette.ts'
 /** The five ported palettes, in the order Settings › Appearance offers them. */
 export const themeCatalog: ReadonlyArray<ThemeContribution> = loadPaletteThemes({
   plugin: 'notret3-themes',
-  palettes: {
-    'notret3-chat': chat,
-    'notret3-grove': grove,
-    'notret3-ocean': ocean,
-    'notret3-ember': ember,
-    'notret3-iris': iris,
-  },
+  palettes: [
+    ['notret3-chat', chat],
+    ['notret3-grove', grove],
+    ['notret3-ocean', ocean],
+    ['notret3-ember', ember],
+    ['notret3-iris', iris],
+  ],
   source: 't3code packages/shared/src/themePalettes.ts @ 4ecc20bc',
   license: 'MIT (Copyright (c) 2026 T3 Tools Inc.)',
 })

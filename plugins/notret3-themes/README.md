@@ -9,7 +9,7 @@ The palettes are plain data, one document per theme in `palettes/<id>.json`, in 
 `appearance`, `canvas`, `accent`, `colors` (t3code role names), an optional `variants` for the other appearance, and an
 optional `syntax` record (token name -> colour) carried through for renderers that take syntax colours. The generic loader
 is `@notrecode/notret3-themes/palette`: `PaletteDocument` is the Schema every document decodes with, and
-`loadPaletteThemes({ plugin, palettes, source, license })` maps one or more documents (keyed by theme id) onto
+`loadPaletteThemes({ plugin, palettes, source, license })` maps one or more documents (each paired with its theme id) onto
 NOTREcode's theme roles. Another pack or plugin ships `Theme` contributions by importing its own palette documents and
 calling the same loader, with no mapping code of its own.
 

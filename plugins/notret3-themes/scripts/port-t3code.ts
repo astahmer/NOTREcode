@@ -64,11 +64,7 @@ const program = Effect.gen(function* () {
   const module = yield* Effect.promise(() => import(sourceUrl.href))
   const definitions = yield* Schema.decodeUnknownEffect(Schema.Array(ThemeDefinition))(module.BUILT_IN_THEMES)
   const roles = yield* Schema.decodeUnknownEffect(ThemeRoles)(module.THEME_COLOR_ROLES)
-  const hexColors = (colors: typeof ThemeDefinition.Type.colors): Record<string, string> => {
-    const converted: Record<string, string> = {}
-    for (const role of roles) converted[role] = oklchToHex(colors[role] ?? '')
-    return converted
-  }
+  const hexColors = (colors: typeof ThemeDefinition.Type.colors) => Object.fromEntries(roles.map(role => [role, oklchToHex(colors[role] ?? '')]))
   const directory = yield* path.fromFileUrl(palettesDirectory)
   yield* fs.makeDirectory(directory, { recursive: true })
   for (const entry of ported) {
