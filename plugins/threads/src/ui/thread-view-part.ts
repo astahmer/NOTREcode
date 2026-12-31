@@ -7127,6 +7127,7 @@ interface ThreadViewInputs<M> {
   /** The thread's one line, which the timeline draws last (`thread-line.ts`); the panel keeps whether its bands show. */
   readonly line?: {
     readonly open: boolean
+    readonly asks?: boolean
     /** The count this page draws itself, before any answer (`thread-line.ts`). */
     readonly own?: typeof OwnCount.Type
     /** The facts the line leaves out: what a card in the thread's foot already shows (`thread-line.ts`). */
@@ -7159,6 +7160,7 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
             : {
                 line: {
                   open: line.open,
+                  ...(line.asks === undefined ? {} : { asks: line.asks }),
                   ...(line.own === undefined ? {} : { own: line.own }),
                   ...(line.omit === undefined ? {} : { omit: [...line.omit] }),
                   ...(line.edgeBands === undefined ? {} : { edgeBands: [...line.edgeBands] }),
