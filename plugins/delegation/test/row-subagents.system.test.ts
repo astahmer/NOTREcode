@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { showModelNames } from './row-subagents-display.ts'
 import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
+import { RunStates } from '@notrecode/runs/contracts'
 import { fill, liveTimeout, notreCli, openLiveSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -12,6 +13,8 @@ import { fill, liveTimeout, notreCli, openLiveSession, openThreads, platform, pr
  */
 
 const Runs = Schema.Array(Schema.Struct({ runId: Schema.String }))
+const Started = Schema.Struct({ runId: Schema.String })
+const Run = Schema.Struct({ runId: Schema.String, state: Schema.String })
 const Created = Schema.Struct({ id: Schema.String })
 const Working = Schema.Struct({ working: Schema.Number })
 const Card = Schema.Struct({
@@ -189,12 +192,20 @@ describe('web: a working thread lists its subagents under its row', () => {
               invoke('messages.send', { thread, parts: [{ _tag: 'Text', text }] }),
               invoke('agent.run', { threadId: thread, agent, wait: agent === 'default' }),
             )
-          yield* say(lead, 'Lead the count', 'default')
+          const leadRun = Schema.decodeUnknownSync(Started)(yield* say(lead, 'Lead the count', 'default'))
           const read = Effect.map(invoke('delegation.threadSubagents', { threadId: lead }), Schema.decodeUnknownSync(Card))
           const settled = yield* read.pipe(
             Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.finished === titles.length }),
             Effect.timeout('30 seconds'),
           )
+          // The children's report wakes the coordinator once in a turn of its own: wait for that turn to rest, so an
+          // idle parent stands under the numbers and the pages below.
+          yield* Effect.gen(function* () {
+            const runs = Schema.decodeUnknownSync(Schema.Array(Run))(yield* invoke('runs.list', { threadId: lead, kind: 'agent.turn', limit: 50 }))
+            const wake = runs.find(run => run.runId !== leadRun.runId)
+
+            return wake !== undefined && RunStates.isResting(wake.state)
+          }).pipe(Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: done => done }), Effect.timeout('30 seconds'))
           const childOf = (title: string) => settled.rows.find(row => row.name === title)?.openThreadId ?? ''
           const [woken, parked] = [childOf('Woken again'), childOf('Parked on a wake')]
           yield* say(woken, 'Hold the line', 'worker')
@@ -229,7 +240,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             // waits on its own is behind its parent's "1 waiting" line.
             yield* once('under Running', ['Woken again'])
             assert.strictEqual(yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count()), 0, 'a parked one is not under Running')
-            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`, 30_000)
             yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
             yield* seeText(page, '#threads', '2 finished')
             yield* paths.shoot(page, `row-subagents/${viewport.name}-03-waiting-folded.png`)
@@ -251,7 +262,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             )
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
-            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`, 30_000)
             yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
             const folded = page.locator(`#threads [data-thread="${sleeper}"]`)
             assert.strictEqual(yield* Effect.promise(() => folded.count()), 0, `the parked one is folded on ${viewport.name}`)

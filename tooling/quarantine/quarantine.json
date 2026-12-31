@@ -1,14 +1,6 @@
 {
   "entries": [
     {
-      "file": "plugins/delegation/test/row-subagents.system.test.ts",
-      "name": "web: a working thread lists its subagents under its row > an idle parent lists its woken subagent as working and its parked one as waiting, once each, and the numbers agree",
-      "owner": "to-scene lead",
-      "since": "2026-12-23",
-      "reason": "red once in 4 runs alone on cascade on 2026-12-23 and once in a fresh worker: after the press on the parent's chevron the waiting subagent's row does not show within 30 s, the parent reads \"Done, 4 subagents\" with no \"Show 2 finished\", so its row is folded; 3 more runs with a probe were green and a stored fold did not reproduce it; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q23"
-    },
-    {
       "file": "plugins/annotations/test/annotations.system.test.ts",
       "name": "web: annotations > select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage",
       "owner": "landing lead",
