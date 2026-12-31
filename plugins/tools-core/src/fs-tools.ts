@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { projectsBrowse } from '@notrecode/threads/projects'
 import { invoke, isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
-import { Clock, Deferred, Effect, FileSystem, Glob, Option, Path, Predicate, Semaphore, Stream } from 'effect'
+import { Clock, Deferred, Duration, Effect, FileSystem, Glob, Option, Path, Predicate, Semaphore, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { Base64, Hex } from 'effect/encoding'
 import {
@@ -123,6 +123,12 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
    * here, and one that runs away holds this thread.
    */
   readonly grepChild?: GrepChild | undefined
+  /**
+   * How often a watched file or folder is stamped beside its platform events (`plans/17` CW1: the platform can report
+   * late or never). One second, by default: the config store checks its documents on the same beat (5922edcdd799), so
+   * a change the platform misses shows within a second, and a stat of one entry per tick stays cheap for a folder.
+   */
+  readonly watchLookEvery?: Duration.Input | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -988,8 +994,8 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       Effect.orElseSucceed(() => Option.none<ReadonlyArray<string>>()),
     )
 
-  /** How often a watcher compares stamps beside its events: the platform can report late or never (`plans/17` CW1). */
-  const watchLookEvery = '1 second'
+  /** How often a watcher compares stamps beside its events, from `options.watchLookEvery`. */
+  const watchLookEvery = options.watchLookEvery ?? '1 second'
 
   /**
    * One file or one folder, followed for a client that shows it. A file is watched through its folder and its events
