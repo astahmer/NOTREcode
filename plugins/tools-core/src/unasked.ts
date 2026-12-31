@@ -34,7 +34,7 @@ export const unasked = {
     'leftovers.abandon',
     'leftovers.land',
     'leftovers.openSaved',
-    'leftovers.rescue',
+    'leftovers.keepCopy',
     'mcp.servers.login',
     'mcp.servers.loginComplete',
     'mcp.servers.logout',

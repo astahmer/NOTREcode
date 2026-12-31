@@ -25,7 +25,7 @@ export const leftoversBuiltin = {
         'leftovers.inspect',
         'leftovers.land',
         'leftovers.abandon',
-        'leftovers.rescue',
+        'leftovers.keepCopy',
         'leftovers.openSaved',
         'leftovers.lastCleanup',
         'leftovers.remove',

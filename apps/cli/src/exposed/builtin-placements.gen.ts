@@ -144,7 +144,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"projects","enabled":true,"conditional":false,"people":false,"operations":["projects.summary"]},
   {"id":"starters","enabled":true,"conditional":false,"people":false,"operations":["starters.list"]},
   {"id":"side-chat","enabled":true,"conditional":false,"people":false,"operations":["threads.side.*"]},
-  {"id":"leftovers","enabled":true,"conditional":false,"people":false,"operations":["leftovers.list","leftovers.preview","leftovers.inspect","leftovers.land","leftovers.abandon","leftovers.rescue","leftovers.openSaved","leftovers.lastCleanup","leftovers.remove"]},
+  {"id":"leftovers","enabled":true,"conditional":false,"people":false,"operations":["leftovers.list","leftovers.preview","leftovers.inspect","leftovers.land","leftovers.abandon","leftovers.keepCopy","leftovers.openSaved","leftovers.lastCleanup","leftovers.remove"]},
   {"id":"activity","enabled":true,"conditional":false,"people":false,"operations":["activity.list","activity.scan"]},
   {"id":"catch-up","enabled":true,"conditional":false,"people":false,"operations":["catchUp.*"]},
   {"id":"themes","enabled":true,"conditional":false,"people":false,"operations":[]},

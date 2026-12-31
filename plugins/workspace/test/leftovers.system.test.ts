@@ -10,7 +10,7 @@ import {
   leftoversPreview,
   leftoversReap,
   leftoversRemove,
-  leftoversRescue,
+  leftoversKeepCopy,
 } from '@notrecode/leftovers/contracts'
 import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsDelete } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
@@ -1345,7 +1345,7 @@ describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {
         assert.strictEqual(detail?.path, yield* fs.realPath(holding))
         assert.deepStrictEqual(detail?.files.map(file => file.path).toSorted(), copied.toSorted())
         const person = withInvocation({ participant: { id: 'test-person', kind: 'human' }, scope: {}, correlationId: 'click' })
-        const rescued = yield* kernel.invoke(leftoversRescue, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(person)
+        const rescued = yield* kernel.invoke(leftoversKeepCopy, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(person)
         assert.lengthOf(rescued.saved, copied.length, rescued.results[0]?.message)
         const [after] = (yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })).items
         assert.deepStrictEqual([after?.removable, after?.blocker], [true, null])

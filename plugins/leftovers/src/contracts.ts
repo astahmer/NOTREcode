@@ -705,8 +705,8 @@ export const leftoversAbandonWork = defineOperation({
 })
 
 /** `rescue`: copy the ignored files somewhere safe before the copy is removed; the only action for what no ref keeps. */
-export const leftoversRescue = defineOperation({
-  id: 'leftovers.rescue',
+export const leftoversKeepCopy = defineOperation({
+  id: 'leftovers.keepCopy',
   kind: 'mutation',
   ownerOnly: true,
   description: `Copies the ignored files a leftover holds (a .env, a local config, downloaded data) into a folder the caller names, so removing the copy cannot destroy them; answers each file it saved. A file saved to the default folder no longer keeps its copy from being removed, as long as both still hold the same bytes. ${humanOnly}`,
@@ -731,7 +731,7 @@ export const leftoversOpenSaved = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.rescue made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when a person asked.",
+    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.keepCopy made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when a person asked.",
   input: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path of the saved folder.' }) }),
   output: Schema.Struct({
     path: Schema.String,

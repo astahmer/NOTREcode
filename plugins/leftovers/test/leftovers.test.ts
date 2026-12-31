@@ -442,7 +442,7 @@ describe('leftovers', () => {
         'Tool:leftovers.inspect',
         'Tool:leftovers.land',
         'Tool:leftovers.abandon',
-        'Tool:leftovers.rescue',
+        'Tool:leftovers.keepCopy',
         'Tool:leftovers.openSaved',
         'Tool:leftovers.lastCleanup',
         'Tool:leftovers.declare',
