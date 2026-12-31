@@ -272,14 +272,14 @@ const readListDisplayConfig = Stream.fromEffect(
   }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedListDisplay({ display: {} })))),
 )
 
-/** `threads.snoozePresets` (`config.get`, read-only, one key): the row menu's Snooze presets. A server that cannot say leaves today's two. */
+/** `threads.snoozePresets`: the row menu's Snooze presets. A server that cannot say leaves today's two. */
 const snoozePresetsKey = 'threads.snoozePresets'
+const snoozePresetsSetting = readSettings([snoozePresetsKey])
 const readSnoozePresetsConfig = Stream.fromEffect(
   Effect.gen(function* () {
-    const answer = yield* KernelClient.use(client => client.invokeById('config.get', { keys: [snoozePresetsKey] }, { readOnly: true }))
-    const { settings } = yield* Schema.decodeUnknownEffect(ConfiguredSettings)(answer)
+    const [value] = yield* snoozePresetsSetting
     const presets = Option.getOrElse(
-      Option.flatMap(Option.fromNullishOr(settings[0]?.value), Schema.decodeUnknownOption(SnoozePresetSettings)),
+      Option.flatMap(Option.fromNullishOr(value), Schema.decodeUnknownOption(SnoozePresetSettings)),
       () => DEFAULT_SNOOZE_PRESETS,
     )
 
