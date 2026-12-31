@@ -207,6 +207,38 @@ kill -9 $PPID
     }).pipe(Effect.provide(services)),
   )
 
+  it.live('a missing already registered worktree gets the removal command without lock advice', () =>
+    Effect.gen(function* () {
+      const { root } = yield* initRepo
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = `${root}-threads/thread-registered`
+      // Reproduce the registration left after Git released its lock but the checkout disappeared.
+      const entry = path.join(root, '.git/worktrees/thread-registered')
+      yield* fs.makeDirectory(entry, { recursive: true })
+      yield* fs.writeFileString(path.join(entry, 'gitdir'), `${directory}/.git\n`)
+      yield* fs.writeFileString(path.join(entry, 'commondir'), '../..\n')
+      yield* fs.writeFileString(path.join(entry, 'HEAD'), 'ref: refs/heads/registered\n')
+
+      const kernel = yield* workspaceKernel()
+      const input = { thread: 'registered', project: root }
+      const refused = yield* Effect.flip(kernel.invoke(workspacesCreate, input))
+      assert.strictEqual(refused._tag, 'JjCommandFailed')
+      if (refused._tag !== 'JjCommandFailed') return
+      assert.include(refused.stderr, 'is a missing but already registered worktree')
+      assert.include(refused.message, directory)
+      assert.notInclude(refused.message, 'a locked record')
+      assert.notInclude(refused.hint, 'initializing')
+      assert.strictEqual(yield* fs.readFileString(path.join(entry, 'gitdir')), `${directory}/.git\n`)
+      const clear = /`(git [^`]* worktree remove [^`]*)`/u.exec(refused.hint)?.[1] ?? ''
+      assert.include(clear, directory)
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      assert.strictEqual(Number(yield* spawner.exitCode(ChildProcess.make('/bin/sh', ['-c', clear], { stdin: 'ignore' }))), 0, refused.hint)
+      const created = yield* kernel.invoke(workspacesCreate, input)
+      assert.strictEqual(yield* fs.readFileString(`${created.path}/README.md`), 'base\n')
+    }).pipe(Effect.provide(services)),
+  )
+
   it.live('a rejected checkout leaves a pre-existing directory and its files alone', () =>
     Effect.gen(function* () {
       const { root } = yield* initRepo
