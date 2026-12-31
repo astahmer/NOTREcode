@@ -98,8 +98,9 @@ describe('the NOTREt3 pack', () => {
           'web.theme': { mode: 'system', name: 'notret3-chat' },
           'web.layoutPreset': 't3code',
           'web.keymapActive': { web: 't3code' },
+          'web.settingsOpensIn': 'overlay',
         },
-        'the t3code Snooze presets, the Chat theme, the t3code layout and the t3code keymap',
+        'the t3code Snooze presets, the Chat theme, the t3code layout, the t3code keymap and Settings as a dialog',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -153,7 +154,7 @@ describe('the NOTREt3 pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add threads.snoozePresets', 'add web.theme', 'add web.layoutPreset', 'add web.keymapActive'],
+              ['add threads.snoozePresets', 'add web.theme', 'add web.layoutPreset', 'add web.keymapActive', 'add web.settingsOpensIn'],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
 

@@ -84,13 +84,15 @@ with `notre plugins enable <id>`. `notre packs preview packs/notret3` lists
 every plugin it changes.
 
 It sets `project-scripts` to read a project's `t3.json` actions next to its
-NOTREcode scripts, and four settings t3code has:
+NOTREcode scripts, and five settings t3code has:
 
 - `threads.snoozePresets`: t3code's Snooze options (in an hour, in 3 hours,
   later today, tomorrow, next week; `thread-sidebar.md`)
 - `web.theme`: the Chat theme (`appearance.md`)
 - `web.layoutPreset`: the t3code layout
 - `web.keymapActive`: the t3code key bindings (`keybindings.md`)
+- `web.settingsOpensIn`: Settings opens as a dialog over the page, as t3code's
+  does
 
 Removing the pack puts each of these settings back as it was.
 
