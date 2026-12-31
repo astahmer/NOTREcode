@@ -416,6 +416,10 @@ every line is applied again as before, each message still posted once.
   - It takes the path of a late answer (mails 49b1be90, 661d2778). The question names the turn that asked; an answer nobody has told the agent yet is kept as owed on its row, and any server's sweep tells it.
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
 - [ ] It is known why a second test server needed over 30 s to start twice on cascade (2026-12-25 03:36, fleet run `6be70788595d54d7`): starts around them took 22 s and 16 s, others about 4 s. A crowded host is likely, not proven; the test now allows 60 s. Look again when a start takes that long once more: compare the host's load and what else ran in that minute ^x7hq3nwd
+- [ ] It is known why a turn once hung after a server restart: a claude-live test that takes about 1 s waited 51 s on m1, 30 s of it on `runs.resume`, while the tests around it took about 1 s (2026-12-25, fleet run `a9f29681bc1c8350`, mail f7f5ba2a) ^k9wd3tqm
+  - The test is "a model call counted before the server stopped is not counted again by the next server". 40 repeats on cascade
+    passed in 0.9 to 3.3 s each (run `c229f50d92e28b78`), so the cause is not known and a real fault is not ruled out.
+  - Look again when a claude-live test waits out its limit on `runs.resume`: keep that run's log and read which side waited.
 - [x] The memory of session helpers is counted old against new, with the size of each log (2026-12-25 23:30, macOS footprint): 10 native ones 2.3 MB each, logs up to 2.3 MB; 1 built-in one with the bounded tail 58 MB, log 2.9 MB; 2 older built-in ones 94 and 124 MB, logs 24 and 34 MB. One bounded helper shows no gain in real use; a native one with a large log or after a day is not measured ^hpcnt7wd
 
 ## Before a turn is queued (2026-12-25)
