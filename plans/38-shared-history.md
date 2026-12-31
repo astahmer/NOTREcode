@@ -3,7 +3,11 @@
 Status: `CANDIDATE` (2026-12-30) until the owner validates. Building block 3 of 5. Needs plan 35 S2 (the change log).
 Audit row D10 in [plan 34](34-duplicate-systems.md).
 
-Resume here: H1 and H2 implemented, unverified by owner order 416mw5f0. Next H3, starting with the server-side text revert proof. H2 shares revision stacks across views of one connection and panel. Each step reverses acknowledged revisions newest first through H1. Pause and resume bound a separate group. Until H5, H1 refuses any write containing SharedText and H2 skips the entire write, including keyed edits, on both stacks.
+Resume here: H1 (change wszwpuvq, on S2b: `sharedPanels.undo` applies one change's logged inverse as a new change,
+refused for another writer's change, a revision with no change, or a key changed since) is handed over unverified
+(owner's order 416mw5f0). H2, H3a (`sharedPanels.revertRun`), H4 (history list and restore) and H6 (compaction,
+a preview unless `confirm: true`) are handed over too, also unverified; revertRun and compact wait on the landing
+lead's yes to their names. H3b and H5 wait on plan 39 T1 on main.
 
 ## 1. The question
 

@@ -3,7 +3,9 @@
 Status: building (owner, 2026-12-30: "Yes, in that order"; orchestrator, 2026-12-31: first slices in parallel). Building block 2 of 5. Audit rows D3, D4 in
 [plan 34](34-duplicate-systems.md).
 
-Resume here: C4 covers existing kinds. Verify C2–C4 when order 416mw5f0 permits. SharedText relative positions follow once plan 39 T1 lands. Next is C5.
+Resume here: C1 (anchor kinds declared as data) and C2 (change pypzmstm: comments on a project or the installation,
+installation ones for its owners only) C3 and C4 are with the landing lead, unverified (owner's order 416mw5f0). C6 (comments forwarded to the
+thing's host) is being built on C4. C5 waits on plan 39 T1 on main and the web; C7 (`^c7wnrhk2`) comes after C2 lands.
 
 ## 1. The question
 
@@ -59,8 +61,8 @@ job (backlog, team; see plan 34 D3); reviews' line comments are already annotati
 
 Moving backlog and team comments onto this is plan 41 R4 and R6 (reviews has none left).
 
-- [ ] C7: owner kinds of comments are declared as data through an owner-target hook, so `plugins/members/src/access.ts` stops naming `comments.*` operations; members reads the declaration. Starts after C2 lands (landing lead, 2026-12-31: "please record a work line for the declared owner-target hook")
-      ^c7wnrhk2
+- [ ] C7: owner kinds of comments are declared as data through an owner-target hook, so `plugins/members/src/access.ts` stops naming `comments.*` operations; members reads the declaration. Starts after C2 lands (landing lead, 2026-12-31: "please record a work line for the declared owner-target hook") ^c7wnrhk2
+- [ ] C8: an author hides their own comment (`comments.delete`: a preview unless `confirm: true`; the words are hidden, replies and history kept). Built alongside C6 without a plan row; it goes to the landing lead only after the hide-or-delete decision goes through ask-rephrased, replicate-best and a council (AGENTS.md baseline rule 10) ^c8hdcmtz
 
 ## 6. Out of scope
 

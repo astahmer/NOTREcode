@@ -21,6 +21,8 @@ concurrently on the server, so the order a client sends them cannot prove the or
 unless the pending read was sent after the band was admitted or comparable revisions prove it covers the band. S4 is
 parked (orchestrator, 2026-12-31: no fourth round); S4b and S4d stay blocked, waiting on `^s4cvrt9m`. Retries bounded by the write record (S4e `^s4ertry7`), restores against removals across
 sessions (S4f `^s4frstr9`) and persistence through S3's outbox (S4g `^s4gbxq2k`) wait on it, as do S4b and S4d.
+S5 comes after S4 in the order below, so it waits too. E1 (backlog's GitHub tracker on outside-sync) is being built
+(not verified, owner's order 416mw5f0); E2 and E3 follow it.
 
 | Slice        | State                     | Revision                  | Proof                                                              |
 | ------------ | ------------------------- | ------------------------- | ------------------------------------------------------------------ |
