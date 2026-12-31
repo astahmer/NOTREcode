@@ -69,7 +69,7 @@ export class ArtifactHandleInvalid extends Schema.TaggedError<ArtifactHandleInva
   hint: Schema.String,
 }) {}
 
-/** Show in Finder cannot run: the caller is not this machine's own user, the store keeps no file, or no file manager answered. */
+/** Show in Finder cannot run: the caller is not this machine's owner, the store keeps no file, or no file manager answered. */
 export class ArtifactRevealRefused extends Schema.TaggedError<ArtifactRevealRefused>()('ArtifactRevealRefused', {
   reason: Schema.Literals(['remote-caller', 'no-local-file', 'no-file-manager']),
   message: Schema.String,
@@ -128,7 +128,7 @@ export const artifactsPut = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme, and a page can keep what people set in it: see `text`. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the person instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme, and a page can keep what people set in it: see `text`. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the person asked, to show the person a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Schema.Struct({
     ...Artifact.fields,
@@ -170,7 +170,7 @@ export const artifactsDeliver = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Hand one to ten files to the person reading the thread: each shows in the thread as a card with a Download button and, for Markdown, pages, images, PDF, text and code, a preview that opens beside the thread. Give each file as a workspace `path`, or as `text` with a `name`. It copies the files as they are now, so call it once each file is finished, and again after a change. Every file is checked before any is stored: a missing one, one too large, or one that looks like a credential refuses the whole call and names each problem. Runs only when the user asked for a file, or to hand over a file the work was meant to produce; never for the source files a code change touches.',
+    'Hand one to ten files to the person reading the thread: each shows in the thread as a card with a Download button and, for Markdown, pages, images, PDF, text and code, a preview that opens beside the thread. Give each file as a workspace `path`, or as `text` with a `name`. It copies the files as they are now, so call it once each file is finished, and again after a change. Every file is checked before any is stored: a missing one, one too large, or one that looks like a credential refuses the whole call and names each problem. Runs only when the person asked for a file, or to hand over a file the work was meant to produce; never for the source files a code change touches.',
   input: Schema.Struct({
     files: Schema.Array(DeliverInputFile).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread the files belong to. Default: the calling thread.' }),
@@ -288,7 +288,7 @@ export const artifactsRemove = defineOperation({
   kind: 'mutation',
   asksAs: 'deletes a file for good',
   description:
-    'Delete one artifact and its bytes; messages that point at it then show it as missing. Refused while a visual review waiting for an answer shows it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Delete one artifact and its bytes; messages that point at it then show it as missing. Refused while a visual review waiting for an answer shows it. Cannot be undone: requires `confirm: true` and runs only when the person asked.',
   input: Schema.Struct({ id: ArtifactAddress, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Artifact }),
   error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactUnderReview, ArtifactStorageFailure]),
@@ -299,7 +299,7 @@ export const artifactsPrune = defineOperation({
   kind: 'mutation',
   asksAs: 'deletes files for good',
   description:
-    'Preview expired candidates and their references. With confirm: true, delete every unpinned artifact past its expiry (message attachments are pinned and stay, and so does every picture, recording, page, report, patch and data file: delete one with artifacts.remove). Also runs when the plugin starts. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Preview expired candidates and their references. With confirm: true, delete every unpinned artifact past its expiry (message attachments are pinned and stay, and so does every picture, recording, page, report, patch and data file: delete one with artifacts.remove). Also runs when the plugin starts. Cannot be undone: requires `confirm: true` and runs only when the person asked.',
   input: Schema.Struct({ confirm: Schema.optionalKey(Schema.Literal(true)) }),
   output: Schema.Struct({
     removed: Schema.Int,
@@ -316,7 +316,7 @@ export const artifactsRelease = defineOperation({
   id: 'artifacts.release',
   kind: 'mutation',
   description:
-    'Drop every hold one holder keeps and delete the files nothing else holds (`space:<pageId>` when a page is deleted, `run:<runId>` when a run is pruned). A file another holder keeps, a pinned one, a picture, recording, page, report, patch or data file, or one still inside its own retention stays. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Drop every hold one holder keeps and delete the files nothing else holds (`space:<pageId>` when a page is deleted, `run:<runId>` when a run is pruned). A file another holder keeps, a pinned one, a picture, recording, page, report, patch or data file, or one still inside its own retention stays. Cannot be undone: requires `confirm: true` and runs only when the person asked.',
   input: Schema.Struct({
     holder: Holder.annotate({ description: 'The holder whose holds to drop, as `artifacts.list` prints it: `space:<pageId>` or `run:<runId>`.' }),
     confirm: Schema.Literal(true),
@@ -329,7 +329,7 @@ export const artifactsHold = defineOperation({
   id: 'artifacts.hold',
   kind: 'mutation',
   description:
-    'Keep files already stored for one more holder, until `artifacts.release` drops it: no clean-up deletes them meanwhile. A `review:<questionId>` holder also refuses `artifacts.remove`. Holds all of them or, when one is not stored, none. Runs only when a plugin or the user asked.',
+    'Keep files already stored for one more holder, until `artifacts.release` drops it: no clean-up deletes them meanwhile. A `review:<questionId>` holder also refuses `artifacts.remove`. Holds all of them or, when one is not stored, none. Runs only when a plugin or the person asked.',
   input: Schema.Struct({
     holder: Holder.annotate({ description: 'Who keeps them: `review:<questionId>` for a visual review.' }),
     ids: Schema.Array(ArtifactAddress).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -343,7 +343,7 @@ export const artifactsReveal = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Show one artifact's file in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's own user may run it, and only with the filesystem store; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+    "Show one artifact's file in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's owner may run it, and only with the filesystem store; it opens a window on the server's desktop and changes nothing. Runs only when the person asked.",
   input: Schema.Struct({ id: ArtifactAddress }),
   output: Schema.Struct({ id: ArtifactId, path: Schema.String }),
   error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactRevealRefused, ArtifactStorageFailure]),
@@ -365,7 +365,7 @@ export const artifactsOpen = defineOperation({
 export const MediaKind = Schema.Literals(['image', 'screenshot', 'card', 'file'])
 export type MediaKind = typeof MediaKind.Type
 
-/** Who sent it, as a filter: the people in the thread, or the agents and automations working in it. */
+/** Who sent it, as a filter: the people in the thread, or the agents and other automatic senders working in it. */
 export const MediaSender = Schema.Literals(['person', 'agent'])
 export type MediaSender = typeof MediaSender.Type
 
@@ -440,7 +440,7 @@ export const artifactsCopyNamed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. Runs only when the page shows a picture of a message posted before that copy ran, or the user asked.",
+    "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. Runs only when the page shows a picture of a message posted before that copy ran, or the person asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread the message was posted in.' }),
     seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The seq of the message that names the path.' }),

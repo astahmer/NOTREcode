@@ -349,7 +349,7 @@ const startOne = Effect.fn('keeper start one')(function* (
     yield* host.signal({ pid: keeper.pid, signal: options.giveUp }).pipe(Effect.ignore)
     return yield* new ExternalAgentFailure({
       message: `the keeper for this turn did not start listening within ${Duration.format(Duration.millis(spec.listenTimeoutMs))}; its CLI never ran`,
-      hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
+      hint: 'Retry the run. On a loaded machine, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
     })
   }
 

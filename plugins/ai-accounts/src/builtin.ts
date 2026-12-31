@@ -2,12 +2,12 @@ import { AiAccountsOptions } from './options.ts'
 
 /**
  * The `ai-accounts` built-in entry, as data: several accounts per provider through the official CLIs. Off by default
- * (`notre setup` and the commands that route turns turn it on); its onboarding step adopts the CLI logins already on
+ * (`notre setup` and the commands that route turns enable it); its onboarding step adopts the CLI logins already on
  * this machine.
  */
 export const aiAccountsBuiltin = {
   id: 'ai-accounts',
-  description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).',
+  description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot sign-ins (one CLI profile each) and API keys, routed per turn (accounts.*).',
   enabledByDefault: false,
   config: AiAccountsOptions,
   // What a person decides: which models a provider's accounts may run (`cli.<kind>.only`) changes what every account of
@@ -26,7 +26,7 @@ export const aiAccountsBuiltin = {
     onboarding: [
       {
         // First, like Raycast's import from the launcher you used before (plans/work/marketplace-plan.md D10): the
-        // accounts a DSH user already signed in come over on the same CLI homes, with no second sign-in.
+        // accounts someone already signed in to DSH come over on the same CLI homes, with no second sign-in.
         id: 'import-dsh',
         title: 'Bring your accounts over from DSH',
         hint: 'Each DSH account becomes a notrecode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.',
@@ -40,24 +40,24 @@ export const aiAccountsBuiltin = {
       },
       {
         id: 'adopt-logins',
-        title: 'Use the CLI logins already on this machine',
+        title: 'Use the CLI sign-ins already on this machine',
         // One hint for both states: it may not claim a profile exists before the check looked, and on a machine with
         // none it says what to do instead.
-        hint: 'Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: notrecode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.',
+        hint: 'Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe sign-in as an account: notrecode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.',
         // Done once any detected login has an account: `adopted` counts them, so the second login adopted counts too.
         check: { operation: 'accounts.detect', path: 'adopted' },
-        action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
+        action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins' },
         command: 'notre accounts adopt',
         optional: true,
       },
       {
         // Dogfooding F7: an adopted subscription runs turns only as its CLI's agent, and no runtime was loaded.
         id: 'agent-runtimes',
-        title: 'Turn on the runtime of your signed-in subscription',
-        hint: 'A signed-in Claude Code or Codex login runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their runtimes.',
+        title: 'Enable the agent CLI of your signed-in subscription',
+        hint: 'A signed-in Claude Code or Codex account runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their agent CLIs.',
         // Done when no signed-in subscription waits for a runtime (`runtimesMissing` empty) or models are not loaded.
         check: { operation: 'models.recommend', path: 'runtimesMissing', anyOf: [[], null] },
-        action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Turn on the runtimes' },
+        action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Enable the agent CLIs' },
         command: 'notre plugins enable agent-runtimes',
         optional: true,
       },

@@ -48,7 +48,7 @@ const stopped = (reason: string) =>
   refused(
     'stopped',
     `The person’s Chrome is closed to this thread: ${reason}.`,
-    'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the message box of this thread.',
+    'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the composer of this thread.',
   )
 const waiting = () => refused('waiting', 'This thread already waits for the person.', 'Wait for the action that asked them, then go on.')
 const noAnswer = () => refused('no-answer', 'The person did not answer in time, which is a no.', 'Tell them what you wanted to do, and go on without it.')
@@ -286,7 +286,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
             question.warning,
             question.detail,
             question.scope,
-            'Answer on the card above the message box of the thread. No answer within two minutes is a no.',
+            'Answer on the card above the composer of the thread. No answer within two minutes is a no.',
           ]
             .filter(line => line !== '')
             .join('\n'),
@@ -508,7 +508,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
         return yield* refused(
           'stopped',
           `The person’s Chrome is closed to this thread: they stopped it in ${quoted(above)}, the thread this one came from.`,
-          'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the message box of that thread.',
+          'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the composer of that thread.',
         )
       const { next, extension } = yield* browse.readiness
       if (next !== null) return yield* refused('not-ready', 'The person’s Chrome is not ready for agents.', next)

@@ -624,7 +624,7 @@ const othersOf = (queued: QueuedMessage, index: number, last: number) => [
       ]),
   {
     part: 'remove',
-    tip: 'Delete',
+    tip: 'Remove',
     icon: stackIcons.trash,
     message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
     disabled: false,
@@ -1066,8 +1066,8 @@ export const Queue = QueueDef.make({
               }),
               iconButton(h, {
                 part: 'discard',
-                label: `Delete: ${entry.text}`,
-                tip: 'Delete',
+                label: `Remove: ${entry.text}`,
+                tip: 'Remove',
                 icon: stackIcons.trash,
                 message: QueueMessage.PressedDiscard({ id: entry.id }),
               }),

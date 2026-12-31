@@ -38,7 +38,7 @@ const fatalCloses = new Map([
     4014,
     {
       message: 'Discord has not granted the Message Content intent',
-      hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `notre chat-bridge status`.',
+      hint: 'In the Discord developer portal, open the application → Bot and enable Message Content Intent, then `notre chat-bridge status`.',
     },
   ],
 ])

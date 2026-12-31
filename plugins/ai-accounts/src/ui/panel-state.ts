@@ -51,7 +51,7 @@ type Tab = typeof Tab.Type
  */
 export const accountsUrl = PanelUrl.make({ plugin: 'ai-accounts', fields: { q: Schema.String }, defaults: { q: '' } })
 
-/** `ai-accounts.listOff`: whether the list draws the accounts a person turned off (a mirror of the option's Schema). */
+/** `ai-accounts.listOff`: whether the list draws the accounts a person disabled (a mirror of the option's Schema). */
 const ListOff = Schema.Literals(['show', 'hide'])
 const listOffKey = 'ai-accounts.listOff'
 const ConfiguredListOff = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(ListOff) })) })
@@ -278,7 +278,7 @@ export const liveAccounts = Stream.unwrap(
   }),
 )
 
-/** Reads whether the list draws the accounts turned off; a server that cannot say leaves every account drawn. */
+/** Reads whether the list draws the disabled accounts; a server that cannot say leaves every account drawn. */
 export class LoadListOff extends Command.Service<LoadListOff>()('ai-accounts-panel/LoadListOff', { args: {}, success: PanelMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -295,7 +295,7 @@ export class LoadListOff extends Command.Service<LoadListOff>()('ai-accounts-pan
   )
 }
 
-/** The list menu's Hide or Show accounts turned off: the setting itself, so every page and the next visit follow it. */
+/** The list menu's Hide or Show disabled accounts: the setting itself, so every page and the next visit follow it. */
 export class SaveListOff extends Command.Service<SaveListOff>()('ai-accounts-panel/SaveListOff', { args: { listOff: ListOff }, success: PanelMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -560,7 +560,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
           Enable: write => {
             return Effect.as(
               client.invoke(write.enabled ? accountsEnable : accountsDisable, { account: write.account }),
-              write.enabled ? 'Turned on: routing and the model picker offer it.' : 'Turned off: routing and the model picker skip it.',
+              write.enabled ? 'Enabled: routing and the model picker offer it.' : 'Disabled: routing and the model picker skip it.',
             )
           },
           Rename: write => AccountActions.rename(client, { account: write.account, displayName: write.displayName }),

@@ -85,7 +85,7 @@ const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
             .attr('disabled', model.busy ? '' : undefined)
             .class(buttonClasses.secondarySm)
             .on('click', PanelMessage.PressedAdopt({ kind: account.kind }))
-            .children('Adopt this login'),
+            .children('Adopt this sign-in'),
         h.span.class(styles.divider).attr('aria-hidden', 'true'),
         AccountParts.switchControl(h, {
           id: `show-${account.id}`,
@@ -171,9 +171,9 @@ const guardWords = {
   unavailable: 'Guard status unknown',
 } as const
 
-/** The one action each state offers: trust the hook it would run, turn it off, or ask Codex again. */
+/** The one action each state offers: trust the hook it would run, disable it, or ask Codex again. */
 const guardActions = {
-  trusted: { action: 'revoke', label: 'Turn off', pending: 'Turning off…' },
+  trusted: { action: 'revoke', label: 'Disable', pending: 'Disabling…' },
   untrusted: { action: 'trust', label: 'Trust guard hook', pending: 'Trusting…' },
   changed: { action: 'trust', label: 'Trust guard hook', pending: 'Trusting…' },
   unavailable: { action: 'status', label: 'Check again', pending: 'Checking…' },

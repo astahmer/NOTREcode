@@ -26,7 +26,7 @@ const codemodePrompt = (declarations: string, options: { readonly deferred?: boo
   [
     marker,
     '',
-    `Work through \`${runTool}\`: write the body of an async ${languageOf(options.backend)} that calls \`api.<namespace>.<name>(input)\` as declared below. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and filter or aggregate in code so only what you need comes back. \`return\` the result (JSON); \`console.log\` output comes back too, bounded. A failed call throws \`OperationError\` (\`tag\`, \`operationId\`, \`data\` with the hint); catch it to carry on. The program runs in a sandbox: no imports, timers, files, network or processes except through \`api\`. Every call keeps your permissions; a call that needs approval pauses the program until the user answers, and calls that already completed are not repeated when it resumes.`,
+    `Work through \`${runTool}\`: write the body of an async ${languageOf(options.backend)} that calls \`api.<namespace>.<name>(input)\` as declared below. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and filter or aggregate in code so only what you need comes back. \`return\` the result (JSON); \`console.log\` output comes back too, bounded. A failed call throws \`OperationError\` (\`tag\`, \`operationId\`, \`data\` with the hint); catch it to carry on. The program runs in a sandbox: no imports, timers, files, network or processes except through \`api\`. Every call keeps your permissions; a call that needs approval pauses the program until the person answers, and calls that already completed are not repeated when it resumes.`,
     ...(options.deferred === true ? ['', deferredNote] : []),
     '',
     '```ts',
@@ -58,7 +58,7 @@ const searchPrompt = (options: { readonly offered: ReadonlyArray<string>; readon
   ].join('\n')
 
 const searchRunDescription =
-  'Runs a short program in a sandbox. Inside it, `search("words")` answers the declarations of matching tools and `tools.<namespace>.<name>(input)` calls one. Loop, filter and aggregate in code and return only what you need. Runs only when the user asked for the work it performs.'
+  'Runs a short program in a sandbox. Inside it, `search("words")` answers the declarations of matching tools and `tools.<namespace>.<name>(input)` calls one. Loop, filter and aggregate in code and return only what you need. Runs only when the person asked for the work it performs.'
 
 const hybridRunNote =
   ' Use it instead of more than 5 independent reads or queries: one program calls them all and returns only the aggregate. Never edit files inside it: edits stay plain tool calls.'

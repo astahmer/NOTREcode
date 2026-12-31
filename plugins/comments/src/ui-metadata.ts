@@ -58,7 +58,7 @@ export const pageCommands = [
     id: 'page.comments.add',
     title: 'Comment on a message, a tool call or a line',
     description:
-      'Comment on one message, one tool call (`toolCall`, its call id) or one line of a workspace file (`path` and `line`) of the focused thread, for the people sharing it (the agent never reads comments): a new discussion, or a reply when `replyTo` names a comment of it. Run only when the user asked.',
+      'Comment on one message, one tool call (`toolCall`, its call id) or one line of a workspace file (`path` and `line`) of the focused thread, for the people sharing it (the agent never reads comments): a new discussion, or a reply when `replyTo` names a comment of it. Run only when the person asked.',
     input: PageCommands.input(
       Schema.Struct({
         message: Schema.optionalKey(Schema.NonEmptyString),
@@ -90,7 +90,7 @@ export const pageCommands = [
     plugin: 'comments',
     id: 'page.comments.resolve',
     title: 'Resolve a discussion',
-    description: 'Resolve (`resolved: true`) or reopen one discussion of the focused thread, named by any of its comments. Run only when the user asked.',
+    description: 'Resolve (`resolved: true`) or reopen one discussion of the focused thread, named by any of its comments. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({ comment: Schema.NonEmptyString, resolved: Schema.Boolean })),
     authority: 'human',
     needsThread: true,
@@ -102,7 +102,7 @@ export const pageCommands = [
     id: 'page.comments.edit',
     title: 'Edit a comment you wrote',
     description:
-      'Change the words of one comment of the focused thread that the user wrote; it then reads edited and its earlier words are kept. Nobody edits another person’s comment. Run only when the user asked.',
+      'Change the words of one comment of the focused thread that the person wrote; it then reads edited and its earlier words are kept. Nobody edits another person’s comment. Run only when the person asked.',
     input: PageCommands.input(Schema.Struct({ comment: Schema.NonEmptyString, text: Schema.NonEmptyString })),
     authority: 'human',
     needsThread: true,

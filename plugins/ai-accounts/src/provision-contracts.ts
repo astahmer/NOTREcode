@@ -166,7 +166,7 @@ export const accountsProvisionPlan = defineOperation({
   id: 'accounts.provision.plan',
   kind: 'mutation',
   description:
-    'Plans putting one AI account on another enrolled machine: which credential travels, how the credential policy allows it (a pasted API key is copied into the target secret store; a subscription CLI login is never copied, the target signs in again), where it lands, and for how long the plan waits. Nothing leaves this machine; `accounts.provision.approve` is the one approval. Runs only when the user asked.',
+    'Plans putting one AI account on another enrolled machine: which credential travels, how the credential policy allows it (a pasted API key is copied into the target secret store; a subscription CLI sign-in is never copied, the target signs in again), where it lands, and for how long the plan waits. Nothing leaves this machine; `accounts.provision.approve` is the one approval. Runs only when the person asked.',
   input: Schema.Struct({
     account: AccountId,
     /** `copy` moves the credential itself, `relay` makes the target sign in with its own CLI. Both are named, never defaulted. */
@@ -185,7 +185,7 @@ export const accountsProvisionApprove = defineOperation({
   id: 'accounts.provision.approve',
   kind: 'mutation',
   description:
-    "The installation owner's one approval of a provisioning plan, bound to the digest the plan answered: a plan whose account, target, destination or lifetime changed is not what the owner read and is refused. An agent, and a paired device calling with its own grant, are refused. Runs only when the user asked.",
+    "The installation owner's one approval of a provisioning plan, bound to the digest the plan answered: a plan whose account, target, destination or lifetime changed is not what the owner read and is refused. An agent, and a paired device calling with its own grant, are refused. Runs only when the person asked.",
   input: Schema.Struct({
     receipt: ProvisionReceiptId,
     digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).annotate({
@@ -201,7 +201,7 @@ export const accountsProvisionSend = defineOperation({
   id: 'accounts.provision.send',
   kind: 'mutation',
   description:
-    'Releases one approved provisioning for delivery to its target, re-checking the credential policy, the approval and the target’s enrollment first. Without a provisioning transport loaded it refuses `transport` and nothing leaves this machine; the approval stays valid until the plan expires. Runs only when the user asked.',
+    'Releases one approved provisioning for delivery to its target, re-checking the credential policy, the approval and the target’s enrollment first. Without a provisioning transport loaded it refuses `transport` and nothing leaves this machine; the approval stays valid until the plan expires. Runs only when the person asked.',
   input: Schema.Struct({ receipt: ProvisionReceiptId }),
   output: ProvisionReceipt,
   error: ProvisionFailure,
@@ -211,7 +211,7 @@ export const accountsProvisionReceive = defineOperation({
   id: 'accounts.provision.receive',
   kind: 'mutation',
   description:
-    "The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for, so it runs only when the user started that provisioning.",
+    "The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for, so it runs only when the person started that provisioning.",
   input: Schema.Struct({
     receipt: ProvisionReceiptId,
     /** The envelope the transport carried: absent, nothing has arrived on this machine yet. */
@@ -225,7 +225,7 @@ export const accountsProvisionRevoke = defineOperation({
   id: 'accounts.provision.revoke',
   kind: 'mutation',
   description:
-    'Withdraws a provisioning. A planned or approved one never leaves this machine; a sent one is dropped and its approval stops counting. Destructive: requires confirm: true. A credential already received somewhere cannot be recalled — remove it on that machine instead. Runs only when the user asked.',
+    'Withdraws a provisioning. A planned or approved one never leaves this machine; a sent one is dropped and its approval stops counting. Destructive: requires confirm: true. A credential already received somewhere cannot be recalled — remove it on that machine instead. Runs only when the person asked.',
   input: Schema.Struct({
     receipt: ProvisionReceiptId,
     confirm: Schema.Literal(true),

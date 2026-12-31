@@ -690,7 +690,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   /** The directory the CLI writes its report to (`protocol.report.flag`), or null when it reports nothing. */
   readonly exportDir: string | null
   /**
-   * The thread's approval mode, as this turn read it, and the one thing that decides what a permission ask nobody
+   * The thread's permission mode, as this turn read it, and the one thing that decides what a permission ask nobody
    * answers gets. `null` when nothing named one (the approvals plugin is not loaded): an unknown mode asks nobody and
    * refuses, never allows.
    */
@@ -704,16 +704,16 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   readonly turnEnvironment?: Readonly<Record<string, string>> | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined
-  /** The projects a person added, which this CLI may reach beside its working directory (`ExternalProtocolArgs.directories`). */
+  /** The projects a person added, which this CLI may reach beside its working folder (`ExternalProtocolArgs.directories`). */
   readonly directories?: ReadonlyArray<string> | undefined
   /**
-   * Asks the person about one call the CLI wants to make, on the run's approval card, and answers whether it may run.
+   * Asks the person about one call the CLI wants to make, on the run's permission request card, and answers whether it may run.
    * Absent on a full-access thread, and for a CLI with no way to ask mid-turn.
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /**
    * Asks the person about a call a warm CLI asked for before this turn joined it, and nobody answered: the same card, on
-   * a full-access thread too. Absent when no approval card can ask.
+   * a full-access thread too. Absent when no permission request card can ask.
    */
   readonly askMissed?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
@@ -721,7 +721,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
     | ((questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<CliAnswer>>)
     | undefined
   /**
-   * Asks the person about a NOTREcode call this turn's CLI made over MCP, on the run's approval card: `listen` for as long
+   * Asks the person about a NOTREcode call this turn's CLI made over MCP, on the run's permission request card: `listen` for as long
    * as the turn runs, `ask` by the id the call waits under (`gone`: the CLI ended, so the card is withdrawn). Read by the
    * CLIs that pass an MCP server's form on: Codex's app-server and Claude Code.
    */
@@ -782,7 +782,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
 const environmentUnresolved = (error: InvokeError) =>
   new ExternalAgentFailure({
     message: `the environment for the CLI could not be read from shell.environment (${error._tag})`,
-    hint: 'Load the tools-core plugin in this runtime: it provides shell.environment, which names the environment a CLI turn starts from.',
+    hint: 'Load the tools-core plugin: it provides shell.environment, which names the environment a CLI turn starts from.',
   })
 
 const secretPrefix = 'secret:'
@@ -804,7 +804,7 @@ const resolveProfile = Effect.fn('profile resolve')(function* (environment: Reco
     if (Option.isNone(secrets))
       return yield* new ExternalAgentFailure({
         message: `${name} names ${value}, and no Secrets service is loaded to resolve it`,
-        hint: 'Load a profile that provides Secrets (the runtime provides one at boot): a variable holding a reference cannot be passed to a CLI as it is.',
+        hint: 'Load a profile that provides Secrets (one is provided at boot): a variable holding a reference cannot be passed to a CLI as it is.',
       })
     const found = yield* secrets.value.resolve(value).pipe(Effect.mapError(error => new ExternalAgentFailure({ message: error.message, hint: error.hint })))
     resolved[name] = Redacted.value(found)
@@ -903,7 +903,7 @@ export const runExternalProcess = <E>(
       const nobodyAnswers = ask === undefined && askQuestion === undefined && askCall === undefined
       const prompt = stdin === null || nobodyAnswers ? undefined : request.protocol.permissionPrompt
       if (askCall !== undefined && prompt?.waitingCall !== undefined) yield* askCall.listen
-      // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
+      // A sandboxed CLI writes only inside its working folder: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
       const writableDirs = request.editsAllowed === true && !fullAccess && request.isolation == null ? yield* vcsStoreDirs(request.cwd) : []
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
@@ -1043,7 +1043,7 @@ export const runExternalProcess = <E>(
             yield* Queue.offer(answers, prompt.answer(asked, PermissionAnswers.unasked(missed ? null : request.approvalMode)))
             return
           }
-          // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
+          // The CLI waits on this answer: the person decides on the run's permission request card. A keeper line is handled
           // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
           // successor asks on the same card.
           const allowed = yield* waitForPerson(person({ callId: asked.callId, tool: asked.tool, input: asked.input, gone: nobodyWaits }))
@@ -1150,7 +1150,7 @@ export const runExternalProcess = <E>(
         const couldNotStart = (error: { readonly message: string }) =>
           new ExternalAgentFailure({
             message: `could not start ${request.binary}: ${error.message}`,
-            hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
+            hint: `Install it and make sure "${request.binary}" is on PATH, or point the agent CLI at it with { binary: "/absolute/path" }.`,
           })
         // The launch looks the program up before anything is spawned (`LaunchPriority.launch`): a missing one is the same
         // "could not start" as a spawn that failed, with the same next step.
@@ -1344,7 +1344,7 @@ export const runExternalProcess = <E>(
           if (resumesCut) yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           const found = resumesCut ? Option.none<KeeperRecord>() : running
           // A CLI started before the thread was held can still write. A turn already in it ends there; no other joins it.
-          const readsFromNow = request.onlyReads?.held.why === 'plan' ? 'this thread is in plan mode from now on' : 'this thread only reads from now on'
+          const readsFromNow = request.onlyReads?.held.why === 'plan' ? 'this thread only reads from now on' : 'this thread only reads from now on'
           const wantedSignature = request.presetSignature
           const writes = hold !== null && session?.resume === undefined && Option.exists(found, each => each.onlyReads !== true)
           // A live session started under another preset or another tool list never takes this turn. A turn already in it
@@ -1952,7 +1952,7 @@ export const runExternalProcess = <E>(
       if (closing !== undefined && exit.signal === null && exit.exitCode === 0 && !(yield* Ref.get(answered)))
         return yield* new ExternalAgentFailure({
           message: `the ${request.protocol.id} stream ended without its ${closing} line, so this turn has no answer: ${unhandledLines} line(s) were not in this protocol's shape and ${events} were (${request.binary} -p <prompt> --output-format json)`,
-          hint: `Check that the installed ${request.binary} supports \`-p --output-format json\` (npm i -g command-code@latest installs the release this runtime was written against), then retry agent.run.`,
+          hint: `Check that the installed ${request.binary} supports \`-p --output-format json\` (npm i -g command-code@latest installs the release this agent CLI was written against), then retry agent.run.`,
         })
 
       return {

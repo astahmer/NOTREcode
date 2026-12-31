@@ -28,7 +28,7 @@ export type IrohOptions = typeof IrohOptions.Type
 export type IrohRelaySetting = 'n0' | 'off' | { readonly urls: ReadonlyArray<string> }
 
 /**
- * `relays` unset is n0 (the user opted into the plugin, and n0 is what makes hole punching work); `relays: []` is no
+ * `relays` unset is n0 (the person opted into the plugin, and n0 is what makes hole punching work); `relays: []` is no
  * relay at all. The distinction is the whole point of the field, so it is resolved here and tested on its own.
  */
 export const relaySettingOf = (options: IrohOptions): IrohRelaySetting =>

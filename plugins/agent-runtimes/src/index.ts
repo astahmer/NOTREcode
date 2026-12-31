@@ -76,7 +76,7 @@ export const copilotRuntime = (options: ExternalRuntimeOptions = {}) =>
 
 /**
  * Mistral Vibe non-interactive (`vibe -p --output streaming --output-dir`), resuming its session per notrecode thread. Its
- * default model is DeepSeek V4.1 Flash, asked for per turn; `model` overrides it and never touches the user's config.
+ * default model is DeepSeek V4.1 Flash, asked for per turn; `model` overrides it and never touches the person's config.
  */
 export const vibeRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({

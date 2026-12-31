@@ -23,7 +23,7 @@ export const codexToolViews: ReadonlyArray<ExternalToolView> = [
 export const cliToolViews = (plugin: string, protocol: ExternalProtocol): ReadonlyArray<ToolView> =>
   (protocol.toolViews ?? []).map(view => ({ _tag: 'ToolView', plugin, id: `${plugin}.view.${view.tool}`, ...view }))
 
-/** The tool a run waits on while the CLI's question is open (`turn.ts`): its approval card offers the question's answers. */
+/** The tool a run waits on while the CLI's question is open (`turn.ts`): its permission request card offers the question's answers. */
 export const cliQuestionTool = 'question'
 
 /**

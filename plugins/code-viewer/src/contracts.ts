@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 
 /**
  * The code viewer (research/code-viewer-2026-12-20.md, slice 3): one read-mostly panel that shows a source — a thread's
- * change set, a revision, a range, a pull request or a file at a revision — as a diff or as code, with a filterable file
+ * change set, a revision, a range, a pull request or a file at a revision — as changes or as code, with a filterable file
  * tree and language-server navigation. Opening it and moving inside it are operations, so an agent, the CLI, MCP and
  * the palette drive the same panel instance a person reads; each targets a panel instance id.
  */
@@ -13,7 +13,7 @@ const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 /** One viewer panel instance, as the page named it when it opened. */
 const ViewerPanelId = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80)).annotate({
-  description: 'A viewer panel instance, as `viewer.open` answered it.',
+  description: 'A viewer panel, as `viewer.open` answered it.',
 })
 
 /** A place in the viewed source: a file, a side and a line. Every field is optional: absent, the panel keeps its own. */
@@ -21,7 +21,7 @@ const PlaceFields = {
   path: Schema.optionalKey(
     Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096)).annotate({ description: 'A file, relative to the repository root.' }),
   ),
-  side: Schema.optionalKey(SourceSide.annotate({ description: 'Which side of the diff the line is on; default `head`.' })),
+  side: Schema.optionalKey(SourceSide.annotate({ description: 'Which side of the changes the line is on; default `head`.' })),
   line: Schema.optionalKey(Positive.annotate({ description: '1-based line on `side`.' })),
   col: Schema.optionalKey(Positive.annotate({ description: '1-based column in UTF-16 units.' })),
 } as const
@@ -85,7 +85,7 @@ export const viewerOpen = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Shows a source in the code viewer: a thread's changes, a revision, a range, a pull request or a file at a revision (`source`, or `sourceText` such as `rev:main`), optionally at a file, side and line. It targets the viewer panel `panel`; without one it reuses the only open viewer panel, opens one when none is open, and fails listing the panels when several are. With no page attached it fails with the link to open instead. Changes nothing stored. Runs only when the user asked.",
+    "Shows a source in the code viewer: a thread's changes, a revision, a range, a pull request or a file at a revision (`source`, or `sourceText` such as `rev:main`), optionally at a file, side and line. It targets the viewer panel `panel`; without one it reuses the only open viewer panel, opens one when none is open, and fails listing the panels when several are. With no page attached it fails with the link to open instead. Changes nothing stored. Runs only when the person asked.",
   input: Schema.Struct({
     ...ViewerLocation.fields,
     source: Schema.optionalKey(CodeSource),
@@ -113,7 +113,7 @@ export const viewerGoto = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Moves an open viewer panel to a file, side and line of the source it shows, as following a definition does: the move is pushed on the panel's history, so Back returns. Without `panel` it moves the only open viewer panel. Changes nothing stored. Runs only when the user asked.",
+    "Moves an open viewer panel to a file, side and line of the source it shows, as following a definition does: the move is pushed on the panel's history, so Back returns. Without `panel` it moves the only open viewer panel. Changes nothing stored. Runs only when the person asked.",
   input: Schema.Struct(GotoFields),
   output: Opened,
   error: Schema.Union([ViewerPanelNotFound, ViewerPanelAmbiguous, ViewerNoPage]),

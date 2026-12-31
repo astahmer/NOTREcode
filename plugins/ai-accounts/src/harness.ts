@@ -3,7 +3,7 @@ import type { VersionRow } from './version-contract.ts'
 /**
  * The harness surface a view reads: the inventory rows and their providers (`version-contract.ts`) beside the update
  * plan and its operations (`version-update-contract.ts`), and the maintenance consent, receipts and fleet operations
- * (`maintenance-contract.ts`). One entry, so Settings › Harnesses imports the operations it calls and no notification,
+ * (`maintenance-contract.ts`). One entry, so Settings › Agent CLIs imports the operations it calls and no notification,
  * kernel service or registry code.
  *
  * It also holds the one table the plan and a view share: how a machine holds a CLI (its install kind), and the step

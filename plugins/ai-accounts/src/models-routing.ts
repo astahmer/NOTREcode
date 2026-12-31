@@ -71,7 +71,7 @@ const pinRefusal = (input: { readonly provider: string; readonly view: AccountVi
     return {
       reason: 'missing-account',
       message: `account ${account.id} lives on worker ${account.host}, not on this installation: its key is never resolved here`,
-      hint: `Pin a local account for ${provider} (notre accounts list shows the host of each one), or run this call on ${account.host} where that account's key lives.`,
+      hint: `Pin a local account for ${provider} (notre accounts list shows the machine of each one), or run this call on ${account.host} where that account's key lives.`,
     }
   if (account.provider !== provider)
     return {
@@ -248,7 +248,7 @@ interface SkipWhy {
 }
 
 const shortWhy = (view: AccountView, selection: string | undefined, now: number) => {
-  if (!view.account.enabled) return { reason: 'turned off', until: null } satisfies SkipWhy
+  if (!view.account.enabled) return { reason: 'disabled', until: null } satisfies SkipWhy
   if (MistralCredit.isOff(view.account)) return { reason: 'API credit off', until: null } satisfies SkipWhy
   const blocked = QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) })
   if (blocked !== null) return { reason: 'spent', until: blocked.until } satisfies SkipWhy
@@ -297,7 +297,7 @@ const cliUnserved = Effect.fnUntraced(function* (model: string, kind: AccountKin
   return {
     provider,
     message: `every ${kind} account here is off, so none can run ${model}`,
-    hint: `Turn one on: \`notre accounts enable ${off.account.id}\`; or pick another model (notre models list).`,
+    hint: `Enable one: \`notre accounts enable ${off.account.id}\`; or pick another model (notre models list).`,
   }
 })
 
@@ -461,7 +461,7 @@ export const aiAccountsModelsPlugin = (agents: Readonly<Record<string, AccountKi
       whenLoaded(
         contribute(modelsUnserved).finalize({
           name: 'account-credit',
-          // The account is there and switched off: adding another one is not the way back.
+          // The account is there and disabled: adding another one is not the way back.
           map: (unserved, { model }) => {
             const cliKind = agents[providerOf(model)]
             return unserved === null

@@ -53,7 +53,7 @@ const byOwnerAlone = (what: string) => () =>
     const inRun = (yield* CurrentRunScope) !== undefined
     if ((yield* ownerInPerson) && channel === 'web' && !inRun) return Verdict.allow
 
-    return Verdict.deny(`Only the owner can ${what}, on the card above the message box of that thread. Go on without the browser.`)
+    return Verdict.deny(`Only the owner can ${what}, on the card above the composer of that thread. Go on without the browser.`)
   })
 
 const noSites =

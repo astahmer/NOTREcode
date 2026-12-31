@@ -5,9 +5,9 @@ project (`projects.list`), the lit one with Discord's pill. Under them, on the l
 that follow the project (`PanelKind.project: 'follows'`, today Threads and VCS history); a press opens or shows that view
 through the page's own `panel.open`.
 
-Off by default (VP2): `notre plugins enable bubblify` turns it on (its entry is `plugins.builtin.bubblify`; it has no
-settings of its own yet). Turned on, each layout says whether its bubbles choose the project (VP4): the palette's "Toggle
-project scope" (`page.layout.projectscope`) sets `projectScope` on the layout shown, so a layout preset carries it.
+Off by default (VP2): `notre plugins enable bubblify` enables it (its entry is `plugins.builtin.bubblify`; it has no
+settings of its own yet). Enabled, each layout says whether its bubbles choose the project (VP4): the palette's "Toggle
+project scope" (`page.layout.projectscope`) sets `projectScope` on the layout shown, so a layout carries it.
 Screenshots of the bubbles, a project and the opens-filtered views, desktop and phone, sit in `artifacts/` (refresh with
 `NOTRECODE_SCREENSHOTS=1`); the visual council and phone-hardware checks are still open (plans/17 PB1–PB4).
 
@@ -67,7 +67,7 @@ launchers and foot stay in view.
 
 ## The project's apps keep their order in the layout (VP26)
 
-The apps in the second column (the views that follow the project) reorder by drag, before or after by the half they land
+The apps in the second column (the panels that follow the project) reorder by drag, before or after by the half they land
 on, or with Alt and an arrow on a focused app. The order is part of the layout: `apps` on the layout document, panel kinds
 in order (absent: the registry's order; a kind not named follows, a kind no longer registered is skipped), written
 through the shell's `page.layout.apps` and kept by a saved layout. Proof: `test/apps.effect.test.ts`,

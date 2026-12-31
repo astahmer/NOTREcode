@@ -37,7 +37,7 @@ type BrowserUseConfig = typeof BrowserUseConfig.Type
 
 /**
  * The `browser-use` built-in entry, as data (`chrome.*`). Off by default: it reaches every site a person is signed in to.
- * Only a person turns it on and changes its settings.
+ * Only a person enables it and changes its settings.
  */
 export const browserUseBuiltin = {
   id: 'browser-use',
@@ -57,7 +57,7 @@ export const browserUseBuiltin = {
       {
         id: 'browse',
         title: 'Install OpenCode Browse',
-        hint: 'Browse is the program that reaches your Chrome. Press Run to install it in a terminal you can see, or copy the command into your own terminal on the computer Chrome runs on.',
+        hint: 'Browse is the program that reaches your Chrome. Press Run to install it in a terminal you can see, or copy the command into your own terminal on the machine Chrome runs on.',
         check: { operation: 'chrome.status', path: 'installed' },
         package: { name: '@opencode/browse', version: browseVersion, bin: 'browse' },
         note: `Only version ${browseVersion} is accepted: it is the one tried with this plugin. If this computer has no package manager, install Node.js from nodejs.org first (it brings npm).`,

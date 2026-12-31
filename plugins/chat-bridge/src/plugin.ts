@@ -126,7 +126,7 @@ const earlierTotalChars = 12_000
 
 const clipText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
-/** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat user writes passes for a person here. */
+/** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat participant writes passes for a person here. */
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
 
 /** The bridge speaking for itself: on nobody's behalf, and not another installation's. */
@@ -141,7 +141,7 @@ const failedNote = (runId: string) => `The turn failed. \`notre runs show ${runI
 
 /** The line a parked turn posts above its Approve and Deny buttons: the other two ways to answer, and what it asks. */
 const approvalNote = (runId: string, reason: string | null) =>
-  [`The turn waits for an approval in notrecode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
+  [`The turn waits for a person's permission in notrecode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
 
 const quoted = (reason: string | null) => (reason === null || reason === '' ? [] : [`> ${reason.replaceAll('\n', ' ')}`])
 
@@ -1000,7 +1000,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               if (binding === undefined || !mine(on)(binding)) return
               yield* store.remove(binding.thread)
               historyGaps.delete(place)
-              yield* Effect.logWarning('a mirrored conversation moved to another NOTREcode server while this one was away', {
+              yield* Effect.logWarning('a mirrored thread moved to another NOTREcode server while this one was away', {
                 thread: binding.thread,
                 place,
                 hint: 'The relay gave it to a server that was online; this thread keeps its history. Bind it again with `notre chat-bridge bind` to take it back.',
@@ -1144,10 +1144,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             )
           if (binding === undefined) return reply('This thread is not mirrored from notrecode.')
           if (!(yield* mayPrompt(press.authorId, binding.channel, on)))
-            return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
+            return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its permission requests. Nothing changed.')
           const pending = yield* pendingOf(runId)
           if (pending.state !== 'waitingApproval' || (approval !== undefined && pending.key !== approval))
-            return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
+            return { _tag: 'Update', text: 'This permission request was already answered; `notre runs show` has the outcome.' } as const
           // The digest of the call the buttons were posted for: a wait that now asks for another call refuses the press.
           const shownDigest =
             approval === undefined
@@ -1166,7 +1166,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ? yield* kernel.invoke(runsApprove, { runId, ...(approval === undefined ? {} : { approval }), ...request }).pipe(withInvocation(person))
               : yield* kernel.invoke(runsReject, { runId, reason, ...(approval === undefined ? {} : { approval }), ...request }).pipe(withInvocation(person))
           if (!answered.recorded || answered.decision === null)
-            return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
+            return { _tag: 'Update', text: 'This permission request was already answered; `notre runs show` has the outcome.' } as const
           yield* followResumed(binding, runId, answered.decision.at)
 
           // Slack has no silent mention, so its adapter hands the person's name (M59); Discord's mention notifies nobody.
@@ -1538,7 +1538,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
             Participants.actsAsPerson(invocation.participant)
               ? Verdict.allow
-              : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `notre chat-bridge takeover --confirm`'),
+              : Verdict.deny('only a person moves the chat bot to another server; ask the person to run `notre chat-bridge takeover --confirm`'),
           ),
       })
 
@@ -1548,7 +1548,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
             Participants.actsAsPerson(invocation.participant)
               ? Verdict.allow
-              : Verdict.deny('only a person lets chat guests into a thread; ask the user to run `notre chat-bridge guests --thread <id> --rights queue`'),
+              : Verdict.deny('only a person lets chat guests into a thread; ask the person to run `notre chat-bridge guests --thread <id> --rights queue`'),
           ),
       })
 
@@ -1833,7 +1833,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (input.project !== undefined && input.project !== '' && !input.project.startsWith('/'))
               return yield* new ChatBridgeRefused({
                 message: `${input.project} is not an absolute path`,
-                hint: 'Pass the repository’s full path, such as `<home>/dev/<repo>`.',
+                hint: 'Pass the project folder’s full path, such as `<home>/dev/<repo>`.',
               })
             const cleared = (value: string | undefined, before: string | null) => (value === undefined ? before : value === '' ? null : value)
             const next: ChatChannel = {

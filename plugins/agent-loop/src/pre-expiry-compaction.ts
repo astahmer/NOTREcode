@@ -39,7 +39,7 @@ export class PreExpiryCache {
 
   /**
    * The lifetime to compact an answered step's thread at, or undefined when it is not one pre-expiry compaction serves:
-   * switched off, a subagent thread, under the token floor, or a model no `promptCache.warm.lifetimes` pattern names.
+   * disabled, a subagent thread, under the token floor, or a model no `promptCache.warm.lifetimes` pattern names.
    */
   static readonly lifetime = (input: {
     readonly enabled: boolean

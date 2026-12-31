@@ -187,7 +187,7 @@ const exposures = exposeTools({
  * `turns.summary` and `turns.timing` over the thread's messages and the run journal. Part of the agent loop
  * (`turnSummary` in its config): it reads the step stamps and journal names the loop writes. Needs the `SqlClient`; it
  * reads threads, runs and, with `model` set, models. Its web views are the `turnFooter` and `toolTimingMeta` islands,
- * each switched off by `footer: false` / `toolTiming: false`.
+ * each disabled by `footer: false` / `toolTiming: false`.
  */
 export const turnSummaryContributions = Effect.fn('turn summary contributions')(function* (options: TurnSummaryOptions = {}) {
   const settings = yield* Schema.decodeUnknownEffect(TurnSummaryOptions)(options)

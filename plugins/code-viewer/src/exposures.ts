@@ -6,7 +6,7 @@ const opened = { _tag: 'Text', lines: ['{panel}\t{link}'] } as const
 
 /**
  * The viewer on every channel: `notre viewer open rev:main` (the source as its short text) and `notre viewer goto`, the agent and MCP tools of the same names, and the web
- * palette. Opening a view changes nothing stored, so neither is destructive; both act only when the user asked.
+ * palette. Opening a view changes nothing stored, so neither is destructive; both act only when the person asked.
  */
 export const exposures = whenLoaded(
   exposeTools({

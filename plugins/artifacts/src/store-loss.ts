@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from 'effect'
 
 /**
  * The notice a filesystem store owes when most of the artifacts its catalog lists have no file: the store directory was
- * removed or emptied outside notrecode (on 2026-12-20 a cleanup took it for a cache). Reads only directory listings, so
+ * removed or emptied outside notrecode (on 2026-12-20 a clean-up took it for a cache). Reads only directory listings, so
  * starting stays cheap; a store missing at most half its files is left to the per-read "bytes are missing" failure.
  */
 export const storeLossNotice = Effect.fn('artifacts store loss')(function* (input: { readonly root: string; readonly ids: ReadonlyArray<string> }) {

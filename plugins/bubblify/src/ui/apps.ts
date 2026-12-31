@@ -11,7 +11,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { FollowingView, KnownProject, ScopeParts } from './parts.ts'
 
 /**
- * The project's apps (views-and-projects VP8): the views that follow the project (`PanelKind.project: 'follows'`, today
+ * The project's apps (views-and-projects VP8): the panels that follow the project (`PanelKind.project: 'follows'`, today
  * Threads and VCS history) on the scoped project's tint, the second 60 px column beside the rail, the bubbles' neighbour
  * (`shell.rail-project-apps`), each app a glyph over a short label, the project named only in its `aria-label` (the
  * bubble beside it already shows which). A desktop part only: a phone draws no second column (VP20), its views are on its
@@ -279,7 +279,7 @@ export const AppsNoDeps = AppsDef.make({
       .class(classes(styles.column, tint))
       .attr('data-project-apps', scoped)
       .attr('data-placement', 'rail')
-      .attr('aria-label', `${name}: its views`)
+      .attr('aria-label', `${name}: its panels`)
       .children(...apps)
   },
 })

@@ -9,7 +9,7 @@ Back up a whole installation to one archive, and restore it.
 | `installation.restore`        | applies that plan after `confirm: true`; restoring this installation's own open database stages it and the runtime swaps it in at the next start                                                                |
 
 The runtime's `backup` built-in (on by default, free until called) loads this package and hands it the installation's
-home, data directory and database. CLI: `notre backup create [--out] [--artifacts]`, `notre backup preview <archive> [--home]`,
+home, data folder and database. CLI: `notre backup create [--out] [--artifacts]`, `notre backup preview <archive> [--home]`,
 `notre backup restore <archive> [--home] --yes`, generated from the exposures (`src/backup-plugin.ts`); Settings › Backup is
 the plugin's own island (`src/ui/backup.ts`).
 

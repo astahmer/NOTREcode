@@ -221,7 +221,7 @@ export const cloudCheck = defineOperation({
   personOnly: 'open the session at its provider, then run `notre cloud check <session> --found <running|ended|not-there>`',
   exposure: ['ui'],
   description:
-    'Records what a person saw after opening a cloud session at its provider, when this installation cannot know: the last message is being worked on (`running`), its turn ended (`ended`), or it never arrived (`not-there`, only for an `unsure` one). It sends nothing. Runs only when the user asked.',
+    'Records what a person saw after opening a cloud session at its provider, when this installation cannot know: the last message is being worked on (`running`), its turn ended (`ended`), or it never arrived (`not-there`, only for an `unsure` one). It sends nothing. Runs only when the person asked.',
   input: Schema.Struct({
     session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }),
     found: Schema.Literals(['running', 'ended', 'not-there']).annotate({ description: 'What the provider shows for the last message.' }),
@@ -259,7 +259,7 @@ export const cloudStart = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Starts a Codex cloud session in an environment the person already made, through the official `codex` CLI and one account of this installation, and follows its first turn. Without `confirm` it sends nothing and answers with the plan: the account, what would leave this machine and the warnings. Only a person confirms, each time; an agent may show the plan. Not tried against the real service yet. Runs only when the user asked.',
+    'Starts a Codex cloud session in an environment the person already made, through the official `codex` CLI and one account of this installation, and follows its first turn. Without `confirm` it sends nothing and answers with the plan: the account, what would leave this machine and the warnings. Only a person confirms, each time; an agent may show the plan. Not tried against the real service yet. Runs only when the person asked.',
   input: Schema.Struct({
     message,
     /** It becomes one argument of the CLI, so it can never read as a flag. */
@@ -267,14 +267,14 @@ export const cloudStart = defineOperation({
       description: 'The id of the Codex environment, from its page on chatgpt.com/codex. It decides the repository.',
     }),
     account: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'The Codex account that starts it and keeps it. Default: the only one that is turned on here.',
+      description: 'The Codex account that starts it and keeps it. Default: the only one that is enabled here.',
     }),
     path: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'Absolute path to a clean disposable clone, required to confirm. Nothing of it is sent.',
     }),
     verifiedAccess: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        'After checking GitHub App access and the published environment on Codex, confirm owner/repository once per environment and account. Remove the entry in Settings to forget it.',
+        'After checking GitHub App access and the published environment on Codex, confirm owner/repository once per environment and account. Remove the entry in Settings to ask again on its next start.',
     }),
     wait,
     confirm,
@@ -288,7 +288,7 @@ export const cloudSend = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Sends another message to a Codex or Claude Code cloud session whose last turn is over, with the account that started it and no other. A Codex turn is followed to its end; a Claude Code message is queued by the provider, which answers at once and does not wait, so the session reads `queued` and never done. Refused while the last message may still be running or may have arrived. Without `confirm` it sends nothing and answers with the plan. Only a person confirms, each time. Runs only when the user asked.',
+    'Sends another message to a Codex or Claude Code cloud session whose last turn is over, with the account that started it and no other. A Codex turn is followed to its end; a Claude Code message is queued by the provider, which answers at once and does not wait, so the session reads `queued` and never done. Refused while the last message may still be running or may have arrived. Without `confirm` it sends nothing and answers with the plan. Only a person confirms, each time. Runs only when the person asked.',
   input: Schema.Struct({ session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }), message, wait, confirm }),
   output: Sent,
   error: CloudSessionRefused,
@@ -299,7 +299,7 @@ export const cloudStop = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Asks a Codex cloud session that is followed here to stop its turn, the way Ctrl-C does. The session then reads `stop-asked` until its end is known: asking is not proof that it stopped. A Claude Code session is stopped on its own page: this answers with that link. Runs only when the user asked.',
+    'Asks a Codex cloud session that is followed here to stop its turn, the way Ctrl-C does. The session then reads `stop-asked` until its end is known: asking is not proof that it stopped. A Claude Code session is stopped on its own page: this answers with that link. Runs only when the person asked.',
   input: Schema.Struct({ session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }) }),
   output: CloudSessionView,
   error: CloudSessionRefused,

@@ -8,7 +8,7 @@ import { callModel } from './engine.ts'
  * Keep-warm pings for idle threads (`promptCache.warm`), adapted from opencode's warming plugin
  * (`packages/core/src/plugin/warming.ts`, anomalyco/opencode@8fbc3def1, MIT): after a thread's last real request, resend
  * that request with a one-token answer at 90% of the provider's cache lifetime, until `duration` has passed since that
- * request. The provider refreshes a cache entry on every read, so the user's next message reads the prefix instead of
+ * request. The provider refreshes a cache entry on every read, so the person's next message reads the prefix instead of
  * writing all of it again. A ping that wrote more than it read rebuilt the cache instead of keeping it, so warming stops
  * there; providers that report no cache usage never count as a miss. Measured in plugins/agent-loop/README.md.
  */

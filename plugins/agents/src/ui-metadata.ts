@@ -24,7 +24,7 @@ export const agentsSettingsLink = {
   _tag: 'SettingsSection',
   plugin: 'agents',
   id: 'agents.directory',
-  title: 'Agent directory',
+  title: 'Agent list',
   group: 'harness',
   category: 'models',
   rank: 2,

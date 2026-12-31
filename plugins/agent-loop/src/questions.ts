@@ -565,13 +565,13 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: questionsReviewed.id,
-      reason: 'a clean-up asks it before it deletes pictures; questions.get is the exposed read of one review and its answer',
+      reason: 'a clean-up asks it before it deletes pictures; questions.get is the exposed read of one visual review and its answer',
     },
   ],
 })
 
 /**
- * Questions with choices that wait for the user's answer, stored in SQLite and shown as an inbox row (when the inbox is
+ * Questions with choices that wait for the person's answer, stored in SQLite and shown as an inbox row (when the inbox is
  * loaded), a timeline card under the `questions.ask` tool row (`src/ui/question-card.ts`, when the web shell is loaded),
  * `notre questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
  */
@@ -805,15 +805,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const refusal = Refusal.said(head)
       const chosen = `${selected.length === 0 ? '' : `: ${selected.join(', ')}`}${custom === null ? '' : ` (“${custom}”)`}`
       const answeredNotes = {
-        person: `The user answered${chosen}.`,
+        person: `The person answered${chosen}.`,
         parent: `Your parent agent answered${chosen}.`,
         recommended: `No answer before the timeout, so your recommended choice was applied${chosen}.`,
       }
       const notes = {
-        answered: refusal === undefined ? answeredNotes[head.via ?? 'person'] : `The user refused the whole review. ${refusal}`,
-        skipped: 'The user skipped the question: continue without it and do not ask it again.',
+        answered: refusal === undefined ? answeredNotes[head.via ?? 'person'] : `The person refused the whole visual review. ${refusal}`,
+        skipped: 'The person skipped the question: continue without it and do not ask it again.',
         withdrawn: 'The question was withdrawn: its answer is no longer needed, so continue without it.',
-        expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.',
+        expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the person’s decision.',
         open: 'Still waiting for the answer.',
       } satisfies Record<Question['status'], string>
       return {
@@ -851,14 +851,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
     }
     const answered = questions.filter(question => question.status === 'answered').length
     const settledNotes = {
-      skipped: 'The user skipped the questions: continue without them and do not ask again.',
-      expired: 'No answer before the questions expired: continue with what the answer does not block, and say what still needs the user’s decision.',
+      skipped: 'The person skipped the questions: continue without them and do not ask again.',
+      expired: 'No answer before the questions expired: continue with what the answer does not block, and say what still needs the person’s decision.',
       withdrawn: 'The questions were withdrawn: their answers are no longer needed, so continue without them.',
     } satisfies Partial<Record<Question['status'], string>>
     const note =
       status === 'skipped' || status === 'expired' || status === 'withdrawn'
         ? settledNotes[status]
-        : `The user answered ${answered} of ${questions.length} questions: ${answers.map(said).join('; ')}. Continue with what was answered and do not ask the skipped ones again.`
+        : `The person answered ${answered} of ${questions.length} questions: ${answers.map(said).join('; ')}. Continue with what was answered and do not ask the skipped ones again.`
     return {
       ...(head.attachments === undefined ? {} : { attachments: head.attachments }),
       questionId: head.questionId,
@@ -1388,7 +1388,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       }
     })
 
-  const storedNote = 'Stored for the user: their answer arrives in this thread as a message. Continue with what it does not block.'
+  const storedNote = 'Stored for the person: their answer arrives in this thread as a message. Continue with what it does not block.'
   const storedOutcome = (questions: ReadonlyArray<Question>): AskOutcome => ({
     questionId: questions[0]?.id ?? '',
     status: 'open',
@@ -1436,7 +1436,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
             )
             if (!read.artifact.mediaType.startsWith('image/'))
               return yield* new QuestionRefused({
-                message: `${id} is ${read.artifact.mediaType}, not a picture, so the review cannot show it`,
+                message: `${id} is ${read.artifact.mediaType}, not a picture, so the visual review cannot show it`,
                 hint: 'Pass the ids of stored screenshots (PNG, JPEG or WebP).',
               })
           }),
@@ -1451,7 +1451,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (!(yield* isLoaded(kernel, 'artifacts.hold')))
         return yield* new QuestionRefused({
           message: 'a visual review needs the artifacts plugin, which keeps its pictures',
-          hint: 'Turn it on with `notre plugins enable artifacts`, or ask a plain question.',
+          hint: 'Enable it with `notre plugins enable artifacts`, or ask a plain question.',
         })
       const ids = [...new Set(asked.map(artifactId))]
       const held = yield* kernel.invokeEncoded('artifacts.hold', { holder: reviewHolder(id), ids }).pipe(
@@ -1593,7 +1593,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (drawn !== undefined && input.questions.length > 1)
         return yield* new QuestionRefused({
           message: 'a mockup set is asked on its own: it holds its own decisions and can stay open for days',
-          hint: 'Ask it in a questions.ask call of its own; another design choice of the same screen is one more decision of the set.',
+          hint: 'Ask it in a questions.ask call of its own; another design choice of the same page is one more decision of the set.',
         })
       // A review and a mockup set wait as long as their person needs, so no call waits on them and no timeout ends them.
       const personOnly = shown !== undefined || drawn !== undefined
@@ -2295,7 +2295,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       ? Effect.succeed(participant)
       : Effect.fail(
           new QuestionRefused({
-            message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
+            message: 'answering a question is a person’s decision: an agent, a service, a paired device or another installation does not answer for them',
             hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
           }),
         ),
@@ -2308,7 +2308,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     if ((yield* CurrentRunScope) !== undefined)
       return yield* new QuestionRefused({
         message: 'a visual review is a person’s decision: a plan step or another run does not answer or send it, whoever started it',
-        hint: 'Open the review in its thread and answer it there.',
+        hint: 'Open the visual review in its thread and answer it there.',
       })
 
     return yield* personCalling
@@ -2479,7 +2479,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         storageFailure,
       )
       if (saved.length === 0)
-        return yield* new QuestionRefused({ message: 'this visual review was settled meanwhile', hint: 'Read it with `notre questions get`.' })
+        return yield* new QuestionRefused({ message: 'this visual review is no longer open', hint: 'Read it with `notre questions get`.' })
       const next: Question = { ...question, review }
       yield* announce([next])
 
@@ -2525,14 +2525,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
           const refused = input.refuse === true
           if (refused && comment === '')
             return yield* new QuestionRefused({
-              message: 'a review is refused with words, so the agent learns why',
+              message: 'a visual review is refused with words, so the agent learns why',
               hint: 'Write why in the comment, then refuse it.',
             })
           const missing = review.changes.filter(change => change.mark === null).length
           if (!refused && missing > 0)
             return yield* new QuestionRefused({
               message: `${missing} of ${review.changes.length} changes have no answer yet`,
-              hint: 'Answer each with "Good" or "Change this", then send the review.',
+              hint: 'Answer each with "Good" or "Change this", then send the visual review.',
             })
           if (!refused && (review.changes.length !== input.seen.length || review.changes.some((change, index) => change.mark?.at !== input.seen[index])))
             return yield* new QuestionRefused({
@@ -2621,7 +2621,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         storageFailure,
       )
       if (saved.length === 0)
-        return yield* new QuestionRefused({ message: 'this mockup set was settled meanwhile', hint: 'Read it with `notre questions get`.' })
+        return yield* new QuestionRefused({ message: 'this mockup set is no longer open', hint: 'Read it with `notre questions get`.' })
       const next: Question = { ...question, mockup }
       yield* announce([next])
 

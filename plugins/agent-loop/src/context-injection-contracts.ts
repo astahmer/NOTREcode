@@ -28,7 +28,7 @@ export type ContextInjection = typeof ContextInjection.Type
 export const agentContextInject = defineOperation({
   id: 'agent.context.inject',
   kind: 'query',
-  description: 'Collect this model step’s current runtime context. Plugin finalizers may append typed contributions. Only the agent loop can invoke it.',
+  description: 'Collect this model step’s current context. Plugin finalizers may append typed contributions. Only the agent loop can invoke it.',
   input: Schema.Struct({ threadId: Schema.String, agent: Schema.String, step: Schema.Int }),
   output: Schema.Array(ContextInjection),
 })

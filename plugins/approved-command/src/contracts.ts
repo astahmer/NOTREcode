@@ -50,7 +50,7 @@ export const restartRequest = defineOperation({
   kind: 'mutation',
   // A refused or dropped request never runs again on its own: a repeat is a new ask, with a new fingerprint.
   description:
-    "Asks one listed service on a named machine to restart, and it runs once after the person confirms it by fingerprint on the Mac. Use it only when the task itself needs that restart: another person's machine changes for everyone. Write why in `reason`; the person reads it before the fingerprint, next to the machine and the exact command. If the answer says `unknown`, look at the service before asking again. Runs only when the user asked.",
+    "Asks one listed service on a named machine to restart, and it runs once after the person confirms it by fingerprint on the Mac. Use it only when the task itself needs that restart: another person's machine changes for everyone. Write why in `reason`; the person reads it before the fingerprint, next to the machine and the exact command. If the answer says `unknown`, look at the service before asking again. Runs only when the person asked.",
   input: Schema.Struct({
     machine: MachineName.annotate({ description: 'The machine name from the settings (`notre approved-command status` lists them).' }),
     service: Unit,
@@ -97,7 +97,7 @@ export const refuseRequest = defineOperation({
   kind: 'mutation',
   personOnly: 'refuse it yourself: `notre approved-command refuse --id <id>`, or from your phone',
   description:
-    "Refuses one request that is waiting for a fingerprint, from any device. Nothing runs, and the helper answers `declined`. There is no operation that approves: only the person's fingerprint on the Mac can. Runs only when the user asked.",
+    "Refuses one request that is waiting for a fingerprint, from any device. Nothing runs, and the helper answers `declined`. There is no operation that approves: only the person's fingerprint on the Mac can. Runs only when the person asked.",
   input: Schema.Struct({ id: Schema.NonEmptyString.annotate({ description: 'The `id` that `notre approved-command pending` listed.' }) }),
   output: RefuseResult,
   error: ApprovedCommandFailure,
@@ -172,7 +172,7 @@ export const prepareMachine = defineOperation({
   personOnly:
     'set the machine up yourself: `notre approved-command prepare --machine <name> --ssh <user@host> --services <unit>` copies the helper into your home there and prints the one command you run as root',
   description:
-    "Sets one machine up from this Mac: builds the approval window when its sources changed, makes the approver key when there is none, builds the Linux helper for that machine's processor, copies the helper, the two systemd units, the public key and the installer into a new private folder in your home there, and saves the machine. Nothing that needs administrator rights is touched: it returns the one command you run as root there. Run only when the user asked to set a machine up.",
+    "Sets one machine up from this Mac: builds the approval window when its sources changed, makes the approver key when there is none, builds the Linux helper for that machine's processor, copies the helper, the two systemd units, the public key and the installer into a new private folder in your home there, and saves the machine. Nothing that needs administrator rights is touched: it returns the one command you run as root there. Run only when the person asked to set a machine up.",
   input: Schema.Struct({
     machine: MachineName.annotate({ description: 'The name this machine gets in the settings and in the window.' }),
     ssh: SshName,
@@ -196,7 +196,7 @@ export const addMachine = defineOperation({
   kind: 'mutation',
   personOnly: 'pin it yourself: `notre approved-command add-machine --machine <name> --public-key <line>` fixes the key that machine signs with',
   description:
-    "Pins one machine's helper key in the approval window, so a request that claims to come from it is checked against that key, and returns the key's fingerprint to compare with the one the installer printed. Run only when the user asked.",
+    "Pins one machine's helper key in the approval window, so a request that claims to come from it is checked against that key, and returns the key's fingerprint to compare with the one the installer printed. Run only when the person asked.",
   input: Schema.Struct({
     machine: MachineName,
     publicKey: Schema.NonEmptyString.annotate({ description: "The `machine-public-key` the installer printed: base64 of the helper's 32-byte Ed25519 key." }),
@@ -221,7 +221,7 @@ export const removeSetup = defineOperation({
   personOnly:
     'run it yourself: `notre approved-command remove --machine <name> --yes` takes the machine out and answers the one command that removes the helper there',
   description:
-    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Only the installation that made the key removes it; any other one names that installation and changes nothing. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the user asked.',
+    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Only the installation that made the key removes it; any other one names that installation and changes nothing. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the person asked.',
   input: Schema.Struct({
     /** One machine to forget. Leave it out with `everything` to remove the window itself. */
     machine: Schema.optionalKey(MachineName),

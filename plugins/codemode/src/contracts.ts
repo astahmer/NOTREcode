@@ -129,7 +129,7 @@ export const codeRun = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    'Runs a short TypeScript program in a sandbox against the typed `api` of the operations you may call (codemode.api lists it). Use it instead of many separate tool calls: loop, filter and aggregate in code and return only what you need. Each `api` call is an ordinary operation call with your permissions; a call that needs approval pauses the whole program until the user answers. Runs only when the user asked for the work it performs.',
+    'Runs a short TypeScript program in a sandbox against the typed `api` of the operations you may call (codemode.api lists it). Use it instead of many separate tool calls: loop, filter and aggregate in code and return only what you need. Each `api` call is an ordinary operation call with your permissions; a call that needs a person to allow it pauses the whole program until the person answers. Runs only when the person asked for the work it performs.',
   input: CodeRunInput,
   output: CodeRunOutput,
   error: SandboxUnavailable,

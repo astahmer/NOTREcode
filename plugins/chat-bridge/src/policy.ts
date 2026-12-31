@@ -117,7 +117,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         _tag: 'Refused',
         reason,
         subject,
-        reply: 'This conversation is no longer connected to notrecode.',
+        reply: 'This thread is no longer connected to NOTREcode.',
         hint: 'Ask the owner to run chat.bind again for this channel.',
       }
     case 'not-linked':
@@ -142,7 +142,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         reason,
         subject,
         reply: 'I cannot admit you: this platform returned an account id a thread share cannot name.',
-        hint: 'Tell the bot owner: the share needs a plain user id (letters, digits, dot, dash, underscore) to name this guest.',
+        hint: 'Tell the bot owner: the share needs a plain account id (letters, digits, dot, dash, underscore) to name this guest.',
       }
     case 'no-share':
       return {

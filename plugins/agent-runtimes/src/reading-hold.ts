@@ -27,8 +27,8 @@ const refused = (held: HeldBy, reason: string, hint: string) =>
   new ExternalAgentFailure(
     held.why === 'plan'
       ? {
-          message: `this thread is in plan mode, which only reads, and ${reason}, so the turn was not started`,
-          hint: `${hint} Or leave plan mode: \`notre mode ${held.by} build\`.`,
+          message: `this thread only reads, and ${reason}, so the turn was not started`,
+          hint: `${hint} Or leave only reads: \`notre mode ${held.by} build\`.`,
         }
       : {
           message: `this thread only reads, and ${reason}, so the turn was not started`,
@@ -41,18 +41,18 @@ const refused = (held: HeldBy, reason: string, hint: string) =>
  * session keeps its cached context. Said with each turn, so the first one in build mode is not held to it.
  */
 export const planningNote = [
-  'This turn is in plan mode: read-only. Any change you attempt (editing files, starting NOTREcode agents, changing settings) is refused, and commands cannot write.',
-  'You can still ask the user (questions.ask) and record the steps (todos.write).',
+  'This turn only reads. Any change you attempt (editing files, starting NOTREcode agents, changing settings) is refused, and commands cannot write.',
+  'You can still ask the person (questions.ask) and record the steps (todos.write).',
   'Explore what you need, then answer with a plan: the goal, the changes file by file in order, how to verify them, and open questions.',
-  'Do not implement it. The user approves the plan to switch to build mode, and the plan becomes your instruction.',
+  'Do not implement it. The person approves the plan to switch to build mode, and the plan becomes your instruction.',
 ].join(' ')
 
 /** The same note when the turn reaches NOTREcode through one code tool: the two calls are made inside a program. */
 export const planningNoteInProgram = [
-  'This turn is in plan mode: read-only. Any change you attempt (editing files, starting NOTREcode agents, changing settings) is refused, and commands cannot write.',
-  'Inside a program you can still ask the user with `tools.questions.ask({ ... })` and record the steps with `tools.todos.write({ ... })`.',
+  'This turn only reads. Any change you attempt (editing files, starting NOTREcode agents, changing settings) is refused, and commands cannot write.',
+  'Inside a program you can still ask the person with `tools.questions.ask({ ... })` and record the steps with `tools.todos.write({ ... })`.',
   'Explore what you need, then answer with a plan: the goal, the changes file by file in order, how to verify them, and open questions.',
-  'Do not implement it. The user approves the plan to switch to build mode, and the plan becomes your instruction.',
+  'Do not implement it. The person approves the plan to switch to build mode, and the plan becomes your instruction.',
 ].join(' ')
 
 /**

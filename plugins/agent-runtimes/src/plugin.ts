@@ -459,7 +459,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         return yield* new UnknownProtocol({
           protocol: definition.protocol,
           known: registry.known(),
-          hint: `Set this runtime's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
+          hint: `Set this agent CLI's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
         })
       const protocol = ClaudeCliPolicy.apply(resolved.value, definition)
       const ownCli: ExternalCli = { binary: definition.binary ?? protocol.binary, args: definition.args ?? [] }
@@ -1878,12 +1878,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return yield* new AgentNotFound({
               agent: input.agent ?? 'default',
               known: [definition.id],
-              hint: `Call agent.run with agent: "${definition.id}", or load the runtime that serves that agent.`,
+              hint: `Call agent.run with agent: "${definition.id}", or load the agent CLI that serves that agent.`,
             })
           const caller = yield* CurrentInvocation
           if (Option.isNone(yield* Effect.option(kernel.operation(workspaceRoot.id))))
             return yield* new AgentLoopFailure({
-              message: 'workspace.root is not registered, so there is no directory to run the external agent in',
+              message: 'workspace.root is not registered, so there is no folder to run the external agent in',
               hint: 'Load a workspace plugin (workspace or tools-core) before calling agent.run.',
             })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })

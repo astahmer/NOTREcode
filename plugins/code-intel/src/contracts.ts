@@ -261,7 +261,7 @@ export const codeRenamePreview = defineOperation({
   id: 'code.renamePreview',
   kind: 'query',
   description:
-    'Previews a language-server rename without changing anything: asks the server for the workspace edit that renames the symbol at a 1-based line and column (UTF-16 units) and answers a per-file diff with an `editHash` instead of writing. Read `files` and `refused` first, then pass the `editHash` to `code.rename`. `refused` says why an edit cannot be applied safely (a stale document version, overlapping edits, CRLF line endings, a path outside the workspace); `editHash` is null then, so nothing can be applied. `note` explains an empty answer, usually no language server or a server without rename support. Starts the matching server lazily.',
+    'Previews a language-server rename without changing anything: asks the server for the workspace edit that renames the symbol at a 1-based line and column (UTF-16 units) and answers the per-file changes with an `editHash` instead of writing. Read `files` and `refused` first, then pass the `editHash` to `code.rename`. `refused` says why an edit cannot be applied safely (a stale document version, overlapping edits, CRLF line endings, a path outside the workspace); `editHash` is null then, so nothing can be applied. `note` explains an empty answer, usually no language server or a server without rename support. Starts the matching server lazily.',
   input: Schema.Struct({
     ...TargetFields,
     newName: Schema.String.check(Schema.isMinLength(1)),
@@ -274,7 +274,7 @@ export const codeRename = defineOperation({
   id: 'code.rename',
   kind: 'mutation',
   description:
-    'Runs only when the user asked for the rename. Applies a language-server rename through `fs.applyPatch`, so the approval mode, checkpoints, format and diagnostics finalizers and the workspace diff all see it as one file change. It previews nothing: call `code.renamePreview` first, review its per-file diff, then pass the `editHash` it returned; a workspace that changed since then is refused with reason `stale` instead of applying a stale edit. `allowDelete` is required when the preview says `deletes`, because the edit removes a file; without it the call fails with reason `deletes`. Rename support comes from the language server; the matching server starts lazily.',
+    'Runs only when the person asked for the rename. Applies a language-server rename through `fs.applyPatch`, so the permission mode, checkpoints, format and diagnostics finalizers and the workspace changes all see it as one file change. It previews nothing: call `code.renamePreview` first, review its per-file changes, then pass the `editHash` it returned; a workspace that changed since then is refused with reason `stale` instead of applying a stale edit. `allowDelete` is required when the preview says `deletes`, because the edit removes a file; without it the call fails with reason `deletes`. Rename support comes from the language server; the matching server starts lazily.',
   input: Schema.Struct({
     ...TargetFields,
     newName: Schema.String.check(Schema.isMinLength(1)),
@@ -292,7 +292,7 @@ export const codeActions = defineOperation({
   id: 'code.actions',
   kind: 'query',
   description:
-    'Lists the language-server code actions for a position (1-based line and column, UTF-16 units), optionally restricted to `only` kinds: quickfixes, organizes and refactors, each with a per-file diff preview and an `applicable` flag. Changes nothing, so it is the review step before `code.applyAction`. An action that cannot be applied says why in `reason`: servers also send bare commands notrecode never executes, disabled actions, and edits that resolve to nothing. `note` explains an empty answer, usually no language server. Starts the matching server lazily.',
+    'Lists the language-server code actions for a position (1-based line and column, UTF-16 units), optionally restricted to `only` kinds: quickfixes, organizes and refactors, each with a per-file changes preview and an `applicable` flag. Changes nothing, so it is the review step before `code.applyAction`. An action that cannot be applied says why in `reason`: servers also send bare commands notrecode never executes, disabled actions, and edits that resolve to nothing. `note` explains an empty answer, usually no language server. Starts the matching server lazily.',
   input: Schema.Struct({
     ...TargetFields,
     /** End of the selection; defaults to the caret at `line`/`col`. */
@@ -315,7 +315,7 @@ export const codeApplyAction = defineOperation({
   id: 'code.applyAction',
   kind: 'mutation',
   description:
-    'Runs only when the user asked for the code action. Applies one action listed by `code.actions` through `fs.applyPatch`, so the approval mode, checkpoints, format and diagnostics finalizers and the workspace diff all see it as one file change. It previews nothing: call `code.actions` first, review the chosen action and its preview, then pass the same `title` and the `editHash` of that preview; a workspace that changed since then is refused with reason `stale`. `allowDelete` is required when the preview says `deletes`, because the action removes a file; without it the call fails with reason `deletes`. A title `code.actions` no longer lists fails with reason `not-found`.',
+    'Runs only when the person asked for the code action. Applies one action listed by `code.actions` through `fs.applyPatch`, so the permission mode, checkpoints, format and diagnostics finalizers and the workspace changes all see it as one file change. It previews nothing: call `code.actions` first, review the chosen action and its preview, then pass the same `title` and the `editHash` of that preview; a workspace that changed since then is refused with reason `stale`. `allowDelete` is required when the preview says `deletes`, because the action removes a file; without it the call fails with reason `deletes`. A title `code.actions` no longer lists fails with reason `not-found`.',
   input: Schema.Struct({
     ...TargetFields,
     endLine: Schema.optionalKey(Positive),

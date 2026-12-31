@@ -448,7 +448,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     if (!(yield* loaded(commentsAdd)))
       return yield* new AnnotationSendFailed({
         message: 'no comments plugin is loaded to hold the discussions',
-        hint: 'Turn on the comments plugin, or ask someone who may send to the agent to send them.',
+        hint: 'Enable the comments plugin, or ask someone who may send to the agent to send them.',
       })
     const kernel = yield* Kernel
     const posted: Array<string> = []

@@ -3,7 +3,7 @@
  *
  * 1. Adds one fresh account per CLI kind found on PATH (claude, codex, opencode, copilot), each in a new private profile,
  *    and asks each CLI for its auth status: a fresh profile must answer "signed out", which proves the profile
- *    variable reaches the real CLI and isolates it from the user's own login.
+ *    variable reaches the real CLI and isolates it from the person's own login.
  * 2. With NOTRECODE_SMOKE_CLAUDE_PROFILE and/or NOTRECODE_SMOKE_CODEX_PROFILE set to a signed-in CLI config home, adopts it
  *    and reads its status and quota (Claude `get_usage`, Codex app-server `account/rateLimits/read`). No prompt is
  *    sent, so no tokens are spent.

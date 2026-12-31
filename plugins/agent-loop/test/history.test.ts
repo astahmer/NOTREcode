@@ -112,7 +112,7 @@ describe('history', () => {
       self,
     )
     const messages = Conversation.toModelMessages(history)
-    assert.deepStrictEqual(messages[0], { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nold stuff\n\nnew' })
+    assert.deepStrictEqual(messages[0], { role: 'user', content: 'Summary of the earlier thread (older messages were compacted):\n\nold stuff\n\nnew' })
     const kept = messages[2]?.role === 'tool' ? messages[2].content[0]?.result : undefined
     assert.deepStrictEqual(kept, { content: 'x' })
     assert.strictEqual(history.through, 8)

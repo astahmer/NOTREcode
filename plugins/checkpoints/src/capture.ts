@@ -52,13 +52,13 @@ const fileExists = (deps: Pick<BlobDeps, 'fs'>, absolute: string) =>
 const missingWorkspace = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: 'The thread workspace directory is gone. Recreate it with `workspaces.create` or forget it with `workspaces.remove { force: true }`, then retry.',
+    hint: 'The thread workspace folder is gone. Recreate it with `workspaces.create` or remove it with `workspaces.remove { force: true }`, then retry.',
   })
 
 const noRoot = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: 'Load @notrecode/workspace (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
+    hint: 'Load @notrecode/workspace (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a folder to cover.',
   })
 
 /** One repository's state: JJ metadata, or the commit a git working copy is at. */

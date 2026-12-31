@@ -2,11 +2,11 @@
 
 Budgets that refuse before spending: limits on cost, tokens, model calls, a run tree's wall time or a subscription's
 quota, per installation, project, thread, agent, participant, trigger or run tree (delegated children included). An
-alert reaches the inbox once per window, running runs pause at the next step once a budget is spent, and a person
+notification reaches the inbox once per window, running runs pause at the next step once a budget is spent, and a person
 raises the limit, lets one call through, or resumes what the budget held. Adapted from Paperclip's budgets and peons'
 "refuse before spending" ([plans/15-inspiration.md](../../plans/15-inspiration.md) PC1, PE1); covers gap R5.
 
-| Settings › Budgets (desktop)                                         | Phone: the header chip at 84 % (alert)                           |
+| Settings › Budgets (desktop)                                         | Phone: the header chip at 84 % (notification)                           |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | ![](../../plugins/budgets/artifacts/budgets-desktop-02-settings.png) | ![](../../plugins/budgets/artifacts/budgets-phone-01-header.png) |
 
@@ -65,13 +65,13 @@ for the resumed call instead of the definitions the server cached (`cacheMillis`
 1. `scope` + optional `subject`: without a subject each project, thread, agent, participant, trigger or root run gets its own limit; with one, only it.
 2. `metric`: `costMicros`, `tokens` (in + out), `calls`, `wallMillis` (a run tree's elapsed time, window `run` only), `quotaPercent` (with `account` and optional `quotaWindow`: an ai-accounts account's used percent), `quotaShare` (with `account`, `quotaWindow` and `from`: the percent points of that window spent since `from`, carried across resets from a stored baseline; the CLI defaults `--from` to now). `windows: N` (1–52) on either quota metric ends the rule at the Nth reset after `from`, the window current at `from` counting as the first; `budgets.status` reports the computed `until` and `windows { seen, of }`.
 3. `window`: `run` (per run tree), `day`, `week` (Monday), `month` (all UTC), `rolling` (with `rollingMinutes`), `total`.
-4. `alertPercent` (80) publishes one neutral notification per window (`budgets.threshold` at severity `ready`, `budgets.exceeded` at `failed` for a pause or a refusal) addressed to one participant, so a producer never imports the inbox and nothing is stored without a receiver; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets. An installation or project budget alerts both the person behind the call and the installation's owner; `config.alertRecipients` narrows that (`caller`, `owner` or `both`, default), and a budget scoped to one participant, agent, trigger, thread or run alerts only its person.
+4. `alertPercent` (80) publishes one neutral notification per window (`budgets.threshold` at severity `ready`, `budgets.exceeded` at `failed` for a pause or a refusal) addressed to one participant, so a producer never imports the inbox and nothing is stored without a receiver; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets. An installation or project budget notifications both the person behind the call and the installation's owner; `config.alertRecipients` narrows that (`caller`, `owner` or `both`, default), and a budget scoped to one participant, agent, trigger, thread or run notifications only its person.
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
 
 Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.budgets` defines one; `false` keeps it off), `config.budgets` (definitions), `config.operations`
 (guarded operations, default `models.invoke`, `agent.run`, `codemode.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
 `config.cacheMillis` (5000, for definitions and prices), `config.alertRecipients` (`caller`, `owner` or `both` (default):
-who gets an alert for an installation or project budget; a scoped budget always alerts its own person only).
+who gets a notification for an installation or project budget; a scoped budget always notifies its own person only).
 
 ## Removing a budget
 
@@ -82,7 +82,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
 1. **Spend is a projection of `usage.record` facts.** A `finalize` on `usage.record` appends one row to `budget_spend`
    with what a budget needs and the usage store does not keep: the run tree's root, the trigger, the project, the agent.
    The usage store stays the source of truth for reports. Spend recorded before the plugin was enabled is not in it.
-2. **Run trees and triggers.** A `prepare` on `runs.start` links each run to the run (or trigger fire) whose call started
+2. **Run trees and triggers.** A `prepare` on `runs.start` links each run to the run (or trigger run) whose call started
    it, before the run is driven: a delegated child's calls count against its coordinator's root, a run a trigger started
    (and its children) against the trigger. Spend recorded before a link moves with it.
 3. **Refuse before spending.** The `admit` guard estimates the next call: a model call's prompt at four characters per
@@ -90,8 +90,8 @@ who gets an alert for an installation or project budget; a scoped budget always 
    price. The output ceiling (`maxOutputTokens` of the request, else the config's) bounds that expectation and is
    reserved in full only on a model's first call: reserving it every time refused the last calls of runs that would
    have ended well under a tight cap. A call that writes more than expected can land past the limit by at most its
-   ceiling; the pause alert records the overshoot, and the next call is refused. A call that would go over is refused (or asked) with the spend, the estimate and the three recovery commands;
-   nothing reaches the provider and nothing is recorded. Starting a turn, a code program or a trigger fire adds nothing
+   ceiling; the pause notification records the overshoot, and the next call is refused. A call that would go over is refused (or asked) with the spend, the estimate and the three recovery commands;
+   nothing reaches the provider and nothing is recorded. Starting a turn, a code program or a trigger run adds nothing
    itself, so it is refused only once the budget is spent, and it never uses an override: the model call it leads to does.
 4. **Running totals, validated by correctness.** Totals per subject and window are cached and bumped by each recorded
    row; one primary-key lookup (`MAX(seq)`) tells whether another writer (another process, a run pinned to an older
@@ -103,10 +103,10 @@ who gets an alert for an installation or project budget; a scoped budget always 
    inside a run fails it (`OperationDenied: budget …` as the run's reason); that hold is `refused` and resumes with
    `runs.retry`.
 6. **Triggers.** The triggers plugin asks `triggers.admit` (a new internal seam) as the trigger's participant before a
-   fire's action; the guard refuses a trigger over its budget and the fire is recorded as `skipped` with the reason.
+   run's action; the guard refuses a trigger over its budget and the run is recorded as `skipped` with the reason.
 7. **Subscriptions.** A `finalize` on `accounts.quota`, `accounts.observeRateLimits`, `accounts.list` and
    `accounts.refresh` caches each account's windows; a `quotaPercent` budget reads the fullest plan window (or the one it
-   names). No CLI runs for it. A reading over the alert or pause percent alerts or pauses like spend does.
+   names). No CLI runs for it. A reading over the notification or pause percent notifies or pauses like spend does.
 8. Contributions to other plugins' operations are `contributeEach`, so budgets boot without runs, usage or ai-accounts.
 
 ## Design decisions
@@ -117,7 +117,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
    built-in now loads this plugin, still off by default. Its config shape changed (`budgets: Budget[]`).
 2. **Mechanism over policy.** Thresholds and the over-limit verdict are fields of each budget; another plugin can
    replace the guard (`budgets/spend`) or add actions by observing `budgets.*` and `runs.pause`.
-3. **An override is a one-shot approval on the budget, not a kernel grant.** A kernel `ApprovalGrant` covers one exact
+3. **An override is a one-shot override on the budget, not a kernel grant.** A kernel `ApprovalGrant` covers one exact
    input; a retried model step has a new prompt, so the allowance is counted per budget and subject instead. The model
    call that uses it spends it whatever its estimate: a subscription's quota and a run tree's clock cannot be sized, and
    the call still spends the allowance. Starting a turn or a program only checks that one exists, and the model call it

@@ -2,8 +2,8 @@
 
 Code intelligence as decorations, never forks: format-on-write and language-server diagnostics arrive in the result of
 the file mutation that caused them, so the agent sees the errors it just introduced without a separate typecheck.
-Preview-first rename and code actions apply the server's edit through `fs.applyPatch`, so an approved rename is an
-ordinary file change with the same approvals, checkpoints and diff. Four query and mutation pairs expose the same
+Preview-first rename and code actions apply the server's edit through `fs.applyPatch`, so a confirmed rename is an
+ordinary file change with the same permission requests, checkpoints and changes. Four query and mutation pairs expose the same
 machinery to any caller.
 
 ## What it provides
@@ -14,7 +14,7 @@ machinery to any caller.
 | -------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `code.diagnostics`   | query    | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.         |
 | `code.symbols`       | query    | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language).       |
-| `code.renamePreview` | query    | `textDocument/rename` for the symbol at a 1-based line/col (UTF-16 `col`), answered as a per-file diff with an `editHash` and `refused` instead of writing. Changes nothing.                                                                              |
+| `code.renamePreview` | query    | `textDocument/rename` for the symbol at a 1-based line/col (UTF-16 `col`), answered as per-file changes with an `editHash` and `refused` instead of writing. Changes nothing.                                                                              |
 | `code.rename`        | mutation | Applies the previewed rename through `fs.applyPatch`, passing the preview's `editHash`; a drifted workspace is refused as `stale`, a deletion needs `allowDelete: true`.                                                                                  |
 | `code.actions`       | query    | `textDocument/codeAction` for a position (or a selection), optionally filtered by `only` kinds, each action with its preview or the reason it cannot run. Changes nothing.                                                                                |
 | `code.applyAction`   | mutation | Applies one listed action by `title` through `fs.applyPatch`, with that action's `editHash`; same refusals as `code.rename`.                                                                                                                              |
@@ -95,7 +95,7 @@ with `textDocument/diagnostic`. The client declares the matching capabilities ei
 is bounded by `diagnostics.timeoutMs`; a wait that expires leaves the tool result without a `diagnostics` field, never
 with a misleading empty list.
 
-Configuration:
+Settings:
 
 ```ts
 codeIntelPlugin({
@@ -113,7 +113,7 @@ codeIntelPlugin({
 - `fileMutations: false` loads no `finalize` contribution; every operation still works when called directly.
 - `diagnostics.timeoutMs` also bounds the diagnostics a `code.actions` call pulls for quickfix context, and
   `refactorTimeoutMs` (10 s) bounds one rename, code-action or resolve request.
-- `diffLines` (200) caps each file's diff in a preview; the rest is cut with `… N more lines`.
+- `diffLines` (200) caps each file's changes in a preview; the rest is cut with `… N more lines`.
 
 ## Navigation at a commit
 
@@ -159,10 +159,10 @@ codeIntelPlugin({
 ## Rename and code actions
 
 A refactor previews first and applies through a tool. `code.renamePreview` and `code.actions` change nothing: they ask
-the server, plan the answer into per-file changes, prove the patch reproduces each file byte for byte and answer a diff
+the server, plan the answer into per-file changes, prove the patch reproduces each file byte for byte and answer the changes
 with an `editHash`. `code.rename` and `code.applyAction` re-run the same flow with the caller's `editHash` and write
-through `fs.applyPatch`, so the approval mode, checkpoints, the format and diagnostics finalizers, read receipts and
-the workspace diff all see one ordinary file change.
+through `fs.applyPatch`, so the permission mode, checkpoints, the format and diagnostics finalizers, read receipts and
+the workspace changes all see one ordinary file change.
 
 1. **Positions are 1-based** `line` and `col`, and `col` counts UTF-16 units, so it equals the JavaScript string index
    - 1. The operations convert them to the server's 0-based positions; the LSP engine reads ranges as a server sends
@@ -175,7 +175,7 @@ the workspace diff all see one ordinary file change.
    refuses a workspace that moved on as `stale` instead of writing a plan computed for other text.
 3. **Resource operations become patch hunks**: `create` is `*** Add File`, `rename` is `*** Update File` + `*** Move
    to`, `delete` is `*** Delete File` and needs `allowDelete: true` (an explicit field with no default). Deleting a
-   directory, renaming onto an existing file, a file renamed and then recreated, a path outside the workspace and a
+   folder, renaming onto an existing file, a file renamed and then recreated, a path outside the workspace and a
    file over 1 MiB are refused with a reason.
 4. **Exactness is checked locally.** The generated patch runs through tools-core's own `parsePatch` and `applyChunks`;
    a file that does not come back byte-equal is regenerated as one full-file chunk and checked again, and a file that
@@ -185,7 +185,7 @@ the workspace diff all see one ordinary file change.
    ("runs a server command notrecode does not execute"), a `disabled.reason`, or no edit after `codeAction/resolve`.
 6. **Server-initiated `workspace/applyEdit` is refused** with `{ applied: false, failureReason }`: edits come back to
    the caller, never to the server.
-7. **The approval bridge is a grant for the exact patch.** With the `approvals` plugin in `ask` mode, the nested
+7. **The permission bridge is a grant for the exact patch.** With the `approvals` plugin in `ask` mode, the nested
    `fs.applyPatch` call asks, code-intel re-raises it as `ApprovalRequired` on `code.rename` (or `code.applyAction`),
    the agent loop approves the outer call and re-runs it, and code-intel mints a grant for exactly that
    `fs.applyPatch` input. That needs `'code-intel'` in the kernel's `approvalIssuers`; without it the re-run asks
@@ -194,7 +194,7 @@ the workspace diff all see one ordinary file change.
    update and delete (a move is a delete plus an add), so the next answer is computed against the disk.
 
 ```ts
-// Preview, review the diff, then apply the hash.
+// Preview, review the changes, then apply the hash.
 const preview = await kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 14, newName: 'hello' })
 // preview.preview.files[0].diff: --- a/src/a.ts / +++ b/src/a.ts / -const a = greet / +const a = hello
 const applied = await kernel.invoke(codeRename, {
@@ -218,12 +218,12 @@ const applied = await kernel.invoke(codeRename, {
    formatted file back with `fs.read` (one line), so the thread's receipt matches what is on disk and its next edit is
    not rejected as `changed-since-read`.
 4. **Lazy servers, one per workspace root and language, in the plugin scope.** A failed start is forgotten so the next
-   edit retries; an unload closes the scope, kills the process group and waits for exit. The CLI, the web UI and agents
+   edit retries; an unload closes the scope, stops the process group and waits for exit. The CLI, the web UI and agents
    all reach the same pool through the two operations.
 5. **No `node:*` imports.** Processes are `effect/process` children, files and paths are `FileSystem`/`Path`, JSON from
-   external servers is decoded once with Effect Schema. The one host read is `globalThis.process.env` (PATH) and
+   external servers is decoded once with Effect Schema. The one environment read is `globalThis.process.env` (PATH) and
    `globalThis.process.pid`, both needed to start a server.
-6. **The configuration is a Schema**, so bad options fail the plugin setup with a diagnostic instead of half-working.
+6. **The settings is a Schema**, so bad options fail the plugin setup with a diagnostic instead of half-working.
 7. **Provenance.** The formatter detection order and `$FILE` command shape follow opencode `packages/core/src/formatter/builtins.ts`
    (MIT), reimplemented on Effect platform services. The LSP client is written against the LSP 3.17 base protocol and
    the `typescript-language-server`, `tsgo` and `tsrs` behaviours observed in this checkout.

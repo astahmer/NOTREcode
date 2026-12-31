@@ -69,7 +69,7 @@ const tagOf = (error: unknown) =>
 /**
  * The private home one account's CLI runs in: `<installation home>/agent-runtimes/commandcode/<account>`, created 0700.
  * The CLI keeps `auth.json`, its settings, its transcripts and its session ids under the home, so this is what keeps a
- * turn off the user's `~/.commandcode` (no unmanaged login to inherit, no personal allow-list to obey) while still letting
+ * turn off the person's `~/.commandcode` (no unmanaged login to inherit, no personal allow-list to obey) while still letting
  * a follow-up turn `--resume` the session this account already ran.
  */
 const homeFor = Effect.fn('home for')(function* (deps: Platform, kernel: KernelShape, account: string) {
@@ -78,8 +78,8 @@ const homeFor = Effect.fn('home for')(function* (deps: Platform, kernel: KernelS
   if (Option.isNone(home))
     return yield* new ExternalAccountUnavailable({
       agent: commandcodeAgentId,
-      message: 'the installation home could not be read from runtime.info, so no private Command Code home can be made for this turn',
-      hint: 'Run the turn from a booted installation (`notre agent.run`, the web app or `notre serve`): runtime.info names the home every profile keeps its state under.',
+      message: 'the installation home could not be read from `runtime.info`, so no private Command Code home can be made for this turn',
+      hint: 'Run the turn from a booted installation (`notre agent.run`, the web app or `notre serve`): `runtime.info` names the home every profile keeps its state under.',
     })
   const directory = deps.path.join(home.value.home, 'agent-runtimes', commandcodeProtocolId, account)
   yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
@@ -129,7 +129,7 @@ const leaseOf = Effect.fn('lease of')(function* (
   const decoded = decodeListing(listed)
   if (Option.isNone(decoded))
     return yield* refuse(
-      'accounts.list answered a shape this runtime cannot read',
+      'accounts.list answered a shape this agent CLI cannot read',
       "Update NOTREcode and the ai-accounts plugin together: the lease reads accounts.list's own contract.",
     )
   const keyed = decoded.value.filter(view => view.account.kind === 'api' && view.account.provider === commandcodeProvider)
@@ -148,7 +148,7 @@ const leaseOf = Effect.fn('lease of')(function* (
   const local = enabled.filter(view => view.account.host === 'local')
   if (local.length === 0)
     return yield* refuse(
-      `the api account ${ids.join(', ')} lives on another host: this runtime requires the account's local profile home`,
+      `the api account ${ids.join(', ')} lives on another host: this agent CLI requires the account's local profile home`,
       "Run the turn on this machine: a key is set in the child's environment here, so an account on a fleet worker would need its key there. Add a local account with `notre accounts add --id commandcode-local --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.",
     )
   const untried = local.filter(view => !input.exclude.includes(view.account.id))

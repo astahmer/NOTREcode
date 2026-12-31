@@ -20,7 +20,7 @@ import { findOnPath as findExecutable } from '@notrecode/runtime-contracts/which
 const installTimeoutMs = 10 * 60_000
 
 /**
- * The official way to install one harness CLI, as its vendor documents it. `managers` are listed in preference order and
+ * The official way to install one agent CLI, as its provider documents it. `managers` are listed in preference order and
  * are exact argv — no shell, no pipe; `script` is the vendor's own one-liner, kept verbatim because that is the only
  * documented way to install that CLI, and flagged so a person sees a shell is involved before approving it.
  */
@@ -198,7 +198,7 @@ const redact = (text: string) =>
     .slice(0, 400)
 
 /**
- * Install a missing harness CLI the way its vendor documents, once, after one approval — and never read the account it
+ * Install a missing agent CLI the way its provider documents, once, after one approval — and never read the account it
  * signs in with afterwards. The plan is a fingerprint of the exact command, so an approval names one step; the install
  * recomputes it and refuses anything else, which is why no plan is written down and no approval lingers.
  */

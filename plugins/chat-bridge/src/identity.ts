@@ -105,7 +105,7 @@ const linkRefused = (reason: LinkRefusalReason): LinkRefused => {
         _tag: 'LinkRefused',
         reason,
         reply: 'That code belongs to another account, so I did not use it.',
-        hint: 'Send your own link code from the same account: a code is tied to one installation, one workspace and one user.',
+        hint: 'Send your own link code from the same account: a code is tied to one installation, one workspace and one person.',
       }
     case 'revoked':
       return { _tag: 'LinkRefused', reason, reply: 'That link was revoked.', hint: 'Ask for a new chat link in notrecode.' }

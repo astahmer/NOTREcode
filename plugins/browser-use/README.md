@@ -6,12 +6,12 @@ extension. This plugin adds only what Browse leaves to its caller: the lasting s
 questions for who wants them, and plain named actions instead of a tool that runs code. For checking a page an agent
 builds, use [`agent-browser`](../agent-browser/README.md), which has an empty browser of its own.
 
-The plugin is off until you turn it on. Once it is on and paired, **an agent can also buy, send or delete something in your
-name, and nobody asks you first**. Switch on [Ask me first or Only listed sites](#keep-it-on-a-shorter-lead) when you want less.
+The plugin is off until you enable it. Once it is on and paired, **an agent can also buy, send or delete something in your
+name, and nobody asks you first**. Enable [Ask me first or Only listed sites](#keep-it-on-a-shorter-lead) when you want less.
 
 ## Set it up
 
-Turn on **Browser use** in Settings, Plugins. Its set-up shows the steps, and ticks each one when it is done. You do them
+Enable **Browser use** in Settings, Plugins. Its set-up shows the steps, and ticks each one when it is done. You do them
 yourself; no agent can.
 
 1. Install OpenCode Browse: `npm install -g @opencode/browse@0.5.2`. This plugin was tried with that version and refuses
@@ -25,7 +25,7 @@ yourself; no agent can.
 
 It gets one tab per thread. `chrome.open`, `chrome.read`, `chrome.click`, `chrome.fill`, `chrome.choose`, `chrome.press`,
 `chrome.scroll`, `chrome.wait`, `chrome.back`, `chrome.picture`, `chrome.handOver` (it gives you the tab for a step that is
-yours) and `chrome.stop`. An agent uses its own thread's tab and no other tab. A card above the message box of the thread
+yours) and `chrome.stop`. An agent uses its own thread's tab and no other tab. A card above the composer of the thread
 says which site it is on.
 
 An agent cannot click by position or by selector, and it can press no key outside a short list.
@@ -51,7 +51,7 @@ press in your signed-in tab. Visiting a thread in Chrome can move its “Since y
 No setting switches these off, but for the one exception in 2:
 
 1. **No files and no pages of Chrome.** Only `http` and `https` addresses open, also after a link or a redirect.
-2. **Your own computer and network ask first.** `localhost`, `192.168.1.1`, `100.64.0.1`, `nas.local` and the like open
+2. **Your own machine and network ask first.** `localhost`, `192.168.1.1`, `100.64.0.1`, `nas.local` and the like open
    after your yes on the card, once per thread and address, also when agents may use every website. The card is in the
    NOTREcode thread that asks (under "Needs you" and in the inbox), not in Chrome. List an address under Sites, and agents
    open it without asking. The one exception is a Tailscale name (`*.ts.net`) while **Tailscale names are websites** is on
@@ -65,7 +65,7 @@ No setting switches these off, but for the one exception in 2:
 
 Press **Cancel** in the bar Chrome shows at the top while an agent uses it, close the tab, or press **Stop using Chrome** on the
 card. Each one lasts, over a restart of NOTREcode too: that thread, and every thread its agents made, cannot come back until you
-press **Let it use Chrome again** on the card. No agent, automation, plan, MCP client or command line can lift it, and lifting
+press **Let it use Chrome again** on the card. No agent, trigger, plan, MCP client or command line can lift it, and lifting
 it opens nothing by itself.
 
 ## Keep it on a shorter lead
@@ -103,7 +103,7 @@ it from another thread too. No answer within two minutes is a no, and the agent 
 5. The page is checked just before each action. One that changes its address in the few milliseconds between is not seen until
    the next action.
 6. The extension can read and change every site you open, whatever the settings here say: they hold for NOTREcode's agents.
-   Chrome's own "Site access" setting does not hold it back either. Remove or switch off the extension when you do not use it.
+   Chrome's own "Site access" setting does not hold it back either. Remove or disable the extension when you do not use it.
 7. Chrome updates the extension by itself, so its version cannot be fixed. When it is not the one this plugin was tried with,
    the card says so. The version of the command is checked.
 8. A Cancel is noticed at the agent's next action, or when NOTREcode closes. If NOTREcode crashes between the two, the stop is lost.
@@ -111,7 +111,7 @@ it from another thread too. No answer within two minutes is a no, and the agent 
 9. A stop reaches the thread and those below it, not a thread beside it.
 10. A window the page opens is not visible to the agent, and a dialog of the page (`alert`, `confirm`) pauses it until you
     answer it.
-11. What an agent types is visible for a moment to other programs of your computer account.
+11. What an agent types is visible for a moment to other programs of your machine account.
 
 There is no operation for Browse's `execute`, `eval`, `webmcp`, `settings`, `network` and `console`: with one of the first
 two an agent could run any code in a page you are signed in to.

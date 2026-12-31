@@ -579,7 +579,7 @@ export const set = defineCliCommand({
     alert: integer('Percent of the limit that sends one inbox alert per window (default 80).'),
     pause: integer('Percent of the limit that pauses running runs in scope (default 100).'),
     onExceed: Schema.optionalKey(
-      Schema.Literals(['deny', 'ask']).annotate({ description: 'A call over the limit is refused (deny, default) or held for approval (ask).' }),
+      Schema.Literals(['deny', 'ask']).annotate({ description: 'A call over the limit is refused (deny, default) or held for a person to allow (ask).' }),
     ),
     account: text('quotaPercent or quotaShare: the ai-accounts account whose quota counts.'),
     quotaWindow: text('quotaPercent or quotaShare: a window id (five_hour) or kind (session, weekly).'),

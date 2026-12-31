@@ -15,7 +15,7 @@ export const KnownProject = Schema.Struct({
   position: Schema.NullOr(Schema.Int),
   /** Its picture as a `data:` URL, drawn instead of the initials (`projects.setImage`, or found in the folder). */
   image: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /** `set` by a person (the menu offers Remove image), `detected` in the folder (only a setting turns it off). */
+  /** `set` by a person (the menu offers Remove image), `detected` in the folder (only a setting disables it). */
   imageSource: Schema.optionalKey(Schema.NullOr(Schema.Literals(['set', 'detected']))),
 })
 export type KnownProject = typeof KnownProject.Type

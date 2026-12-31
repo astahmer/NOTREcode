@@ -151,7 +151,7 @@ const report = Effect.fn('database sizes report')(function* (home: string) {
   return summary(
     yield* measurementsIn(file).pipe(
       Effect.mapError(
-        error => new BackupFailed({ message: `could not read ${file}: ${error.message}`, hint: 'Check the permissions of the backups directory, then retry.' }),
+        error => new BackupFailed({ message: `could not read ${file}: ${error.message}`, hint: 'Check the permissions of the backups folder, then retry.' }),
       ),
     ),
   )

@@ -73,7 +73,7 @@ export const loadSource = Effect.fn('source load')(function* <R>(options: {
       return yield* Download.reject(
         'blocked-path',
         'local file sources are unavailable on this host',
-        'Send the file as base64 or text, or enable a local file source on the host.',
+        'Send the file as base64 or text, or enable a local file source on the NOTREcode server.',
       )
     const loaded = yield* options.localSource.read({ path: input.path, maxBytes: options.maxBytes })
     if (loaded.bytes.length > options.maxBytes) return yield* Download.tooLarge(loaded.bytes.length, options.maxBytes)

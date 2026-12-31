@@ -607,8 +607,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     /** The live and parked sides, named at main's end; the drawing puts "parked" where no chip covers it. */
     const sides = ([px, py]: Point) =>
       portrait
-        ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`
-        : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`
+        ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11.5">inactive ▶</text>`
+        : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11">inactive</text>`
     if (heads === null) {
       const badgeWidth = badgeWidthOf(name)
       const sync = syncText(input.snapshot?.trunkSync ?? null)

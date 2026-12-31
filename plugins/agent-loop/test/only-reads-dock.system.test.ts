@@ -138,7 +138,7 @@ describe('web: a thread that only reads says who can still change files', () => 
             yield* seeVisible(page, '#messages :text("echo: Plan the receipt page")', 30_000)
             yield* invoke('agent.mode', { threadId: planning.id, mode: 'plan' })
             yield* seeVisible(page, notice, 30_000)
-            assert.match(yield* textOf(notice), /Plan mode: pending\. 1 agent started earlier and can still change files/u)
+            assert.match(yield* textOf(notice), /Only reads: pending\. 1 agent started earlier and can still change files/u)
             yield* seeVisible(page, chip, 30_000)
             yield* shoot('plan')
             yield* Effect.promise(() => page.locator(stop).click())

@@ -1,7 +1,7 @@
 # @notrecode/backlog
 
 A board of work items shared by people and agents: items on configurable columns, claims so two agents never take the
-same item, **item → thread + JJ workspace + agent run → review gate → done**, `b:<id>` references, receipts of what the
+same item, **item → thread + JJ workspace + agent run → review → done**, `b:<id>` references, receipts of what the
 work spent, and two-way sync with GitHub issues (through `gh`) and Linear. Every behavior is a `backlog.*` operation,
 so the web board, agents (tools), MCP clients and `notre` call the same thing.
 
@@ -23,20 +23,20 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 | 4   | dshfiles    | Priority `none/urgent/high/medium/low`, tags, parent/child, attention flags             | `ADOPT`  | Same vocabulary; attention gains `review` (a run is held) and `tracker` (the tracker disagrees).                                                                                           |
 | 5   | dshfiles    | Capture grammar (`bug:`, `!1`, `#tag` from free text), freshness, triage, peers, Notion | `ADAPT`  | Grammar and triage adopted in round 21 (`backlog.capture`, `backlog.triage`, the Feed layout: see "Views, keyboard and brain dumps"). Freshness, peers and Notion are still out.           |
 | 6   | dshfiles    | Leases swept by a background job                                                        | `ADAPT`  | Claims with `until`; `backlog.reconcile` releases expired ones, and renews the lease of an item whose run is still active.                                                                 |
-| 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1).    |
+| 7   | Vibe Kanban | Task → attempt (agent run in its own workspace) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1).    |
 | 8   | Vibe Kanban | Merging moves the task to Done                                                          | `ADAPT`  | Accepting the review (with `integrate` when asked) moves the item to done through an `observe` on `reviews.accept` (VK3).                                                                  |
 | 9   | Vibe Kanban | The board is the product's center                                                       | `REJECT` | The board is one view (a sidebar "Board" button opening an overlay); threads stay the center (VK4).                                                                                        |
 | 10  | Paperclip   | Atomic checkout; a 409 means "someone else has it — never retry"                        | `ADOPT`  | `ClaimConflict` (claims are serialized), whose hint says not to retry; `backlog.start` claims before creating anything.                                                                    |
 | 11  | Paperclip   | Assignment to agents or people in one picker                                            | `ADOPT`  | `assignee` and claim holders are participants `{ id, kind }` (MU1).                                                                                                                        |
 | 12  | Paperclip   | Per-task budget; spend shown on the task                                                | `ADAPT`  | `budgetMicros` becomes a `budgets.set` thread budget at start (when budgets is loaded); receipts from `usage.report` per attempt, each thread counted once on the item (PC1).              |
-| 13  | Paperclip   | Governance: an agent cannot mark work done; review/approval stages                      | `ADAPT`  | Only a person (or an accepted review) moves an item to a done column; review stages are the reviews plugin (PC2), not a second approval system.                                            |
+| 13  | Paperclip   | Governance: an agent cannot mark work done; review stages                      | `ADAPT`  | Only a person (or an accepted review) moves an item to a done column; review stages are the reviews plugin (PC2), not a second approval system.                                            |
 | 14  | Paperclip   | Heartbeats: agents wake on a timer to pick work                                         | `ADAPT`  | `pollMinutes` runs `backlog.reconcile` through the kernel as an automation; picking work is `backlog.list ready: true` + `backlog.start` (PC3). Off by default.                            |
 | 15  | Paperclip   | Org chart, CEO agent, company goals                                                     | `REJECT` | A second hierarchy beside participants (PC4). Goals are parent items.                                                                                                                      |
 | 16  | Symphony    | Issue-driven runs: the tracker issue is the prompt                                      | `ADOPT`  | A synced issue is an item; `backlog.start` renders it as the prompt.                                                                                                                       |
 | 17  | Symphony    | `WORKFLOW.md`: front matter + prompt template, versioned with the code                  | `ADAPT`  | When the project has a `WORKFLOW.md`, its body is the prompt template (`{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`). Front matter is ignored for now (SY1).             |
-| 18  | Symphony    | Reconciliation each tick; a run ends at a handoff state (Human Review), never Done      | `ADOPT`  | Item runs always end in a review gate (a `finalize` on `reviews.mode`); reconcile moves an ungated completed run to review and flags failed runs; the sync **never marks done** (SY2/SY3). |
+| 18  | Symphony    | Reconciliation each tick; a run ends at a handoff state (Human Review), never Done      | `ADOPT`  | Item runs always end in review (a `finalize` on `reviews.mode`); reconcile moves an ungated completed run to review and flags failed runs; the sync **never marks done** (SY2/SY3). |
 | 19  | Symphony    | No database; the tracker is the recovery source                                         | `REJECT` | Durable by construction: our SQLite is the authority for the board; the tracker is the authority for its issue text (SY4).                                                                 |
-| 20  | Symphony    | Stall detection, retries with backoff, workspace cleanup of terminal issues             | `REJECT` | Runs already own stalls (leases, recovery) and retries (`runs.retry`); workspace removal stays an explicit `workspaces.remove`.                                                            |
+| 20  | Symphony    | Stall detection, retries with backoff, workspace clean-up of terminal issues             | `REJECT` | Runs already own stalls (leases, recovery) and retries (`runs.retry`); workspace removal stays an explicit `workspaces.remove`.                                                            |
 
 ## Views, keyboard and brain dumps
 
@@ -103,7 +103,7 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
    ran, else `workspaces.integrate` as the accepting person), otherwise the item stays in review, attention `blocked`,
    with the reason and what to run.
    `reviews.requestChanges` → doing. `reviews.reject` → todo, attention `blocked` with the reason.
-4. `backlog.reconcile` handles what no event announces: a run that completed ungated (→ review), failed or was cancelled
+4. `backlog.reconcile` handles what no event announces: a run that completed without a review (→ review), failed or was cancelled
    (→ todo, flagged, unclaimed), an attempt whose run was never recorded (`RunNotFound`: the process that started it
    ended first; → todo, flagged, unclaimed), expired claims (released), then every tracker source.
 5. A review opened on the thread of a done or dropped item (a timer woke it) is linked and noted in the activity; the
@@ -130,7 +130,7 @@ nobody edited reads "This is the only version."
    the next one. A title or a description reads whole with its changed lines marked. A text of more than
    `ItemVersions.inlineLimit` characters travels as its size — fifty description edits of ten thousand characters are
    25 KB in `backlog.get`, not a megabyte — and `backlog.version { id, change, field }` reads it when its version opens,
-   before anything can be put back.
+   before anything can be revert.
 2. `backlog.restore { id, change, field, apply? }` puts one field of **any** of those versions back (not only the newest),
    as a new edit: it runs through `backlog.update`, or `backlog.move` for a column, so it has their rights (an agent still
    cannot put an item back to done) and its own version records it. It previews unless `apply: true` and refuses a value
@@ -208,7 +208,7 @@ without touching this one.
 
 | Kind     | Transport                                                                             | Config                                                                   |
 | -------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `github` | the official `gh` CLI (`issue list/comment/close/reopen`), the user's own login       | `repo: owner/name`, optional `command` (absolute `gh`), `args`, `labels` |
+| `github` | the official `gh` CLI (`issue list/comment/close/reopen`), the person's own login       | `repo: owner/name`, optional `command` (absolute `gh`), `args`, `labels` |
 | `linear` | GraphQL over `HttpClient`; the token is `secret:ALIAS`, resolved server-side per call | `team: ENG`, `token: secret:LINEAR`, optional `endpoint`, `labels`       |
 
 **Sending is off until you switch it on**: a linked source is only read, and `push: true` on it sends local comments,
@@ -223,7 +223,7 @@ flagged** (`attention: tracker`, with what to do); a person answers by moving th
 ### Auto-start
 
 `sources[].autoStart` turns a ready issue into an isolated run (`backlog.start { project }`): its workspace, its agent
-run, its review gate. It is off unless configured, because it spends tokens on outside input, and it starts nothing
+run, its review. It is off unless configured, because it spends tokens on outside input, and it starts nothing
 until `agent` or `model` names what runs: without either, the item stays ready and its activity says why, once.
 
 ```json
@@ -250,11 +250,11 @@ until `agent` or `model` names what runs: without either, the item stays ready a
 An open issue starts when it carries `label`, or when a mirrored comment by one of `mention.authors` contains
 `mention.text` (case-insensitive); the author allowlist keeps a stranger's mention from spending tokens. An item that already has an attempt is never started twice; a `not ready` item and
 one over `maxActive` (default 1) are reported in the sync's `deferred`, with why, and never fail the sync. `project` is
-required: a sync run by an automation has no project scope, so without it the start would get no workspace. The
+required: a sync run by a trigger has no project scope, so without it the start would get no workspace. The
 `budgetMicros` of the source caps a start whose item has no budget of its own.
 
 A poll (`pollMinutes`) or a trigger can run the sync. A webhook trigger whose action invokes it keeps outside systems
-out of the board until they fire:
+out of the board until they run:
 
 ```json
 {
@@ -265,13 +265,13 @@ out of the board until they fire:
 }
 ```
 
-## Configuration (`plugins.builtin.backlog.config`)
+## Settings (`plugins.builtin.backlog.config`)
 
 | Key                      | Default                                   | Meaning                                                                                                                                               |
 | ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                                                                             |
 | `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                                                                         |
-| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review).                                               |
+| `reviewMode`             | `human`                                   | Review for item runs no other rule asks for; `off` lets them complete without one (reconcile then moves them to review).                                               |
 | `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged.                                               |
 | `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                                                                           |
 | `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                                                                             |
@@ -284,7 +284,7 @@ out of the board until they fire:
 | `titleRoutes`            | none (off)                                | Models (and optionally accounts) tried in order to title a capture with a description or a first line over 60 characters; the line moves to the body. |
 
 The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `notre plugins enable
-backlog`, `notre config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.
+backlog`, `notre config set backlog.enabled true`, the board's "Enable" button, or a `sources` entry enables it.
 
 ## Channels
 
@@ -312,7 +312,7 @@ opens a row into its reasons, the items it depends on and its children.
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | start → review → accept → done with links, receipt, claim released; prompt is the item                                                                                                                                                                       | [test/backlog.test.ts](test/backlog.test.ts) `lifecycle`                                                                                                                                                                                                                                                |
 | Two runs in one thread count once in what the item spent                                                                                                                                                                                                     | [test/backlog.test.ts](test/backlog.test.ts) `lifecycle`                                                                                                                                                                                                                                                |
-| reject → todo flagged; ungated run → reconcile moves to review (idempotent), never to done                                                                                                                                                                   | same file                                                                                                                                                                                                                                                                                               |
+| reject → todo flagged; run without a review → reconcile moves to review (idempotent), never to done                                                                                                                                                                   | same file                                                                                                                                                                                                                                                                                               |
 | claim conflict (sequential and concurrent), holder renew, release rules, start refused                                                                                                                                                                       | same file `claims`                                                                                                                                                                                                                                                                                      |
 | `b:` parsing and minting; refs in messages link + move; agents cannot mark done                                                                                                                                                                              | same file                                                                                                                                                                                                                                                                                               |
 | Attempt tools (fs.write, fs.applyPatch, shell.run) and its AGENTS.md resolve in the attempt workspace, with `project`, from the caller's scope, and with autoWorkspace on; same for a plain auto-workspace thread                                            | same file `attempt workspace` (real `jj`; the four placement tests failed before the fix); a non-JJ caller project runs in place and says why                                                                                                                                                           |
@@ -342,7 +342,7 @@ Breaking the review-mode finalize, the claim check or the "never mark done" rule
    ancestors. Start the children first; the parent becomes ready once every child is closed.
 5. GitHub and Linear sync imports the issue title, body, labels and comments only: a tracker's parent and relation fields
    are not synced, so a hierarchy lives on the board only.
-6. Auto-start needs `sources[].autoStart.project`: a sync run by an automation has no project scope, so a start without
+6. Auto-start needs `sources[].autoStart.project`: a sync run by a trigger has no project scope, so a start without
    the configured project gets no workspace and is not attempted.
 
 Choose **Picture** in a backlog reply to attach an image with or without a caption. The board keeps its artifact URI. Tracker sync sends only the caption.

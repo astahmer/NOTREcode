@@ -20,7 +20,7 @@ export const entries: ReadonlyArray<Exposure> = [
       columns: [
         { label: 'ACCOUNT', value: '{account.id}' },
         { label: 'KIND', value: '{account.kind}' },
-        { label: 'HOST', value: '{account.host}' },
+        { label: 'MACHINE', value: '{account.host}' },
         { label: 'ON', value: '{account.enabled|yes:on}{account.enabled|no:off}' },
         { label: 'AUTH', value: '{auth.state|default:unchecked}' },
         { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
@@ -50,7 +50,7 @@ export const entries: ReadonlyArray<Exposure> = [
     // It stores an account and never signs in, so the human answer is the row it added and the next command its live status calls for.
     render: {
       _tag: 'Text',
-      lines: ['added {id}\t{kind}\t{host}', '{runtimesEnabled|yes:agent runtimes turned on}', '[[next: {next}]]'],
+      lines: ['added {id}\t{kind}\t{host}', '{runtimesEnabled|yes:agent CLIs enabled}', '[[next: {next}]]'],
     },
   },
 
@@ -131,7 +131,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         { each: 'adopted', lines: ['adopted {id}\t{kind}'], empty: 'no new logins adopted' },
         { each: 'skipped', lines: ['skipped {profileDir} — {reason}'] },
-        '{runtimesEnabled|yes:agent runtimes turned on}',
+        '{runtimesEnabled|yes:agent CLIs enabled}',
       ],
     },
   },
@@ -278,10 +278,10 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'accounts.provision.receive',
     reason:
-      'peer seam: the receiving machine accepts a sealed provisioning delivery from its federation transport and writes only to this machine\u2019s secret store',
+      'remote installation seam: the receiving machine accepts a sealed provisioning delivery from its federation transport and writes only to this machine\u2019s secret store',
   },
 
-  { _tag: 'Internal', operation: 'accounts.watch', reason: 'subscription: the account views follow it to read again; accounts.list is the exposed read' },
+  { _tag: 'Internal', operation: 'accounts.watch', reason: 'subscription: the account panels follow it to read again; accounts.list is the exposed read' },
 
   { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
 
@@ -341,7 +341,7 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'harness.versionTargets',
     reason:
-      'composition seam: each agent runtime lists the harness CLI versions a check reads; argv can carry private configuration, so it is never exposed as a tool',
+      'composition seam: each agent CLI lists the versions a check reads; argv can carry private settings, so it is never exposed as a tool',
   },
 
   {
@@ -478,99 +478,99 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'agent.external.rateLimits',
-    reason: 'agent runtimes report rate limits of a wrapped official CLI; accounts.quota is the exposed read',
+    reason: 'agent CLIs report rate limits of a wrapped official CLI; accounts.quota is the exposed read',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.planCheck',
-    reason: 'agent runtimes ask it while a wrapped official CLI runs; accounts.quota is the exposed read',
+    reason: 'agent CLIs ask it while a wrapped official CLI runs; accounts.quota is the exposed read',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.modelAllowed',
-    reason: 'agent runtimes ask it about the model a wrapped official CLI reported; `ai-accounts.cli.<kind>.only` is the exposed setting',
+    reason: 'agent CLIs ask it about the model a wrapped official CLI reported; `ai-accounts.cli.<kind>.only` is the exposed setting',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.room',
-    reason: 'agent runtimes ask it for the message queue; accounts.quota is the exposed read',
+    reason: 'agent CLIs ask it for the message queue; accounts.quota is the exposed read',
   },
 
-  { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
+  { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent CLIs report a refused account; accounts.status is the exposed read' },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.provisionCopy',
-    reason: 'peer call under its own account-provision grant: copies a sealed provisioning delivery onto this machine',
+    reason: 'call from another installation under its own account-provision grant: copies a sealed provisioning delivery onto this machine',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.deviceLoginStart',
-    reason: 'peer call under its own peers.accounts.deviceLoginStart grant: starts an official CLI sign-in on an account holder',
+    reason: 'call from another installation under its own peers.accounts.deviceLoginStart grant: starts an official CLI sign-in on an account holder',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.deviceLoginRead',
-    reason: 'peer call under its own peers.accounts.deviceLoginRead grant: reads the code or state of a device sign-in',
+    reason: 'call from another installation under its own peers.accounts.deviceLoginRead grant: reads the code or state of a device sign-in',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.deviceLoginCancel',
-    reason: 'peer call under its own peers.accounts.deviceLoginCancel grant: cancels a device sign-in on an account holder',
+    reason: 'call from another installation under its own peers.accounts.deviceLoginCancel grant: stops a device sign-in on an account holder',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.holderStatus',
-    reason: 'peer call under its own peers.accounts.holderStatus grant: projected auth status of one account; never a key or profile path',
+    reason: 'call from another installation under its own peers.accounts.holderStatus grant: projected auth status of one account; never a key or profile path',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.accounts.holderQuota',
-    reason: 'peer call under its own peers.accounts.holderQuota grant: projected quota reading of one account; never a key or profile path',
+    reason: 'call from another installation under its own peers.accounts.holderQuota grant: projected quota reading of one account; never a key or profile path',
   },
 
   {
     _tag: 'Internal',
     operation: 'harness.federatedPlan',
-    reason: 'peer call under the maintenance allowlist: a fleet coordinator plans a remote machine’s harness update',
+    reason: 'call from another installation under the maintenance allowlist: a fleet coordinator plans a remote machine’s agent CLI update',
   },
 
   {
     _tag: 'Internal',
     operation: 'harness.federatedUpdate',
-    reason: 'peer call under the maintenance allowlist: a fleet coordinator asks a remote machine to update its own harness CLIs',
+    reason: 'call from another installation under the maintenance allowlist: a fleet coordinator asks a remote machine to update its own agent CLIs',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.account',
-    reason: 'agent runtimes report the account of a wrapped official CLI; accounts.status is the exposed read',
+    reason: 'agent CLIs report the account of a wrapped official CLI; accounts.status is the exposed read',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.cli',
-    reason: 'seam: the external runtime resolves the official CLI it wraps (binary and args) from configuration; reads no state',
+    reason: 'seam: the agent CLI integration resolves the official CLI it wraps (binary and args) from settings; reads no state',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.models',
-    reason: 'seam: the external runtime answers the model ids an agent CLI offers its enabled accounts; the agents and models reads carry them',
+    reason: 'seam: the agent CLI integration answers the model ids an agent CLI offers its enabled accounts; the agents and models reads carry them',
   },
 
   {
     _tag: 'Internal',
     operation: 'agent.external.session.carry',
-    reason: 'seam: the external runtime copies one CLI session between account profiles so the next turn resumes it',
+    reason: 'seam: the agent CLI integration copies one CLI session between account profiles so the next turn resumes it',
   },
 ]
 

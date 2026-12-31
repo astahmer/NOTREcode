@@ -69,7 +69,7 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   }),
   ...sources.runKind({
     kind: sources.backgroundKind,
-    description: "A warm CLI session's background work after its turn settled: waits until the session reports it ended.",
+    description: "A warm CLI session's background work after its turn ended: waits until the session reports it ended.",
     input: BackgroundWork,
     output: Schema.Struct({}),
     // Spends nothing: it only waits for the session this runtime already runs.

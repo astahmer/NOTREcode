@@ -589,11 +589,11 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
               .attr('type', 'button')
               .attr('data-branch-map-parked', '')
               .attr('aria-pressed', String(model.parked))
-              .attr('aria-label', `${parked} parked`)
+              .attr('aria-label', `${parked} inactive`)
               .attr('data-tip', model.parked ? 'Fold the idle and landed branches away' : 'Draw the idle and landed branches too')
               .class(styles.count)
               .on('click', BranchMapMessage.ToggledParked())
-              .children(dot(h, 'idle'), h.b.class(styles.countNumber).children(String(parked)), h.span.class(styles.countLabel).children('parked')),
+              .children(dot(h, 'idle'), h.b.class(styles.countNumber).children(String(parked)), h.span.class(styles.countLabel).children('inactive')),
       ),
       h.span.class(styles.spacer),
       h.button
@@ -1098,7 +1098,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
           ? PanelParts.empty(h, {
               icon: iconMasks.branch,
               title: 'Nothing live off main',
-              action: { label: `Show ${parkedCount(model)} parked`, onPress: BranchMapMessage.ToggledParked() },
+              action: { label: `Show ${parkedCount(model)} inactive`, onPress: BranchMapMessage.ToggledParked() },
               marker: 'data-branch-map-quiet',
             })
           : [],

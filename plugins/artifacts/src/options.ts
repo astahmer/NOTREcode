@@ -81,7 +81,7 @@ const NamedMediaOptions = Schema.Struct({
    */
   extraRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /**
-   * Also copy from any other folder the server's user reads, hidden folders and files and `.env` files excepted: an agent
+   * Also copy from any other folder the server process reads, hidden folders and files and `.env` files excepted: an agent
    * already reads them with its own tools, and a screenshot it saved under its notes folder otherwise shows as a path.
    * Default false: an agent's message only copies from its workspace, `tools.readRoots` and the temp folders.
    */
@@ -92,12 +92,12 @@ type NamedMediaOptions = typeof NamedMediaOptions.Type
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
   /**
-   * Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, an S3
+   * Where bytes live: files under `<home>/artifacts` (default when it has a home), the SQLite database, an S3
    * bucket (`s3`), or a Cloudflare R2 bucket (`r2`, the S3 preset: `region: 'auto'` and the account's endpoint).
    */
   store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 's3', 'r2'])).annotate({
     description:
-      "Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, an S3 bucket (`s3`), or a Cloudflare R2 bucket (`r2`, the S3 preset: `region: 'auto'` and the account's endpoint).",
+      "Where bytes live: files under `<home>/artifacts` (default when it has a home), the SQLite database, an S3 bucket (`s3`), or a Cloudflare R2 bucket (`r2`, the S3 preset: `region: 'auto'` and the account's endpoint).",
   }),
   /** The bucket `store: 's3'` writes to: endpoint, region, bucket, path style. Its credentials are references, never values. */
   s3: Schema.optionalKey(S3Options).annotate({
@@ -154,9 +154,9 @@ export const ArtifactsOptions = Schema.Struct({
   allowPrivateUrls: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN.',
   }),
-  /** Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server). */
+  /** Network names, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server). */
   allowHosts: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
-    description: 'Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server).',
+    description: 'Network names, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server).',
   }),
   /** Redirects a `url` source may follow; every hop passes the address guard. Default 5. */
   maxRedirects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))).annotate({
@@ -180,7 +180,7 @@ export const ArtifactsOptions = Schema.Struct({
    */
   namedMedia: Schema.optionalKey(NamedMediaOptions).annotate({
     description:
-      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots`, the temp folders (`extraRoots`), and with `anyFolder: true` (off by default) any other folder the server's user reads; a bare name sits under the folder the message names before it; hidden folders and files and .env files stay closed.",
+      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots`, the temp folders (`extraRoots`), and with `anyFolder: true` (off by default) any other folder the server process reads; a bare name sits under the folder the message names before it; hidden folders and files and .env files stay closed.",
   }),
   cards: Schema.optionalKey(Schema.Boolean).annotate({
     description:

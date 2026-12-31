@@ -136,16 +136,16 @@ const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): Froze
 const modeBlock = (mode: AgentMode): string | undefined =>
   mode === 'plan'
     ? [
-        'You are in plan mode: read-only.',
-        'Only read-only tools are offered, and any change you attempt (editing files, running commands, starting agents) is refused.',
+        'This thread only reads.',
+        'Only query tools are offered, and any change you attempt (editing files, running commands, starting agents) is refused.',
         'Explore what you need, then answer with a plan: the goal, the changes file by file in order, how to verify them, and open questions.',
-        'Do not implement it. The user approves the plan to switch back to build mode, and the plan becomes your instruction.',
+        'Do not implement it. The person approves the plan to switch back to build mode, and the plan becomes your instruction.',
       ].join(' ')
     : undefined
 
 /**
  * The ancestors of a thread, nearest first: a recorded parent link (`threads.link`, what a delegation records), then
- * the import and fork sources — read from `threads.tree`, so a child's ancestry here is the one the user sees. A profile
+ * the import and fork sources — read from `threads.tree`, so a child's ancestry here is the one the person sees. A profile
  * without the threads plugin has no lineage: no block.
  */
 const ancestorsOf = Effect.fn('ancestors of')(function* (threadId: string) {

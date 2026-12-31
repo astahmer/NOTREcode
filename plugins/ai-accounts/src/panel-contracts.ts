@@ -30,7 +30,7 @@ export const accountsUpdate = defineOperation({
   asksAs: 'changes an account',
   exposure: ['admin'],
   description:
-    "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`) or its Vibe turns (`runVibe`), draws its two quotas on one card or two (`cards`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`) or its Vibe turns (`runVibe`), draws its two quotas on one card or two (`cards`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the person asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     useFullyBeforeAnnouncedReset: Schema.optionalKey(Schema.Boolean).annotate({
@@ -53,7 +53,7 @@ export const accountsUpdate = defineOperation({
     }),
     runVibe: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'A Mistral API-key account: false starts no Vibe turn, on its key or on a Vibe login, and keeps reading its budgets; true starts them again. On by default. Only the owner changes it, in person.',
+        'A Mistral API-key account: false starts no Vibe turn, on its key or on a Vibe sign-in, and keeps reading its budgets; true starts them again. On by default. Only the owner changes it, in person.',
     }),
     cards: Schema.optionalKey(AccountCards).annotate({
       description: 'A Mistral API-key account: `one` card in the accounts list for API credit and Vibe, or `two`, one for each. It stays one account.',
@@ -75,7 +75,7 @@ export const accountsMove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Moves an account among the accounts of its kind, one place earlier or later or in front of another account of that kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Answers the kind in its new order. Runs only when the user asked.',
+    'Moves an account among the accounts of its kind, one place earlier or later or in front of another account of that kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Answers the kind in its new order. Runs only when the person asked.',
   input: Schema.Struct({
     account: AccountId,
     direction: Schema.optionalKey(Schema.Literals(['earlier', 'later'])).annotate({
@@ -171,7 +171,7 @@ export const AccountModelSettingsChange = Schema.Struct({
   addModel: Schema.optionalKey(ModelName).annotate({ description: 'A model id the catalog does not return, offered for this account from now on.' }),
   /** A model added by hand, removed again. */
   forceRemoveModel: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Remove a hand-added model even if routes still name it. Only when the user explicitly accepts that those routes may fail.',
+    description: 'Remove a hand-added model even if routes still name it. Only when the person explicitly accepts that those routes may fail.',
   }),
   removeModel: Schema.optionalKey(ModelName).annotate({ description: 'A model added by hand, removed again.' }),
   /** true: show every model in the picker; false: hide them all. */
@@ -184,7 +184,7 @@ export const accountsModelSettingsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Changes one account's model settings and answers them as accounts.modelSettings does: show or hide a model in the picker, star it, move it, set its reasoning effort or context window cap, add or remove a model by id, show or hide all, set the account's default effort, or switch between the provider defaults and this account's own settings. A per-model change names `model`. Changing anything but a context window switches the account to its own settings. Every change is reversible by the opposite value. Runs only when the user asked.",
+    "Changes one account's model settings and answers them as accounts.modelSettings does: show or hide a model in the picker, star it, move it, set its reasoning effort or context window cap, add or remove a model by id, show or hide all, set the account's default effort, or switch between the provider defaults and this account's own settings. A per-model change names `model`. Changing anything but a context window switches the account to its own settings. Every change is reversible by the opposite value. Runs only when the person asked.",
   input: AccountModelSettingsChange,
   output: AccountModelSettings,
   error: AccountsError,
@@ -271,7 +271,7 @@ export const accountsModelsAllow = defineOperation({
   idempotent: true,
   exposure: ['admin'],
   description:
-    "Changes which models one provider allows: states the whole list (`only`), adds ids, takes ids out, or takes the list away so every model is allowed again, including the ones a provider ships later. Every account of that provider follows the new list, the ones added later too. A change is a person's answer: an agent asks, and nothing is written until that answer, each call, and the card names every model it adds and takes away; a change that cannot be applied — two intents, a name no model resolves to, a list that would leave the provider allowing nothing — is refused before anyone is asked, with the way out. Answers the provider as accounts.models.allowed does. Runs only when the user asked.",
+    "Changes which models one provider allows: states the whole list (`only`), adds ids, takes ids out, or takes the list away so every model is allowed again, including the ones a provider ships later. Every account of that provider follows the new list, the ones added later too. A change is a person's answer: an agent asks, and nothing is written until that answer, each call, and the card names every model it adds and takes away; a change that cannot be applied — two intents, a name no model resolves to, a list that would leave the provider allowing nothing — is refused before anyone is asked, with the way out. Answers the provider as accounts.models.allowed does. Runs only when the person asked.",
   input: ProviderModelsChange,
   output: ProviderModels,
   error: AccountsError,
@@ -306,7 +306,7 @@ export const accountsClearRefusal = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Lifts the hold a provider's quota refusal put on an account (accounts.markRefused), for a plan topped up or reset early: routing may try it again now. A plan window the last quota read saw spent still holds until its reset. Reverse with accounts.markRefused. Runs only when the user asked.",
+    "Lifts the hold a provider's quota refusal put on an account (accounts.markRefused), for a plan topped up or reset early: routing may try it again now. A plan window the last quota read saw spent still holds until its reset. Reverse with accounts.markRefused. Runs only when the person asked.",
   input: AccountRef,
   output: AccountView,
   error: AccountsError,

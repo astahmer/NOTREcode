@@ -1,11 +1,11 @@
 # @notrecode/agents
 
-The agent directory, ported from `@dshfiles/agents` (MIT): saved agents as `@handles` with a name, a glyph, a colour, a
+The agent folder, ported from `@dshfiles/agents` (MIT): saved agents as `@handles` with a name, a glyph, a colour, a
 brief, a model, a reasoning effort and a tool preset, and the record of what each one did.
 
-The agents themselves are the loop's configuration (`agent-loop.agents`), so they export, import and diff like any other
-setting, and the agent `agent.run { agent }` runs is the one the directory saved. This plugin owns the identity fields
-and their edits; its own SQLite tables hold what a configuration file cannot: the threads each agent ran in and its
+The agents themselves are the loop's settings (`agent-loop.agents`), so they export, import and compare like any other
+setting, and the agent `agent.run { agent }` runs is the one the folder saved. This plugin owns the identity fields
+and their edits; its own SQLite tables hold what a settings file cannot: the threads each agent ran in and its
 history.
 
 | Operation          | What it does                                                                                                                                                  |
@@ -15,7 +15,7 @@ history.
 | `agents.enable`    | Turns an agent on or off: an agent that is off is left out of the `@` menu and mentions.                                                                      |
 | `agents.remove`    | Removes an agent (`confirm: true`); its threads stay. The built-in `@default` cannot be removed.                                                              |
 | `agents.threads`   | The threads an agent ran in, newest first, with how many and when it last ran.                                                                                |
-| `agents.events`    | Its history: created, edited (which fields), turned on or off, removed, each thread it started.                                                               |
+| `agents.events`    | Its history: created, edited (which fields), enabled or off, removed, each thread it started.                                                               |
 
 The Agents panel (`Open Agents` in the palette) lists the loop's own agents beside an editor with Settings, Threads and
 Events tabs. Start thread runs `page.thread.new { agent }`: a new tab whose first message runs that agent.
@@ -26,7 +26,7 @@ ones before it were skipped.
 
 The editor lists an agent's models in the order they are tried: name, who pays, the CLI that runs it when it is not
 NOTREcode, and at the right what holds now (`Runs next`, `Limit reached until 14:20`). A click opens one row to change
-the model, the account and the program that runs it, or to move it, turn it off or remove it. A row also moves by its
+the model, the account and the program that runs it, or to move it, disable it or remove it. A row also moves by its
 grip, with a mouse or a finger (Escape puts it back), and with Alt and the up or down arrow; what each row says follows
 the new order, and Save stores it. Add a fallback offers every API model and each CLI's recorded models under "Any <CLI> account" and each account that is on, here and signed in; a CLI row says "runs in <CLI>" beside its model, and a fallback saves the CLI it runs in. A model that only a CLI runs cannot come first. ![The models of an agent](artifacts/cli-fallback-desktop.webp)
 ![A model carried above the first one](artifacts/model-order-drag-desktop.webp)

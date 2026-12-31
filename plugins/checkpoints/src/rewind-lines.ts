@@ -9,11 +9,11 @@ export const rewindLines = (result: RewindResult): ReadonlyArray<string> => [
   ...(result.files === null
     ? []
     : [
-        `files restored in ${result.files.workspacePath}: ${result.files.restored} put back, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: run `jj st` there)' : ''}`,
+        `files restored in ${result.files.workspacePath}: ${result.files.restored} restored, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: run `jj st` there)' : ''}`,
       ]),
   ...(result.conversation === null
     ? []
     : [
-        `conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId} (${result.conversation.sourceThreadId} keeps its history)`,
+        `messages forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId} (${result.conversation.sourceThreadId} keeps its history)`,
       ]),
 ]

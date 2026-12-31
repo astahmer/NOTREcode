@@ -9,7 +9,7 @@ import { IrohOptions } from './config.ts'
  */
 export const carrierIrohBuiltin = {
   id: 'carrier-iroh',
-  description: 'Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.',
+  description: 'Direct paths between installations for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.',
   enabledByDefault: false,
   config: IrohOptions,
   manifest: {

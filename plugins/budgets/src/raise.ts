@@ -9,7 +9,7 @@ import { BudgetWindows } from './windows.ts'
 /** An agent, whether the native loop runs it or a command-line agent calls as an MCP client. */
 const byProgram = ({ participant }: Pick<Invocation, 'participant'>) => participant.kind === 'agent' || participant.kind === 'mcp'
 
-const askThem = 'Ask the user to run `notre budgets …` or change it in the Budgets panel.'
+const askThem = 'Ask the person to run `notre budgets …` or change it in the Budgets panel.'
 
 /** The amount without rounding: two limits that differ never read the same on a card. */
 const exact = (metric: Budget['metric'], value: number) => {
@@ -42,7 +42,7 @@ const refusal = ({ entry, next, resume, ceilings }: Raise): string | undefined =
   if (ceiling === undefined)
     return `the owner set no limit up to which agents may ask for budget ${budget.id}. ${askThem} They can allow it with \`notre config set budgets.askUpTo '{"${budget.id}": <limit>}'\`.`
   if (next.limit > ceiling)
-    return `agents may ask for at most ${exact(budget.metric, ceiling)} on budget ${budget.id}, and this asks for ${exact(budget.metric, next.limit)}. Ask for less, or ask the user to raise it themselves.`
+    return `agents may ask for at most ${exact(budget.metric, ceiling)} on budget ${budget.id}, and this asks for ${exact(budget.metric, next.limit)}. Ask for less, or ask the person to raise it themselves.`
   return undefined
 }
 

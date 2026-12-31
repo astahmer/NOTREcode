@@ -9,7 +9,7 @@ export class MistralCredit {
   /** No person turned this account's API credit on (it is off by default): nothing may be billed to its key, whatever asks. */
   static readonly isOff = (account: Account) => MistralCredit.bills(account) && account.spendCredit !== true
 
-  static readonly offHint = (account: Account) => `turn it on with notre accounts update ${account.id} --spend-credit`
+  static readonly offHint = (account: Account) => `enable it with notre accounts update ${account.id} --spend-credit`
 
   /** A person keeps threads off this account's Vibe & Studio allowance. On by default. */
   static readonly vibeIsOff = (account: Account) => MistralCredit.bills(account) && account.runVibe === false
@@ -29,7 +29,7 @@ export class MistralCredit {
       ? null
       : {
           reason: `Vibe is off on ${off.id}`,
-          hint: `Turn it on with notre accounts update ${off.id} --run-vibe. To stop only one of several Vibe logins, leave it on and use notre accounts disable <login>.`,
+          hint: `Enable it with notre accounts update ${off.id} --run-vibe. To stop only one of several Vibe sign-ins, leave it on and use notre accounts disable <account>.`,
         }
   }
 }

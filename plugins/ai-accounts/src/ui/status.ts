@@ -130,7 +130,7 @@ const BarMode = Schema.Literals(['known', 'all'])
 type BarMode = typeof BarMode.Type
 const barKey = 'ai-accounts.statusBar'
 const defaultBar: BarMode = 'known'
-/** `ai-accounts.statusBarOff`: whether the bar draws a chip for an account the person turned off. Its card stays. */
+/** `ai-accounts.statusBarOff`: whether the bar draws a chip for an account the person disabled. Its card stays. */
 const OffMode = Schema.Literals(['hide', 'show'])
 type OffMode = typeof OffMode.Type
 const offKey = 'ai-accounts.statusBarOff'
@@ -239,7 +239,7 @@ const Message = UiSchema.TaggedEnum({
   ClosedAddAccount: { added: Schema.String },
 })
 
-/** The thread's last route named the account, or it stood in for the one a person chose, and the account is still on: one turned off since takes none of its next turns. */
+/** The thread's last route named the account, or it stood in for the one a person chose, and the account is still on: one disabled since takes none of its next turns. */
 export const inUseBy = (input: {
   readonly account: { readonly id: string; readonly enabled: boolean }
   readonly routed: ReadonlyArray<{ readonly account: string; readonly standIn?: string }>
@@ -1532,7 +1532,7 @@ const Model = Schema.Struct({
   rules: Schema.Array(AccountRule),
   /** `ai-accounts.statusBar`: `known` hides the accounts whose quota the bar cannot name, `all` draws every account. */
   bar: BarMode,
-  /** `ai-accounts.statusBarOff`: `hide` keeps the accounts turned off out of the bar, `show` draws them as "off". */
+  /** `ai-accounts.statusBarOff`: `hide` keeps the disabled accounts out of the bar, `show` draws them as "off". */
   off: OffMode,
   /** How many chips the bar's one line takes (`FitChips`); `null` before its first measurement, which folds nothing. */
   fit: Schema.NullOr(ChipFit),
@@ -1698,7 +1698,7 @@ const quotaCard = <M>(
             ]),
         AccountParts.switchControl(h, {
           id: `account-enable-${each.id}`,
-          label: each.enabled ? `Turn off ${each.name}` : `Turn on ${each.name}`,
+          label: each.enabled ? `Disable ${each.name}` : `Enable ${each.name}`,
           checked: each.enabled,
           onToggle: input.onToggleEnabled,
           showLabel: false,

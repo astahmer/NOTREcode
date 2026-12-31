@@ -263,7 +263,7 @@ export class McpGatewayServers {
 
   /**
    * The gateway one turn hands its CLI: its calls run in the turn's thread (`notre mcp serve` reads `NOTRE_THREAD_ID`), under
-   * that thread's approval mode and settings, for its agent (`NOTRE_AGENT_ID`), and name the run, as a native turn's shell commands do. A turn whose CLI
+   * that thread's permission mode and settings, for its agent (`NOTRE_AGENT_ID`), and name the run, as a native turn's shell commands do. A turn whose CLI
    * outlives it (a warm session) passes no run: the gateway then stays the same from one turn to the next.
    */
   static forTurn(

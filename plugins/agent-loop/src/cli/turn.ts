@@ -306,7 +306,7 @@ const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
  * terminal state, so the run never stays `running` behind a closed process. Bounded: a hung driver cannot hold the exit.
  */
 const interruptRun = Effect.fn('interrupt run')(function* (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unknown, unknown>) {
-  yield* calls.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
+  yield* calls.invoke(agentInterrupt, { runId, reason: 'stopped from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
   // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
   // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
   const terminal = calls.stream(runsWatch, { runId }).pipe(

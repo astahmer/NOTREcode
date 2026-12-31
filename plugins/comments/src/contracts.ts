@@ -241,7 +241,7 @@ export const commentsAdd = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Comment on a thread, project or installation, for the people sharing it (the agent never reads comments): a new discussion on exactly one of a `message`, a `toolCall` (its call id), a line of a workspace file (`path` and `line`), or any other thing a plugin declares (`anchor`, named by its kind as `comments.anchorKinds` lists it), or a reply when `replyTo` names a comment of that discussion. A line comment quotes the line and reads Outdated once it is edited. `@name` mentions reach that person’s inbox. Runs only when the user asked. Returns the comment.',
+    'Comment on a thread, project or installation, for the people sharing it (the agent never reads comments): a new discussion on exactly one of a `message`, a `toolCall` (its call id), a line of a workspace file (`path` and `line`), or any other thing a plugin declares (`anchor`, named by its kind as `comments.anchorKinds` lists it), or a reply when `replyTo` names a comment of that discussion. A line comment quotes the line and reads Outdated once it is edited. `@name` mentions reach that person’s inbox. Runs only when the person asked. Returns the comment.',
   input: Schema.Struct({
     ...ownerFields,
     message: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The message the comment is on, as `messages.list` names it.' })),
@@ -270,7 +270,7 @@ export const commentsResolve = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Resolve a discussion (`resolved: true`) or reopen it (`resolved: false`), named by any of its comments. Nothing is deleted: a resolved discussion stays readable and can be reopened. Runs only when the user asked. Returns the discussion’s first comment.',
+    'Resolve a discussion (`resolved: true`) or reopen it (`resolved: false`), named by any of its comments. Nothing is deleted: a resolved discussion stays readable and can be reopened. Runs only when the person asked. Returns the discussion’s first comment.',
   input: Schema.Struct({
     ...ownerFields,
     comment: CommentId,
@@ -287,7 +287,7 @@ export const commentsEdit = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Change the words of a comment you wrote: only its author may, and it then reads edited (`editedAt`). The words it had before are kept, never overwritten. An edit mentions nobody anew and never reaches the agent. Runs only when the user asked. Returns the comment.',
+    'Change the words of a comment you wrote: only its author may, and it then reads edited (`editedAt`). The words it had before are kept, never overwritten. An edit mentions nobody anew and never reaches the agent. Runs only when the person asked. Returns the comment.',
   input: Schema.Struct({
     ...ownerFields,
     comment: CommentId,

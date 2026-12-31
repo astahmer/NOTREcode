@@ -775,7 +775,7 @@ describe('a question rendered rich, recommended and gathered', () => {
   )
 
   // The picture of 2026-12-25: on a phone "2 of 3" stood alone on a line, right under the Skip of the question before it.
-  it.effect('scene: on the message box a question of a form with no header shares its line with its place in the form', () =>
+  it.effect('scene: on the composer a question of a form with no header shares its line with its place in the form', () =>
     Effect.gen(function* () {
       const plain = { question: 'Which database?', allowCustom: false, options: [{ label: 'Postgres' }, { label: 'SQLite' }] } as const
       const first = question({ ...plain, id: 'q-p1', batch: { id: 'q-p1', index: 0, total: 2 } })
@@ -850,7 +850,7 @@ describe('a visual review on the question card', () => {
     }),
   )
 
-  it.effect('scene: finishing the review leaves the person on the thread, on the message box the card leaves behind', () =>
+  it.effect('scene: finishing the review leaves the person on the thread, on the composer the card leaves behind', () =>
     Effect.gen(function* () {
       const answeredReview = question({
         ...review,
@@ -913,7 +913,7 @@ describe('a visual review on the question card', () => {
     }),
   )
 
-  it.effect('scene: "Review all" opens the reviews of this thread in a tab', () =>
+  it.effect('scene: "Open all" opens the reviews of this thread in a tab', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [review, later], thread: 't-1' })).click(Locator.attr('data-question-reviews-all'))

@@ -16,7 +16,7 @@ import { scratch, session } from './harness.ts'
 
 /**
  * The end screen of the Visual reviews tab lists the reviews other threads wait on (the owner, 29 December: "i dont see
- * the older ones here"): a press opens one in the tab, "Open the next review" goes on through them, and two tabs on one
+ * the older ones here"): a press opens one in the tab, "Open the next visual review" goes on through them, and two tabs on one
  * page each keep their own place.
  */
 
@@ -135,11 +135,11 @@ describe('the end screen of the Visual reviews tab', () => {
           inPanel('p8', '[data-reviews-other]')?.click()
           yield* settled(element, () => titleOf('p8') !== '')
           assert.include(titleOf('p8'), 'Settings first')
-          assert.strictEqual(placeOf('p8'), 'Review 1 of 2', 'its place in the list across threads, not in this sitting of one')
+          assert.strictEqual(placeOf('p8'), 'Visual review 1 of 2', 'its place in the list across threads, not in this sitting of one')
           assert.strictEqual(titleOf('p9'), '')
           assert.strictEqual(others('p9').length, 2)
 
-          // "Open the next review" goes on through those of the other threads.
+          // "Open the next visual review" goes on through those of the other threads.
           inPanel('p9', '[data-reviews-next]')?.click()
           yield* settled(element, () => titleOf('p9') !== '')
           assert.include(titleOf('p9'), 'Settings first')
@@ -177,7 +177,7 @@ describe('the end screen of the Visual reviews tab', () => {
 
           element.querySelectorAll<HTMLElement>('[data-reviews-other]').item(1).click()
           yield* settled(element, () => (inPanel('[data-review-all]')?.textContent ?? '') !== '')
-          assert.strictEqual(inPanel('[data-review-all]')?.textContent, 'Review 2 of 2')
+          assert.strictEqual(inPanel('[data-review-all]')?.textContent, 'Visual review 2 of 2')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

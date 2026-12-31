@@ -229,10 +229,10 @@ const endWords = (model: ReviewsModel) => {
       ? { title: 'No visual review waits in this thread', note: 'Other threads wait on the reviews below.' }
       : { title: 'No visual review waits', note: 'When an agent asks for one in this thread, it opens here.' }
   const left = model.reviews.filter(waits).length
-  if (left > 0) return { title: left === 1 ? 'One more review waits' : `${String(left)} more reviews wait`, note: 'Asked since you sent the last one.' }
+  if (left > 0) return { title: left === 1 ? 'One more visual review waits' : `${String(left)} more visual reviews wait`, note: 'Asked since you sent the last one.' }
   if (!model.reviews.every(question => question.status === 'answered'))
-    return { title: 'No review waits any more', note: 'The agent took back what you had not answered.' }
-  return { title: length === 1 ? 'The review is sent' : `All ${String(length)} reviews are sent`, note: 'The agent reads your answers now.' }
+    return { title: 'No visual review waits any more', note: 'The agent took back what you had not answered.' }
+  return { title: length === 1 ? 'The visual review is sent' : `All ${String(length)} visual reviews are sent`, note: 'The agent reads your answers now.' }
 }
 
 /** The last screen's one press: Enter goes back to the thread, or on to a review asked meanwhile. */
@@ -471,7 +471,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
                       .attr('data-reviews-next', '')
                       .ref(EndPress)
                       .on('click', ReviewsMessage.WentOn())
-                      .children('Open the next review'),
+                      .children('Open the next visual review'),
                   left === 0 &&
                     model.thread !== '' &&
                     h.button
@@ -489,7 +489,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
 
     const mainView = () => {
       if (model.loaded || model.thread === '') return current === undefined ? endView() : reviewView(current)
-      return model.error === '' && h.p.key('reading').class(styles.reading).attr('role', 'status').children('Reading the reviews of this thread…')
+      return model.error === '' && h.p.key('reading').class(styles.reading).attr('role', 'status').children('Reading the visual reviews of this thread…')
     }
 
     return h.section

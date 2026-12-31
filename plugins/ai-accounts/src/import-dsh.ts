@@ -245,7 +245,7 @@ interface AddInput {
   secret?: string
 }
 
-/** DSH expands a leading `~/` against the user's home when it boots; the same home is the same directory here. */
+/** DSH expands a leading `~/` against the person's home when it boots; the same home is the same directory here. */
 const expanded = (value: string, userHome: string | null) => (userHome !== null && value.startsWith('~/') ? `${userHome}${value.slice(1)}` : value)
 
 /** A stored row as this run talks about it. */

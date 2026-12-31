@@ -35,7 +35,7 @@ interface QuotaReading {
   readonly extraUsage: ExtraUsage | null
   /** The subscription plan the reply names (`pro`, `plus`), when it names one. */
   readonly plan?: string | undefined
-  /** Set when the CLI answered but exposes no quota (an API-key login, a plan without windows). */
+  /** Set when the CLI answered but exposes no quota (an API-key sign-in, a plan without windows). */
   readonly unavailable: string | null
   /** The plan has windows, but the CLI could not read them this time (its own usage read failed or was rate-limited). */
   readonly missed?: true

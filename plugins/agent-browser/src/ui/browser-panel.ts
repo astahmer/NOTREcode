@@ -113,7 +113,7 @@ export const BrowserPanelMessage = UiSchema.TaggedEnum({
   Drawn: {},
   /** The room the page has in the panel. */
   Measured: { width: Schema.Int, height: Schema.Int },
-  /** The live view ended. `off`: the plugin is turned off, which is a state with a switch, not an error. */
+  /** The live view ended. `off`: the plugin is disabled, which is a state with a switch, not an error. */
   Lost: { message: Schema.String, off: Schema.Boolean },
   Watched: {},
   ChoicesLoaded: { defaultEngine: Schema.String, engines: Schema.Array(BrowserEngine), servers: Schema.Array(Server) },

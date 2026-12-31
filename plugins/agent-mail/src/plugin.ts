@@ -752,7 +752,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (notice._tag === 'Failed')
             return yield* store.failed({
               id: input.mail.id,
-              reason: `the notification receiver refused the notice: ${notice.message}`,
+              reason: `the notification receiver refused the notification: ${notice.message}`,
             })
           // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail through the
           // committed-read signal's provenance, so neither side stores the other's id.
@@ -924,7 +924,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               yield* store.failed({ id: failed.id, reason: `${pushError.value._tag}${detail}` }).pipe(Effect.orElseSucceed(() => undefined))
             return yield* new MailFailure({
               message: `pushing the answer to ${input.thread} failed: ${pushError.value._tag}${detail}`,
-              hint: 'the peer installation refused the answer; ask its owner to grant the thread again (peers.discover --accept), or answer in this installation instead',
+              hint: 'the remote installation refused the answer; ask its owner to grant the thread again (peers.discover --accept), or answer in this installation instead',
             })
           }
           const queued = yield* record()

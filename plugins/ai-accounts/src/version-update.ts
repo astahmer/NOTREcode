@@ -507,7 +507,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
   const cancelled = (target: HarnessUpdateTarget): HarnessUpdateOutcome =>
     outcomeOf(target, {
       state: 'cancelled',
-      message: `The update was cancelled before ${target.executable} ran; nothing was changed for it.`,
+      message: `The update was stopped before ${target.executable} ran; nothing was changed for it.`,
       hint: 'Run `notre harness update` again with the same plan while it is still valid.',
     })
 

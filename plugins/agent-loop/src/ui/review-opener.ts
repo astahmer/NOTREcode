@@ -18,7 +18,7 @@ import { OverWindow, reviewUrl } from './review-open.ts'
  *
  * The card is drawn in the thread's docked stack above its composer, which is folded until the person opens it: the
  * opener opens it (`page.thread.status`), since a folded one draws no review, and waits for that card to be on screen
- * before it says so (as `FocusMessageBox` waits for the message box). One opener per page: several open pages each show
+ * before it says so (as `FocusMessageBox` waits for the composer). One opener per page: several open pages each show
  * it in their own, and the server routes nothing.
  *
  * A question already answered opens its thread and says the review is done, since nothing is left to look at.
@@ -63,7 +63,7 @@ const heard = HtmlSubscription.onCustomEvent(reviewOpenEvent, ({ detail }) =>
   Option.getOrUndefined(Option.map(decodeAsked(detail), asked => OpenerMessage.Heard({ threadId: asked.threadId, questionId: asked.questionId }))),
 )
 
-/** How long the opener waits for the card that draws the review to be on screen: 2 s, as the message box's focus waits. */
+/** How long the opener waits for the card that draws the review to be on screen: 2 s, as the composer's focus waits. */
 const waitForCardMs = 2_000
 
 /**

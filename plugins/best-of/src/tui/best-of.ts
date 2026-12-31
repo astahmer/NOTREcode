@@ -41,7 +41,7 @@ const keyOf = (row: ScreenRow) => {
 
 const attempts = (count: number) => TextKit.plural({ count: count, one: 'attempt' })
 
-const state = (cancelled: boolean) => (cancelled ? 'cancelled' : 'open')
+const state = (cancelled: boolean) => (cancelled ? 'stopped' : 'open')
 
 /** Every batch newest first, each with one row per attempt under it, or one row naming what starts the first. */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
@@ -73,7 +73,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 const detailText = (output: Schema.Json): string => {
   const batch = ScreenSpecs.decode(BestOfBatch, output)
   return [
-    `${batch.task} · ${batch.id.slice(0, 8)} · ${batch.cancelledAt === null ? 'open' : `cancelled ${moment(batch.cancelledAt)}`}`,
+    `${batch.task} · ${batch.id.slice(0, 8)} · ${batch.cancelledAt === null ? 'open' : `stopped ${moment(batch.cancelledAt)}`}`,
     `started ${moment(batch.createdAt)} on thread ${batch.threadId} · base ${batch.base ?? 'shared: every attempt works in the coordinator’s workspace'}`,
     ...batch.candidates.map(
       candidate =>

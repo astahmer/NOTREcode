@@ -22,7 +22,7 @@ const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const bodyOf = (target: HarnessUpdateTarget) => {
   const installed = target.fromVersion === null ? 'an installed version' : target.fromVersion
   const runs = target.argv.length === 0 ? '' : ` Runs \`${target.argv.join(' ')}\`, then re-reads ${target.executable} to prove the version.`
-  return `Installed ${installed}; the npm registry says ${target.targetVersion ?? 'a newer version'}, and that reading is untrusted.${runs} Settings › Harnesses lists every CLI, and a Nix- or manually-installed one keeps its own step.`
+  return `Installed ${installed}; the npm registry says ${target.targetVersion ?? 'a newer version'}, and that reading is untrusted.${runs} Settings › Agent CLIs lists every CLI, and a Nix- or manually-installed one keeps its own step.`
 }
 
 /** What one pass decided: the rows it published a notice for, and the ones it left alone because they need no update. */

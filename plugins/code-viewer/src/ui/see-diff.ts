@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 import { encodeSource } from '../source-param.ts'
 
 /**
- * "See diff" on a review card (`review.card.actions`): a person deciding on a review opens this thread's change set in
+ * "See changes" on a review card (`review.card.actions`): a person deciding on a review opens this thread's change set in
  * the code viewer (`viewer` panel kind, `changeset:<thread>` source) without leaving the card. The card hands the
  * review's `threadId` over as `IslandParams`; another source opens another viewer panel.
  */
@@ -35,7 +35,7 @@ export const SeeDiffNoDeps = Def.make({
     },
   },
   view: h =>
-    h.button.attr('type', 'button').attr('data-action', 'see-diff').class(buttonClasses.secondarySm).on('click', Message.Clicked()).children('See diff'),
+    h.button.attr('type', 'button').attr('data-action', 'see-diff').class(buttonClasses.secondarySm).on('click', Message.Clicked()).children('See changes'),
 })
 
 /** The button on Effect UI: its params come from the review card it is drawn in (`local`), never a sibling card's. */

@@ -901,7 +901,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           return yield* new TransitionRefused({
             id: item.id,
             message: `${actor.kind} ${actor.id} cannot mark b:${item.id} done without an accepted review`,
-            hint: 'move it to the review column (or start it with backlog.start, which ends in a review gate) and let a person accept it; for a move by hand, ask the person with a question',
+            hint: 'move it to the review column (or start it with backlog.start, which ends in review) and let a person accept it; for a move by hand, ask the person with a question',
           })
         const closing = category === 'done' || category === 'dropped'
         const next: Item = closing
@@ -935,7 +935,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             message: `${input.onBehalfOf.kind} ${input.onBehalfOf.id} cannot have b:${item.id} marked done on its behalf`,
             hint: 'the done rule needs a person accountable for the item: have a person publish the task with doneWhen: verified, or move it to the review column and let a person accept it',
           })
-        // The review gate still holds: an attributed done is not a second way around a pending review.
+        // The review still holds: an attributed done is not a second way around a pending review.
         const review = yield* pendingReview(item)
         if (review !== undefined && !(yield* reviewAccepted(item)))
           return yield* new TransitionRefused({
@@ -1305,8 +1305,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
       if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))
         return yield* new ItemInvalid({
-          message: `b:${input.id}: backlog.start takes either execution or host and model, not both`,
-          hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy host and model fields.',
+          message: `b:${input.id}: backlog.start takes either \`execution\` or \`host\` and \`model\`, not both`,
+          hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy `host` and `model` fields.',
         })
       if (input.route !== undefined && (input.model !== undefined || input.execution !== undefined))
         return yield* new ItemInvalid({
@@ -1383,7 +1383,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
               return yield* new TransitionRefused({
                 id: input.id,
                 message: `b:${input.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
-                hint: `start it when one reaches review (notre backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
+                hint: `start it when one reaches review (notre backlog list --status doing), on another machine with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
               })
           }
           // The slot is held from here on, not once the items are doing: a start that is still creating its thread and
@@ -1656,7 +1656,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     })
 
   /**
-   * A run whose gate was skipped: `reviews.open` answers `Off` for a run that changed nothing (and for a config that
+   * A run whose review was skipped: `reviews.open` answers `Off` for a run that changed nothing (and for a config that
    * turns reviews off), so no review will ever move the item. It is settled by the rule `reconcileRuns` already applies
    * to a completed run with no review — review, flagged for a person, never done by itself — and the attempt's claim is
    * released: nothing holds the item any more, and a claim left on it kept every pick away from it while the `doing` item
@@ -1686,7 +1686,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
               if (category !== 'doing' && latest.claim === null) return
               const at = yield* Clock.currentTimeMillis
               const withRun = withLink(latest, { type: 'run', target: input.runId, relation: 'attempt', at })
-              yield* move(withRun, 'review', backlogService, `run ${input.runId} completed without a review gate`, {
+              yield* move(withRun, 'review', backlogService, `run ${input.runId} completed without a review`, {
                 claim: null,
                 attention: 'review',
                 attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
@@ -1962,7 +1962,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
                 if (thread !== undefined) yield* receipt(item, attempt.target, thread.target)
                 yield* serialized(
                   Effect.flatMap(load(item.id), latest =>
-                    move(latest, 'review', backlogService, `run ${attempt.target} completed without a review gate`, {
+                    move(latest, 'review', backlogService, `run ${attempt.target} completed without a review`, {
                       attention: 'review',
                       attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
                     }),

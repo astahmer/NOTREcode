@@ -84,12 +84,12 @@ export const accountsSettingsSection = {
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/accounts' },
 } satisfies UiContribution
 
-/** Settings › Harnesses: the official CLIs on this machine and its fleet, their versions and the one update plan. */
+/** Settings › Agent CLIs: the official CLIs on this machine and its fleet, their versions and the one update plan. */
 export const harnessesSettingsSection = {
   _tag: 'SettingsSection',
   plugin: 'ai-accounts',
   id: 'ai-accounts.harnesses',
-  title: 'Harnesses',
+  title: 'Agent CLIs',
   group: 'harness',
   category: 'models',
   icon: 'wrench',
@@ -146,7 +146,7 @@ export const usageHiddenCommand = {
   id: 'page.aiaccounts.usagehidden',
   title: 'Choose the accounts hidden in the usage popover',
   description:
-    'Sets which accounts the usage popover leaves out (`ai-accounts.usageHidden`), as its Undo does; an empty list shows them all. The accounts stay on. Run only when the user asked.',
+    'Sets which accounts the usage popover leaves out (`ai-accounts.usageHidden`), as its Undo does; an empty list shows them all. The accounts stay on. Run only when the person asked.',
   input: PageCommands.input(Schema.Struct({ accounts: Schema.Array(Schema.String) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'config.set', input: { key: 'ai-accounts.usageHidden', value: '{input.accounts}' } },

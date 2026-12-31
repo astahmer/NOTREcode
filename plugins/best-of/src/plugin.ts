@@ -295,7 +295,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           if (isolated && projectPath === undefined)
             return yield* new BestOfRefused({
               message: `coordinator thread ${parentId} has no project, so there is no repository to branch N workspaces from`,
-              hint: 'Pass project with an absolute repository path, or pass workspace: "shared".',
+              hint: 'Pass project with an absolute project folder path, or pass workspace: "shared".',
             })
           const candidates: ReadonlyArray<BestOfCandidateInput> = input.candidates ?? Array.from({ length: input.count ?? 2 }, () => ({}))
           if (candidates.length > maxCandidates)
@@ -307,7 +307,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           if (open >= maxOpenPerThread)
             return yield* new BestOfRefused({
               message: `thread ${parentId} already has ${TextKit.plural({ count: open, one: 'open batch', many: 'open batches' })}`,
-              hint: 'Cancel it with `notre best-of cancel <batch>` (bestof.cancel), then start this one.',
+              hint: 'Stop it with `notre best-of cancel <batch>` (`bestof.cancel`), then start this one.',
             })
           const turn = yield* callerTurn
           const agent = input.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
@@ -503,7 +503,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           }
           if (comparison.candidates.length > 0 && keep.length === 0)
             return yield* new BestOfRefused({
-              message: 'nothing is kept, so every attempt would be discarded',
+              message: 'nothing is kept, so every attempt would be removed',
               hint: 'Name the attempt to keep with keep: [<index>] (best-of.compare ranks them), or start over.',
             })
           const losers = comparison.candidates.filter(candidate => !keep.includes(candidate.index))

@@ -27,7 +27,7 @@ import { treeOrder, treeRows } from '../tree.ts'
 import { DefinitionAnswer, flattenOutline, HoverAnswer, OutlineAnswer, referenceSnippet, ReferencesAnswer, SheetRow } from './navigation.ts'
 
 /**
- * The code viewer panel (research/code-viewer-2026-12-20.md, slice 3): one source — a thread's change set, a revision,
+ * The code viewer panel (research/code-viewer-2026-12-20.md, slice 3): one source — a thread's changes, a revision,
  * a range, a pull request or a file at a revision — as GitHub's "Files changed" reads it: a filterable file tree beside
  * the file, its base and head side by side (`@codemirror/merge`) or unified, coloured by the page's one highlighter.
  * Narrower than 700 px it is always unified, the tree is a drawer and a bottom bar holds the keys a thumb needs.
@@ -2021,7 +2021,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
                 moreMenu(h, model, true),
               ]
             : [
-                // Back to the repository's history the source came from (GitHub's PR files keep the PR one tap away).
+                // Back to the repository's history the source came from (GitHub's pull request files keep the pull request one tap away).
                 h.button
                   .attr('type', 'button')
                   .attr('data-code-viewer-vcs', '')

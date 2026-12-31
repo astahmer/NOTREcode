@@ -34,7 +34,7 @@ const PiAssistant = Schema.Struct({
   errorMessage: Schema.optionalKey(Schema.String),
 })
 
-/** The user's echo, a tool result and a custom role: none of them is the answer this runtime posts. */
+/** The person's echo, a tool result and a custom role: none of them is the answer this runtime posts. */
 const PiOtherMessage = Schema.Struct({ role: Schema.String })
 
 /** The lifecycle and streaming lines `pi --mode json` writes beside the ones this runtime reads. */

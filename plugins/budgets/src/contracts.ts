@@ -200,7 +200,7 @@ export const budgetsSet = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget; an agent can ask for a higher limit of an existing one, everything else unchanged and `resume` left out, up to the `budgets.askUpTo` setting: a person then answers a card. Runs only when the user asked.',
+    'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget; an agent can ask for a higher limit of an existing one, everything else unchanged and `resume` left out, up to the `budgets.askUpTo` setting: a person then answers a card. Runs only when the person asked.',
   input: Schema.Struct({ budget: Budget, resume: Schema.optionalKey(Schema.Boolean), wait }),
   output: Schema.Struct({
     entry: BudgetEntry,
@@ -216,7 +216,7 @@ export const budgetsRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Deletes a stored budget (config budgets are removed from config). Its spend history stays. The runs it held resume, unless `resume: false` (then `budgets.resume` still resumes them). Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.',
+    'Deletes a stored budget (config budgets are removed from config). Its spend history stays. The runs it held resume, unless `resume: false` (then `budgets.resume` still resumes them). Needs `confirm: true`. Only a person can remove a budget. Runs only when the person asked.',
   input: Schema.Struct({ id: BudgetId, confirm: Schema.Literal(true), resume: Schema.optionalKey(Schema.Boolean), wait }),
   output: Schema.Struct({ removed: BudgetEntry, resumed: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
   error: BudgetsError,
@@ -227,7 +227,7 @@ export const budgetsOverride = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.",
+    "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. A one-off override, not a limit change. Only a person can grant it. Runs only when the person asked.",
   input: Schema.Struct({
     id: BudgetId,
     scope: Schema.optionalKey(Schema.Literals(['call', 'run'])),
@@ -253,7 +253,7 @@ export const budgetsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes the runs a budget held: paused ones with runs.resume, refused (failed) ones with runs.retry. Their next call is checked again, so raise the limit or override first. Only a person can resume. Runs only when the user asked.',
+    'Resumes the runs a budget held: paused ones with runs.resume, refused (failed) ones with runs.retry. Their next call is checked again, so raise the limit or override first. Only a person can resume. Runs only when the person asked.',
   input: Schema.Struct({ id: BudgetId, subject: Schema.optionalKey(Schema.String), wait }),
   output: Schema.Struct({ resumed: Schema.Array(Schema.String), released: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
   error: BudgetsError,
@@ -265,7 +265,7 @@ export const budgetsWatch = defineOperation({
   onGenerationChange: 'restart',
   exposure: ['default'],
   description:
-    'Once on subscribing, then each time a budget is set, removed, overridden or resumed, each time a counted model call or a quota reading moves what `budgets.status` draws (a percent, a state, a held run or an override), and every 5 min for a window that rolls over, with when it was seen: what a live view follows to read `budgets.status` again. Read-only.',
+    'Once on subscribing, then each time a budget is set, removed, overridden or resumed, each time a counted model call or a quota reading moves what `budgets.status` draws (a percent, a state, a held run or an override), and every 5 min for a window that rolls over, with when it was seen: what an open panel follows to read `budgets.status` again. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ at: Schema.Number }),
   error: BudgetsError,

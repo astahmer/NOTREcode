@@ -670,7 +670,7 @@ export class AskDiscard extends Command.Service<AskDiscard>()('agents-panel/AskD
       return ({ current, handle, creating }) =>
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
-          title: 'Discard unsaved changes?',
+          title: 'Lose unsaved changes?',
           body: `${current === '' ? 'This new agent was not saved.' : `Your edits to @${current} were not saved.`} Keep editing to save them first.`,
           confirmLabel: 'Discard',
           tone: 'danger',
@@ -1401,11 +1401,11 @@ const enableSwitch = AgentsDef.fragment((h, handle: string, enabled: boolean, la
   }).attr('data-agent-enable', handle),
 )
 
-/** An agent's menu: Start thread, Turn on/off (the header's), Duplicate, Remove. The built-in cannot be removed. */
+/** An agent's menu: Start thread, Enable or Disable (the header's), Duplicate, Remove. The built-in cannot be removed. */
 const agentMenu = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo, menuId: string, header: boolean) => {
   const builtIn = agent.id === builtInHandle
   const items = [
-    ...(header ? [{ value: 'toggle', label: agent.enabled === false ? 'Turn on' : 'Turn off' }] : [{ value: 'start', label: 'Start thread…' }]),
+    ...(header ? [{ value: 'toggle', label: agent.enabled === false ? 'Enable' : 'Disable' }] : [{ value: 'start', label: 'Start thread…' }]),
     { value: 'duplicate', label: 'Duplicate' },
     { value: 'remove', label: builtIn ? 'Built in, cannot be removed' : 'Remove…', disabled: builtIn },
   ]
@@ -1470,14 +1470,14 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
             ),
           h.span.attr('data-agent-line', agent.id).class(classes(styles.rowLine, truncate)).children(rowLine(agent)),
         ),
-      enableSwitch(h, agent.id, enabled, `${enabled ? 'Turn off' : 'Turn on'} @${agent.id}`, false),
+      enableSwitch(h, agent.id, enabled, `${enabled ? 'Disable' : 'Enable'} @${agent.id}`, false),
       agentMenu(h, model, agent, agent.id, false),
     )
 })
 
 /**
  * The harnesses (owner round 51: "Why are harnesses showing as Agents?"): a CLI runtime is what a profile runs on, not
- * a profile, so the list ends with one quiet row naming the installed ones and opening Settings › Harnesses, where
+ * a profile, so the list ends with one quiet row naming the installed ones and opening Settings › Agent CLIs, where
  * each shows its version and its signed-in accounts.
  */
 const harnessesRow = AgentsDef.fragment((h, model: AgentsModel) =>
@@ -1493,7 +1493,7 @@ const harnessesRow = AgentsDef.fragment((h, model: AgentsModel) =>
             .class(classes(buttonClasses.ghostSm, styles.harnessesButton))
             .on('click', AgentsMessage.ClickedHarnesses())
             .children(
-              h.span.class(styles.harnessesLabel).children('Harnesses'),
+              h.span.class(styles.harnessesLabel).children('Agent CLIs'),
               h.span
                 .class(classes(styles.quiet, truncate))
                 .attr('data-agent-harnesses', String(model.cli.length))
@@ -2042,7 +2042,7 @@ const modelPanel = AgentsDef.fragment((h, model: AgentsModel, route: Route, inde
         .children(
           move('up', 'Up', -1),
           move('down', 'Down', 1),
-          index === 0 ? [] : action('data-route-switch', route.enabled ? 'Switch off' : 'Switch on', AgentsMessage.ToggledRoute({ index })),
+          index === 0 ? [] : action('data-route-switch', route.enabled ? 'Disable' : 'Enable', AgentsMessage.ToggledRoute({ index })),
           action('data-route-remove', 'Remove', AgentsMessage.RemovedRoute({ index })),
         ),
       pinned === undefined
@@ -2138,7 +2138,7 @@ const routeHarness = AgentsDef.fragment((h, model: AgentsModel, route: Route, in
         key: `route-harness-${String(index)}`,
         props: {
           id: `route-harness-${String(index)}`,
-          label: `Harness for ${route.model}`,
+          label: `Agent CLI for ${route.model}`,
           value: route.harness,
           placeholder: own,
           options: [{ value: '', label: own }, ...cliOptions(model, route.harness)],
@@ -2149,13 +2149,13 @@ const routeHarness = AgentsDef.fragment((h, model: AgentsModel, route: Route, in
     )
 })
 
-/** The harness that runs the agent: notrecode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
+/** The harness that runs the agent: notrecode's own loop, or an installed CLI runtime (Settings › Agent CLIs lists them). */
 const agentHarness = AgentsDef.fragment((h, model: AgentsModel) =>
   SelectField(h, {
     key: 'agent-harness',
     props: {
       id: 'agent-harness',
-      label: 'Harness',
+      label: 'Agent CLI',
       value: model.draft.harness,
       placeholder: 'NOTREcode',
       options: [{ value: '', label: 'NOTREcode' }, ...cliOptions(model, model.draft.harness)],
@@ -2166,7 +2166,7 @@ const agentHarness = AgentsDef.fragment((h, model: AgentsModel) =>
 )
 
 /** The agent's harness on its own row while no model is picked; the primary model's row holds it from then on. */
-const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => formRow(h, h.span.children('Harness'), agentHarness(h, model)))
+const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => formRow(h, h.span.children('Agent CLI'), agentHarness(h, model)))
 
 /** Its reasoning effort and its policy (the agent preset that limits its tools), side by side. */
 const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
@@ -2273,8 +2273,8 @@ const threadsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo)
 const eventWords = {
   created: 'Created',
   edited: 'Edited',
-  enabled: 'Turned on',
-  disabled: 'Turned off',
+  enabled: 'Enabled',
+  disabled: 'Disabled',
   removed: 'Removed',
   thread: 'Started a thread',
 } satisfies Record<AgentEvent['kind'], string>
@@ -2452,7 +2452,7 @@ const presetsView = AgentsDef.fragment((h, model: AgentsModel) => {
         copied &&
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: editing.id }) })
             .attr('data-preset-action', 'reset')
-            .attr('data-tip', 'Delete this copy: the built-in comes back')
+            .attr('data-tip', 'Remove this copy: the built-in comes back')
             .class(buttonClasses.ghostSm)
             .children('Reset'),
       ),
@@ -2515,7 +2515,7 @@ const presetsView = AgentsDef.fragment((h, model: AgentsModel) => {
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedDeletePreset({ id: editing.id }) })
           .attr('data-preset-action', 'delete')
           .class(buttonClasses.ghostSm)
-          .children('Delete'),
+          .children('Remove'),
     ),
   )
 })
@@ -2619,7 +2619,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
       ? []
       : h.div
           .attr('role', 'tablist')
-          .attr('aria-label', 'Agent views')
+          .attr('aria-label', 'Agent tabs')
           .class(tabStrip.list)
           .children(
             tabButton(h, model, 'settings', 'Settings', null),
@@ -2673,7 +2673,7 @@ const leadsOn = (routes: ReadonlyArray<Route>, from: number, to: number) => {
 const canMove = (routes: ReadonlyArray<Route>, from: number, to: number) =>
   from >= 0 && from < routes.length && to >= 0 && to < routes.length && from !== to && leadsOn(routes, from, to) === ''
 
-/** The routes with the one at `from` at `to`; the one that becomes first runs, so it is switched on. */
+/** The routes with the one at `from` at `to`; the one that becomes first runs, so it is enabled. */
 const moved = (routes: ReadonlyArray<Route>, from: number, to: number): ReadonlyArray<Route> => {
   if (!canMove(routes, from, to)) return routes
   return RowDrags.placed(routes, from, to).map((route, at) => (at === 0 ? { ...route, enabled: true } : route))
@@ -3039,7 +3039,7 @@ export const AgentsNoDeps = AgentsDef.make({
     },
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, notice: '' }),
   },
-  // A route's account turned off, a preset hidden or the default model changed elsewhere shows here at once.
+  // A route's account disabled, a preset hidden or the default model changed elsewhere shows here at once.
   subscriptions: () => [
     Subscription.make(
       'changes',

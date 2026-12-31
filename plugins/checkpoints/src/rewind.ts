@@ -99,7 +99,7 @@ const fileExists = (deps: Pick<BlobDeps, 'fs'>, absolute: string) =>
 const missingWorkspace = (threadId: string, checkpoint: Checkpoint) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: `The directory ${checkpoint.workspacePath ?? '(none)'} recorded by this checkpoint is gone. Rewind the messages instead, or recreate the workspace and forget the checkpoint.`,
+    hint: `The folder ${checkpoint.workspacePath ?? '(none)'} recorded by this checkpoint is gone. Rewind the messages instead, or recreate the workspace and remove the checkpoint.`,
   })
 
 const truncatedCheckpoint = (checkpointId: string) =>
@@ -359,7 +359,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
           since: 'turn',
           reference: turnId,
           message: `turn ${turnId} records no thread`,
-          hint: 'Diff from a checkpoint id (`checkpoints.list`) or a message (`since.message`).',
+          hint: 'Show the changes from a checkpoint id (`checkpoints.list`) or a message (`since.message`).',
         })
       const fallback = yield* deps.store.latestBefore(reference.threadId, reference.createdAt)
       if (Option.isNone(fallback))
@@ -438,7 +438,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
                   command: `restore ${repo.name} to ${commit}`,
                   exitCode: 0,
                   stderr: after.map(entry => `${entry.change} ${entry.path}`).join('\n'),
-                  hint: 'The repository left differences after the restore (a conflicted parent, or a concurrent edit in this worktree). Inspect it with `jj st` / `git status` and retry once it is quiet.',
+                  hint: 'The repository left differences after the restore (a conflicted parent, or a concurrent edit in this workspace). Inspect it with `jj st` / `git status` and retry once it is quiet.',
                 })
               if (repo.vcs === 'git') {
                 const before = yield* deps.git.diff(repo.workspacePath, commit)

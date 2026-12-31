@@ -109,7 +109,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         'b:{item.id} {item.status}: run {runId} on thread {threadId}',
         '[[workspace {workspace}]]',
-        { status: 'next: `notre runs show {runId}` (a parked run: `notre runs approve {runId}`), then `notre review list` (review gate: {reviewMode})' },
+        { status: 'next: `notre runs show {runId}` (a parked run: `notre runs approve {runId}`), then `notre review list` (review: {reviewMode})' },
       ],
     },
   },
@@ -124,7 +124,7 @@ export const entries: ReadonlyArray<Exposure> = [
         { each: 'threads', lines: ['thread {threadId} run {runId}: {items|join}'] },
         { each: 'failed', lines: ['b:{id} did not start: {message} — {hint}'] },
         '{started|count} item(s) started, {failed|count} did not.',
-        'next: `notre review list` when a run reaches its review gate.',
+        'next: `notre review list` when a run reaches review.',
       ],
     },
   },

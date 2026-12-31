@@ -5,7 +5,7 @@ import { Match, Option, Schema } from 'effect'
 /**
  * A source as one compact URL value, so a viewer link stays readable and a person can type one:
  *
- * - `changeset:<thread>` — a thread's change set
+ * - `changeset:<thread>` — a thread's changes
  * - `rev:<revision>` — one revision against its first parent
  * - `range:<from>..<to>` — what `to` changed since it forked from `from`
  * - `pr:<number>` — a pull request
@@ -81,12 +81,12 @@ export const decodeSourceText = (text: string): Option.Option<CodeSource> => {
   return candidate === null ? Option.none() : decodeSource(candidate)
 }
 
-/** What a person reads for a source in a title or a tab: the thread's title (or `Changes`), `main..@`, `PR #12`, `src/a.ts @ main`. */
+/** What a person reads for a source in a title or a tab: the thread's title (or `Changes`), `main..@`, `Pull request #12`, `src/a.ts @ main`. */
 export const describeSource = (source: CodeSource, threadTitle = ''): string =>
   Match.valueTags(source, {
     ChangeSet: () => (threadTitle.trim() === '' ? 'Changes' : threadTitle),
     Revision: each => each.revision,
     Range: each => `${each.from}..${each.to}`,
-    PullRequest: each => `PR #${each.number}`,
+    PullRequest: each => `Pull request #${each.number}`,
     File: each => `${each.path} @ ${each.revision}`,
   })

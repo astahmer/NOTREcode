@@ -75,7 +75,7 @@ const serverInfo = {
     "The operations the host of this help session granted. Reads run on the host and are logged there; every change asks the host first. The list is the host's grant, never more.",
 }
 
-/** The stdio MCP server for one session: its tools are the delivery's, each call runs on the host. */
+/** The stdio MCP server for one session: its tools are the delivery's, each call runs on the NOTREcode server. */
 export const assistMcpLayer = (options: { readonly record: AssistSessionRecord; readonly client: TransportClient }) =>
   McpServer.layerStdio({
     ...serverInfo,

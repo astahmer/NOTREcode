@@ -111,7 +111,7 @@ const harnessFederatedPlan = defineOperation({
   id: 'harness.federatedPlan',
   kind: 'query',
   description:
-    "The plan a fleet coordinator asks a machine for over the peer channel: this machine's own `harness.updatePlan`, after checking that the calling installation's grant covers it. Internal: `harness.updatePlan` is what a person and a local caller use. Changes nothing and installs nothing.",
+    "The plan a fleet coordinator asks a machine for over the federation channel: this machine's own `harness.updatePlan`, after checking that the calling installation's grant covers it. Internal: `harness.updatePlan` is what a person and a local caller use. Changes nothing and installs nothing.",
   input: harnessUpdatePlan.input,
   output: HarnessUpdatePlan,
   error: PeerFacingError,
@@ -122,7 +122,7 @@ const harnessFederatedUpdate = defineOperation({
   id: 'harness.federatedUpdate',
   kind: 'mutation',
   description:
-    "The fleet update a machine runs for a coordinator over the peer channel: its own `harness.update`, after checking that the calling installation's grant covers it. Internal: a person runs `harness.update` here; this one exists because a peer is never this machine's owner. Runs only when the peer asked and its grant covers it.",
+    "The fleet update a machine runs for a coordinator over the federation channel: its own `harness.update`, after checking that the calling installation's grant covers it. Internal: a person runs `harness.update` here; this one exists because another installation is never this machine's owner. Runs only when the other installation asked and its grant covers it.",
   input: harnessUpdate.input,
   output: HarnessUpdateReport,
   error: PeerFacingError,

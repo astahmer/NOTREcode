@@ -117,7 +117,7 @@ const planInput = (row: ScreenRow) => {
   if (key.provider === null)
     throw new Error(
       key.peerId === null
-        ? 'no CLI on this row: type /harnesses with a harness installed, or run `notre harness plan`'
+        ? 'no CLI on this row: type /harnesses with an agent CLI installed, or run `notre harness plan`'
         : `${key.peerId} runs its own \`notre harness plan\`: press u to update every machine whose own installer may run, or run it there`,
     )
   return { providers: [key.provider] }
@@ -167,7 +167,7 @@ const reportText = (output: Schema.Json): string => {
 /** The screen module the manifest's `tui` row loads; its id, title and slash must match that row. */
 const harnessesScreen: ScreenSpec = {
   id: 'harnesses',
-  title: 'Harnesses',
+  title: 'Agent CLIs',
   slash: 'harnesses',
   load: { operation: 'harness.updatePlan', input: () => ({}) },
   // A fleet that cannot be read (no channel, an older server) must not blank the rows this machine can still show.

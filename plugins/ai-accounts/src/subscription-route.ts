@@ -31,7 +31,7 @@ const isLoaded = (agent: string) => Effect.flatMap(Effect.service(Kernel), kerne
 /**
  * A replayed script (`NOTRECODE_SCRIPTED_MODEL`) answers every call itself: offering a signed-in subscription instead sent
  * a scripted demo, a recording or a test to the real CLI, which spent a real turn and ignored the script. When a
- * non-offline provider beyond the scripted one can answer, the choice is the user's again.
+ * non-offline provider beyond the scripted one can answer, the choice is the person's again.
  */
 const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
   Effect.map(Effect.option(kernel.invokeEncoded('models.list', {})), read => {

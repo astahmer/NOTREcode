@@ -2,7 +2,7 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { ChromeSession } from '../src/contracts.ts'
 
 /**
- * The card above the message box while a thread uses the owner's own Chrome (`src/ui/session-card.ts`): the first
+ * The card above the composer while a thread uses the owner's own Chrome (`src/ui/session-card.ts`): the first
  * question, one about the owner's own network and one about a button on a phone, the agent at work, the tab in the owner's hands, and a lasting stop.
  */
 const session = (shown: ChromeSession) => [{ operation: 'chrome.session', reply: { ok: true as const, output: { session: shown } } }]

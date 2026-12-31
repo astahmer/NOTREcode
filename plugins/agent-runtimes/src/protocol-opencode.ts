@@ -139,7 +139,7 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   ...(input.model == null ? [] : ['--model', modelWithVariant(input.model, input.effort)]),
   // A private server inside the account profile's XDG directories: the shared background service would answer for
   // another profile. `--auto` only in a full-access thread: otherwise a turn needing a permission it was not granted
-  // is refused, which is this runtime's default: a CLI never auto-approves work on the user's machine.
+  // is refused, which is this runtime's default: a CLI never auto-approves work on the person's machine.
   '--standalone',
   ...(input.fullAccess ? ['--auto'] : []),
   ...(input.sessionId === null ? [] : ['--session', input.sessionId]),

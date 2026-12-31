@@ -110,7 +110,7 @@ const stopOne = Effect.fn('background command stop')(function* (input: { readonl
     if (before.ended.some(each => each.jobId === input.id)) return { stopped: false, text: 'This background command had already ended.' }
     return yield* unknownTo(agent)
   }
-  const stopped = `${agent === undefined ? 'The user' : 'The agent'} stopped a background command`
+  const stopped = `${agent === undefined ? 'The person' : 'The agent'} stopped a background command`
   const key = `background-command-stopped:${job.jobId}@${String(job.startedAt)}`
   yield* postOnce({
     threadId: input.threadId,

@@ -41,7 +41,7 @@ export const ImportRow = Schema.Struct({
   imported: Schema.Boolean,
   /** Why the row stayed behind, and what holds it. */
   reason: Schema.NullOr(Schema.String),
-  /** What to do about it, in the user's words, with a copyable command. */
+  /** What to do about it, in the person's words, with a copyable command. */
   hint: Schema.NullOr(Schema.String),
 })
 export type ImportRow = typeof ImportRow.Type
@@ -82,9 +82,9 @@ export const accountsImportFrom = defineOperation({
   asksAs: { does: 'imports accounts', onlyWith: ['apply'] },
   exposure: ['admin'],
   description:
-    "Imports the AI accounts another harness already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; a keyed OpenCode Go, Mistral or Command Code row becomes an API-key account on `secret:<the variable DSH names>` when notrecode's secrets or the keys DSH saved hold that name (the key is resolved server-side at call time, never read here or copied); an OpenCode or Copilot CLI home only when `homes` names one. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.",
+    "Imports the AI accounts DSH already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; a keyed OpenCode Go, Mistral or Command Code row becomes an API-key account on `secret:<the variable DSH names>` when notrecode's secrets or the keys DSH saved hold that name (the key is resolved server-side at call time, never read here or copied); an OpenCode or Copilot CLI home only when `homes` names one. A person at this installation runs it: agents and remote callers are refused. Runs only when the person asked.",
   input: Schema.Struct({
-    source: ImportSource.annotate({ description: 'The harness to import from: `dsh`.' }),
+    source: ImportSource.annotate({ description: 'The source to import from: `dsh`.' }),
     from: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: "The source's home (DSH: `$DSH_HOME`, else DSH's own default home); only its account metadata file is read.",
     }),

@@ -78,7 +78,7 @@ const registered = (operationId: string) =>
 const pluginOff = (part: ToolkitPart, plugin: string, what: string): ToolkitGap => ({
   part,
   message: `${what} are unknown because the ${plugin} plugin is off.`,
-  hint: `Turn it on with \`notre plugins enable ${plugin}\` or in Settings › Plugins, then select Refresh.`,
+  hint: `Enable it with \`notre plugins enable ${plugin}\` or in Settings › Plugins, then select Refresh.`,
 })
 
 const failed = (part: ToolkitPart, what: string, error: unknown): ToolkitGap => ({
@@ -229,7 +229,7 @@ export const describeToolkit = Effect.fn('toolkit describe')(function* (request:
   if (!(yield* registered(agentTools.id)))
     return yield* new ToolkitUnavailable({
       message: 'No agent runs here: the agent-loop plugin is off, so no thread has an agent whose tools could be listed.',
-      hint: 'Turn it on with `notre plugins enable agent-loop` or in Settings › Plugins, then select Refresh.',
+      hint: 'Enable it with `notre plugins enable agent-loop` or in Settings › Plugins, then select Refresh.',
     })
   const toolset = yield* kernel
     .invoke(agentTools, toolsInput(request))

@@ -89,7 +89,7 @@ const chromeWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Once when it opens, then each time a thread’s use of the person’s Chrome changes, with when: what a live view follows to read `chrome.session` again. Read-only.',
+    'Once when it opens, then each time a thread’s use of the person’s Chrome changes, with when: what an open panel follows to read `chrome.session` again. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ at: Schema.Number }),
   onGenerationChange: 'restart',
@@ -98,8 +98,8 @@ const chromeWatch = defineOperation({
 const chromeAnswer = defineOperation({
   id: 'chrome.answer',
   kind: 'mutation',
-  personOnly: 'answer on the card above the message box of that thread',
-  description: 'Answer what an agent asks about the person’s own Chrome. Only a person answers. Runs only when the user asked.',
+  personOnly: 'answer on the card above the composer of that thread',
+  description: 'Answer what an agent asks about the person’s own Chrome. Only a person answers. Runs only when the person asked.',
   input: Schema.Struct({
     threadId,
     id: Schema.Int.annotate({ description: 'The question, as `chrome.session` numbers it: a late answer never lands on a newer one.' }),
@@ -111,9 +111,9 @@ const chromeAnswer = defineOperation({
 const chromeGoOn = defineOperation({
   id: 'chrome.goOn',
   kind: 'mutation',
-  personOnly: 'press “Let it use Chrome again” on the card above the message box of that thread',
+  personOnly: 'press “Let it use Chrome again” on the card above the composer of that thread',
   description:
-    'Lift a stop, so that the agent of this thread may use the person’s Chrome again. It opens nothing by itself. Only a person lifts a stop. Runs only when the user asked.',
+    'Lift a stop, so that the agent of this thread may use the person’s Chrome again. It opens nothing by itself. Only a person lifts a stop. Runs only when the person asked.',
   input: Thread,
   output: Done,
   ...errors,
@@ -125,7 +125,7 @@ const chromeOpen = defineOperation({
   id: 'chrome.open',
   kind: 'mutation',
   description:
-    'Open a web page in this thread’s own tab of the person’s Chrome, with their sign-ins. An address of their own computer or network waits up to two minutes for their yes; so does the first page when they set that agents ask first. Runs only when the user asked.' +
+    'Open a web page in this thread’s own tab of the person’s Chrome, with their sign-ins. An address of their own computer or network waits up to two minutes for their yes; so does the first page when they set that agents ask first. Runs only when the person asked.' +
     ownPageInstruction,
   input: Schema.Struct({ threadId, url: Schema.NonEmptyString }),
   output: Done,
@@ -147,7 +147,7 @@ const chromeClick = defineOperation({
   id: 'chrome.click',
   kind: 'mutation',
   description:
-    'Click an element. It acts in the person’s name at once: pay, send or delete only what they asked for. When they set that agents ask first, anything but a plain link waits up to two minutes for their yes. Runs only when the user asked.' +
+    'Click an element. It acts in the person’s name at once: pay, send or delete only what they asked for. When they set that agents ask first, anything but a plain link waits up to two minutes for their yes. Runs only when the person asked.' +
     ownPageInstruction,
   input: Schema.Struct({ threadId, ref }),
   output: Done,
@@ -157,7 +157,7 @@ const chromeFill = defineOperation({
   id: 'chrome.fill',
   kind: 'mutation',
   description:
-    'Type into a field, without sending it. Refused for a password, code or card field: hand the tab over. A line break may send the text. When the person set that agents ask first, text of several lines waits for their yes. Runs only when the user asked.' +
+    'Type into a field, without sending it. Refused for a password, code or card field: hand the tab over. A line break may send the text. When the person set that agents ask first, text of several lines waits for their yes. Runs only when the person asked.' +
     ownPageInstruction,
   input: Schema.Struct({ threadId, ref, value: Schema.String.check(Schema.isMaxLength(20_000)) }),
   output: Done,
@@ -167,7 +167,7 @@ const chromeChoose = defineOperation({
   id: 'chrome.choose',
   kind: 'mutation',
   description:
-    'Choose an option of a list by its name. When the person set that agents ask first, one whose words look like paying or sending waits for their yes. Runs only when the user asked.' +
+    'Choose an option of a list by its name. When the person set that agents ask first, one whose words look like paying or sending waits for their yes. Runs only when the person asked.' +
     ownPageInstruction,
   input: Schema.Struct({ threadId, ref, value: Schema.String }),
   output: Done,
@@ -177,7 +177,7 @@ const chromePress = defineOperation({
   id: 'chrome.press',
   kind: 'mutation',
   description:
-    'Press one key on the focused element. Enter and Space can send a form; when the person set that agents ask first, they wait for their yes. Runs only when the user asked.' +
+    'Press one key on the focused element. Enter and Space can send a form; when the person set that agents ask first, they wait for their yes. Runs only when the person asked.' +
     ownPageInstruction,
   input: Schema.Struct({
     threadId,
@@ -203,7 +203,7 @@ const chromePress = defineOperation({
 const chromeScroll = defineOperation({
   id: 'chrome.scroll',
   kind: 'mutation',
-  description: 'Scroll the page by a number of pixels; a negative number goes up. Runs only when the user asked.',
+  description: 'Scroll the page by a number of pixels; a negative number goes up. Runs only when the person asked.',
   input: Schema.Struct({ threadId, by: Schema.Int }),
   output: Done,
   ...errors,
@@ -219,7 +219,7 @@ const chromeWait = defineOperation({
 const chromeBack = defineOperation({
   id: 'chrome.back',
   kind: 'mutation',
-  description: 'Go back to the earlier page of this thread’s tab. Runs only when the user asked.',
+  description: 'Go back to the earlier page of this thread’s tab. Runs only when the person asked.',
   input: Thread,
   output: Done,
   ...errors,
@@ -237,7 +237,7 @@ const chromeHandOver = defineOperation({
   id: 'chrome.handOver',
   kind: 'mutation',
   description:
-    'Give the tab to the person for a step that is theirs (sign in, pay, send), and wait up to ten minutes until they press Continue in Chrome. Until then no other action runs. Runs only when the user asked.',
+    'Give the tab to the person for a step that is theirs (sign in, pay, send), and wait up to ten minutes until they press Continue in Chrome. Until then no other action runs. Runs only when the person asked.',
   input: Schema.Struct({
     threadId,
     reason: Schema.NonEmptyString.check(Schema.isMaxLength(300)).annotate({ description: 'What they should do, in one sentence.' }),
@@ -249,7 +249,7 @@ const chromeStop = defineOperation({
   id: 'chrome.stop',
   kind: 'mutation',
   description:
-    'Stop this thread’s use of the person’s Chrome at once and close its tab. A person’s stop lasts until a person lifts it. Safe to repeat. Runs only when the user asked.',
+    'Stop this thread’s use of the person’s Chrome at once and close its tab. A person’s stop lasts until a person lifts it. Safe to repeat. Runs only when the person asked.',
   input: Thread,
   output: Done,
   ...errors,

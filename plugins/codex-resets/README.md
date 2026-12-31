@@ -10,7 +10,7 @@ until the account itself reports a drop in usage, and the text of an announcemen
 
 1. `codexResets.status`: the last known announcement, the latest reset, the current forecast and each Codex account's
    stored weekly quota, with the age of the reading and whether it is stale.
-2. The trigger source `codex-resets.changed`: fires when a reset is announced, moved or its time has passed. A passed time does
+2. The trigger source `codex-resets.changed`: runs when a reset is announced, moved or its time has passed. A passed time does
    not confirm a refill.
 3. The announcement the `ai-accounts` plugin draws on a Codex account, and that its account maximum reads.
 4. `codexResets.available`: the saved resets of one local Codex account, the one that expires first on top.
@@ -19,14 +19,14 @@ until the account itself reports a drop in usage, and the text of an announcemen
 
 ## Using what is left before a reset
 
-A Codex account with "Use fully before an announced reset" switched on may go past its own maximum in the last hours before
+A Codex account with "Use fully before an announced reset" enabled may go past its own maximum in the last hours before
 an announced regular reset. Forecasts and banked credits never count. The maximum is back when the announcement is
 withdrawn or expires, or after two missed reads.
 
 ## Saved resets
 
 Codex can give an account resets to keep and use later. With `savedResets` on, the account's Usage page shows them with one
-switch, "Use saved resets automatically", off for every account until a person turns it on. NOTREcode then
+switch, "Use saved resets automatically", off for every account until a person enables it. NOTREcode then
 uses a saved reset in two cases:
 
 1. The week is used up: 100 %, or the account's own weekly maximum if that is lower. It waits while a free reset is
@@ -45,7 +45,7 @@ off, or Codex never confirmed an earlier use.
 
 The one that expires first goes first, one per event. After a use for the first reason, no other goes until the usage was seen
 below the limit again. A reached maximum then allows as much again in the new week. When Codex gives no clear answer nothing
-is tried again and the person is told. Each use sends one notice: which account, why, and how many are left. A used reset
+is tried again and the person is told. Each use sends one notification: which account, why, and how many are left. A used reset
 cannot be given back.
 
 ## Settings

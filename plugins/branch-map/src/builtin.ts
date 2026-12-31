@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 const BranchMapConfig = Schema.Struct({
   windowDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 90 }))).annotate({
-    description: 'Parked branches untouched for longer than this many days leave the map; live ones always stay. Default 14.',
+    description: 'Inactive branches untouched for longer than this many days leave the map; live ones always stay. Default 14.',
   }),
 })
 type BranchMapConfig = typeof BranchMapConfig.Type

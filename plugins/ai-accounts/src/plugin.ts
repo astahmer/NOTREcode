@@ -326,7 +326,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       // Installing a CLI notrecode is missing is its own seam: the plan names the vendor's documented step, the install
       // runs it once after one approval, and the CLI signs in itself afterwards.
       const install = yield* makeHarnessInstall()
-      // The accounts the active user profile declares: references only, reconciled into this store on first use.
+      // The accounts the active profile declares: references only, reconciled into this store on first use.
       const profile = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeProfile))
       const settings: AccountsSettings = {
         profilesRoot: decoded.profilesRoot ?? (yield* defaultProfilesRoot),
@@ -563,7 +563,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           : Effect.void
 
       /**
-       * The profile a person just added, adopted or turned on carries these settings from that moment, before its first
+       * The profile a person just added, adopted or enabled carries these settings from that moment, before its first
        * turn — an adopted login included, which otherwise waits for the next start.
        */
       const writeClaudeProfileOf = (account: Account): Effect.Effect<ProfileSettled> =>

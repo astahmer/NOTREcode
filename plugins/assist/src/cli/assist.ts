@@ -135,7 +135,7 @@ const pairToHost = Effect.fn('pair to host')(function* (link: string, name: stri
   )
 })
 
-/** The user's terminal until they stop the session: `q` or a closed terminal, exactly like the host's own stop key. */
+/** The person's terminal until they stop the session: `q` or a closed terminal, exactly like the host's own stop key. */
 const waitForStop = Effect.gen(function* () {
   const out = yield* Output
   while (true) {

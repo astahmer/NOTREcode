@@ -67,8 +67,8 @@ const PromptCacheSettings = Schema.Struct({
   ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])),
   /**
    * Keep-warm: while a thread is idle, resend its last request with a one-token answer shortly before the provider's
-   * cache lifetime ends, so the user's next message reads the prefix instead of paying for all of it again. On by
-   * default on the routes in `lifetimes` (the ones a measurement shows the ping pays for); `false` turns it off.
+   * cache lifetime ends, so the person's next message reads the prefix instead of paying for all of it again. On by
+   * default on the routes in `lifetimes` (the ones a measurement shows the ping pays for); `false` disables it.
    */
   warm: Schema.optionalKey(
     Schema.Struct({
@@ -180,7 +180,7 @@ export const roleProfiles: ReadonlyArray<AgentDefinition> = [
   { id: 'drawer', name: 'Drawer', glyph: 'ruler', description: 'Diagrams on a whiteboard, drawn from the code.', preset: 'drawer' },
   { id: 'executor', name: 'Executor', glyph: 'wrench', description: 'Carries out a written plan in its own workspace.', preset: 'executor' },
   { id: 'planner', name: 'Planner', glyph: 'compass', description: 'Explores the code and answers with a plan.', preset: 'planner' },
-  { id: 'qa-tester', name: 'QA tester', glyph: 'flask', description: 'Drives the app like a user and ranks what breaks.', preset: 'qa-tester' },
+  { id: 'qa-tester', name: 'QA tester', glyph: 'flask', description: 'Drives the app like a person and ranks what breaks.', preset: 'qa-tester' },
   { id: 'researcher', name: 'Researcher', glyph: 'book', description: 'Reads code, docs and the web, and writes notes.', preset: 'researcher' },
   { id: 'reviewer', name: 'Reviewer', glyph: 'shield', description: 'Reads the change and ranks problems by impact.', preset: 'reviewer' },
 ]
@@ -255,22 +255,22 @@ type SteeringSettings = typeof SteeringSettings.Type
 
 /** How the loop parks a run that is stuck repeating itself instead of spending more model calls. */
 const LoopGuardSettings = Schema.Struct({
-  /** Consecutive calls to tools the model was not offered before the run parks as resumable; 0 turns it off. Default 3. */
+  /** Consecutive calls to tools the model was not offered before the run parks as resumable; 0 disables it. Default 3. */
   unknownToolCalls: Schema.optionalKey(Count).annotate({
-    description: 'Consecutive calls to tools the model was not offered before the run parks as resumable; 0 turns it off. Default 3.',
+    description: 'Consecutive calls to tools the model was not offered before the run parks as resumable; 0 disables it. Default 3.',
   }),
-  /** Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 turns it off. Default 6. */
+  /** Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 disables it. Default 6. */
   identicalCalls: Schema.optionalKey(Count).annotate({
-    description: 'Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 turns it off. Default 6.',
+    description: 'Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 disables it. Default 6.',
   }),
 })
 type LoopGuardSettings = typeof LoopGuardSettings.Type
 
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({
-  /** How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel. */
+  /** How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may stop. */
   steering: Schema.optionalKey(SteeringSettings).annotate({
-    description: "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may cancel.",
+    description: "How `agent.steer { mode: 'now' }` treats a tool call in flight: which operations a `now` steer may stop.",
   }),
   /** Loop guards: park a run that keeps repeating itself instead of letting it spin. */
   loopGuard: Schema.optionalKey(LoopGuardSettings).annotate({
@@ -305,11 +305,11 @@ export const AgentLoopSettings = Schema.Struct({
   /**
    * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the
    * thread (the picker's "Use for new threads"), it is what a thread a person starts with no pick of its own runs on, and
-   * that thread keeps it; an automation's turn never falls back to it.
+   * that thread keeps it; a goal, trigger or plan never falls back to it.
    */
   modelRoute: Schema.optionalKey(PickedThreadRoute).annotate({
     description:
-      'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation (Use for new threads), it is what a thread a person starts with no pick of its own runs on, and the thread keeps it. Automations never fall back to it.',
+      'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation (Use for new threads), it is what a thread a person starts with no pick of its own runs on, and the thread keeps it. Goals, triggers and plans never fall back to it.',
   }),
   /**
    * How much the model may think before it answers, from `low` (cheapest and fastest) up to the highest level the model
@@ -329,8 +329,8 @@ export const AgentLoopSettings = Schema.Struct({
   }),
   compaction: Schema.optionalKey(CompactionSettings),
   memory: Schema.optionalKey(MemorySettings),
-  /** `build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`). */
-  mode: Schema.optionalKey(AgentMode).annotate({ description: '`build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`).' }),
+  /** `build` (default) or `plan` (only reads); usually set per thread (`agent.mode`, `/plan`). */
+  mode: Schema.optionalKey(AgentMode).annotate({ description: '`build` (default) or `plan` (only reads); usually set per thread (`agent.mode`, `/plan`).' }),
   /**
    * Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default
    * `{ 'openai/*': 'patch' }`; models that match nothing get `both`.
@@ -351,23 +351,23 @@ export const AgentLoopSettings = Schema.Struct({
     description:
       'Largest tool result (JSON characters, or a result string\u2019s length) sent to the model before truncating it with a note naming its size, the limit and how far over it went. Default 100000; 0 turns the cap off.',
   }),
-  /** How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off. */
+  /** How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 disables it. */
   maxStopContinues: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-    description: 'How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off.',
+    description: 'How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 disables it.',
   }),
   /** The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set. */
   turnSummary: Schema.optionalKey(TurnSummaryOptions).annotate({
     description: 'The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set.',
   }),
-  /** Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. */
+  /** Questions agents ask the person and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. */
   questions: Schema.optionalKey(QuestionsOptions).annotate({
-    description: 'Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them.',
+    description: 'Questions agents ask the person and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them.',
   }),
   /**
    * A model step a rate limit, an overload, a provider or network error or a quota with a known reset stopped: the run
    * waits with a visible countdown and tries again, the provider's retry-after first, else exponential backoff from
    * `baseDelaySeconds` capped at `maxWaitSeconds`; after `maxAttempts`, or for a wait longer than `maxWaitSeconds`, it
-   * fails with the provider's reason. Defaults 8 attempts, 600 s, 5 s; `maxAttempts: 0` turns it off and the step fails as before.
+   * fails with the provider's reason. Defaults 8 attempts, 600 s, 5 s; `maxAttempts: 0` disables it and the step fails as before.
    * `firstPartTimeoutSeconds` (default 900, `0` off) ends an attempt whose provider streamed nothing that long after it
    * started, and `stepTimeoutSeconds` (default 3600, `0` off) one that runs longer, as stalled: the provider's own stall
    * bounds time only its stream, never a wait in front of it or in the step around it.
@@ -382,7 +382,7 @@ export const AgentLoopSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600): past either it fails with the provider’s reason; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 turns it off) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is ended as stalled and retried once.',
+      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 disables it and the turn fails as before), never waiting longer than maxWaitSeconds (default 600): past either it fails with the provider’s reason; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 disables it) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 disables it) is ended as stalled and retried once.',
   }),
   /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
   queue: Schema.optionalKey(

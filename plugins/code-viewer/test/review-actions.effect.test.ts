@@ -27,7 +27,7 @@ describe('the review card See diff action', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SeeDiffNoDeps, {})
       s.resolve(ReadParams, Message.Params({ threadId: 't1' }))
-      s.expect(button).toHaveText('See diff')
+      s.expect(button).toHaveText('See changes')
       s.click(button).emitted(IslandEvents.OpenPanel({ kind: 'viewer', params: { source: 'changeset:t1' } }))
     }),
   )

@@ -3,7 +3,7 @@ import { ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contra
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-const mutates = 'Mutates the workspace or creates a thread: runs only when the user asked for this change.'
+const mutates = 'Mutates the workspace or creates a thread: runs only when the person asked for this change.'
 
 /**
  * `jj`: the checkpoint records JJ metadata only (operation, change and commit id); JJ keeps the file contents.
@@ -190,7 +190,7 @@ const ThreadId = Schema.String.annotate({ description: 'The thread the checkpoin
 export const checkpointsCreate = defineOperation({
   id: 'checkpoints.create',
   kind: 'mutation',
-  description: `Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, one commit id per repository when it spans several, a bounded content-addressed file snapshot otherwise). Turns record one at their start; this is the explicit save point. Reads the project tree: runs only when the user asked. ${mutates}`,
+  description: `Records a manual checkpoint of a thread: the last message seq and the workspace it runs in (JJ metadata when the thread has a JJ workspace, one commit id per repository when it spans several, a bounded content-addressed file snapshot otherwise). Turns record one at their start; this is the explicit save point. Reads the project tree: runs only when the person asked. ${mutates}`,
   input: Schema.Struct({ threadId: ThreadId, label: Schema.optionalKey(Schema.String) }),
   output: Checkpoint,
   error: CaptureError,
@@ -270,7 +270,7 @@ export const FileRewind = Schema.Struct({
   threadId: Schema.String,
   kind: CheckpointKind,
   workspacePath: Schema.String,
-  /** Files whose content was put back (modified since the checkpoint, or deleted after it). */
+  /** Files whose content was restored (modified since the checkpoint, or deleted after it). */
   restored: Count,
   /** Files that appeared after the checkpoint and were removed. */
   removed: Count,
@@ -309,7 +309,7 @@ export const checkpointsRewind = defineOperation({
     checkpointId: CheckpointId,
     files: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Restore the workspace. Default false.' }),
     conversation: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Fork the thread at the checkpoint. Default false.' }),
-    confirm: Schema.Literal(true).annotate({ description: 'Must be true: a rewind discards the files and messages written after the checkpoint.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: a rewind deletes the files and messages written after the checkpoint.' }),
     /** Title of the forked thread; defaults to `Rewind: <source title>`. */
     newThreadTitle: Schema.optionalKey(Schema.String),
   }),

@@ -13,7 +13,7 @@ import { plainAnswer, type ToldQuestion, type ToldState, toldQuestions, toldStat
 /**
  * The row of a question in the messages (owner, 2026-12-26): closed, what was asked in plain words and where it stands;
  * opened, each question whole with its choices and its answer. It never answers: an open question has one form, above the
- * message box, and the row follows it.
+ * composer, and the row follows it.
  */
 
 const unknown: ToldState = { name: 'unknown', words: 'What came of it is not recorded' }

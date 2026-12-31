@@ -665,7 +665,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       )
     }
 
-    // DSH keeps plan mode out of the row until it is on (the `+` menu and /plan turn it on): then a chip says so, its ×
+    // DSH keeps plan mode out of the row until it is on (the `+` menu and /plan enable it): then a chip says so, its ×
     // leaves it, and Approve hands the plan to a build turn.
     if (report?.mode !== 'plan')
       return model.error === '' ? h.span : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error)
@@ -680,8 +680,8 @@ const ThreadContextNoDeps = ThreadContextDef.make({
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.SwitchedMode({ mode: 'build' }) })
             .attr('id', id('plan-toggle'))
             .attr('aria-pressed', 'true')
-            .attr('aria-label', 'Leave plan mode')
-            .attr('data-tip', 'Leave plan mode')
+            .attr('aria-label', 'Leave only reads')
+            .attr('data-tip', 'Leave only reads')
             .class(classes(styles.chipClose, phoneTargets))
             .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         ),

@@ -203,7 +203,7 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
           if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
             return yield* failure(
               'The settings plugin is off, so a machine cannot be saved',
-              'Turn it on (`notre plugins enable config`) and run `notre approved-command prepare …` again.',
+              'Enable it (`notre plugins enable config`) and run `notre approved-command prepare …` again.',
             )
           yield* kernel.invokeEncoded('config.set', { key: machinesSetting, value: next }).pipe(
             // Whatever the settings plugin answers with, the person reads this plugin's own words for it.
@@ -536,7 +536,7 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
                     removing,
                     removed: false,
                     commands,
-                    message: `Could not forget ${machineName} in the approval window (${programs.support}): ${forgot.reason}. Run \`notre approved-command remove --machine ${machineName} --yes\` again once that is fixed.`,
+                    message: `Could not remove ${machineName} from the approval window (${programs.support}): ${forgot.reason}. Run \`notre approved-command remove --machine ${machineName} --yes\` again once that is fixed.`,
                   }
                 if (forgot._tag === 'none' && forgot.pinnedStays)
                   return {

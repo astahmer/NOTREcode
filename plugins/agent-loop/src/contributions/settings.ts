@@ -13,7 +13,7 @@ import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { AgentLoopSources, ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
 
-/** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
+/** How an approved plan reaches the agent: the person's instruction, so the build turn treats it as the task. */
 const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
 
 const threadErrorTags: ReadonlyArray<string> = ['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure']
@@ -26,10 +26,10 @@ const setThreadMode = Effect.fnUntraced(function* (threadId: string, mode: 'buil
   const kernel = yield* Kernel
   const hint = 'Load the config built-in (it serves config.set), or run `notre config set agent-loop.mode <build|plan> --thread <id>`.'
   if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
-    return yield* new AgentLoopFailure({ message: 'config.set is not loaded, so the thread mode cannot be saved', hint })
+    return yield* new AgentLoopFailure({ message: "config.set is not loaded, so the only reads setting of the thread cannot be saved", hint })
   yield* Participants.asPartOf('agent-loop')(
     kernel.invokeEncoded('config.set', { key: 'agent-loop.mode', value: mode, scope: 'thread', thread: threadId }),
-  ).pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread mode failed: ${error._tag}`, hint })))
+  ).pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread's only reads setting failed: ${error._tag}`, hint })))
 })
 
 /**
@@ -107,7 +107,7 @@ export const settingsDomain: ContributionDomain = {
             if (plan === undefined)
               return yield* new PlanNotFound({
                 thread: input.threadId,
-                hint: `Agent ${agent.id} has not answered on this thread yet: ask for a plan in plan mode (agent.mode { mode: "plan" }, then agent.run).`,
+                hint: `Agent ${agent.id} has not answered on this thread yet: ask for a plan while the thread only reads (agent.mode { mode: "plan" }, then agent.run).`,
               })
             if (ThreadSettings.modeFor(sources.settings, overrides) !== 'build') yield* setThreadMode(input.threadId, 'build')
             const message = yield* kernel

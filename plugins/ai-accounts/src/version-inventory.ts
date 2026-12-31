@@ -193,7 +193,7 @@ const registryHints = {
 const inventoryError = (message: string) =>
   new HarnessInventoryUnavailable({
     message,
-    hint: 'Check that PATH and the temporary directory are available to NOTREcode, then retry `notre harness versions`.',
+    hint: 'Check that PATH and the temporary folder are available to NOTREcode, then retry `notre harness versions`.',
   })
 
 /** What a probe found, before the row's owner and registry fields are added. */
@@ -596,7 +596,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
           const invocation = `${row.executable}${row.state.args.length > 0 ? ' ' + row.state.args.join(' ') : ''} --version`
           const hint = (): string => {
             if (row.state.installedState === 'missing')
-              return `Install ${row.adapter.executable}, or point the ${row.adapter.protocol} runtime at the executable it should use.`
+              return `Install ${row.adapter.executable}, or point the ${row.adapter.protocol} agent CLI at the executable it should use.`
             if (row.state.installedState !== 'installed') return `Run \`${invocation}\` by hand: it must exit 0 and print a version.`
             return registryHints[registry.latestState]
           }

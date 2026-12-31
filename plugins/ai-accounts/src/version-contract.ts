@@ -55,13 +55,13 @@ export const harnessVersions = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Inventory local harness CLI versions and path-based install ownership without reading provider profiles. Use refresh to allow public registry lookups; registry versions are untrusted and no updates are installed.',
+    'Inventory local agent CLI versions and path-based install ownership without reading provider profiles. Use refresh to allow public registry lookups; registry versions are untrusted and no updates are installed.',
   input: Schema.Struct({
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Allow public registry lookups on a cache miss or expiry. By default, only cached metadata is shown.',
     }),
     recordedOnly: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Only the CLIs whose runtime recorded the versions its output was read on (what `notre doctor` compares); the others are not spawned.',
+      description: 'Only the CLIs whose agent CLI recorded the versions its output was read on (what `notre doctor` compares); the others are not spawned.',
     }),
   }),
   output: Schema.Array(VersionRow),

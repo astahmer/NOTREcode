@@ -85,7 +85,7 @@ export const approvedCommandExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'approvedCommand.remove',
-    title: 'Forget a machine, or the whole setup',
+    title: 'Remove a machine, or the whole setup',
     readOnly: false,
     cli: { path: ['approved-command', 'remove'], positional: ['machine'] },
     render: {

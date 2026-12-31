@@ -117,7 +117,7 @@ const commandcodeArgs = (input: ExternalProtocolArgs) => [
 ]
 
 /**
- * The way out of a failed turn, in the user's words: the CLI's own model listing for a rejected id, the account for a
+ * The way out of a failed turn, in the person's words: the CLI's own model listing for a rejected id, the account for a
  * refused key, and the exact reason a tool was denied.
  */
 const commandcodeFailureHint =

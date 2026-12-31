@@ -252,7 +252,7 @@ describe('the Comment island', () => {
       )
       s.click(trigger)
       s.expectMount(Popover({}))
-      s.expect(Locator.attr('data-comment-quote', 'c2')).toHaveAttribute('aria-label', 'Quote Sam in the message box')
+      s.expect(Locator.attr('data-comment-quote', 'c2')).toHaveAttribute('aria-label', 'Quote Sam in the composer')
       s.click(Locator.attr('data-comment-quote', 'c1')).emitted(
         IslandEvents.RunCommand({
           command: 'composer.type',

@@ -139,7 +139,7 @@ export const annotationsAdd = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Annotate a passage of a thread: the quoted text and a comment become a draft attachment of the caller’s next message there, which carries it to the agent as a quote. Runs only when the user asked. Returns the thread’s drafts.',
+    'Annotate a passage of a thread: the quoted text and a comment become a draft attachment of the caller’s next message there, which carries it to the agent as a quote. Runs only when the person asked. Returns the thread’s drafts.',
   input: Schema.Struct({
     threadId: ThreadId,
     text: QuoteText,
@@ -173,7 +173,7 @@ export const annotationsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Change a draft annotation’s comment. Omit attachments to keep its files or pass an empty list to remove them. Runs only when the user asked. Returns the thread’s drafts.',
+    'Change a draft annotation’s comment. Omit attachments to keep its files or pass an empty list to remove them. Runs only when the person asked. Returns the thread’s drafts.',
   input: Schema.Struct({ threadId: ThreadId, id: AnnotationId, comment: Comment, attachments: AnswerFiles }),
   output: AnnotationDrafts,
   error: Schema.Union([AnnotationNotFound, AnnotationStorageFailure]),
@@ -184,7 +184,7 @@ export const annotationsRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Delete draft annotations of a thread: the one `id` names, the one `idempotencyKey` made, or every draft without either. Runs only when the user asked. Irreversible: `confirm: true` is required. Returns the thread’s drafts.',
+    'Delete draft annotations of a thread: the one `id` names, the one `idempotencyKey` made, or every draft without either. Runs only when the person asked. Irreversible: `confirm: true` is required. Returns the thread’s drafts.',
   input: Schema.Struct({
     threadId: ThreadId,
     id: Schema.optionalKey(AnnotationId.annotate({ description: 'The annotation to delete; omit to delete every draft of the thread.' })),
@@ -205,7 +205,7 @@ export const annotationsReveal = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Show the passage a draft annotation quotes: every view of the thread the caller has open scrolls to it and highlights it for a moment. Changes nothing stored. Runs only when the user asked.',
+    'Show the passage a draft annotation quotes: every open panel of the thread scrolls to it and highlights it for a moment. Changes nothing stored. Runs only when the person asked.',
   input: Schema.Struct({ threadId: ThreadId, id: AnnotationId }),
   output: Annotation,
   error: Schema.Union([AnnotationNotFound, AnnotationStorageFailure]),
@@ -216,7 +216,7 @@ export const annotationsSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Send the caller’s draft annotations of a thread as one message, with `text` before them: to that thread, to another thread (`to`: its id) or to a new thread in the same folder (`to: "new"`), and start the agent’s turn there. Each draft reaches the agent as its quote (a file’s `path:line` and code, or a passage of the thread) and its comment. Runs only when the user asked. Returns the thread and message it went to.',
+    'Send the caller’s draft annotations of a thread as one message, with `text` before them: to that thread, to another thread (`to`: its id) or to a new thread in the same folder (`to: "new"`), and start the agent’s turn there. Each draft reaches the agent as its quote (a file’s `path:line` and code, or a passage of the thread) and its comment. Runs only when the person asked. Returns the thread and message it went to.',
   input: Schema.Struct({
     threadId: ThreadId.annotate({ description: 'The thread whose drafts to send.' }),
     to: Schema.optionalKey(
@@ -251,7 +251,7 @@ export const annotationsDiscuss = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Send the caller’s draft annotations of a thread to the people sharing it, never to the agent: each draft becomes a discussion of the comments plugin, on its file line (`path:line`, its first line) or on the message its passage was selected in. A draft that cannot be anchored (a removed line, a passage outside a message, a file the caller cannot read) stays a draft. Runs only when the user asked. Returns how many went out and the drafts left.',
+    'Send the caller’s draft annotations of a thread to the people sharing it, never to the agent: each draft becomes a discussion of the comments plugin, on its file line (`path:line`, its first line) or on the message its passage was selected in. A draft that cannot be anchored (a removed line, a passage outside a message, a file the caller cannot read) stays a draft. Runs only when the person asked. Returns how many went out and the drafts left.',
   input: Schema.Struct({ threadId: ThreadId.annotate({ description: 'The thread whose drafts go to its people.' }) }),
   output: Schema.Struct({
     ...AnnotationDrafts.fields,

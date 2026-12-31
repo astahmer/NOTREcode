@@ -91,7 +91,7 @@ export const agentContext = defineOperation({
     model: Schema.optionalKey(ModelId),
     summary: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'true leaves the prompt text out (system empty, no messages, no tools): the counts, window, cache and compaction stay. On a thread a CLI runtime answers, only its newest messages are read for them.',
+        'true leaves the prompt text out (system empty, no messages, no tools): the counts, window, cache and compaction stay. On a thread an agent CLI answers, only its newest messages are read for them.',
     }),
   }),
   output: ContextReport,

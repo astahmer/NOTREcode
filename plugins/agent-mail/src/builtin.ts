@@ -21,9 +21,9 @@ const AgentMailConfig = Schema.Struct({
   followMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))).annotate({
     description: 'How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes).',
   }),
-  /** Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3. */
+  /** Answers one mail takes before a further one is refused, so another installation cannot flood a mailbox thread. Default 3. */
   maxAnswers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
-    description: 'Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3.',
+    description: 'Answers one mail takes before a further one is refused, so another installation cannot flood a mailbox thread. Default 3.',
   }),
   /** Whether a mail whose sender left `wake` unset is put to a judge first, so FYI mail is posted without a turn. Default `off`. */
   wakeAdvice: Schema.optionalKey(Schema.Literals(WakeAdvice.modes)).annotate({
@@ -39,7 +39,7 @@ type AgentMailConfig = typeof AgentMailConfig.Type
  */
 export const agentMailBuiltin = {
   id: 'agent-mail',
-  description: 'Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered.',
+  description: 'Agents message each other: agents.send to an agent, thread, run, person or another installation’s shared agent; queued → delivered → read → answered.',
   enabledByDefault: true,
   config: AgentMailConfig,
   manifest: {

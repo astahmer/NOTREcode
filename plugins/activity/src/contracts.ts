@@ -115,7 +115,7 @@ export const activityScan = defineOperation({
   id: 'activity.scan',
   kind: 'query',
   description:
-    'Internal seam: reads the recent entries one kind of owner holds (runs, decisions, traces, background failures, trigger fires, plugin generations, server sessions), narrowed to a time window and a limit. Owners contribute an implementation matched on the kind; activity.list fans out over the configured kinds and re-applies every filter. Read-only.',
+    'Internal seam: reads the recent entries one kind of owner holds (runs, decisions, traces, background failures, trigger runs, plugin generations, server sessions), narrowed to a time window and a limit. Owners contribute an implementation matched on the kind; activity.list fans out over the configured kinds and re-applies every filter. Read-only.',
   seam: true,
   input: Schema.Struct({
     kind: Schema.String,
@@ -139,7 +139,7 @@ export const activityList = defineOperation({
   // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
   readsSeams: true,
   description:
-    'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.',
+    'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger runs, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.',
   input: Schema.Struct({
     since: Schema.optionalKey(Since).annotate({ description: 'How far back to look: 30m, 2h, 7d. Default: every row the kinds still keep.' }),
     kinds: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these kinds. Default: the configured ones.' }),

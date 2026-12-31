@@ -44,13 +44,13 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: agentMode.id,
-    title: 'Plan or build mode',
+    title: 'Only reads or build',
     cli: { path: ['mode'], positional: [thread('threadId'), 'mode'] },
     render: {
       _tag: 'Text',
       lines: [
         '{threadId}\t{mode} mode (was {previous})',
-        '{mode|map:plan=read-only: the agent explores and answers with a plan; approve it with `notre plan approve`,*=}',
+        '{mode|map:plan=only reads: the agent explores and answers with a plan; approve it with `notre plan approve`,*}',
       ],
     },
   },
@@ -239,7 +239,7 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'context.compact' },
 
-  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
+  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web panels draw; runs.get is the exposed read' },
 
   {
     _tag: 'Internal',
@@ -268,7 +268,7 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: agentWriters.id,
-    reason: 'seam: each runtime adds the agents it started without the lock; agent.onlyReads is the exposed read',
+    reason: 'seam: each agent CLI integration adds the agents it started without the lock; agent.onlyReads is the exposed read',
   },
 
   {
@@ -286,7 +286,7 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'agent.turn.ending',
-    reason: 'seam: the message queue asks it after a failed turn; the runtime that carried the turn answers for it',
+    reason: 'seam: the message queue asks it after a failed turn; the agent CLI integration that carried the turn answers for it',
   },
 
   {

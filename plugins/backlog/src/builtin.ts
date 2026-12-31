@@ -8,7 +8,7 @@ const hasSources = Schema.is(Schema.Struct({ sources: Schema.Json }))
 /**
  * The backlog (`backlog.*`): a board of items linked to threads, runs, reviews and workspaces, with claims, `b:<id>`
  * references and tracker sync. Off by default like the prompt library (its setup migrates SQLite tables); configuring a
- * tracker source turns it on. Tracker tokens resolve through the runtime's `Secrets`, server-side only.
+ * tracker source enables it. Tracker tokens resolve through the runtime's `Secrets`, server-side only.
  */
 export const backlogBuiltin = {
   id: 'backlog',

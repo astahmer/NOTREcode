@@ -47,7 +47,7 @@ The panel can be rendered off-screen to PNG at scale 2 without opening a window:
 ```
 tmp=$(mktemp -d)
 swiftc -O Prompt.swift Panel.swift test/render-panel.swift -o "$tmp/render-panel"
-"$tmp/render-panel" <output directory>
+"$tmp/render-panel" <output folder>
 rm -rf "$tmp"
 ```
 

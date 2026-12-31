@@ -122,7 +122,7 @@ export const ChatBridgeConfig = Schema.Struct({
   prompters: Schema.optionalKey(
     Schema.Union([Schema.Literals(['owner', 'all']), Schema.Array(ChatId)]).annotate({
       description:
-        'Who may start a turn from a mirrored chat thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot; Slack cannot tell, so name yourself there), `all`, or a list of Discord user ids or Slack member ids. Everyone else’s messages stay plain messages.',
+        'Who may start a turn from a mirrored chat thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot; Slack cannot tell, so name yourself there), `all`, or a list of Discord account ids or Slack member ids. Everyone else’s messages stay plain messages.',
       default: 'owner',
     }),
   ),

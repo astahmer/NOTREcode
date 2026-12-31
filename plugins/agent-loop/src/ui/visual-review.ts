@@ -26,11 +26,11 @@ import { windowStyles, windowView } from './window-shell.ts'
  * (an answer moves on to the next picture not answered yet).
  *
  * Nothing is lost: every answer is written to the review as it is given (`questions.mark`), and kept in this browser until
- * the server confirmed it, so closing, reloading or another window shows it again, and the agent hears nothing until the person sends the review. Two windows never write
+ * the server confirmed it, so closing, reloading or another window shows it again, and the agent hears nothing until the person sends the visual review. Two windows never write
  * over each other: an answer names the saved one it was given on top of, and a refused one stays on screen.
  *
  * One strip under the bar holds the words about the whole of it, whether they go with the answers (Send review) or refuse
- * it (Refuse review): the two share the field, so nothing is typed twice. The same body draws in a tab of its own
+ * it (Refuse visual review): the two share the field, so nothing is typed twice. The same body draws in a tab of its own
  * (`shell: 'tab'`, `reviews.ts`), where a thread's reviews are done one after the other: there it owns no key of the page
  * and closes nothing.
  */
@@ -1452,7 +1452,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                     `These pictures could not be read: ${pair.error}`,
                     press('secondarySm', VisualReviewMessage.ReadAgain({ key: pairKey(each) }))
                       .attr('data-review-retry', '')
-                      .children('Try again'),
+                      .children('Retry'),
                   )
               : h.div
                   .key(pairKey(each))
@@ -1492,7 +1492,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           .attr('data-review-problem', '')
           .children(
             Object.keys(model.wanted).length > 0 ? `Your last answer is not saved yet: ${model.problem}` : `Not sent: ${model.problem}`,
-            Object.keys(model.wanted).length > 0 && press('secondarySm', VisualReviewMessage.SaveNow()).children('Try again'),
+            Object.keys(model.wanted).length > 0 && press('secondarySm', VisualReviewMessage.SaveNow()).children('Retry'),
             Object.keys(model.wanted).length > 0 && press('ghostSm', VisualReviewMessage.Left()).children('Close without saving it'),
           )
       return model.notice === '' ? null : h.div.key('notice').class(styles.message).attr('role', 'status').attr('data-review-notice', '').children(model.notice)
@@ -1547,7 +1547,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
             .on('keydown', ({ key: name, shift, composing }) => (name === 'Enter' && !shift && !composing ? VisualReviewMessage.Done() : undefined), {
               preventDefault: true,
             }),
-          open && press('secondary', VisualReviewMessage.Done()).attr('data-review-done', '').children('Done'),
+          open && press('secondary', VisualReviewMessage.Done()).attr('data-review-done', '').children('Close'),
         )
 
     const counted = plural(changes.length, 'picture', 'pictures')
@@ -1572,8 +1572,8 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
             .class(classes(styles.field, (strip !== 'refuse' || !open) && styles.stripAlone))
             .attr('rows', '1')
             .attr('maxlength', '4000')
-            .attr('aria-label', strip === 'refuse' ? 'Why you refuse the whole review' : 'Comment on the whole review')
-            .attr('placeholder', strip === 'refuse' ? 'Why not? The agent reads this.' : 'Comment on the whole review (optional)')
+            .attr('aria-label', strip === 'refuse' ? 'Why you refuse the whole visual review' : 'Comment on the whole visual review')
+            .attr('placeholder', strip === 'refuse' ? 'Why not? The agent reads this.' : 'Comment on the whole visual review (optional)')
             .attr('data-review-comment', '')
             .attr('readonly', open && !model.sending ? undefined : '')
             .value(model.comment)
@@ -1593,14 +1593,14 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
               .attr('data-review-refuse', '')
               .disabled(model.sending || model.comment.trim() === '')
               .on('click', VisualReviewMessage.Refuse())
-              .children(model.sending ? 'Refusing…' : 'Refuse review', key(ShortcutKeys.sendNow())),
+              .children(model.sending ? 'Refusing…' : 'Refuse visual review', key(ShortcutKeys.sendNow())),
           h.p
             .class(styles.stripSays)
             .attr('data-review-strip-says', '')
             .children(
               stripWords(),
               // A phone has neither ⌘ nor Ctrl.
-              open && strip === 'comment' && h.span.class(styles.wide).children(` ${ShortcutKeys.sendNow()} sends the review.`),
+              open && strip === 'comment' && h.span.class(styles.wide).children(` ${ShortcutKeys.sendNow()} sends the visual review.`),
             ),
         )
 
@@ -1726,7 +1726,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
         .children(
           h.h3.class(styles.title).children(model.strip === 'refuse' ? 'Review refused' : 'Review sent'),
           h.p.class(styles.note).children(outcome, model.strip !== 'refuse' && model.comment.trim() !== '' && ' Your comment went with them.'),
-          next !== '' && press('primary', VisualReviewMessage.Next()).attr('data-review-next', '').children('Next review'),
+          next !== '' && press('primary', VisualReviewMessage.Next()).attr('data-review-next', '').children('Next visual review'),
           press(next === '' ? 'primary' : 'secondary', VisualReviewMessage.Closed())
             .attr('data-review-close', '')
             .children('Close'),
@@ -1747,7 +1747,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           .on('click', VisualReviewMessage.Send())
           .on('keydown', sendKeyDown, { preventDefault: true })
           .children(
-            model.sending ? 'Sending…' : h.span.children('Send', h.span.class(styles.wide).children(' review')),
+            model.sending ? 'Sending…' : h.span.children('Send', h.span.class(styles.wide).children(' visual review')),
             // The hint says what the focus is for, so it comes with the focus: only once no change waits.
             all && h.span.class(styles.key).attr('aria-hidden', 'true').attr('data-review-enter', '').children('↵'),
             h.span.class(srOnly).children(`, ${String(answered)} of ${String(changes.length)} answered`),
@@ -1756,7 +1756,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
         return all && dialog !== undefined ? dialog.initialFocus(button) : button
       }
       const heading = () => h.h2.class(classes(styles.barTitle, truncate)).children(title)
-      const reviewPlace = place === null ? '' : `Review ${String(place.at)} of ${String(place.of)}`
+      const reviewPlace = place === null ? '' : `Visual review ${String(place.at)} of ${String(place.of)}`
       const picturePlace = `Picture ${String(model.index + 1)} of ${String(changes.length)}`
 
       return [
@@ -1798,15 +1798,15 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
               !model.sent && [
                 press('icon', VisualReviewMessage.Commenting())
                   .key('comment')
-                  .attr('aria-label', 'Comment on the whole review')
+                  .attr('aria-label', 'Comment on the whole visual review')
                   .attr('aria-expanded', String(strip === 'comment'))
-                  .attr('data-tip', 'Comment on the whole review')
+                  .attr('data-tip', 'Comment on the whole visual review')
                   .attr('data-review-comment-open', '')
                   .children(icon(iconMasks.chat)),
                 press('ghost', VisualReviewMessage.Refusing())
                   .key('refuse')
                   .attr('aria-expanded', String(strip === 'refuse'))
-                  .attr('data-tip', 'Refuse the whole review, with a reason')
+                  .attr('data-tip', 'Refuse the whole visual review, with a reason')
                   .attr('data-review-refuse-open', '')
                   .children('Refuse'),
               ],
@@ -1828,7 +1828,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                       press('ghost', VisualReviewMessage.Listed())
                         .class(classes(buttonClasses.ghost, styles.allReviews))
                         .attr('data-review-all-phone', '')
-                        .children(place.of === 1 ? 'The review' : `All ${String(place.of)} reviews`, icon(iconMasks.chevron)),
+                        .children(place.of === 1 ? 'The visual review' : `All ${String(place.of)} visual reviews`, icon(iconMasks.chevron)),
                     progressView(),
                     h.ol
                       .class(styles.list)

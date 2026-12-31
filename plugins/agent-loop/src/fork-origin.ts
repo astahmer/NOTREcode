@@ -55,7 +55,7 @@ const sourceMessages = Effect.fn('fork source messages')(function* (input: { rea
 const noteOf = (origin: ForkOrigin) =>
   [
     '<thread-lineage>',
-    `This conversation is a fork: every message above was copied from thread ${origin.threadId}. Continue here from what is above.`,
+    `This thread is a fork: every message above was copied from thread ${origin.threadId}. Continue here from what is above.`,
     'That thread goes on separately: it does not see what is posted here, and nothing it does later appears here.',
     '</thread-lineage>',
   ].join('\n')
