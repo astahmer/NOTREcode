@@ -21,7 +21,7 @@ describe('the palette document loader', () => {
     expect(Schema.decodeUnknownSync(PaletteDocument)(document)).toEqual(document)
     const [theme] = loadPaletteThemes({
       plugin: 'night',
-      palettes: { 'night-nightfall': document },
+      palettes: [['night-nightfall', document]],
       source: 'night palettes @ 1',
       license: 'MIT',
     })
