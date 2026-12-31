@@ -16,7 +16,7 @@ import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient } from 'effect/http'
-import { artifactsMaterialize, artifactsPut } from '../src/contracts.ts'
+import { artifactsDeliver, artifactsMaterialize, artifactsPut } from '../src/contracts.ts'
 import { artifactsPlugin, type ArtifactsPluginOptions } from '../src/index.ts'
 import { alice, scratch } from './harness.ts'
 
@@ -66,6 +66,24 @@ const uploadKernel = (options: {
   })
 
 describe('uploads in the thread workspace', () => {
+  it.live('delivery by path asks for a folder when tools-core is enabled but the thread has none', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* uploadKernel({ workspace: dir.dir, database: dir.database, artifactsRoot: dir.root })
+      const { id } = yield* kernel.invoke(threadsCreate, { title: 'No folder' }).pipe(withInvocation(alice))
+      const inThread = withInvocation(agentIn(id))
+      const refused = yield* Effect.flip(kernel.invoke(artifactsDeliver, { files: [{ path: 'report.md' }] }).pipe(inThread))
+      assert(refused._tag === 'ArtifactRejected')
+      assert.strictEqual(refused.reason, 'blocked-path')
+      assert.include(refused.message, 'no folder')
+      assert.include(refused.hint, 'Choose a folder')
+      assert.notInclude(refused.hint, 'tools-core')
+
+      const { files } = yield* kernel.invoke(artifactsDeliver, { files: [{ text: 'Ready', name: 'report.md' }] }).pipe(inThread)
+      assert.deepInclude(files[0], { name: 'report.md', source: null })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live(
     'materializes an upload under .notrecode/uploads and shell and fs.read reach the same file',
     () =>

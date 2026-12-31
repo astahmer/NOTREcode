@@ -1,6 +1,6 @@
 import { CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { FsFailure } from '@notrecode/tools-core/contracts'
+import { FsFailure, orNoFolder } from '@notrecode/tools-core/contracts'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Context, Effect, FileSystem, Path, type PlatformError, Stream } from 'effect'
 import { type Artifact, ArtifactRejected } from './contracts.ts'
@@ -50,6 +50,15 @@ export const makeLocalSource = Effect.fn('local source make')(function* (options
                 message: `the workspace of this agent could not be resolved (${error._tag})`,
                 hint: 'Enable the tools-core plugin (it serves workspace.root), or send the file as base64 or text.',
               }),
+        ),
+        orNoFolder(() =>
+          Effect.fail(
+            new ArtifactRejected({
+              reason: 'blocked-path',
+              message: 'This thread has no folder to read the file from.',
+              hint: 'Choose a folder for this thread, or send the file as text with a name.',
+            }),
+          ),
         ),
       )
     else
