@@ -3429,7 +3429,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
     '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent', color: 'accent-ink' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    // Inside the button: the head is flush with the top of the list's scroller and its panel, which cut an outer frame.
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { height: 'tap' },
   }),
   /** An icon-only head button (Display, Select threads): square, its name in the tip and for a screen reader. */
