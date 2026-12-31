@@ -944,6 +944,37 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     assert.deepStrictEqual(empty.dispatched, [draft('> quoted\n\n')])
   })
 
+  it('puts a saved draft and its attachments in the message box, and a page command gets the focused panel id', async () => {
+    const restored = shellActions.find(action => action.name === 'composer.restore')
+    assert.isDefined(restored)
+    const file = { name: 'shot.png', mediaType: 'image/png', size: 4, dataUrl: 'data:image/png;base64,AAAA', imageRef: '@Image1' }
+    assert.deepStrictEqual(restored?.run({ m: ShellMessage, model: withThread(''), input: { text: 'saved @Image1', files: [file] }, correlationId: '' }), [
+      ShellMessage.GotThreadsMessage({
+        key: 'p1',
+        message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'RestoredDraft', text: 'saved @Image1', files: [file] } }),
+      }),
+    ])
+
+    const remove = registry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'test',
+      id: 'page.test.panel',
+      title: 'Test panel event',
+      description: 'Sends a page event carrying the focused panel id.',
+      input: { type: 'object', properties: {}, additionalProperties: true },
+      authority: 'human',
+      run: { _tag: 'PageEvent', event: 'notre:test-panel', input: { panel: '{panel}' } },
+    })
+    try {
+      const action = pageActions().find(each => each.name === 'test.panel')
+      assert.deepStrictEqual(action?.run({ m: ShellMessage, model: withThread(''), input: {}, correlationId: '' }), [
+        ShellMessage.PaletteRan({ action: { _tag: 'PageEvent', event: 'notre:test-panel', input: { panel: 'p1' } } }),
+      ])
+    } finally {
+      remove()
+    }
+  })
+
   it('types into the named thread’s own message box, not the focused one: a Quote pressed in a tab beside it', async () => {
     const two = () => {
       const shell = withThread('mine')

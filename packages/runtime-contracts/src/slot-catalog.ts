@@ -129,8 +129,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.lead',
-    params: ['threadId', 'project', 'host'],
-    what: 'The composer card, above its field: what an item asks or says about the words being typed. `project` and `host` are set on a new thread only: the folder picked for it and the paired server it will run on.',
+    params: ['threadId', 'project', 'host', 'panel'],
+    what: 'The composer card, above its field: what an item asks or says about the words being typed. `project` and `host` are set on a new thread only: the folder picked for it and the paired server it will run on; `panel` is the tab the composer belongs to.',
   },
   {
     name: 'thread.composer.start',

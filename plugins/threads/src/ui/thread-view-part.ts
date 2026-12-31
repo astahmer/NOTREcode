@@ -961,6 +961,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ComposerTyped: { value: Schema.String },
   /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
   RestoredQueued: { text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
+  /** A whole saved draft (the prompt stash): its words and its files replace the message box and its attachments. */
+  RestoredDraft: { text: Schema.String, files: Schema.Array(Pending) },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
   GotAnswering: { as: Schema.String, to: Schema.optionalKey(Schema.Struct({ panel: Schema.String, question: Schema.String })) },
   /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
@@ -4509,6 +4511,21 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         sentBy: null,
       })
     },
+    RestoredDraft: (message): ThreadViewStep =>
+      only({
+        ...model,
+        draft: message.text,
+        pending: message.files,
+        composerTyped: false,
+        draftCaret: { value: message.text, offset: message.text.length },
+        draftEdits: null,
+        recall: null,
+        queuePlace: null,
+        removedImages: [],
+        trail: [],
+        sentBy: null,
+        guard: null,
+      }),
     UpdatedDraft: (message): ThreadViewStep =>
       only({
         ...model,

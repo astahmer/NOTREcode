@@ -59,6 +59,7 @@ describe('keymap presets', () => {
       ],
     }
     const resolved = resolveKeymap({
+      // SAFETY: `builtinKeymapPresets` is declared with the first built-in preset; this project's tests read it as one.
       presets: [builtinKeymapPresets[0] as KeymapPreset, custom],
       active: { web: 'custom', tui: 'custom' },
       overrides: [
@@ -135,5 +136,11 @@ describe('keymap presets', () => {
       }
     }
     assert.strictEqual(new Set(first?.bindings.map(binding => normalizeWebKey(binding.key))).size, first?.bindings.length, 'no key is bound twice')
+    assert.deepStrictEqual(first?.bindings.find(binding => binding.key === 'mod+s'), {
+      key: 'mod+s',
+      command: 'page.notret3stash.stash',
+      when: '!terminalFocus',
+      surface: 'web',
+    })
   })
 })

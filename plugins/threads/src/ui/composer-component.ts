@@ -529,7 +529,7 @@ export const Composer = ComposerDef.make({
       // A card above the field (the thread.composer.lead slot): drawn on a new thread too, with the folder and host it runs on.
       ...slotItems(h, {
         slot: composerLeadSlot,
-        params: { threadId: facts.threadId, project: facts.draftProject ?? '', host: facts.draftHost ?? '' },
+        params: { threadId: facts.threadId, project: facts.draftProject ?? '', host: facts.draftHost ?? '', panel: model.panel },
         key: JSON.stringify(['lead', facts.threadId, facts.draftProject ?? '', facts.draftHost ?? '']),
       }),
       h.div

@@ -26,14 +26,12 @@ const custom: LayoutDocument = {
       g2: { id: 'g2', panels: ['p2'], active: 'p2' },
       g3: { id: 'g3', panels: ['p3'], active: 'p3' },
       g4: { id: 'g4', panels: ['p4'], active: 'p4' },
-      g5: { id: 'g5', panels: ['p5'], active: 'p5' },
     },
     panels: {
       p1: { id: 'p1', kind: 'thread', params: { threadId: '' } },
       p2: { id: 'p2', kind: 'threads', params: {} },
       p3: { id: 'p3', kind: 'review', params: {} },
       p4: { id: 'p4', kind: 'files', params: {} },
-      p5: { id: 'p5', kind: 'terminal', params: {} },
     },
     floating: [],
     active: 'g1',
@@ -79,8 +77,11 @@ describe('layout presets and keymaps in the shell', () => {
     assert.notMatch(t3codeKeymapPreset.name, /T3|t3code/iu)
     assert.notMatch(t3codeLayoutPreset.name, /T3|t3code/iu)
     const declared = new Set(WebCommands.of(pageActions()).map(command => command.id))
+    // A plugin's own command is declared only while its plugin is loaded; the t3code preset may name one.
+    const pluginDeclared = new Set(['page.notret3stash.stash'])
     for (const binding of t3codeKeymapPreset.bindings) {
-      if (binding.command.startsWith('page.')) assert.isTrue(declared.has(binding.command), `${binding.command} is a declared page command`)
+      if (binding.command.startsWith('page.'))
+        assert.isTrue(declared.has(binding.command) || pluginDeclared.has(binding.command), `${binding.command} is a declared page command`)
     }
     assert.include(t3codeLayoutPreset.document.layout.panels.p3?.kind, 'review')
   })
@@ -122,7 +123,9 @@ describe('layout presets and keymaps in the shell', () => {
       keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: false } }),
       { id: 'page.composer.where', input: { mode: 'folder' } },
     )
-    assert.isUndefined(keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: true } }))
+    assert.isUndefined(
+      keymapCommandOf({ keys: 'Mod+Shift+A', keymap: keymap.bindings, threadId: 'thr-7', context: { composerFocus: true, terminalFocus: true } }),
+    )
     assert.strictEqual(WebKeys.chordOf({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'BracketLeft' }), 'Mod+Shift+[')
     assert.strictEqual(WebKeys.chordOf({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: false, code: 'KeyB' }), 'Mod+Alt+B')
     assert.strictEqual(model.currentPanel, 'p1')
@@ -143,7 +146,7 @@ describe('layout presets and keymaps in the shell', () => {
     }
   })
 
-  it('reads web.layoutPreset and web.layoutPresets for a device with no saved layout, and leaves a saved layout alone', () =>
+  it.effect('reads web.layoutPreset and web.layoutPresets for a device with no saved layout, and leaves a saved layout alone', () =>
     Effect.gen(function* () {
       const storage = memoryStorage()
       const lent = globalThis.localStorage === undefined
@@ -156,8 +159,7 @@ describe('layout presets and keymaps in the shell', () => {
           participant: { id: 'local', kind: 'human' },
           invoke: (operation: { readonly id: string }) =>
             operation.id === 'docklayout.get' ? Effect.succeed({ document: saved, updatedAt: null } as never) : Effect.die(`${operation.id} called`),
-          invokeById: (operation: string) =>
-            operation === 'config.get' ? Effect.succeed({ settings } as never) : Effect.die(`${operation} called`),
+          invokeById: (operation: string) => (operation === 'config.get' ? Effect.succeed({ settings } as never) : Effect.die(`${operation} called`)),
         } as never)
       const load = (saved: LayoutDocument | null, settings: ReadonlyArray<{ key: string; value: unknown }>) =>
         Effect.gen(function* () {
@@ -170,13 +172,14 @@ describe('layout presets and keymaps in the shell', () => {
       ])
       assert.deepStrictEqual(configured?.layout.docks?.right, { group: 'g3', collapsed: false, width: 320 })
       const byBuiltin = yield* load(null, [{ key: 'web.layoutPreset', value: 't3code' }])
-      assert.deepStrictEqual(byBuiltin?.layout.docks?.right, { group: 'g3', collapsed: false, width: 420 })
-      assert.deepStrictEqual(byBuiltin?.layout.bottom, { group: 'g4', collapsed: false, height: 260 })
+      assert.deepStrictEqual(byBuiltin?.layout.docks?.right, { group: 'g3', collapsed: true, width: 420, rail: false })
+      assert.deepStrictEqual(byBuiltin?.layout.bottom, { group: 'g4', collapsed: true, height: 260 })
       const kept = yield* load(custom, [{ key: 'web.layoutPreset', value: 't3code' }])
       assert.deepStrictEqual(kept?.layout.groups.g4?.panels, ['p4'])
       globalThis.localStorage.removeItem('notrecode.layout.local')
       ShellLayout.setDefaultLayout(null)
       viewer.participant = previous
       if (lent) Reflect.deleteProperty(globalThis, 'localStorage')
-    }).pipe(Effect.scoped))
+    }).pipe(Effect.scoped),
+  )
 })
