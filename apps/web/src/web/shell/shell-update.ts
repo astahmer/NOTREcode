@@ -964,6 +964,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       kinds: options.registry.kinds(),
       open: Object.values(model.panels.layout.panels).map(panel => panel.kind),
       offered: model.railOffered,
+      named: model.railKinds,
     })
     if (offer.length === 0) return step(model)
     // An offer adds a tab quietly: what was on screen stays on screen (a phone shows one panel, and opening one shows
@@ -1528,7 +1529,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           const kind = PhonePlaces.inbox(options.registry.kinds(), true)
           pageRun = kind === undefined ? null : { ...pageRun, input: { kind } }
         }
-        const loaded = { ...model, pageRun, enabledPlugins: message.enabled, pluginsLoaded: true }
+        const loaded = { ...model, pageRun, enabledPlugins: message.enabled, pluginsLoaded: true, railKinds: message.railKinds ?? null }
         const done = rememberPhoneBar(rememberKinds(pluginsLoaded(model, loaded)))
         const actions = options.shellActions.loaded()
         if (done.model.pageRun === null || actions === undefined) return done
@@ -2265,6 +2266,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),
+      railKinds: null,
       railOfferSave: null,
       badges: readBadges(),
       knownKinds: KindCache.read(),

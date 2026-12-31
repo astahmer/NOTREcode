@@ -35,11 +35,18 @@ export const RememberRailOffered = Command.make('RememberRailOffered', { args: {
 
 /**
  * The kinds to put in the rail: those asking for one, that the layout does not draw yet (a kind already drawn anywhere is
- * no longer the shell's to place) and that this device never offered, in registry order.
+ * no longer the shell's to place) and that this device never offered, in registry order. An installation that names its
+ * rail (`web.railKinds`, a distribution's pack) is offered exactly the registered kinds it names, in its order, asking or not.
  */
 export const railToOffer = (options: {
   readonly kinds: ReadonlyArray<{ readonly id: string; readonly rail?: boolean }>
   readonly open: ReadonlyArray<string>
   readonly offered: ReadonlyArray<string>
-}): ReadonlyArray<string> =>
-  options.kinds.flatMap(kind => (kind.rail === true && !options.open.includes(kind.id) && !options.offered.includes(kind.id) ? [kind.id] : []))
+  readonly named?: ReadonlyArray<string> | null
+}): ReadonlyArray<string> => {
+  const fresh = (id: string) => !options.open.includes(id) && !options.offered.includes(id)
+  const named = options.named
+  if (named === undefined || named === null) return options.kinds.flatMap(kind => (kind.rail === true && fresh(kind.id) ? [kind.id] : []))
+  const registered = new Set(options.kinds.map(kind => kind.id))
+  return [...new Set(named)].filter(id => registered.has(id) && fresh(id))
+}

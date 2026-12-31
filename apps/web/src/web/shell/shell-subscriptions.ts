@@ -478,6 +478,14 @@ const maxTabs = followWebSettings(['web.maxTabs']).pipe(
   Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
 )
 
+const decodeRailKinds = Schema.decodeUnknownOption(Schema.Array(Schema.String))
+
+/** `web.railKinds`, read once per plugin generation: the kinds a new device's rail is offered, or `null` for every kind that asks. */
+const railKinds = followWebSettings(['web.railKinds']).pipe(
+  Stream.runHead,
+  Effect.map(read => Option.getOrNull(Option.flatMap(Option.flatMap(read, ([value]) => Option.fromNullishOr(value)), value => decodeRailKinds(value)))),
+)
+
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
 const decodePanelNames = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
@@ -737,7 +745,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                   // Answering "loaded" with nothing registered drew every restored panel as gone ("No plugin provides…")
                   // and dropped its rail item until the next generation.
                   retriedPluginUi,
-                  Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
+                  // The rail the installation names is read with the kinds, so the first offers already follow it.
+                  Effect.zip(railKinds, { concurrent: true }),
+                  Effect.map(([loaded, named]) => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled], railKinds: named })),
                   Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
                   // An item gone while its plugin was away is registered again now.
                   Effect.tap(() => Effect.sync(() => void PageParts.again())),

@@ -350,6 +350,8 @@ export const ShellModel = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Rail panels this device was already offered: a closed one is not put back. */
   railOffered: Schema.Array(Schema.String),
+  /** The kinds the installation names for the rail (`web.railKinds`), read with the plugins' UI; `null` offers every kind that asks. */
+  railKinds: Schema.NullOr(Schema.Array(Schema.String)),
   /** The layout revision holding the tabs just offered: storage records the offer once its save lands, not before. */
   railOfferSave: Schema.NullOr(Schema.Int),
   /**
@@ -708,7 +710,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FocusedPageSearch: { selector: Schema.String },
   /** `page.ui.locate`: a plugin's UI item (`item` of `slot`) is outlined where it lives (`locate-ui.ts`). */
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
-  LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
+  LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String), railKinds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
   ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: PanelBadgeTone },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },

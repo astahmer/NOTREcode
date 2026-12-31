@@ -245,6 +245,12 @@ const WebConfig = Schema.Struct({
       'x-regions': pageRegions,
     }),
   ),
+  railKinds: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMinLength(1))).annotate({
+      description:
+        "The panel kinds a device's left rail is offered beside Threads, top to bottom (`plugins`, `triggers`, `skills`…; page.state lists the kinds), for a distribution that draws its own rail. Unset, every plugin view that asks for a place joins it. Each is offered once per device, so one the person closes stays closed; a kind no enabled plugin registers is skipped.",
+    }),
+  ),
   panelNames: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))).annotate({
       description:
@@ -349,6 +355,7 @@ export const webBuiltin = {
     'searchPins',
     'setupOpens',
     'regions',
+    'railKinds',
     'panelNames',
     'documentWidth',
     'statusChips',
