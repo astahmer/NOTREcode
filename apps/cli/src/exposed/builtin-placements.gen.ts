@@ -144,6 +144,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"keep-awake","enabled":true,"conditional":false,"people":false,"operations":["keepAwake.status"],"requires":[]},
   {"id":"projects","enabled":true,"conditional":false,"people":false,"operations":["projects.summary"],"requires":[]},
   {"id":"starters","enabled":true,"conditional":false,"people":false,"operations":["starters.list"],"requires":[]},
+  {"id":"notret3-header","enabled":false,"conditional":false,"people":false,"operations":[],"requires":["threads"]},
   {"id":"notret3-prompt-links","enabled":false,"conditional":false,"people":false,"operations":["promptLinks.*"],"requires":["threads"]},
   {"id":"notret3-stash","enabled":false,"conditional":false,"people":false,"operations":["composerStash.*"],"requires":["threads"]},
   {"id":"side-chat","enabled":true,"conditional":false,"people":false,"operations":["threads.side.*"],"requires":["threads","runs","agent-loop"]},

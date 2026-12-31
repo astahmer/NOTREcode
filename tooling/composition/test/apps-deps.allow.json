@@ -5,7 +5,7 @@
     "apps/landing-store-worker": 1,
     "apps/cli": 72,
     "apps/tui": 69,
-    "apps/web": 118,
+    "apps/web": 119,
     "apps/work-service": 1
   }
 }

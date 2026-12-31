@@ -89,6 +89,7 @@
     "@notrecode/multiplayer",
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
+    "@notrecode/notret3-header",
     "@notrecode/notret3-prompt-links",
     "@notrecode/notret3-stash",
     "@notrecode/notret3-themes",
