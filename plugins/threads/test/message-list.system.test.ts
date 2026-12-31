@@ -57,13 +57,14 @@ const exported = (now: number) => {
   let at = now - (spans + 5) * minute
   let seq = 0
   const messages: Array<Schema.Json> = []
-  const say = (author: typeof human | typeof agent, when: number, parts: ReadonlyArray<Schema.Json>) => {
+  const bea = { ...human, id: 'Bea' } as const
+  const say = (author: typeof human | typeof bea | typeof agent, when: number, parts: ReadonlyArray<Schema.Json>) => {
     seq += 1
     messages.push({ id: `m${seq}`, thread: 'bookshop', seq, parts, author, onBehalfOf: null, correlationId: `c${seq}`, at: when })
   }
   for (const [index, [wait, question, answer]] of asked.entries()) {
     at += wait * minute
-    say(human, at, [{ _tag: 'Text', text: question }])
+    say(index === asked.length - 2 ? bea : human, at, [{ _tag: 'Text', text: question }])
     say(agent, at + 20_000, [
       { _tag: 'ToolCall', callId: `read${index}`, tool: 'fs.read', input: { path: 'shop/page.ts' } },
       { _tag: 'ToolResult', callId: `read${index}`, output: { ok: true }, isError: false },
@@ -387,6 +388,14 @@ describe('web: the Messages list', () => {
             else yield* openByKeys(page)
             yield* seeVisible(page, list, 20_000)
             yield* activeIs(page, 'Shorten the subject line')
+            const fieldLabel = page.locator(search)
+            assert.strictEqual(yield* Effect.promise(() => fieldLabel.getAttribute('aria-label')), 'Search messages')
+            assert.strictEqual(yield* Effect.promise(() => fieldLabel.getAttribute('placeholder')), `Search ${asked.length} messages`)
+            const options = page.locator(`${list} [role="option"]`)
+            const other = options.filter({ hasText: 'Send yourself a test order' })
+            const own = options.filter({ hasText: 'Shorten the subject line' })
+            assert.include(yield* Effect.promise(() => other.innerText()), 'Bea: Send yourself a test order')
+            assert.notInclude(yield* Effect.promise(() => own.innerText()), 'local:')
             const focused = page.locator(phone ? list : search)
             assert.isTrue(yield* Effect.promise(() => focused.evaluate(node => document.activeElement === node)), 'the focus is in the popup')
             const popup = yield* settledBox(page, '[data-part="messages"]')
