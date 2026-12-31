@@ -829,12 +829,16 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   /** Reviews this plugin accepted for a `backlog.move`; their observed accept is already settled here. */
   const settledByMove = new Set<string>()
 
-  const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean }) =>
+  /** A move through the review gate; `note` is the line the activity reads in place of `from → to` (a restore names itself). */
+  const gatedMove = (
+    input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean },
+    note?: string,
+  ) =>
     Effect.gen(function* () {
       const item = yield* load(input.id)
       yield* checkColumn(input.status)
       const review = board.categoryOf(input.status) === 'done' ? yield* pendingReview(item) : undefined
-      if (review === undefined || !(yield* operationLoaded(reviewsAccept.id))) return yield* moveNow(input)
+      if (review === undefined || !(yield* operationLoaded(reviewsAccept.id))) return yield* moveNow(input, note)
       if (input.acceptReview !== true)
         return yield* new TransitionRefused({
           id: item.id,
@@ -866,6 +870,9 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       })
       return yield* load(item.id)
     })
+
+  const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean }) =>
+    gatedMove(input)
 
   const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }, note?: string) =>
     serialized(
@@ -977,7 +984,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       const reason = `restored the earlier ${name}`
       if (input.field === 'status') {
         if (earlier === null) return yield* new ItemInvalid({ message: 'that version of the column is empty', hint: 'Move the item by hand (backlog.move).' })
-        yield* moveNow({ id: item.id, status: earlier, expectedRevision: item.revision }, reason)
+        // Through the review gate like `backlog.move`: an earlier done column is no way around a pending review.
+        yield* gatedMove({ id: item.id, status: earlier, expectedRevision: item.revision }, reason)
       } else {
         const write = ItemVersions.writeOf(input.field, earlier)
         if (write === undefined)

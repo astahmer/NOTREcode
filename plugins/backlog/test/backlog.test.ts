@@ -25,6 +25,7 @@ import {
   backlogReconcile,
   backlogRelease,
   backlogRemove,
+  backlogRestore,
   backlogStart,
   backlogUpdate,
   backlogWatch,
@@ -862,6 +863,36 @@ describe('done governance', () => {
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed', 'the held run completes')
           const reviews = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.filter(entry => entry.kind === 'review').map(entry => entry.text)
           assert.deepStrictEqual(reviews, [`opened ${review}`, `accepted ${review}`], 'the observed accept is not applied a second time')
+        }),
+      )
+    }),
+  )
+
+  live('restoring a done column while a review is pending refuses like the move, and moves nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('reopened.txt') },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Reopened', status: 'done' })
+          yield* kernel.invoke(backlogMove, { id: item.id, status: 'todo' })
+          const reopened = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry =>
+            entry.changes.some(change => change.field === 'status'),
+          )
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          const inReview = yield* untilItem(item.id, each => each.status === 'review')
+          const review = inReview.links.findLast(link => link.type === 'review')?.target ?? ''
+
+          const refused = yield* Effect.flip(kernel.invoke(backlogRestore, { id: item.id, change: reopened?.id ?? '', field: 'status', apply: true }))
+          assert.strictEqual(refused._tag, 'TransitionRefused', 'the earlier done column is no way around the pending review')
+          if (refused._tag === 'TransitionRefused') assert.include(refused.hint, `reviews.accept ${review}`)
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: item.id })).item.status, 'review', 'the refusal moved nothing')
+          assert.strictEqual((yield* kernel.invoke(reviewsGet, { reviewId: review })).status, 'pending', 'and decided nothing')
+
+          // Deciding the review is still the way to done, and it lets the held run complete before the session closes.
+          assert.strictEqual((yield* kernel.invoke(backlogMove, { id: item.id, status: 'done', acceptReview: true })).status, 'done')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
         }),
       )
     }),
