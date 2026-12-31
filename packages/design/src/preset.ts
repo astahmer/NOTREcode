@@ -162,6 +162,11 @@ const space = { $tokens: 'spacing' } as const
 const radius = { $tokens: 'radii' } as const
 /** A box size takes a size token (`tap`, `control-md`…) by name and any other length raw. */
 const size = { $tokens: 'sizes', $strict: false } as const
+/**
+ * A logical padding or margin side takes a spacing step by name and any other length raw (the views wrote `'12px'` there
+ * long before the sides were mapped); a bare number that is no step stays a type error, as on a physical side.
+ */
+const sideSpace = { $tokens: 'spacing', $strict: false } as const
 
 export const notrecodePreset = define.preset(
   define.theme({ config, tokens: themed }),
@@ -331,6 +336,15 @@ export const notrecodePreset = define.preset(
       marginRight: space,
       marginBottom: space,
       marginLeft: space,
+      // The logical sides too: unmapped, `marginInlineStart: 1.75` type-checked and then failed the stylesheet build.
+      paddingInlineStart: sideSpace,
+      paddingInlineEnd: sideSpace,
+      paddingBlockStart: sideSpace,
+      paddingBlockEnd: sideSpace,
+      marginInlineStart: sideSpace,
+      marginInlineEnd: sideSpace,
+      marginBlockStart: sideSpace,
+      marginBlockEnd: sideSpace,
       gap: space,
       rowGap: space,
       columnGap: space,

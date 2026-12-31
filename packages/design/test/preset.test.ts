@@ -305,6 +305,30 @@ describe('@notrecode/design preset', () => {
     expect(sheet).toMatch(/text-decoration-color:var\(--notre-color-accent\)/u)
   })
 
+  // csserr01: `marginInlineStart: 1.75` type-checked and then failed the stylesheet build ("requires an explicit CSS unit").
+  it('a logical padding or margin side takes a spacing step, as a physical one does, and keeps a raw length', () => {
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([
+      css.raw({
+        paddingInlineStart: 0.5,
+        paddingInlineEnd: 1,
+        paddingBlockStart: 0.25,
+        paddingBlockEnd: 1.5,
+        marginInlineStart: 1.75,
+        marginInlineEnd: '6px',
+        marginBlockStart: 0.75,
+        marginBlockEnd: 'auto',
+      }),
+    ])
+    expect(sheet).toMatch(/padding-inline-start:var\(--notre-space-0-5\)/u)
+    expect(sheet).toMatch(/padding-inline-end:var\(--notre-space-1\)/u)
+    expect(sheet).toMatch(/padding-block-start:var\(--notre-space-0-25\)/u)
+    expect(sheet).toMatch(/padding-block-end:var\(--notre-space-1-5\)/u)
+    expect(sheet).toMatch(/margin-inline-start:var\(--notre-space-1-75\)/u)
+    expect(sheet).toMatch(/margin-inline-end:6px/u)
+    expect(sheet).toMatch(/margin-block-start:var\(--notre-space-0-75\)/u)
+    expect(sheet).toMatch(/margin-block-end:auto/u)
+  })
+
   it('individual corner border-radius longhands resolve radii tokens', () => {
     const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([
       css.raw({ borderTopLeftRadius: 'lg', borderTopRightRadius: 'sm', borderBottomLeftRadius: 'md', borderBottomRightRadius: 'xs' }),
