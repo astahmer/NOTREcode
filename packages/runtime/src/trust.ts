@@ -46,7 +46,7 @@ export const trustStatus = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Reports whether a project directory is trusted, untrusted or changed since it was trusted, and what would load from its .notrecode/ (config keys, plugin files, plugin directories). Read-only.',
+    'Reports whether a project folder is trusted, untrusted or changed since it was trusted, and what would load from its .notrecode/ (config keys, plugin files, plugin folders). Read-only.',
   input: TrustStatusInput,
   output: TrustReport,
   error: TrustError,
@@ -55,10 +55,10 @@ export const trustStatus = defineOperation({
 export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
-  personOnly: 'run `notre trust` in the project directory',
+  personOnly: 'run `notre trust` in the project folder',
   exposure: ['admin'],
   description:
-    'Trusts a project directory so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
+    'Trusts a project folder so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the person asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,
   output: TrustReport,
   error: TrustError,
@@ -67,9 +67,9 @@ export const trustGrant = defineOperation({
 export const trustRevoke = defineOperation({
   id: 'trust.revoke',
   kind: 'mutation',
-  personOnly: 'run `notre trust revoke` in the project directory',
+  personOnly: 'run `notre trust revoke` in the project folder',
   description:
-    'Forgets a project directory’s trust grant, so its .notrecode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or NOTRECODE_TRUST_ALL keeps applying.',
+    'Removes a project folder’s trust grant, so its .notrecode/ no longer loads; the running runtime drops its project plugins. Runs only when the person asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or NOTRECODE_TRUST_ALL keeps applying.',
   input: TrustRevokeInput,
   output: TrustReport,
   error: TrustError,
@@ -349,15 +349,15 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const resolved = path.resolve(project)
       if (!(yield* fs.exists(resolved)))
         return yield* new TrustError({
-          reason: `project directory ${resolved} does not exist`,
-          hint: 'Pass an existing directory, for example `notre trust --project /path/to/repo`.',
+          reason: `project folder ${resolved} does not exist`,
+          hint: 'Pass an existing folder, for example `notre trust --project /path/to/repo`.',
         })
       return yield* fs.realPath(resolved).pipe(
         Effect.mapError(
           error =>
             new TrustError({
               reason: `cannot resolve ${resolved}: ${error.message}`,
-              hint: 'Check that the directory and its parents are readable.',
+              hint: 'Check that the folder and its parents are readable.',
             }),
         ),
       )
@@ -433,8 +433,8 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const totalFiles = walked.length + externalEntries.length
       if (totalFiles > maxFingerprintFiles)
         return yield* new TrustError({
-          reason: `${notrecode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
-          hint: `Remove generated files and caches from the project's .notrecode/ and from those plugin directories, or move them outside the project, then trust it again.`,
+          reason: `${notrecode} and the plugin folders its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
+          hint: `Remove generated files and caches from the project's .notrecode/ and from those plugin folders, or move them outside the project, then trust it again.`,
         })
       const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map(), read: 0 }
       const externalParts = yield* Effect.forEach(externalEntries, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
@@ -484,14 +484,14 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           Effect.fail(
             new TrustError({
               reason: `cannot read the project or the trust store: ${error.message}`,
-              hint: 'Check that the project directory and NOTRECODE_HOME are readable, and that NOTRECODE_HOME is writable to grant trust.',
+              hint: 'Check that the project folder and NOTRECODE_HOME are readable, and that NOTRECODE_HOME is writable to grant trust.',
             }),
           ),
         SchemaError: error =>
           Effect.fail(
             new TrustError({
               reason: `the trust store is unreadable: ${error.message}`,
-              hint: `Fix or remove ${storeFile}, then try again; trusting a project rewrites it.`,
+              hint: `Fix or remove ${storeFile}, then retry; trusting a project rewrites it.`,
             }),
           ),
       }),

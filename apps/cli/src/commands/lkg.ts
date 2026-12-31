@@ -186,13 +186,13 @@ const promote = (options: {
     if (Option.isSome(options.from)) {
       const from = path.resolve(options.from.value)
       if (!(yield* fs.exists(path.join(from, 'notre.mjs'))))
-        return yield* cliErrors.failure(`${from} holds no notre.mjs`, 'Pass the directory `node apps/cli/build.ts` wrote (apps/cli/dist).', 'invalid_value')
+        return yield* cliErrors.failure(`${from} holds no notre.mjs`, 'Pass the folder `node apps/cli/build.ts` wrote (apps/cli/dist).', 'invalid_value')
       yield* fs.copy(from, dist)
     } else {
       if (Option.isNone(checkout))
         return yield* cliErrors.failure(
           'no NOTREcode checkout to build from',
-          'Run `notre lkg promote` inside a checkout, pass --source <checkout>, or --from <dist directory>.',
+          'Run `notre lkg promote` inside a checkout, pass --source <checkout>, or --from <dist folder>.',
           'missing_required',
         )
       yield* out.status(`building ${checkout.value} …`)

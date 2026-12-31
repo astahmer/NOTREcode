@@ -248,8 +248,8 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
       ),
     Interrupt: (command): Effect.Effect<void, unknown> =>
       Effect.andThen(
-        connection.invoke(agentInterrupt, { runId: command.runId, reason: 'interrupted from the TUI' }),
-        emit({ _tag: 'Notice', text: 'interrupted' }),
+        connection.invoke(agentInterrupt, { runId: command.runId, reason: 'stopped from the TUI' }),
+        emit({ _tag: 'Notice', text: 'stopped' }),
       ),
     // Bound to the call the card showed (multiplayer M6): a call that changed since is refused, nothing recorded.
     Approve: (command): Effect.Effect<void, unknown> =>

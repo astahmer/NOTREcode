@@ -29,7 +29,7 @@ const decodeDocument = (input: unknown) =>
       error =>
         new LayoutDocumentInvalid({
           message: `the saved panel layout cannot be read: ${error.message}`,
-          hint: 'Reset the layout (it falls back to the default arrangement), or apply a saved preset; the broken copy is left as it was.',
+          hint: 'Reset the layout (it falls back to the default layout), or apply a saved layout; the broken copy is left as it was.',
         }),
     ),
   )

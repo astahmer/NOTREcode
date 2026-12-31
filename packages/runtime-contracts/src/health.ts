@@ -65,7 +65,7 @@ export const healthReport = defineOperation({
   id: 'health.report',
   kind: 'mutation',
   description:
-    'Record that background work failed (or recovered) so it shows in health.list instead of only in a log; repeated failures notify the inbox once. Runs only when a plugin’s background work failed or the user asked.',
+    'Record that background work failed (or recovered) so it shows in health.list instead of only in a log; repeated failures notify the inbox once. Runs only when a plugin’s background work failed or the person asked.',
   input: HealthReportInput,
   output: Schema.Struct({ entry: HealthEntry, notified: Schema.Boolean }),
   error: HealthStoreError,
@@ -92,7 +92,7 @@ export const healthDismiss = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Remove a health entry (by `key` from health.list) once its cause is fixed; it comes back if the failure repeats. Runs only when the user asked.',
+    'Remove a health entry (by `key` from health.list) once its cause is fixed; it comes back if the failure repeats. Runs only when the person asked.',
   input: Schema.Struct({ key: Schema.NonEmptyString }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: HealthStoreError,
@@ -209,7 +209,7 @@ export const healthStartThread = defineOperation({
   asksAs: 'starts a thread with an unsent draft about a Health finding',
   exposure: ['default'],
   description:
-    'Start a thread for all Health problems (`all`), one row (`key`) or one finding (`check`). Returns an unsent draft and reuses an open thread. Runs only when the user asked.',
+    'Start a thread for all Health problems (`all`), one row (`key`) or one finding (`check`). Returns an unsent draft and reuses an open thread. Runs only when the person asked.',
   input: StartTarget,
   output: Schema.Struct({
     threadId: Schema.String,

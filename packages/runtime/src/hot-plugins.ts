@@ -353,7 +353,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const unchanged = (hot: HotPackage, files: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         yield* options.report(`hot: ${files.join(', ')} saved; ${hot.name} already runs this code, so nothing was reloaded`)
-        if (!(yield* answered(hot, 'The edit was put back: the files hold the code that runs.'))) return
+        if (!(yield* answered(hot, 'The edit was restored: the files hold the code that runs.'))) return
         // The open pages show the last change: without this one they would keep saying the edit failed.
         yield* reportChange({ kind: 'plugin', what: hot.name, file: files.join(', ') || null, result: 'reloaded', detail: null })
       })

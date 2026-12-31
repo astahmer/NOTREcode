@@ -8,7 +8,7 @@ export const errorHints = {
   denied: (operationId: string, by: string) =>
     `${by} refused this call: run operations.explain on ${operationId} to see the guard, then change its configuration or ask a person to allow the call.`,
   approval: (operationId: string) =>
-    `A person must approve this exact call of ${operationId}: approve the parked run (runs.approve) or retry with an approval grant, or relax the guard (approvals.setMode).`,
+    `A person must approve this exact call of ${operationId}: approve the waiting run (runs.approve) or retry with a permission grant, or relax the guard (approvals.setMode).`,
   boundaryInput: (operationId: string) => `Pass input matching the ${operationId} input Schema; tools.list shows its JSON Schema.`,
   preparedInput: (by: string) => `${by} rewrote the input into one the Schema rejects: fix or disable that prepare contribution (operations.explain lists it).`,
   drift: (removed: ReadonlyArray<string>) =>

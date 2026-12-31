@@ -89,7 +89,7 @@ const invoke = Effect.fn('cli invoke')(function* (options: {
         onNone: () =>
           cliErrors.failure(
             `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
-            'Reinstall this build of `notre`, then try again.',
+            'Reinstall this build of `notre`, then retry.',
           ),
       }),
   })

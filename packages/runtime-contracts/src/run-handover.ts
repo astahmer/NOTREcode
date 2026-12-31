@@ -69,7 +69,7 @@ export const runsTakeOver = defineOperation({
   id: 'runs.takeOver',
   kind: 'mutation',
   description:
-    'Internal: drives exactly the runs another server let go of, each under the row and key it already has. A run that settled, waits for something or is driven by anyone is left alone; `leased` names the ones a live lease still holds. Runs only when a server hands its runs over.',
+    'Internal: drives exactly the runs another server let go of, each under the row and key it already has. A run that finished, waits for something or is driven by anyone is left alone; `leased` names the ones a live lease still holds. Runs only when a server hands its runs over.',
   input: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
   output: Schema.Struct({
     taken: Schema.Array(Schema.String),

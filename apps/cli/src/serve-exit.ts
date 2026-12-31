@@ -74,7 +74,7 @@ export class ServeExit {
           const named = Option.match(runs, {
             onNone: () => 'the runs it still holds could not be read',
             onSome: ids =>
-              ids.length === 0 ? 'it holds no run' : `it still holds ${String(ids.length)} run(s) that did not end when interrupted: ${ids.join(', ')}`,
+              ids.length === 0 ? 'it holds no run' : `it still holds ${String(ids.length)} run(s) that did not end when stopped: ${ids.join(', ')}`,
           })
           yield* options.report(
             `still running ${Duration.format(options.grace)} after it stopped (pid ${String(host.pid)}); ${named}; ${open}; forcing the exit, the next \`notre serve\` resumes them from the journal`,

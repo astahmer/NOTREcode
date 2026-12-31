@@ -49,7 +49,7 @@ Deployed 2026-12-06 with [Alchemy](https://alchemy.run) to `https://notrecode-ch
 (`Cloudflare.state()`), so nothing lands in the repository; `wrangler.jsonc` is only the local workerd config the system
 test runs.
 
-Credentials: Alchemy's Cloudflare login (`pnpm exec alchemy login`, an OAuth profile under `~/.alchemy`, once per
+Credentials: Alchemy's Cloudflare sign-in (`pnpm exec alchemy login`, an OAuth profile under `~/.alchemy`, once per
 machine) or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Workers Scripts edit) in CI. The Worker's three secrets
 come from the environment at deploy time and are bound as `secret_text`:
 
@@ -136,11 +136,11 @@ open socket and no pull in the last minute) keeps its events in its own outbox u
 shows one line saying a message is waiting, once per outage. `GET /relay/status` lists each routed server with its
 priority, whether it is online and what waits for it. Servers left on `lock` keep the single-listener path above.
 
-Failover (multiplayer M50, D127, proposed; off unless `ROUTED_FAILOVER_MS` is set at deploy time): once a conversation's
+Failover (multiplayer M50, D127, proposed; off unless `ROUTED_FAILOVER_MS` is set at deploy time): once a thread's
 messages have waited that long for its offline server, the object moves it to the online routed server with the highest
 priority that listens in a channel of the same Discord server, hands it the held messages, and posts one line in the
 thread saying it moved. The new server files the Discord thread under its channel there and answers from then on; the
-old one, when it is back, no longer gets it, and its `Welcome` (or its HTTP pull) lists the conversations that moved, so
+old one, when it is back, no longer gets it, and its `Welcome` (or its HTTP pull) lists the threads that moved, so
 it drops those mirrors before it reads any Discord history and stays silent in them. Only servers on M50 or later adopt
 a moved thread or drop one: keep it off while an older one is routed.
 

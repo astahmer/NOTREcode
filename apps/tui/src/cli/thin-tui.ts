@@ -38,7 +38,7 @@ const environment = (tokenEnv: string) =>
 
 /** The project this terminal acts on; a value that cannot be decoded names the variable instead of failing obscurely. */
 const projectOf = projectPath.pipe(
-  Effect.mapError(error => failure(error.message, 'Set NOTRECODE_PROJECT to the project directory, then run `notre tui` again.', 'invalid_value')),
+  Effect.mapError(error => failure(error.message, 'Set NOTRECODE_PROJECT to the project folder, then run `notre tui` again.', 'invalid_value')),
 )
 
 /** An explicit `--url` server, or the slot this project may attach to: the address and token a thin client connects with. */

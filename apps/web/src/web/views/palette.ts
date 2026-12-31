@@ -144,9 +144,9 @@ export const PaletteContext = Schema.Struct({
   replaying: Schema.optionalKey(Schema.Boolean),
   pendingApproval: Schema.NullOr(Schema.Struct({ runId: Schema.String, approval: Schema.String })),
   /** Budgets holding runs (paused or refused), with how many. */
-  /** A thread tab (or the new-thread page) with its message box is focused. */
+  /** A thread tab (or the new-thread page) with its composer is focused. */
   composerOpen: Schema.Boolean,
-  /** Its message box holds text or files to send. */
+  /** Its composer holds text or files to send. */
   canSend: Schema.Boolean,
   queueAction: Schema.optionalKey(Schema.Literals(['next', 'split'])),
   /** It takes another file now (no turn running, under the file limit). */

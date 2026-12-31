@@ -167,7 +167,7 @@ export const makeModuleGraph = Effect.fn('module graph make')(function* (
     try: () => vite.createServer(configuration),
     catch: failure =>
       new ModuleGraphFailed({
-        reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
+        reason: `Vite could not serve the plugin folder ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
         hint: "Fix what Vite refused (often a permission), or set plugins.imports to 'file'.",
       }),
   })

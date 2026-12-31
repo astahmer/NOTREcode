@@ -313,7 +313,7 @@ const offText = 'Changes here are not saved: the plugin that saves them is off. 
  * The server tells only its owner that an operation is missing, so these words do not say why. They name no command: a view
  * draws a button for each one, and the server would refuse this person's press.
  */
-const notServedText = 'Changes here are not saved: this server does not save them for you now. Ask its owner to turn on the plugin `shared-panels`.'
+const notServedText = 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
 
 /** Why the plugin that keeps the panel, or the one that owns it, does not answer at all. */
 const offOf = (error: PanelError): string | undefined => {

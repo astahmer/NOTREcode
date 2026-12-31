@@ -19,7 +19,7 @@ _notre_complete() {
 complete -o default -F _notre_complete notre
 `,
   zsh: `#compdef notre
-# notre completion for zsh. Install: notre completions zsh > "\${fpath[1]}/_notre" (or any directory on fpath)
+# notre completion for zsh. Install: notre completions zsh > "\${fpath[1]}/_notre" (or any folder on fpath)
 _notre() {
   local -a candidates
   candidates=("\${(@f)$(notre __complete -- "\${(@)words[2,CURRENT]}" 2>/dev/null)}")

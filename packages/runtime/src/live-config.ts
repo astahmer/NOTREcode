@@ -13,7 +13,7 @@ export interface LiveState {
   readonly installation: JsonObject
   /** `null` without a project or while it is untrusted. */
   readonly project: JsonObject | null
-  /** The selected user profile's settings (`extends` applied), so `config.resolve` can name it; `null` without one. */
+  /** The selected profile's settings (`extends` applied), so `config.resolve` can name it; `null` without one. */
   readonly profile: JsonObject | null
 }
 

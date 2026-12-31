@@ -295,7 +295,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
   const userHome = environment.HOME
   if (userHome === undefined || userHome.length === 0)
     return yield* failure(
-      'cannot find the OS user config directory: HOME is not set',
+      'cannot find the OS user config folder: HOME is not set',
       'Set HOME to your account home, or pass --dir to write the unit yourself.',
       'config_invalid',
     )
@@ -348,7 +348,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     .makeDirectory(directory, { recursive: true })
     .pipe(
       Effect.mapError(error =>
-        failure(`cannot create ${directory}: ${error.message}`, 'Check that you own that directory, then retry; or pass --dir to write elsewhere.'),
+        failure(`cannot create ${directory}: ${error.message}`, 'Check that you own that folder, then retry; or pass --dir to write elsewhere.'),
       ),
     )
   // The unit starts in its working directory: on a first install nothing has created the home yet, and systemd fails every
@@ -357,12 +357,12 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     .makeDirectory(workingDirectory, { recursive: true, mode: 0o700 })
     .pipe(
       Effect.mapError(error =>
-        failure(`cannot create ${workingDirectory}: ${error.message}`, 'Check that you own its parent directory, then retry; or pass --project <dir>.'),
+        failure(`cannot create ${workingDirectory}: ${error.message}`, 'Check that you own its parent folder, then retry; or pass --project <dir>.'),
       ),
     )
   yield* fs
     .writeFileString(file, systemdUnit(unit))
-    .pipe(Effect.mapError(error => failure(`cannot write ${file}: ${error.message}`, 'Check that you own that directory, then retry.')))
+    .pipe(Effect.mapError(error => failure(`cannot write ${file}: ${error.message}`, 'Check that you own that folder, then retry.')))
   yield* out.line(`unit: wrote ${file}`)
   yield* out.line(`exec: ${runnable.executable} ${runnable.args.join(' ')}`)
   if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)

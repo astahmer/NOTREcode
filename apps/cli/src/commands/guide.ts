@@ -15,11 +15,11 @@ interface ChapterTexts {
 const coreChapters: ChapterTexts = {
   start: `Getting started, five minutes, no account needed to look around: a first message names how to connect a model.
 
-  notre setup                          trust, a login or API key, the default model, approvals (--yes unattended)
+  notre setup                          trust, a sign-in or API key, the default model, approvals (--yes unattended)
   notre                                the REPL: type a message, press Enter
   notre chat "<prompt>"                one turn on a new thread, streamed here
   notre -p "<prompt>"                 one headless turn, then exit
-  notre serve                          the web UI at its address, with a one-use login link (notre web login mints more)
+  notre serve                          the web UI at its address, with a one-use sign-in link (notre web login mints more)
   notre pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
   notre share <thread> --with <did>    another installation (needs federation enabled)
 
@@ -76,11 +76,11 @@ Fleet and federation commands talk to it.`,
   -c / --resume [id]            continue the latest thread here / a given thread (a unique prefix is
                                 enough; no id continues the latest, and the REPL picks on a terminal)
   --agent, --model, --workspace, --permission-mode ask|auto-edit|full-auto
-  --yes                         approve parked tool calls; without it a non-terminal run stops with a hint
+  --yes                         approve waiting tool calls; without it a non-terminal run stops with a hint
   --json-schema '<schema>'      the final answer must be JSON matching it → structured_output
   --include-partial-messages    stream-json also carries reasoning_delta and run_activity lines
   @path in the prompt           attaches that file's content
-Ctrl-C interrupts the turn (agent.interrupt), waits for it to end cancelled, and exits 130.`,
+Ctrl-C stops the turn (agent.interrupt), waits for it to end stopped, and exits 130.`,
   repl: `Bare \`notre\` on a terminal opens the REPL (\`notre repl\` forces it, e.g. with piped stdin). Type a message to run a
 turn; text streams as it arrives. \`notre repl -c\` continues the most recent thread, \`notre repl -r\` picks one (arrow keys or
 a digit, Enter), \`notre repl -r <id>\` opens a given one. Slash commands: /new /threads /switch /model /agent /approve /reject /stop

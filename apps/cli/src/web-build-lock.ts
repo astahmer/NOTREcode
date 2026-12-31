@@ -19,7 +19,7 @@ const lockOf = (path: Path.Path, root: string): string => path.join(root, 'node_
 const heldLock = (lock: string): WebBuildLockFailure =>
   new WebBuildLockFailure({
     message: `another build holds the web UI lock (${lock})`,
-    hint: 'A concurrent build is writing apps/web/dist; if none runs, remove the stale lock directory and build again.',
+    hint: 'A concurrent build is writing apps/web/dist; if none runs, remove the leftover lock folder and build again.',
   })
 
 /** Five minutes of waiting, a look every 250 ms. */

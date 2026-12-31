@@ -41,7 +41,7 @@ describe('preset tool policy', () => {
         { command: 'git push' },
       )
       assert.include(refusal ?? '', 'preset coordinator refuses this shell.run call: no shell')
-      assert.include(refusal ?? '', 'To allow it, the user can: ask the user')
+      assert.include(refusal ?? '', 'To allow it, the person can: ask the user')
       const matched = yield* ToolPolicy.ruleRefusal(
         preset({ ...policy(), rules: [{ tool: 'vcs.*', match: 'push', reason: 'never push', grant: 'ask the lead' }] }),
         'vcs.push',

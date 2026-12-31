@@ -593,7 +593,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** `page.thread.side.open`: a thread's side chat is asked for: `side` by its id, `''` the latest, `fresh` a new one. */
   AskedSideChat: { main: Schema.String, side: Schema.String, fresh: Schema.Boolean, draft: Schema.String, send: Schema.Boolean },
   /**
-   * The side chat is shown beside its thread, in place of the one shown there. `draft` fills its message box (`''` keeps
+   * The side chat is shown beside its thread, in place of the one shown there. `draft` fills its composer (`''` keeps
    * what the person left there), and `send` sends it at once.
    */
   OpenedSideChat: { chat: OpenSideChat, draft: Schema.String, send: Schema.Boolean },
@@ -607,7 +607,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ResizedSideChat: { width: Schema.NullOr(Schema.Number) },
   /** The focus went into a thread view that shares its tab: the thread's, or the side chat's beside it. */
   FocusedThreadView: { key: Schema.String },
-  /** The key between a thread and its side chat: the cursor goes to the other message box. */
+  /** The key between a thread and its side chat: the cursor goes to the other composer. */
   MovedToThreadView: { key: Schema.String },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
   RanStatusMenu: { command: PaletteCommand },
@@ -657,11 +657,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   DismissedOverlays: {},
   PaletteTyped: { value: Schema.String },
   PaletteRan: { action: PaletteAction },
-  /** Text for the message box of the thread tab the chrome acts on once what was asked before is shown (New thread's draft). */
+  /** Text for the composer of the thread tab the chrome acts on once what was asked before is shown (New thread's draft). */
   WroteDraft: { text: Schema.String },
   /**
    * The text a view asked the thread `threadId` to open with (`thread.open` with `draft`): it goes into that thread's
-   * message box once the thread is shown, and only when the box is empty. Nothing is sent.
+   * composer once the thread is shown, and only when the box is empty. Nothing is sent.
    */
   OpenedDraftedThread: { threadId: Schema.String, text: Schema.String },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */

@@ -88,7 +88,7 @@ describe('a wait whose tool declares its answers', () => {
 
   it('a tool nobody declares keeps approve and reject', () => {
     const tui = drive(waiting('fs.write'))
-    assert.include(tui.screen, '⏸ Approval needed')
+    assert.include(tui.screen, '⏸ Permission needed')
     assert.include(tui.screen, '[a] approve  [r] reject')
     tui.press('a')
     assert.deepStrictEqual(tui.commands, [{ _tag: 'Approve', runId: 'r1', key: 'approval:cli-question:1', request: 'd-q' }])

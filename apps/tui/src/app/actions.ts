@@ -151,7 +151,7 @@ const closeScreen = dispatchAction({
   name: 'tui.screen.close',
   title: 'Close the open screen',
   description:
-    'Closes the screen or palette this terminal has open, exactly as pressing Escape does, and goes back to the thread it covered, so the composer and the keys come back. Runs only when the user asked.',
+    'Closes the screen or palette this terminal has open, exactly as pressing Escape does, and goes back to the thread it covered, so the composer and the keys come back. Runs only when the person asked.',
   input: Schema.Struct({}),
   messages: (_input, model) => {
     if (model.overlay._tag === 'None') return 'this terminal shows no screen: the thread already has the keys'
@@ -215,7 +215,7 @@ const renameThreadCommand = dispatchAction({
   name: 'tui.thread.rename',
   title: 'Rename a thread',
   description:
-    'Opens `threads.rename` for one thread the sidebar lists, its id taken from that row; the person types the new title and presses Enter, so nothing is renamed here. Runs only when the user asked.',
+    'Opens `threads.rename` for one thread the sidebar lists, its id taken from that row; the person types the new title and presses Enter, so nothing is renamed here. Runs only when the person asked.',
   input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
   messages: (input, model) => {
     const refusal = rowThreadRefusal(model, input.thread)
@@ -227,7 +227,7 @@ const archiveThreadCommand = dispatchAction({
   name: 'tui.thread.archive',
   title: 'Archive a thread',
   description:
-    'Archives one live thread the sidebar lists, exactly as pressing `a` on its row does: hidden from the lists, read-only, nothing deleted, and `tui.thread.restore` reverses it. Runs only when the user asked.',
+    'Archives one live thread the sidebar lists, exactly as pressing `a` on its row does: archived from the lists, only reads, nothing deleted, and `tui.thread.restore` reverses it. Runs only when the person asked.',
   input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
   messages: (input, model) => {
     const refusal = rowThreadRefusal(model, input.thread)
@@ -239,7 +239,7 @@ const restoreThreadCommand = dispatchAction({
   name: 'tui.thread.restore',
   title: 'Restore an archived thread',
   description:
-    'Restores one archived thread the sidebar lists (the `v` filter shows those rows), as pressing `u` on its row does. Runs only when the user asked.',
+    'Restores one archived thread the sidebar lists (the `v` filter shows those rows), as pressing `u` on its row does. Runs only when the person asked.',
   input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
   messages: (input, model) => {
     const refusal = rowThreadRefusal(model, input.thread)
@@ -260,7 +260,7 @@ const readFrame = readAction({
 const typeInComposer = dispatchAction({
   name: 'tui.composer.type',
   title: 'Type into the composer',
-  description: 'Appends text to the message box at the caret, as typing would. It never sends the message: the person reviews it and presses Enter.',
+  description: 'Appends text to the composer at the caret, as typing would. It never sends the message: the person reviews it and presses Enter.',
   input: Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(16_384)) }),
   messages: input => [{ _tag: 'ComposerType', text: input.text }],
 })
@@ -268,7 +268,7 @@ const typeInComposer = dispatchAction({
 export const composerEdit = dispatchAction({
   name: 'tui.composer.edit',
   title: 'Edit the draft selection',
-  description: 'Moves or extends the draft selection, selects all, or deletes text. Never sends the draft. Runs only when the user asked.',
+  description: 'Moves or extends the draft selection, selects all, or deletes text. Never sends the draft. Runs only when the person asked.',
   input: FieldEdit,
   messages: (edit, model) =>
     model.overlay._tag === 'None' && !model.find.searching && !PromptHistory.searching(model) && Layout.of(model).focus === 'composer'
@@ -284,38 +284,38 @@ export const composerEdit = dispatchAction({
 /** Why the history commands do not apply to this frame, or `undefined` when the composer has the keys. */
 const historyRefusal = (model: Model): string | undefined => {
   if (model.focus !== 'composer' || model.overlay._tag !== 'None') return 'the composer takes the history keys only with no overlay open: press esc first'
-  return PromptHistory.prompts(model).length === 0 ? 'this thread has sent no prompt yet: send one, and this walks back through them' : undefined
+  return PromptHistory.prompts(model).length === 0 ? 'this thread has sent no message yet: send one, and this walks back through them' : undefined
 }
 
 const historyKey = (id: string): ReadonlyArray<Msg> => [{ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } }]
 
 const historyPreviousCommand = dispatchAction({
   name: 'tui.composer.history.previous',
-  title: 'Recall the previous prompt',
+  title: 'Recall the previous message',
   description:
-    'Walks one prompt back through the ones this thread sent, newest first, exactly as `up` does on the composer’s first line, keeping the unsent draft to come back to. Types nothing and sends nothing.',
+    'Walks one message back through the ones this thread sent, newest first, exactly as `up` does on the composer’s first line, keeping the unsent draft to come back to. Types nothing and sends nothing.',
   input: Schema.Struct({}),
   messages: (_input, model) => historyRefusal(model) ?? historyKey('up'),
 })
 
 const historyNextCommand = dispatchAction({
   name: 'tui.composer.history.next',
-  title: 'Recall the next prompt',
+  title: 'Recall the next message',
   description:
-    'Walks one prompt forward, and past the newest one it restores the unsent draft the walk started from, exactly as `down` on the composer’s last line does. Types nothing and sends nothing.',
+    'Walks one message forward, and past the newest one it restores the unsent draft the walk started from, exactly as `down` on the composer’s last line does. Types nothing and sends nothing.',
   input: Schema.Struct({}),
   messages: (_input, model) => {
     const refusal = historyRefusal(model)
     if (refusal !== undefined) return refusal
-    return PromptHistory.walking(model) ? historyKey('down') : 'no walk through the prompts is running: `tui.composer.history.previous` starts one'
+    return PromptHistory.walking(model) ? historyKey('down') : 'no walk through the messages is running: `tui.composer.history.previous` starts one'
   },
 })
 
 const historySearchCommand = dispatchAction({
   name: 'tui.composer.history.search',
-  title: 'Search the prompts this thread sent',
+  title: 'Search the messages this thread sent',
   description:
-    'Opens the reverse search over the prompts this thread sent, as `Ctrl+R` does: the person types a fuzzy query, the arrows walk the matches, Enter puts one in the composer and Esc restores the draft. The status line shows the query and the match. Types nothing and sends nothing.',
+    'Opens the reverse search over the messages this thread sent, as `Ctrl+R` does: the person types a fuzzy query, the arrows walk the matches, Enter puts one in the composer and Esc restores the draft. The status line shows the query and the match. Types nothing and sends nothing.',
   input: Schema.Struct({}),
   messages: (_input, model) => historyRefusal(model) ?? historyKey('ctrl+r'),
 })
@@ -325,7 +325,7 @@ const runPaletteRow = dispatchAction({
   name: 'tui.palette.run',
   title: 'Run a palette action',
   description:
-    'Runs one command-palette row by its key, exactly as choosing it would — new thread, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, interrupt, quit) are refused: a person answers those.',
+    'Runs one command-palette row by its key, exactly as choosing it would — new thread, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, stop, quit) are refused: a person answers those.',
   input: Schema.Struct({ action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64)) }),
   messages: (input, model) => {
     if (humanOnly.has(input.action)) return `${input.action} decides what happens in this terminal: the person presses it, not a channel.`
@@ -348,7 +348,7 @@ const setArchivedFilter = dispatchAction({
   name: 'tui.sidebar.archived',
   title: 'Show the archived threads in the sidebar',
   description:
-    'Turns the sidebar’s archived filter on (`on: true`) or off, exactly as pressing `v` does: on, the sidebar reads the archived rows and `tui.thread.restore` can name one; off, the live rows come back. Asking for the filter already shown changes nothing. Runs only when the user asked.',
+    'Turns the sidebar’s archived filter on (`on: true`) or off, exactly as pressing `v` does: on, the sidebar reads the archived rows and `tui.thread.restore` can name one; off, the live rows come back. Asking for the filter already shown changes nothing. Runs only when the person asked.',
   input: Schema.Struct({ on: Schema.Boolean }),
   messages: (input, model) => (model.sidebar.archived === input.on ? [] : [{ _tag: 'PaletteRun', key: 'archived' }]),
 })

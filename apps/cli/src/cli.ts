@@ -84,7 +84,7 @@ const noColorSetting = GlobalFlag.Setting('no-color')({
 const verboseSetting = GlobalFlag.Setting('verbose')({
   flag: Flag.Boolean('verbose').pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer."),
+    Flag.withDescription("Also show the run's own trace on stderr ([run activity …], in line/running); a normal turn shows only its answer."),
   ),
 })
 
@@ -111,7 +111,7 @@ const inputOf = (config: { readonly input: Option.Option<string>; readonly input
 /** Without a target `ops run`/`ops watch` route like a generated command; `--local` keeps the call in this process. */
 const localFlag = Flag.Boolean('local').pipe(
   Flag.withDefault(false),
-  Flag.withDescription("Run it in this process, even when this installation's `notre serve` or shared daemon would take it."),
+  Flag.withDescription("Run it in this process, even when this installation's `notre serve` or shared server would take it."),
 )
 
 /** Inside an agent turn a query that leaves `thread` out is narrowed to the turn's thread; this flag asks every thread. */
@@ -215,7 +215,7 @@ const serveInstall = Command.make(
     ),
     dir: Flag.optional(Flag.String('dir')).pipe(
       Flag.withDescription(
-        'Write (or with --remove, delete) the unit or the guard here instead of the user service directory; never touches systemctl or launchctl.',
+        'Write (or with --remove, delete) the unit or the guard here instead of the user service folder; never touches systemctl or launchctl.',
       ),
     ),
     host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Linux: address the unit serves instead of server.host from config.')),
@@ -227,7 +227,7 @@ const serveInstall = Command.make(
     ),
     project: Flag.optional(Flag.String('project')).pipe(
       Flag.withDescription(
-        "Linux: directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and NOTRECODE_PROJECT).",
+        "Linux: folder the server treats as its project instead of the installation home (the unit's WorkingDirectory and NOTRECODE_PROJECT).",
       ),
     ),
     profile: Flag.optional(Flag.String('profile')).pipe(
@@ -328,7 +328,7 @@ const serve = Command.make(
         "Start or replace the server from a shell whose priority is lowered (an agent's), which is refused otherwise: the server keeps that priority through its own restarts.",
       ),
     ),
-    open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
+    open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use sign-in link in the default browser once it is printed.')),
   },
   config =>
     run(
@@ -368,11 +368,11 @@ const serverDriveHeld = Command.make('drive-held', { runId: Argument.String('run
   ),
 ).pipe(described('server drive-held'))
 
-/** The confirmation `--now` needs: the shared server's turns are interrupted, so it never happens unasked. */
+/** The confirmation `--now` needs: the shared server's turns are stopped, so it never happens unasked. */
 const serverYesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Answer the confirmation `--now` asks.'))
 const serverNowFlag = Flag.Boolean('now').pipe(
   Flag.withDefault(false),
-  Flag.withDescription('Interrupt the turns it runs: SIGTERM, then SIGKILL ten seconds later. Asks first; `--yes` answers.'),
+  Flag.withDescription('Stop the turns it runs: SIGTERM, then SIGKILL ten seconds later. Asks first; `--yes` answers.'),
 )
 const serverProjectArgument = Argument.optional(Argument.String('project')).pipe(Argument.withDescription("A project path (default: this shell's project)."))
 
@@ -520,7 +520,7 @@ const upgrade = Command.make(
   'upgrade',
   {
     check: Flag.Boolean('check').pipe(Flag.withDefault(false), Flag.withDescription('Detect, build and preview only; change nothing.')),
-    from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
+    from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist folder (apps/cli/dist) instead of building the checkout.')),
     source: Flag.optional(Flag.String('source')).pipe(Flag.withDescription('The checkout to build (default: the one this notre runs from).')),
     noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
     run: Flag.Boolean('run').pipe(
@@ -557,9 +557,9 @@ const lkg = (generated: Generated) =>
       Command.make(
         'promote',
         {
-          from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
+          from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist folder (apps/cli/dist) instead of building the checkout.')),
           source: Flag.optional(Flag.String('source')).pipe(
-            Flag.withDescription('The checkout to build from and record (default: the one notre runs from, else the working directory).'),
+            Flag.withDescription('The checkout to build from and record (default: the one notre runs from, else the working folder).'),
           ),
           noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
           tests: repeated('test', 'Also run this vitest file from the checkout as part of the gate (repeatable).'),
@@ -581,7 +581,7 @@ const lkg = (generated: Generated) =>
       ).pipe(described('lkg rollback')),
       Command.make(
         'install-shim',
-        { dir: Flag.optional(Flag.String('dir')).pipe(Flag.withDescription('Directory on PATH for notre-lkg (default ~/.local/bin).')) },
+        { dir: Flag.optional(Flag.String('dir')).pipe(Flag.withDescription('Folder on PATH for notre-lkg (default ~/.local/bin).')) },
         config => run(lkgModule, module => module.lkg.installShim({ dir: config.dir })),
       ).pipe(described('lkg install-shim')),
       Command.make(

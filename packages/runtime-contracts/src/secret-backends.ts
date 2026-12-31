@@ -83,7 +83,7 @@ export const secretBackends = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Where a pasted key can be stored on this machine: every backend with whether it is ready, where it keeps values and the one command that makes it usable, the order a key is looked up in, and the backend secrets.set writes to. Reveals file paths, so it is @admin. Reads only.',
+    'Where a pasted secret can be stored on this machine: every backend with whether it is ready, where it keeps values and the one command that makes it usable, the order a secret is looked up in, and the backend secrets.set writes to. Reveals file paths, so it is @admin. Reads only.',
   input: Schema.Struct({}),
   output: SecretBackendsReport,
 })
@@ -94,7 +94,7 @@ export const secretsSet = defineOperation({
   asksAs: 'stores a secret',
   exposure: ['admin'],
   description:
-    'Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the user asked.',
+    'Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the person asked.',
   input: Schema.Struct({
     value: RedactedString('The credential. The CLI reads it from a prompt or stdin, never a flag.'),
     alias: Schema.optionalKey(SecretAlias),
@@ -114,10 +114,10 @@ export const secretsRemove = defineOperation({
   asksAs: 'deletes a secret',
   exposure: ['admin'],
   description:
-    'Deletes a stored credential from the first backend that holds it, and says which. Fails closed: an unreadable backend aborts the removal rather than guess that nothing holds the alias. Destructive: requires confirm: true. Runs only when the user asked.',
+    'Deletes a stored credential from the first backend that holds it, and says which. Fails closed: an unreadable backend aborts the removal rather than guess that nothing holds the alias. Destructive: requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({
     alias: SecretAlias,
-    confirm: Schema.Literal(true).annotate({ description: 'Required, no default: deleting a stored key is destructive.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required, no default: deleting a stored secret is destructive.' }),
   }),
   output: Schema.Struct({ alias: SecretAlias, store: Schema.NonEmptyString }),
   error: Schema.Union([SecretBackendFailure, SecretNotFound]),
@@ -133,7 +133,7 @@ export const secretsReveal = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    "Shows one secret:ALIAS value to the installation's owner, at their explicit request (Settings › Secrets Reveal or Copy). Person-only and owner-only: an agent, an automation, a paired device or a guest is refused. No log, span or trace carries the value. Runs only when the user asked.",
+    "Shows one secret:ALIAS value to the installation's owner, at their explicit request (Settings › Secrets Reveal or Copy). Person-only and owner-only: an agent, a trigger, a paired device or a guest is refused. No log, span or trace carries the value. Runs only when the person asked.",
   input: Schema.Struct({ alias: SecretAlias }),
   output: Schema.Struct({
     alias: SecretAlias,
@@ -191,7 +191,7 @@ export const secretsBackendNames = defineOperation({
 export const secretsBackendSet = defineOperation({
   id: 'secrets.backend.set',
   kind: 'mutation',
-  description: 'Backend seam: stores one value under an alias and answers where. Called only by secrets.set. Runs only when the user asked.',
+  description: 'Backend seam: stores one value under an alias and answers where. Called only by secrets.set. Runs only when the person asked.',
   seam: true,
   input: Schema.Struct({ backend: Schema.String, alias: SecretAlias, value: Schema.RedactedFromValue(Schema.String) }),
   output: Schema.Struct({ location: Schema.String }),
@@ -204,7 +204,7 @@ export const secretsBackendRemove = defineOperation({
   id: 'secrets.backend.remove',
   kind: 'mutation',
   description:
-    'Backend seam: deletes the value an alias has in one store. Called only by secrets.remove (confirm: true); an unreadable store aborts instead of reporting nothing removed. Runs only when the user asked.',
+    'Backend seam: deletes the value an alias has in one store. Called only by secrets.remove (confirm: true); an unreadable store aborts instead of reporting nothing removed. Runs only when the person asked.',
   seam: true,
   input: Schema.Struct({ backend: Schema.String, alias: SecretAlias }),
   output: Schema.Struct({ removed: Schema.Boolean }),
@@ -265,7 +265,7 @@ export const backendSecretsLookup =
         // A query the kernel refused was never a miss: report it, with its own hint, so a broken chain is not "not set".
         Effect.catchTags({
           OperationDenied: error => Effect.fail(chainFailed(`${ref} was refused: ${error.reason}`, error.hint)),
-          ApprovalRequired: error => Effect.fail(chainFailed(`${ref} needs an approval: ${error.reason}`, error.hint)),
+          ApprovalRequired: error => Effect.fail(chainFailed(`${ref} needs a permission request: ${error.reason}`, error.hint)),
           InvalidInput: error => Effect.fail(chainFailed(`${ref} was rejected: ${error.message}`, error.hint)),
           PlanDrift: error => Effect.fail(chainFailed(`${ref} is pinned to plugins the chain no longer has`, error.hint)),
         }),

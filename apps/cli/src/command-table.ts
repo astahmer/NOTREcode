@@ -92,10 +92,10 @@ interface CommandGroupDescriptions {
 
 const coreCommandGroups: CommandGroupDescriptions = {
   models: 'Language models the installed providers offer.',
-  server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
-  plugins: 'Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
+  server: 'The shared terminal server: one NOTREcode server per home, build and secret set, hosting one runtime per project. It starts on demand.',
+  plugins: 'Plugins: list, inspect, install (folder, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
   invites: 'Invitations into a thread: a browser link for one person or anyone, as a viewer or a member; list who joined and revoke access.',
-  layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
+  layout: "The web panel layout: this device's layout, reset to the default, saved layouts.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
   replay: 'Record a session to a .notrereplay and play one back offline, with no kernel, socket or file reached.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
@@ -243,9 +243,9 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'server run',
-    summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
-    target: local('shared server daemon (long-running): one runtime per project, started on first attach'),
-    json: 'nothing on success: it runs until it is idle, its home is gone, or another daemon owns its slot',
+    summary: 'The shared NOTREcode server: one per home, build and secret set, started on demand by the first terminal.',
+    target: local('shared server (long-running): one runtime per project, started on first attach'),
+    json: 'nothing on success: it runs until it is idle, its home is gone, or another server owns its slot',
     hidden: true,
     repl: false,
   },
@@ -268,29 +268,29 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'server stop',
     summary:
-      'Drain the shared server of this home: it takes no new session and exits once idle. --now interrupts the turns it runs, asking first (--yes answers).',
-    target: local('drains the running daemon and, with --now, signals only its own pid: SIGTERM, then SIGKILL ten seconds later'),
-    json: 'not applicable (prints each daemon it drained or stopped)',
+      'Drain the shared server of this home: it takes no new session and exits once idle. --now stops the turns it runs, asking first (--yes answers).',
+    target: local('drains the running server and, with --now, signals only its own pid: SIGTERM, then SIGKILL ten seconds later'),
+    json: 'not applicable (prints each server it drained or stopped)',
     repl: false,
   },
   {
     path: 'server restart',
     summary: 'Drain the shared server of this home, wait for it to exit, then start one from this shell.',
-    target: local('drains the running daemon, waits for its slot to free, and starts a new one'),
+    target: local('drains the running server, waits for its slot to free, and starts a new one'),
     json: 'not applicable (prints the new pid and url)',
     repl: false,
   },
   {
     path: 'server reload',
     summary:
-      "Reload one project's runtime from the configuration on disk (default: this project): it waits until that project is idle unless --now, which interrupts its runs (asks first, --yes answers).",
+      "Reload one project's runtime from the configuration on disk (default: this project): it waits until that project is idle unless --now, which stops its runs (asks first, --yes answers).",
     target: local('asks the shared server to close and boot one project runtime again'),
     json: 'not applicable (prints the project and the pid that reloaded it)',
     repl: false,
   },
   {
     path: 'server unload',
-    summary: 'Close one project runtime the shared server hosts; it boots again on the next attach, and the daemon keeps running.',
+    summary: 'Close one project runtime the shared server hosts; it boots again on the next attach, and the NOTREcode server keeps running.',
     target: local('asks the shared server to close one project runtime'),
     json: 'not applicable (prints the project and the pid that unloaded it)',
     repl: false,
@@ -299,7 +299,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. A shell with a lowered priority, such as an agent shell, is refused, because the server would keep it (a machine that lowers every `node` by itself only gets a warning); --allow-low-priority starts it anyway. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. The process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web sign-in link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use sign-in link and exits 0; any other build is taken over without stopping a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. A shell with a lowered priority, such as an agent shell, is refused, because the server would keep it (a machine that lowers every `node` by itself only gets a warning); --allow-low-priority starts it anyway. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. The process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
     target: local('runtime server profile (long-running), or a takeover it waits for'),
     json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover',
     replaces: ['serve.restart'],
@@ -325,7 +325,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve install',
     summary:
-      'On Linux: install `notre serve` as a systemd user unit that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on. On a Mac: install a guard that starts a server again after a crash or a restart of the Mac, the way the last one was started; it never ends a server or starts one you stopped. --remove takes it away.',
+      'On Linux: install `notre serve` as a systemd user unit that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service folder. Prints whether linger is on and the one command to enable it. On a Mac: install a guard that starts a server again after a crash or a restart of the Mac, the way the last one was started; it never ends a server or starts one you stopped. --remove takes it away.',
     target: local('writes and (with --now) enables a user-level service unit on this machine; on a Mac, writes and loads the guard'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
     repl: false,
@@ -347,7 +347,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins forget',
-    summary: 'Forget the plugin versions that never served, so a failed load stops failing `notre doctor`.',
+    summary: 'Remove the plugin versions that never served, so a failed load stops failing `notre doctor`.',
     target: ops('plugins.forget'),
     json: '{forgotten, kept}',
     remote: { via: 'remote' },

@@ -158,22 +158,22 @@ const stateOf = (threadId: string | undefined, threads: Threads): Effect.Effect<
 
 /** What the model reads when it tries a change in plan mode. */
 const planRefusal = (operationId: string) =>
-  `plan mode is read-only, so ${operationId} was not run. Describe this change in your plan instead; the user approves the plan (agent.plan.approve, or /plan off) to switch to build mode and carry it out.`
+  `plan mode only reads, so ${operationId} was not run. Describe this change in your plan instead; the person approves the plan (agent.plan.approve, or /plan off) to switch to build mode and carry it out.`
 
 const reasonOf = (options: { readonly hold: Hold; readonly threadId: string; readonly operationId: string }) => {
   const { by, state, why } = options.hold
   if (why === 'plan')
     return state === 'held'
       ? planRefusal(options.operationId)
-      : `the mode of this thread could not be read, so ${options.operationId} was not run: the thread may be in plan mode. Ask the user to check \`notre config get ${planKey} --thread ${by}\`.`
+      : `the mode of this thread could not be read, so ${options.operationId} was not run: the thread may be in plan mode. Ask the person to check \`notre config get ${planKey} --thread ${by}\`.`
   const inherited = by !== options.threadId
   if (state === 'held')
     return `this thread only reads${inherited ? `, because thread ${by} above it does` : ''}, so ${options.operationId} was not run. Answer with what you found, or say what you would change; only a person can let this thread write (\`notre config set ${key} false --thread ${by}\`).`
 
   if (options.hold.cut === true)
-    return `nothing is known any more of thread ${by} above this one, so ${options.operationId} was not run: that thread may be one that only reads. Ask the user to put this thread below another one (\`notre ops run threads.link '{"threadId":"${options.threadId}","parentId":"<thread>","kind":"subagent"}'\`).`
+    return `nothing is known any more of thread ${by} above this one, so ${options.operationId} was not run: that thread may be one that only reads. Ask the person to put this thread below another one (\`notre ops run threads.link '{"threadId":"${options.threadId}","parentId":"<thread>","kind":"subagent"}'\`).`
 
-  return `the settings of ${inherited ? `thread ${by}, above this one,` : 'this thread'} could not be read, so ${options.operationId} was not run: the thread may be one that only reads. Ask the user to check \`notre config get ${key} --thread ${by}\`.`
+  return `the settings of ${inherited ? `thread ${by}, above this one,` : 'this thread'} could not be read, so ${options.operationId} was not run: the thread may be one that only reads. Ask the person to check \`notre config get ${key} --thread ${by}\`.`
 }
 
 /** Why the thread refuses this call, or `undefined` when it may run. Reads run; a call nobody can classify does not. */

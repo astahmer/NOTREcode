@@ -62,7 +62,7 @@ export const runPluginsForget = (target: RemoteTarget) =>
       yield* render(
         result,
         result.forgotten === 0
-          ? out.line('no rejected plugin version to forget')
+          ? out.line('no rejected plugin version to remove')
           : out.line(`forgot ${result.forgotten} rejected plugin version(s); ${result.kept} version(s) left`),
       )
     }),

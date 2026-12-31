@@ -54,7 +54,7 @@ const unsupportedRecordVersion = (value: typeof VersionValue.Type) =>
   new ReplayUnsupported({
     field: 'recordVersion',
     value: shownVersion(value),
-    hint: 'This .notrereplay uses a newer record schema: update the app that plays it, then try again.',
+    hint: 'This .notrereplay uses a newer record schema: update the app that plays it, then retry.',
   })
 
 const emptyArchive = () =>

@@ -43,7 +43,7 @@ const wayOn = Config.option(Config.String('NOTRE_THREAD_ID')).pipe(
   Effect.map(
     Option.match({
       onNone: () => 'Run `notre serve --restart` to bring the server to this version, then run this command again.',
-      onSome: () => 'Agents do not restart the server: use the notrecode MCP tool for this, or try again after the server has restarted by itself.',
+      onSome: () => 'Agents do not restart the server: use the notrecode MCP tool for this, or retry after the server has restarted by itself.',
     }),
   ),
 )

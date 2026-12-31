@@ -33,7 +33,7 @@ const blockedBy = (options: {
   if (command !== undefined && actsOnThread(command) && options.threadId === '') return `${options.action.title}: open a thread first`
   const kind = opensKind({ action: options.action, command })
   return kind !== undefined && options.registry.kind(kind) === undefined
-    ? `${options.action.title}: turn on the plugin that adds it in Settings › Plugins`
+    ? `${options.action.title}: enable the plugin that adds it in Settings › Plugins`
     : undefined
 }
 

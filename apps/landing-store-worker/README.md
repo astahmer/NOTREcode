@@ -23,7 +23,7 @@ Deployed 2026-12-20 with Alchemy to `https://notrecode-landing-store.astahmer.wo
 the Cloudflare account; nothing lands in the repository). The bearer token is a Bitwarden item
 (`notrecode/landing-store-token`) behind the `secret` CLI alias `LANDING_STORE_TOKEN`; it was generated straight into the
 vault and is only ever read inside the command that needs it. From `apps/landing-store-worker`, with Alchemy's Cloudflare
-login:
+sign-in:
 
 ```sh
 LANDING_STORE_TOKEN="$(secret get LANDING_STORE_TOKEN)" node --run plan

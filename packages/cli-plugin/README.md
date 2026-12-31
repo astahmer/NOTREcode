@@ -64,7 +64,7 @@ Everything else a command reads about the installation is an operation (`config.
 
 - `plugins`: kernel plugins the command contributes to the profile it boots (a session guard, a delivery queue).
 - `pluginLoad`: `'watch'`, `'once'`, `'off'`, or `'config'` — the installation's own `plugins.load` (default `watch`), which a long-running command wants so its turns see the plugin files the rest of the installation runs.
-- `boot: 'none'`: boot no profile at all — a worker daemon that dials out and owns its own process. Reaching `Caller` or `Server` then fails with the reason.
+- `boot: 'none'`: boot no profile at all — a worker process that dials out and owns its own process. Reaching `Caller` or `Server` then fails with the reason.
 - `environment`: variables the boot reads ahead of the environment (`NOTRECODE_HOME` for a throwaway installation).
 - `value`: handed back to `run` as `prepared`.
 

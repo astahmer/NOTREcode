@@ -62,19 +62,19 @@ export class WorkServiceObject {
 
   async fetch(request: WorkerRequest): Promise<WorkerResponse> {
     if (request.headers.get(protocolHeader) !== protocolVersion)
-      return problem(426, `This work service speaks protocol ${protocolVersion}, your tool another one.`, 'Update your tool, then try again.')
+      return problem(426, `This work service speaks protocol ${protocolVersion}, your tool another one.`, 'Update your tool, then retry.')
     const url = new URL(request.url)
     const bearer = request.headers.get('authorization')?.replace(/^Bearer /u, '') ?? ''
     const token = bearer === '' ? undefined : await Secrets.hashOf(bearer)
     const member = token === undefined ? undefined : this.store.memberOf(token)
     if (token !== undefined && member !== undefined && this.tooMany(token))
-      return problem(429, 'Too many requests from this computer.', 'Wait a minute, then try again.')
+      return problem(429, 'Too many requests from this computer.', 'Wait a minute, then retry.')
 
     if (url.pathname === '/list' && request.method === 'GET') {
       if (member === undefined) return signIn()
       return Response.json(url.searchParams.get('since') === this.store.tag() ? { _tag: 'Unchanged' } : this.store.list(this.now()))
     }
-    if (url.pathname !== '/command' || request.method !== 'POST') return problem(404, 'No such action.', 'Update your tool, then try again.')
+    if (url.pathname !== '/command' || request.method !== 'POST') return problem(404, 'No such action.', 'Update your tool, then retry.')
 
     const longest = longestCommand[member?.role ?? 'contributor']
     // The declared length first, so a stranger's large body is not read at all.
@@ -84,7 +84,7 @@ export class WorkServiceObject {
     if (body.length > longest) return tooLong()
     const command = decodeCommand(body)
     if (Option.isNone(command))
-      return member === undefined ? signIn() : problem(400, 'The work service does not understand this request.', 'Update your tool, then try again.')
+      return member === undefined ? signIn() : problem(400, 'The work service does not understand this request.', 'Update your tool, then retry.')
 
     if (command.value._tag !== 'Restore' && body.length > longestList) return tooLong()
 

@@ -144,7 +144,7 @@ export class BridgeFault extends Schema.TaggedError<BridgeFault>()('BridgeFault'
   reason: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Ask the user to grant the plugin "trusted" to run it in-process, or report the bridge bug with this reason.'),
+      Effect.succeed('Ask the person to grant the plugin "trusted" to run it in-process, or report the bridge bug with this reason.'),
     ),
   ),
 }) {

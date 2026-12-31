@@ -10,7 +10,7 @@
 │ │   Show archived           v                                              │ │
 │ │   Approve pending call    a                                              │ │
 │ │   Reject pending call     r                                              │ │
-│ │   Interrupt run           ctrl+c                                         │ │
+│ │   Stop run                ctrl+c                                         │ │
 │ │   Keys                    f1                                             │ │
 │ │   Quit                    ctrl+q                                         │ │
 │ │   Open Activity           /activity · activity.list                      │ │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  !1  ✉ 3  budget 42%          esc close · enter run
+ local  ⏸ permission  default  !1  ✉ 3  budget 42%        esc close · enter run

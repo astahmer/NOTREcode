@@ -96,7 +96,7 @@ export const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Ef
   }
   const home = installationHomeOf({ env, path })
   if (home !== undefined) return home
-  return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the directory notrecode keeps its data in.', 'config_invalid')
+  return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the folder notrecode keeps its data in.', 'config_invalid')
 })
 
 /** What a person reads when the record says `safe: true`: the two ways back to the configured boot. */
@@ -472,7 +472,7 @@ const writeLock = Effect.fn('lock write')(function* (file: string) {
 const heldBy = Effect.fn('held by')(function* (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) {
   const live = yield* origin(options.home)
 
-  const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
+  const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another folder> notre serve`'
   if (Option.isSome(live))
     return cliErrors.failure(
       `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
@@ -529,7 +529,7 @@ const claim = (options: { readonly home: string; readonly notreCommand: string; 
         Effect.fail(
           cliErrors.failure(
             `could not claim ${options.home} for this \`notre serve\`: ${error.message}`,
-            'Check that the home directory is writable by this user, then start again.',
+            'Check that the home folder is writable by this user, then start again.',
             'config_invalid',
           ),
         ),

@@ -169,7 +169,7 @@ const FocusTitle = Mount.make('FocusTabTitle', { args: {} }, node =>
 )
 
 /**
- * The field a thread tab's title becomes (Edit title), drawn by the layout in place of the title: Enter or leaving it
+ * The field a thread tab's title becomes (Rename), drawn by the layout in place of the title: Enter or leaving it
  * renames the thread, Escape leaves the title as it was. Its own press and keys stay its own, so a drag or a tab key
  * never starts from inside it.
  */
@@ -178,7 +178,7 @@ const titleField = (h: H, editing: { readonly panel: string; readonly value: str
     .attr('type', 'text')
     .class(styles.title)
     .attr('data-tab-title-input', editing.panel)
-    .attr('aria-label', 'Edit title')
+    .attr('aria-label', 'Rename')
     .value(editing.value)
     .onMount(FocusTitle({}))
     .on('pointerdown', ShellMessage.MovedFocus())
@@ -197,7 +197,7 @@ const titleField = (h: H, editing: { readonly panel: string; readonly value: str
 
 /**
  * What a thread tab's menu does to its thread (`page.thread.rename`, `.mark`, `.copy`). The kernel calls and their
- * Schemas load with the first one (`thread-tab-acts.ts`); a failure says so in a toast with the way to try again.
+ * Schemas load with the first one (`thread-tab-acts.ts`); a failure says so in a toast with the way to retry.
  */
 class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
   args: { threadId: Schema.String, act: ThreadAct },
@@ -218,7 +218,7 @@ class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
 
 /**
  * Writes the person's panel names (`web.panelNames` through `config.set`); the page follows the change back
- * (`shell-subscriptions.ts`), so every open page draws it. A failure is a toast saying to try again.
+ * (`shell-subscriptions.ts`), so every open page draws it. A failure is a toast saying to retry.
  */
 class SavePanelNames extends Command.Service<SavePanelNames>()('shell/SavePanelNames', {
   args: { names: Schema.Record(Schema.String, Schema.String) },

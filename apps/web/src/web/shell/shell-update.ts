@@ -489,7 +489,7 @@ const sheetToggled = (model: ShellModel): ShellStep => {
   ])
 }
 
-/** How long a press waits for its message box: past it the page is stuck, and a caret arriving late would surprise. */
+/** How long a press waits for its composer: past it the page is stuck, and a caret arriving late would surprise. */
 const focusWaitMs = 10_000
 
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
@@ -501,7 +501,7 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
 )
 
 /**
- * Puts the caret in a message box that may not be drawn yet: right after a reload a new thread's panel mounts, and gets
+ * Puts the caret in a composer that may not be drawn yet: right after a reload a new thread's panel mounts, and gets
  * its ids, some frames after the press. It ends as soon as the person presses elsewhere or picks a field themselves.
  */
 const FocusOnceDrawn = Command.make('FocusOnceDrawn', { args: { selector: Schema.String } }, ({ selector }) =>
@@ -658,7 +658,7 @@ const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model
 /** Whether commands already ask for the focus themselves (a panel's tab and first field, a field, a keyboard row). */
 const movesFocus = (commands: ReadonlyArray<ShellCommand>) =>
   commands.some(command => command.name === 'MoveFocus' || command.name === 'FocusOnceDrawn' || command.name === 'FocusSelector')
-/** The same for a message box that gets its place or its ids with the next draw: a side chat that opens, closes or hands the cursor over. */
+/** The same for a composer that gets its place or its ids with the next draw: a side chat that opens, closes or hands the cursor over. */
 const focusDrawnComposer = (model: ShellModel): ReadonlyArray<ShellCommand> =>
   model.panels.phone ? [] : [FocusOnceDrawn.make({ selector: composerFallback(model) })]
 /** Where the caret goes as the composer popover closes: back to the draft. */
@@ -1044,7 +1044,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       : ranCommand(model, command, loaded)
   }
 
-  /** Whether a command writes text into a message box (`thread.open` with `draft`, `WroteDraft`'s command). */
+  /** Whether a command writes text into a composer (`thread.open` with `draft`, `WroteDraft`'s command). */
   const hasDraft = (command: PaletteCommand): boolean => typeof command.input === 'object' && command.input !== null && 'draft' in command.input
 
   /** The place a view's draft waits with: the panel it was sent from, and the focused tab, thread, palette and Settings now. */
@@ -1822,7 +1822,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         )
         return step(drafted.model, [...shown.commands, ...synced.commands, ...drafted.commands])
       },
-      // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
+      // A New thread asked for in the same command opens first, so the text lands in its composer, not the old tab's.
       // New thread may reuse a tab whose box already holds unsent text: that text stays, and the draft follows it.
       WroteDraft: (message): ShellStep => {
         const shown = shownNow(step(model))

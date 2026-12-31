@@ -97,7 +97,7 @@ describe('a setting that decides what an agent may do', () => {
               const [why, next] = 'reason' in told ? [String(told.reason), String(told.reason)] : [told.message, 'hint' in told ? String(told.hint) : '']
               const said = `${participant.kind}, ${name}: ${why}`
               assert.match(why, /cannot (change|call) /u, said)
-              assert.match(next, /[Oo]nly a person (changes|may).*(Ask the user|Ask for it with agentPresets\.)/u, said)
+              assert.match(next, /[Oo]nly a person (changes|may).*(Ask the person|Ask for it with agentPresets\.)/u, said)
               assert.deepStrictEqual(yield* read, before, said)
             }
 

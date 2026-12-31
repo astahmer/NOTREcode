@@ -273,7 +273,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
   // so a plugin cannot obtain it by claiming a trusted id.
   const loadedIds = plugins.map(plugin => plugin.id)
   const claimed = new Set(loadedIds.filter((pluginId, index) => settings.approvals.trusted.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
-  for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue approval grants`)
+  for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue permission grants`)
   const duplicateArrangers = new Set(loadedIds.filter((pluginId, index) => settings.arrangers.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
   for (const pluginId of duplicateArrangers) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may rearrange contributions`)
   // One arrangement per arranger plugin, applied in plugin id order so load order never decides.

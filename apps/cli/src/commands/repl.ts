@@ -67,7 +67,7 @@ export const inProcessRepl = Effect.gen(function* () {
   const home =
     installationHomeOf({ env: flags, path }) ??
     (yield* Effect.fail(
-      cliErrors.failure('neither NOTRECODE_HOME nor HOME is set', 'Set NOTRECODE_HOME to the directory notrecode should keep its data in.', 'invalid_value'),
+      cliErrors.failure('neither NOTRECODE_HOME nor HOME is set', 'Set NOTRECODE_HOME to the folder notrecode should keep its data in.', 'invalid_value'),
     ))
   // Only what a table command needs: the kernel, runtime and secrets arrive with the boot, not from here.
   const environment = yield* Effect.context<CliRequirements>()

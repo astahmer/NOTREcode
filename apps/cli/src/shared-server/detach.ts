@@ -194,7 +194,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     const project = yield* projectPath
     const resolved = yield* fs.realPath(project).pipe(Effect.option)
     if (Option.isNone(resolved))
-      return yield* cliErrors.failure(`${project} is not a directory`, 'Run `notre` from the project the turn works in.', 'invalid_value')
+      return yield* cliErrors.failure(`${project} is not a folder`, 'Run `notre` from the project the turn works in.', 'invalid_value')
     const env = yield* processEnvironment
     const server = yield* findServer({ project: resolved.value, env })
     const build = yield* buildKey

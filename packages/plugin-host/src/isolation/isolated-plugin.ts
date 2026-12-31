@@ -499,7 +499,7 @@ export const makeIsolatedPlugin = (options: {
         if ((meta.phase === 'impl' || meta.phase === 'around') && isStreamingKind(yield* kindOf(meta.operationId)))
           return yield* fault(
             `it contributes ${meta.phase} ${meta.name} to the streaming operation ${meta.operationId}, which the isolation bridge does not carry yet`,
-            `Ask the user to grant ${plugin} "trusted" to run it in-process, or drop that contribution.`,
+            `Ask the person to grant ${plugin} "trusted" to run it in-process, or drop that contribution.`,
           )
         const index = meta.index
         const operationId = meta.operationId

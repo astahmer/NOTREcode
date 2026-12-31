@@ -131,7 +131,7 @@ const checkWritesSayWhen = (operations: ReadonlyArray<AnyOperation>, exposures: 
           error(
             operation.id,
             'this mutation does not say when it runs',
-            'End its description with "Runs only when the user asked." (or "…the user or agent asked.").',
+            'End its description with "Runs only when the person asked." (or "…the person or agent asked.").',
           ),
         ],
   )

@@ -748,7 +748,7 @@ export const connect = Effect.fn('client connect')(function* (
             new ProtocolError({
               kind: 'overflow',
               message: `${subscription.operation.id}: the server sent more than ${window} unconsumed elements and the stream has no resume cursor`,
-              hint: 'Upgrade the server to transport protocol 2 (flow control), consume the stream faster, or raise streamWindow.',
+              hint: 'Update the server to transport protocol 2 (flow control), consume the stream faster, or raise streamWindow.',
             }),
           ),
         ),

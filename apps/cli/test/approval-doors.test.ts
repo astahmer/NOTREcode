@@ -297,7 +297,7 @@ describe.concurrent('what is asked changes only for a person', () => {
         assert.isFalse(tried.went, `${door.op} went through`)
         // A crash is no refusal: it says who may not, and names the next step.
         if (door.parks === true) assert.include(tried.said, 'ApprovalRequired')
-        else if (door.nobody !== true) assert.match(tried.said, /(?:cannot|Only a person).*Ask the user/u)
+        else if (door.nobody !== true) assert.match(tried.said, /(?:cannot|Only a person).*Ask the person/u)
       }),
     60_000,
   )

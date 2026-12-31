@@ -2219,7 +2219,7 @@ const arrangeView = (h: H, model: ContextColumnModel, arranging: CardArrangement
             .class(buttonClasses.primarySm)
             .attr('data-part', 'context-arrange-done')
             .on('click', ContextColumnMessage.PressedArrangeDone())
-            .children('Done'),
+            .children('Close'),
         ),
     )
 }

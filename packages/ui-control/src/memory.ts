@@ -81,7 +81,7 @@ export const makeMemoryUiController = Effect.fn('memory ui controller make')(fun
         return yield* refuse(
           'authority',
           `\`${id}\` is a human command, and its caller is an agent.`,
-          `Ask the user to run \`${command.label}\` in the ${frame.surface} surface, or use a command whose authority is \`any\`.`,
+          `Ask the person to run \`${command.label}\` in the ${frame.surface} surface, or use a command whose authority is \`any\`.`,
         )
       if (!command.allows(frame))
         return yield* refuse(

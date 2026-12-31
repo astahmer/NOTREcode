@@ -20,7 +20,7 @@ export const providerIconKit: KitEntry = {
   description: "The mark before a model's name: its maker's brand in the brand colour, else the model's first letter in a quiet square.",
   keywords: ['model', 'brand', 'logo', 'avatar'],
   props: [
-    { name: 'agent', type: 'string', description: 'The harness: claude, codex, opencode…' },
+    { name: 'agent', type: 'string', description: 'The agent CLI: claude, codex, opencode…' },
     { name: 'provider', type: 'string', description: 'The maker.' },
     { name: 'model', type: 'string', description: 'The model id; its first letter when no brand matches.' },
   ],

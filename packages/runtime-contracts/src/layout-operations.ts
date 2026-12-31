@@ -47,7 +47,7 @@ export const layoutGet = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "This device's saved panel layout (split tree, tabs, floating groups, each panel's state), migrated to the current version; `document: null` when the device has none yet and the client shows its default. Read-only.",
+    "This device's saved layout (split tree, tabs, floating groups, each panel's state), migrated to the current version; `document: null` when the device has none yet and the client shows its default. Read-only.",
   input: Schema.Struct({ device: DeviceId }),
   output: StoredLayout,
   error: LayoutStorageFailure,
@@ -62,7 +62,7 @@ export const layoutSet = defineOperation({
   // The page saves by itself while a thread opens: unnamed, this write made every answer the page had just read old.
   invalidates: ['docklayout.*'],
   description:
-    "Save this device's panel layout. The document is validated: an invalid tree is refused and the stored layout is kept. With `base`, the save is applied only while the stored layout is still at that revision (`applied: false` otherwise, and the stored one stands). Runs only when the user asked (the web shell saves after the user rearranges panels).",
+    "Save this device's layout. The document is validated: an invalid tree is refused and the stored layout is kept. With `base`, the save is applied only while the stored layout is still at that revision (`applied: false` otherwise, and the stored one stands). Runs only when the person asked (the web shell saves after the person rearranges panels).",
   input: Schema.Struct({
     device: DeviceId,
     document: LayoutDocument,
@@ -83,7 +83,7 @@ export const layoutReset = defineOperation({
   id: 'docklayout.reset',
   kind: 'mutation',
   description:
-    "Forget this device's saved layout so the client shows the default arrangement. Runs only when the user asked; `confirm: true` is required. Saved presets are kept, so a preset restores an arrangement afterwards.",
+    "Remove this device's saved layout so the client shows the default layout. Runs only when the person asked; `confirm: true` is required. Saved layouts are kept, so a saved layout restores one afterwards.",
   input: Schema.Struct({ device: DeviceId, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: LayoutStorageFailure,
@@ -95,7 +95,7 @@ export const layoutPresetsList = defineOperation({
   id: 'docklayout.presets.list',
   kind: 'query',
   exposure: ['ui'],
-  description: 'The named panel layout presets the user saved (shared by every device), newest first, with their panel counts. Read-only.',
+  description: 'The named layouts the person saved (shared by every device), newest first, with their panel counts. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ presets: Schema.Array(PresetSummary) }),
   error: LayoutStorageFailure,
@@ -105,7 +105,7 @@ export const layoutPresetsGet = defineOperation({
   id: 'docklayout.presets.get',
   kind: 'query',
   exposure: ['ui'],
-  description: 'One saved panel layout preset by name, migrated to the current version. Read-only.',
+  description: 'One saved layout by name, migrated to the current version. Read-only.',
   input: Schema.Struct({ name: PresetName }),
   output: Schema.Struct({ name: PresetName, document: LayoutDocument, updatedAt: Schema.Int }),
   error: Schema.Union([LayoutStorageFailure, LayoutPresetMissing]),
@@ -116,7 +116,7 @@ export const layoutPresetsSave = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Save a panel layout under a name, replacing a preset of the same name. With no `document`, saves the arrangement `device` last saved, or the one any device saved last (the layout the person arranged most recently). Runs only when the user asked.',
+    'Save a layout under a name, replacing a saved layout of the same name. With no `document`, saves the layout `device` last saved, or the one any device saved last (the layout the person arranged most recently). Runs only when the person asked.',
   input: Schema.Struct({
     name: PresetName,
     document: Schema.optionalKey(LayoutDocument).annotate({ description: 'The layout to save; omitted, a device’s saved layout is used.' }),
@@ -132,9 +132,9 @@ export const layoutPresetsApply = defineOperation({
   id: 'docklayout.presets.apply',
   kind: 'mutation',
   description:
-    "Switch a device to a saved panel layout preset: the preset becomes `device`'s layout, or the layout of the device that saved last when none is named; a page open on that device shows it when it next loads (the page's own Layouts menu and palette rows switch at once). Runs only when the user asked.",
+    "Switch a device to a saved layout: the saved layout becomes `device`'s layout, or the layout of the device that saved last when none is named; a page open on that device shows it when it next loads (the page's own Layouts menu and palette rows switch at once). Runs only when the person asked.",
   input: Schema.Struct({
-    name: PresetName.annotate({ description: 'The preset to switch to, as `notre docklayout presets list` prints it.' }),
+    name: PresetName.annotate({ description: 'The layout to switch to, as `notre docklayout presets list` prints it.' }),
     device: Schema.optionalKey(DeviceId).annotate({ description: 'The device to switch; omitted, the device that saved its layout last.' }),
   }),
   output: Schema.Struct({ device: DeviceId, updatedAt: Schema.Int }),
@@ -144,7 +144,7 @@ export const layoutPresetsApply = defineOperation({
 export const layoutPresetsRemove = defineOperation({
   id: 'docklayout.presets.remove',
   kind: 'mutation',
-  description: 'Delete a saved panel layout preset. Runs only when the user asked; irreversible, so `confirm: true` is required.',
+  description: 'Delete a saved layout. Runs only when the person asked; irreversible, so `confirm: true` is required.',
   input: Schema.Struct({ name: PresetName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: LayoutStorageFailure,

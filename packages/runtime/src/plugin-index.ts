@@ -305,7 +305,7 @@ const inRequiresOrder = (rows: ReadonlyArray<Found>): ReadonlyArray<Found> => {
 
 const missingHint = (id: string, requiredBy: ReadonlyArray<string>) =>
   Array.isReadonlyArrayEmpty(requiredBy)
-    ? `No plugin source holds ${id}: install it with notre plugins add <its source>, or turn it off with notre plugins disable ${id}.`
+    ? `No plugin source holds ${id}: install it with notre plugins add <its source>, or disable it with notre plugins disable ${id}.`
     : `${requiredBy.join(', ')} require${requiredBy.length === 1 ? 's' : ''} ${id}, which no plugin source holds: install it with notre plugins add <its source>, or turn ${requiredBy[0]} off with notre plugins disable ${requiredBy[0]}.`
 
 /**

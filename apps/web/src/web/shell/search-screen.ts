@@ -355,7 +355,7 @@ export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeo
                             }),
                           fallback: result =>
                             result._tag === 'Failure'
-                              ? h.p.attr('role', 'status').class(styles.loading).children('The search screen could not load. ', HintActions.retry(h))
+                              ? h.p.attr('role', 'status').class(styles.loading).children('The search page could not load. ', HintActions.retry(h))
                               : h.div
                                   .attr('id', 'palette-body-loading')
                                   .attr('aria-busy', 'true')

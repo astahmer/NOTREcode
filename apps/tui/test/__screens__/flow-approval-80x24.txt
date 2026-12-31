@@ -11,9 +11,9 @@
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Touching it.                                        │
-│                      ││  ▸ demo.touch name=notes.txt              ⏸ approval │
+│                      ││  ▸ demo.touch name=notes.txt            ⏸ permission │
 │                      ││                                                      │
-│                      ││ ⏸ Approval needed                                    │
+│                      ││ ⏸ Permission needed                                  │
 │                      ││ The agent wants to run demo.touch — agent default    │
 │                      ││ asks before every change                             │
 │                      ││ [a] approve  [r] reject  [esc] later                 │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default · scripted/default  pair <lease>         a approve
+ local  ⏸ permission  default · scripted/default  pair <lease>       a approve

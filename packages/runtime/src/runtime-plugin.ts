@@ -216,7 +216,7 @@ export const runtimePlugin = (
             ? Effect.fail(
                 new TrustError({
                   reason: 'this runtime has no project, so trust needs an explicit project path',
-                  hint: 'Pass { "project": "/path/to/repo" }, or run the runtime from the project directory.',
+                  hint: 'Pass { "project": "/path/to/repo" }, or run the runtime from the project folder.',
                 }),
               )
             : Effect.succeed(project)
@@ -259,7 +259,7 @@ export const runtimePlugin = (
               return yield* new NotificationAudienceUnsupported({
                 audience: request.audience._tag,
                 message: `no loaded plugin decides the ${request.audience._tag} audience`,
-                hint: 'Turn on members (Owner, Thread, Participant, Caller) with `notre plugins enable members`, or team (Team) with `notre plugins enable team`: an audience is a selector, never a broadcast.',
+                hint: 'Enable members (Owner, Thread, Participant, Caller) with `notre plugins enable members`, or team (Team) with `notre plugins enable team`: an audience is a selector, never a broadcast.',
               })
             }),
         }),

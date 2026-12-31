@@ -72,7 +72,7 @@ export const writeEmbeddedFiles = Effect.fn('embedded files write')(function* (o
     })
     const files = yield* Schema.decodeUnknownEffect(EmbeddedFileMap)(text).pipe(Effect.mapError(() => embeddedFailed('its embedded copy is not a file map')))
     const outside = Object.keys(files).find(name => !isInside(name))
-    if (outside !== undefined) return yield* fail(`it names a file outside its directory (${outside})`)
+    if (outside !== undefined) return yield* fail(`it names a file outside its folder (${outside})`)
     const staging = `${root}.${(yield* Random.nextInt).toString(36)}.partial`
     yield* Effect.gen(function* () {
       for (const [name, content] of Object.entries(files)) {

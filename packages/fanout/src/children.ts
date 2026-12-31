@@ -154,7 +154,7 @@ export const startChildren = ({
       return yield* new FanoutStepFailed({
         step: 'workspaces.create',
         message: 'the fan-out has no project, so there is no repository to branch its workspaces from',
-        hint: 'Pass the project the children work in (an absolute repository path), or share the coordinator’s workspace.',
+        hint: 'Pass the project the subagents work in (an absolute project folder), or share the coordinator’s workspace.',
       })
     const started: Array<ChildStarted> = []
     const createdThreads: Array<string> = []
@@ -195,7 +195,7 @@ export const startChildren = ({
                 error =>
                   new FanoutStepFailed({
                     step: 'workspaces.create',
-                    message: `workspaces.create failed for child ${index + 1}: ${error._tag}`,
+                    message: `workspaces.create failed for subagent ${index + 1}: ${error._tag}`,
                     hint: 'Enable the workspace plugin (workspaces.create), then start the fan-out again.',
                   }),
               ),

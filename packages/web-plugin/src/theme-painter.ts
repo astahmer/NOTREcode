@@ -156,7 +156,7 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
     if (!PageTheme.isBuiltIn(theme.name))
       tellOnce(
         theme.name,
-        `The "${theme.name}" theme is not available, so the page shows the default colours. Pick another theme, or turn on the plugin that gives it with \`notre plugins enable <plugin>\` (\`notre plugins list\` names them; \`notre plugins install <source>\` adds one).`,
+        `The "${theme.name}" theme is not available, so the page shows the default colours. Pick another theme, or enable the plugin that gives it with \`notre plugins enable <plugin>\` (\`notre plugins list\` names them; \`notre plugins install <source>\` adds one).`,
       )
     return false
   }

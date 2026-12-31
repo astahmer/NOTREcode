@@ -120,7 +120,7 @@ export const sharedPanelsRefresh = defineOperation({
   id: 'sharedPanels.refresh',
   kind: 'mutation',
   description:
-    "Tells every open view of a kind in a thread, a project or the installation to ask its owner again which panel it stands for. Runs only when the owning plugin's answer changed; it stores nothing.",
+    "Tells every open panel of a kind in a thread, a project or the installation to ask its owner again which panel it stands for. Runs only when the owning plugin's answer changed; it stores nothing.",
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind }).check(oneOwner),
   output: Schema.Void,
 })
@@ -332,7 +332,7 @@ export const sharePanel = (options: {
         error =>
           new SharedPanelFailure({
             message: `the plugin "${options.plugin}" could not say which ${options.kind} this is (${labelOf(error)})`,
-            hint: `Try again. If it goes on, look at the plugin with \`notre plugins info ${options.plugin}\`.`,
+            hint: `Retry. If it goes on, look at the plugin with \`notre plugins info ${options.plugin}\`.`,
           }),
       ),
     )

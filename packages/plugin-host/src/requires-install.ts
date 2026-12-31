@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * Installing what a plugin says it needs from this machine, the way that machine installs it: the package manager for
- * its npm packages, the harness CLI's own official installer for a harness binary (`harness.installPlan`, ai-accounts).
+ * its npm packages, the agent CLI's own official installer for that agent CLI binary (`harness.installPlan`, ai-accounts).
  *
  * The plan is built first, from reads only, and nothing runs until a person approves that exact plan: the install
  * recomputes it and refuses a `planId` that no longer matches, so no approval lingers and nothing is written between two
@@ -119,7 +119,7 @@ export const installRequirements = defineOperation({
   kind: 'mutation',
   asksAs: { does: 'installs programs on this machine', onlyWith: ['approve'] },
   description:
-    'Install the machine requirements a plugin declares and this machine is missing: the package manager for its npm packages, the CLI vendor\u2019s own installer for a harness binary. Answers the plan first and runs it only when the user asked, by approving that exact plan (approve: true plus the planId they were shown).',
+    'Install the machine requirements a plugin declares and this machine is missing: the package manager for its npm packages, the agent CLI\u2019s own installer for that agent CLI binary. Answers the plan first and runs it only when the person asked, by approving that exact plan (approve: true plus the planId they were shown).',
   input: InstallRequirementsInput,
   output: RequirementInstallReport,
   error: Schema.Union([RequirementPlanUnavailable, RequirementPlanNotApproved, RequirementInstallFailed]),
@@ -362,7 +362,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
         plugin: input.plugin,
         directory: input.directory,
         message,
-        hint: `Point directory at the plugin's own files (notre plugins list shows where each plugin lives) or install it first (plugins.install).`,
+        hint: `Point it at the plugin's own files (notre plugins list shows where each plugin lives) or install it first (plugins.install).`,
       })
     const manifest = yield* manifestOf(deps)(input.directory)
     if (Option.isNone(manifest))
@@ -536,7 +536,7 @@ export const makeRequirementsInstall = Effect.fn('requirements install make')(fu
             input.planId === undefined
               ? `approving an install of ${input.plugin}'s requirements needs the planId a person was shown`
               : `the plan for ${input.plugin} changed since ${input.planId} was shown (it is now ${built.planId}), so that approval does not cover this run`,
-          hint: 'Call plugins.installRequirements with plugin and directory only to see the plan, then repeat it with that planId and approve: true.',
+          hint: 'Call plugins.installRequirements with `plugin` and `directory` only to see the plan, then repeat it with that planId and approve: true.',
         })
       const ran = yield* runPlan(deps)(built, { timeoutMs })
       const stillMissing = stillMissingOf(yield* plan(input))

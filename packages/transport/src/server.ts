@@ -148,7 +148,7 @@ const tooManyInFlight = (operation: string, limit: number) =>
     operationId: operation,
     by: 'transport/limits',
     reason: 'The server is busy and did not take this',
-    hint: `Try again in a moment. One connection runs at most ${limit} requests at once; server.maxInFlight on the server raises it.`,
+    hint: `Retry in a moment. One connection runs at most ${limit} requests at once; server.maxInFlight on the server raises it.`,
   })
 
 /** Close code sent after `Rejected`, in the application range (4000–4999). */

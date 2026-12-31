@@ -27,7 +27,7 @@ const decodeLine = Schema.decodeEffect(Schema.fromJsonString(ReaderLine))
 const failed = (message: string) =>
   new OffThreadReadFailed({
     message,
-    hint: 'Try again. If it keeps failing, set storage.sqlite.readers to 0 and restart the server: such reads then run on the server itself.',
+    hint: 'Retry. If it keeps failing, set storage.sqlite.readers to 0 and restart the server: such reads then run on the server itself.',
   })
 
 /**

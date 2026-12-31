@@ -50,7 +50,7 @@ describe('an operation marked for a person', () => {
         for (const kind of ['agent', 'mcp', 'service'] as const) {
           const refused = yield* Effect.flip(kernel.invoke(unlock, {}).pipe(withInvocation(as(kind))))
           assert.strictEqual(refused._tag, 'OperationDenied')
-          assert.include(JSON.stringify(refused), 'Ask the user to run `fixture unlock`.')
+          assert.include(JSON.stringify(refused), 'Ask the person to run `fixture unlock`.')
         }
 
         const relayed = { ...as('human'), participant: { id: 'caller', kind: 'human', onBehalfOf: { id: 'someone', kind: 'human' } } } as const

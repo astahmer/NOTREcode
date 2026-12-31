@@ -265,7 +265,7 @@ export const uiModule = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "Read one prebuilt UI file (ES module, CSS or a sandboxed frame's HTML) from a plugin's own folder, with its SHA-256, so a client loads plugin UI over the same channel as every other call (also through the relay). Only files under the plugin's `ui/` directory are served. Read-only.",
+    "Read one prebuilt UI file (ES module, CSS or a sandboxed frame's HTML) from a plugin's own folder, with its SHA-256, so a client loads plugin UI over the same channel as every other call (also through the relay). Only files under the plugin's `ui/` folder are served. Read-only.",
   input: Schema.Struct({ plugin: Schema.NonEmptyString, path: Schema.NonEmptyString }),
   output: Schema.Struct({ source: Schema.String, sha256: Schema.String, contentType: Schema.Literals(['text/javascript', 'text/css', 'text/html']) }),
   error: UiModuleUnavailable,

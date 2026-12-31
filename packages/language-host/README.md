@@ -82,7 +82,7 @@ const kernel = yield * makeKernel([languages.plugin({ id: 'lua-tags', version: '
 
 ## Examples (`examples/`)
 
-| Directory | Plugin                                                                                            | Operations                                                                    |
+| Folder | Plugin                                                                                            | Operations                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `python/` | `text-tools`, with the 150-line stdlib SDK `notrecode_plugin.py`                                  | `text.wordcount` (admit + impl + typed error), `text.greet` (kernel callback) |
 | `go/`     | `hash-tools`, standard library only (`go build -o hash-tools .`)                                  | `hash.sha256`                                                                 |
@@ -158,7 +158,7 @@ dispersion as the honest part). Median of the three runs, the range across them,
 | Kind                | Retained per reload | Why                                                      |
 | ------------------- | ------------------- | -------------------------------------------------------- |
 | hot TypeScript file | 474 KiB             | Node never unloads an ES module (plugin-host Open 1)     |
-| isolated TypeScript | 72 KiB (30 reloads) | Node child per plugin version, stopped on drain          |
+| isolated TypeScript | 72 KiB (30 reloads) | Node process per plugin version, stopped on drain          |
 | Lua                 | 144 KiB             | VM closed; wasmoon keeps part of each instance (open)    |
 | stdio (Python)      | 42 KiB              | process stopped on drain; host keeps history bookkeeping |
 | WASM                | 29 KiB              | module closed on drain                                   |

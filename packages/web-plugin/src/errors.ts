@@ -89,7 +89,7 @@ const facts: ReadonlyMap<string, string> = new Map([
   ['PathImageUnread', 'This server does not read files for this page.'],
 ])
 
-const storageFailed = 'The server could not read or save this — try again in a moment, and check that its disk has room'
+const storageFailed = 'The server could not read or save this — retry in a moment, and check that its disk has room'
 
 /**
  * Failures whose own message names a row id or a database's error: the whole line, in place of message and hint. Owner

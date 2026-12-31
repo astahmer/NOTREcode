@@ -62,7 +62,7 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     actions.push({ key: 'reject', label: 'Reject pending call', detail: 'r', action: { _tag: 'Reject' } })
   }
   if (model.run !== null) {
-    actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
+    actions.push({ key: 'interrupt', label: 'Stop run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
     if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
   }
   // The lease an agent drives this terminal through, and the one key that revokes it (the chip does the same).

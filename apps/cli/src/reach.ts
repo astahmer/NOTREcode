@@ -122,7 +122,7 @@ const waited = Effect.fn('busy server wait')(function* <A, E, R>(options: {
   if (Option.isSome(settled)) return settled.value
   return yield* cliErrors.failure(
     `${options.server} at ${options.url} accepts connections but did not answer for ${Duration.format(limit)}`,
-    `Try again, or run \`${options.restart}\` if it stays like this. \`notre config set server.busyWaitMs <ms>\` changes how long a command waits.`,
+    `Retry, or run \`${options.restart}\` if it stays like this. \`notre config set server.busyWaitMs <ms>\` changes how long a command waits.`,
     'timeout',
   )
 })
@@ -131,7 +131,7 @@ const waited = Effect.fn('busy server wait')(function* <A, E, R>(options: {
 const unproven = (options: { readonly server: string; readonly url: string; readonly restart: string }) =>
   cliErrors.failure(
     `what answers at ${options.url} did not prove that it is ${options.server}, so this command sent it no token`,
-    `Run \`${options.restart}\`, then try again.`,
+    `Run \`${options.restart}\`, then retry.`,
     'server_unproven',
   )
 

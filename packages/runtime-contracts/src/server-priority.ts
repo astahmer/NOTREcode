@@ -28,5 +28,5 @@ export const ServerPriority = {
   hint: (standing: Standing, command: string) =>
     standing.idleClass
       ? `A rule of this machine puts \`node\` programs there, whichever terminal starts them: take \`node\` out of that rule (the \`ananicy\` service has one), then run \`${command} serve --restart\`.`
-      : `Run \`${command} serve --restart\` in your own terminal, from the project directory, not in an agent's shell: a restart from a lowered shell stays lowered.`,
+      : `Run \`${command} serve --restart\` in your own terminal, from the project folder, not in an agent's shell: a restart from a lowered shell stays lowered.`,
 } as const

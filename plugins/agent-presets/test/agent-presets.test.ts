@@ -220,7 +220,7 @@ describe('agent presets', () => {
             assert.isTrue(yield* dirs.exists(`${dirs.workspace}/built`), 'ordinary work runs')
             const results = JSON.stringify(requests[0]?.messages ?? [])
             assert.strictEqual(results.split('preset executor refuses').length - 1, 5, 'five refusals')
-            assert.strictEqual(results.split('To allow it, the user can:').length - 1, 5, 'each names how to grant it')
+            assert.strictEqual(results.split('To allow it, the person can:').length - 1, 5, 'each names how to grant it')
           }),
         )
       }),

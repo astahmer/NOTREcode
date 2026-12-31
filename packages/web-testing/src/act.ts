@@ -92,7 +92,7 @@ export const openQueue = Effect.fn('page thread queue open')(function* (page: Pa
   yield* seeAttached(page, `${header}[aria-expanded="true"]`)
 })
 
-/** Closes a phone's Status sheet by its own button: the sheet lies over the message box and the end of the messages. */
+/** Closes a phone's Status sheet by its own button: the sheet lies over the composer and the end of the messages. */
 export const closeStatus = Effect.fn('page thread status close')(function* (page: Page, within = '') {
   const open = `${within} [data-part="thread-status"][data-open]`.trim()
   yield* Effect.promise(() => page.locator(`${open} [aria-label="Close Status"]`).click())

@@ -305,7 +305,7 @@ class LoadCommandOptions extends Command.Service<LoadCommandOptions>()('quick-ac
         Effect.catch(error =>
           Effect.succeed(
             SettingControlMessage.OptionsFailed({
-              message: `Palette commands could not be loaded: ${describeError(error)}. Reload the page to try again.`,
+              message: `Palette commands could not be loaded: ${describeError(error)}. Reload the page to retry.`,
             }),
           ),
         ),

@@ -74,7 +74,7 @@ const targetsOf = Effect.fn('targets of')(function* (home: string) {
 })
 
 /** The daemons of this home that answer: the only ones `reload` and `unload` may act on. */
-const hostedDaemons = Effect.fn('hosted daemons')(function* (home: string) {
+const hostedDaemons = Effect.fn('hosted servers')(function* (home: string) {
   const entries = yield* targetsOf(home)
   const daemons = yield* Effect.forEach(
     entries,
@@ -274,9 +274,9 @@ const stop = Effect.fn('cli stop')(function* (options: StopOptions): Effect.fn.R
   if (options.now) {
     const proceed = yield* confirm({
       yes: options.yes,
-      question: `Stop the shared server now? It interrupts the turns ${entries.length === 1 ? 'it runs' : 'they run'}.`,
+      question: `Stop the shared server now? It stops the turns ${entries.length === 1 ? 'it runs' : 'they run'}.`,
       unattended: {
-        message: 'stopping the shared server now interrupts the turns it runs',
+        message: 'stopping the shared server now stops the turns it runs',
         hint: 'Pass `--yes` to agree, or omit `--now` to let it drain and exit once idle.',
       },
     })
@@ -388,7 +388,7 @@ const namedProject = Effect.fn('named project')(function* (given: string | undef
   const requested = given ?? (yield* projectPath.pipe(Effect.mapError(cliErrors.renderError)))
   const resolved = yield* fs.realPath(path.resolve(requested)).pipe(Effect.option)
   if (Option.isNone(resolved))
-    return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the directory of a project the shared server may host.', 'not_found')
+    return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the folder of a project the shared server may host.', 'not_found')
 
   return resolved.value
 })
@@ -402,7 +402,7 @@ const actOnProject = Effect.fn('act on project')(function* (options: {
 }) {
   const out = yield* Output
   const { home } = yield* installation
-  if (home === undefined) return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the installation directory.', 'not_found')
+  if (home === undefined) return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the installation folder.', 'not_found')
   const daemons = yield* hostedDaemons(home)
   const hosting = daemons.filter(daemon => daemon.info.projects.some(project => project.project === options.project))
   if (hosting.length === 0)
@@ -447,7 +447,7 @@ const reload = Effect.fn('cli reload')(function* (options: ProjectOptions): Effe
       yes: options.yes,
       question: `Reload ${project} now? It interrupts the runs of that project.`,
       unattended: {
-        message: 'reloading a busy project now interrupts its runs',
+        message: 'reloading a busy project now stops its runs',
         hint: 'Pass `--yes` to agree, or omit `--now` to wait until the project is idle.',
       },
     })

@@ -93,7 +93,7 @@ deploy. The deploy's record holds it, encrypted; the token of the state store be
 Alchemy keeps the records of a deploy in a state store, and NOTREcode has one of its own, `notrecode-state`:
 one Worker, with its token and its encryption key as two secrets named after it in the account's Secrets Store. The
 account's default store, which other projects may share, is never read, updated or given a new key. Make the store once,
-before the first plan, from this directory, with Alchemy's Cloudflare login (`pnpm exec alchemy profile` lists the
+before the first plan, from this folder, with Alchemy's Cloudflare sign-in (`pnpm exec alchemy profile` lists the
 profiles):
 
 ```sh
@@ -162,7 +162,7 @@ million requests: 20 million beyond the included ten, about $6; at 10 ms of CPU 
 
 **A bad deploy is repaired by deploying again, never by destroying.** `deploy` replaces the Worker's script and leaves
 the object, its Durable Object class, its rows and the state behind them where they are, so the way back from a deploy
-that went wrong is the last good revision of this directory, deployed the same way:
+that went wrong is the last good revision of this folder, deployed the same way:
 
 ```sh
 git checkout <the last good revision> -- apps/work-service   # or jj, for this repository's own history

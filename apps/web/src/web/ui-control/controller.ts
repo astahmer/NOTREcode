@@ -108,7 +108,7 @@ export const makeWebUiController = Effect.fn('web ui controller make')(function*
           input,
           'authority',
           `\`${id}\` is a human command, and its caller is an agent.`,
-          `Ask the user to run \`${command.label}\` on the page, or use a command whose authority is \`any\`.`,
+          `Ask the person to run \`${command.label}\` on the page, or use a command whose authority is \`any\`.`,
         )
       if (!command.allows(frame))
         return yield* refuse(

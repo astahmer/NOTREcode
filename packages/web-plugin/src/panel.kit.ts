@@ -4,7 +4,7 @@ import { type KitEntry, kitLayout } from './kit.ts'
 import { panelClasses, panelIcons, PanelParts } from './panel.ts'
 
 const rows = [
-  { title: 'Fix the login cookie path', meta: 'claude · 3 files', aside: 'now' },
+  { title: 'Fix the sign-in cookie path', meta: 'claude · 3 files', aside: 'now' },
   { title: 'Release notes for 0.4', meta: 'codex · waiting for review', aside: '3h' },
   { title: 'Aleksandra Wiśniewska-Kowalczyk’s very long thread title that wraps in the row instead of widening it', meta: 'opencode', aside: '2d' },
 ]

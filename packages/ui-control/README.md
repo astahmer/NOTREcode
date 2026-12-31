@@ -137,8 +137,8 @@ Both surfaces run every action through their own `UiController`, and each passes
 2. **TUI.** `apps/tui/src/app/ui-control.ts` is the terminal's frame, catalogue and controller
    (`apps/tui/test/ui-control.test.ts`); every key binding and `tui.call` go through it.
 
-Decisions a person makes stay human and are refused to agents with `authority`: approving or rejecting a parked call, a
-review verdict, sending in the composer, the file chooser, interrupting a run, resuming past a budget, choosing a theme,
+Decisions a person makes stay human and are refused to agents with `authority`: approving or rejecting a waiting call, a
+review verdict, sending in the composer, the file chooser, stopping a run, resuming past a budget, choosing a theme,
 filling a palette tool form; in the TUI, `approve`, `reject`, `steer-now`, `interrupt`, `quit` and `pairing`.
 
 Not in the frame: island state (`UiSnapshot.islands` is `{}` on the web until each island has an id-addressed state; a

@@ -97,7 +97,7 @@ export const checkIsolatedGrants = (options: {
       const outcome = yield* Effect.exit(host.reload)
       const findings: Array<Finding> = []
       const fix =
-        'Request every capability the plugin uses in capabilities.access of notrecode.plugin.json, and make its imports resolve from its own directory.'
+        'Request every capability the plugin uses in capabilities.access of notrecode.plugin.json, and make its imports resolve from its own folder.'
       if (Exit.isFailure(outcome)) {
         findings.push({ severity: 'error', message: 'the plugin host failed to load it', fix })
         return Results.of('isolated-grants', findings)
@@ -125,7 +125,7 @@ export const checkIsolatedGrants = (options: {
             {
               severity: 'error',
               message: `the isolated host failed: ${Cause.pretty(cause).split('\n')[0] ?? 'unknown'}`.slice(0, 600),
-              fix: 'Check that the plugin directory exists and its requirements load in-process (the base plugins).',
+              fix: 'Check that the plugin folder exists and its requirements load in-process (the base plugins).',
             },
           ]),
         ),

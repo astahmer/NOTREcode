@@ -20,6 +20,6 @@ const handOff = Effect.acquireRelease(
     }),
 )
 
-const text = (): string => (handedOff > 0 ? 'detaching… (Ctrl-C again to quit now)' : 'interrupting… (Ctrl-C again to quit now)')
+const text = (): string => (handedOff > 0 ? 'detaching… (Ctrl-C again to quit now)' : 'stopping… (Ctrl-C again to quit now)')
 
 export const interruptLine = { handOff, text }

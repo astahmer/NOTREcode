@@ -300,7 +300,7 @@ const statusGlyph = (status: ToolStatus, theme: Theme): Span => {
     case 'running':
       return { text: '… running', style: theme.accent }
     case 'approval':
-      return { text: '⏸ approval', style: theme.warn }
+      return { text: '⏸ permission', style: theme.warn }
     case 'done':
       return { text: '✓', style: theme.ok }
     case 'failed':
@@ -470,7 +470,7 @@ const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
       ),
     ]
   if (model.pending !== null)
-    return [title('⏸ Approval needed'), ...body(model.pending.reason), keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve')]
+    return [title('⏸ Permission needed'), ...body(model.pending.reason), keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve')]
   return []
 }
 

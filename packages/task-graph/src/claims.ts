@@ -43,7 +43,7 @@ interface ClaimDescription {
   readonly hint: string
 }
 
-/** A path segment no claim may own: the harness's own state lives there, and it is nobody's work file. */
+/** A path segment no claim may own: NOTREcode's own state lives there, and it is nobody's work file. */
 const reservedSegments = new Set(['.git', '.jj', '.notrecode'])
 
 const overlapHint = (nouns: ClaimNouns) =>
@@ -60,7 +60,7 @@ const wordingOf = <Tag extends keyof RefusalByTag>(wordings: RefusalWordings, ta
 export class PathClaims {
   /**
    * Why one exact path cannot be owned, or null when it can: no whitespace, no control character, NFC, relative, POSIX,
-   * exact (no glob, no directory, no traversal) and outside the harness's own state.
+   * exact (no glob, no directory, no traversal) and outside NOTREcode's own state.
    */
   static readonly pathRefusalOf = (key: string, raw: string): ClaimRefusal | null => {
     const refusal = (rule: ClaimPathRule, segment?: string): ClaimRefusal =>
@@ -86,7 +86,7 @@ export class PathClaims {
       DuplicateKey: refusal => {
         return {
           message: `two ${nouns.many} share the key ${refusal.key}`,
-          hint: `Give every ${nouns.one} its own \`key\`: it is how a refusal, a retry and a landed result name the ${nouns.one} they are about.`,
+          hint: `Give every ${nouns.one} its own \`key\`: it is how a refusal, a retry and a finished result name the ${nouns.one} they are about.`,
         }
       },
       EmptyOwn: refusal => {
@@ -121,7 +121,7 @@ export class PathClaims {
           case 'windows':
             return {
               message: `${named} as a Windows path`,
-              hint: 'Use POSIX separators and no drive letter (`plugins/plans/src/orders.ts`): one claim must mean the same file on every host it may run on.',
+              hint: 'Use POSIX separators and no drive letter (`plugins/plans/src/orders.ts`): one claim must mean the same file on every machine it may run on.',
             }
           case 'glob':
             return {
@@ -130,8 +130,8 @@ export class PathClaims {
             }
           case 'directory':
             return {
-              message: `${named} as a directory`,
-              hint: 'Name the files inside it: a directory is not exact ownership, and a claim that owns one has not said what it changes.',
+              message: `${named} as a folder`,
+              hint: 'Name the files inside it: a folder is not exact ownership, and a claim that owns one has not said what it changes.',
             }
           case 'empty-segment':
             return { message: `${named} with an empty segment`, hint: 'Write one separator between each segment: `plugins/plans/src/orders.ts`.' }
@@ -143,7 +143,7 @@ export class PathClaims {
           case 'reserved':
             return {
               message: `${named} inside ${refusal.segment ?? ''}, which is reserved`,
-              hint: 'Leave `.git`, `.jj` and `.notrecode` alone: a claim writes the project, never the harness’s or the repository’s own state.',
+              hint: 'Leave `.git`, `.jj` and `.notrecode` alone: a claim writes the project, never NOTREcode’s or the repository’s own state.',
             }
         }
       },
@@ -164,8 +164,8 @@ export class PathClaims {
               : `${nouns.many} ${refusal.outer.key} and ${refusal.inner.key} overlap: ${refusal.outer.key} owns ${refusal.outer.path}, ${refusal.inner.key} owns ${refusal.inner.path}`,
           hint: `${overlapHint(nouns)} ${
             refusal.how === 'file-of-directory'
-              ? `Name the files inside a directory, never the directory: a directory claim covers every file another ${nouns.one} writes.`
-              : `Give the inner file to the ${nouns.one} that owns its directory, or move it out: one ${nouns.one} may not own a file and the files inside it.`
+              ? `Name the files inside a folder, never the folder: a folder claim covers every file another ${nouns.one} writes.`
+              : `Give the inner file to the ${nouns.one} that owns its folder, or move it out: one ${nouns.one} may not own a file and the files inside it.`
           }`,
         }
       },

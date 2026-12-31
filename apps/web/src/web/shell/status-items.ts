@@ -11,7 +11,7 @@ import { RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
  * (`statusbar.items` slot items), and what a person did to them is `web.regions['statusbar.items']`, the setting every
  * region already reads: dragging one onto another moves it before it (`page.status.move`), and the items popover at the
  * bar's end lists every item with an eye to take it off the bar or add it back (`page.status.hide`), an item offered
- * hidden (`SlotItem.hiddenByDefault`, a host reading) included. Borrowed from VS Code's status bar menu (one row per
+ * hidden (`SlotItem.hiddenByDefault`, a machine reading) included. Borrowed from VS Code's status bar menu (one row per
  * item) and from this page's own Organize rail popover.
  */
 
@@ -88,7 +88,7 @@ class SaveRegionLayout extends Command.Service<SaveRegionLayout>()('shell/SaveRe
               client,
               key: 'web.regions',
               value: Schema.encodeSync(RegionLayout)(layout),
-              lost: 'The arrangement was not saved',
+              lost: 'The layout was not saved',
               next: 'Arrange it again',
             }),
           ),

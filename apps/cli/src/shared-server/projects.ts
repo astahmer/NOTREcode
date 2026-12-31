@@ -189,8 +189,8 @@ export const blockingReason = Effect.fn('blocking reason')(function* (options: {
     }),
   )
 
-  if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read'
-  return waiting.success.length === 0 ? undefined : 'a run waits for an approval'
+  if (waiting._tag === 'Failure') return 'its waiting permission requests cannot be read'
+  return waiting.success.length === 0 ? undefined : 'a run waits for a permission request'
 })
 
 const idlePollInterval = '200 millis'
@@ -490,7 +490,7 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
         return yield* new ProjectRefused({
           reason: 'not-hosted',
           message: `the shared server does not host ${project}`,
-          hint: 'Attach to it first, from that directory.',
+          hint: 'Attach to it first, from that folder.',
         })
       yield* closeEntry(entry)
     })
@@ -517,7 +517,7 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
             return yield* new ProjectRefused({
               reason: 'not-hosted',
               message: `the shared server does not host ${project}`,
-              hint: 'Attach to it first, from that directory.',
+              hint: 'Attach to it first, from that folder.',
             })
           if (!options2.now) yield* waitIdle(project)
           // Make before break: the new generation boots from disk while the old one keeps serving, so a configuration that

@@ -68,7 +68,7 @@ export class ContractDrift {
       new ProtocolError({
         kind: 'contract',
         message: `${operation}: this client's contract (fingerprint ${local}) differs from the server's (${remote})${reason === undefined ? '' : `: ${reason}`}; the call was not sent`,
-        hint: `Run the same version of the plugin that defines ${operation} on both sides (compare with operations.contracts { ids: ["${operation}"] } on each), or upgrade the older side.`,
+        hint: `Run the same version of the plugin that defines ${operation} on both sides (compare with operations.contracts { ids: ["${operation}"] } on each), or update the older side.`,
       })
   }
 }

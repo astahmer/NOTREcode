@@ -625,7 +625,7 @@ describe('approvals', () => {
       const { kernel } = yield* workspace({ approvals: { projects: { web: 'auto-edit' } } })
       const agent = agentIn('t1', 'web')
       const denied = yield* Effect.flip(kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'full-auto' }).pipe(withInvocation(agent)))
-      assert.isTrue(denied._tag === 'OperationDenied' && denied.reason.includes('Ask the user'))
+      assert.isTrue(denied._tag === 'OperationDenied' && denied.reason.includes('Ask the person'))
       yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'ask' }).pipe(withInvocation(alice))
       assert.strictEqual((yield* Effect.flip(kernel.invoke(fsWrite, { path: 'd.txt', content: 'd' }).pipe(withInvocation(agent))))._tag, 'ApprovalRequired')
       yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: null }).pipe(withInvocation(alice))

@@ -167,11 +167,11 @@ describe('purging an archived row from the sidebar', () => {
 
   it('names P in the footer only where an archived row is under the cursor', () => {
     const hints = KeyHelp.footer(archived(), 140).map(entry => `${entry.keys} ${entry.verb}`)
-    assert.include(hints, 'P purge')
+    assert.include(hints, 'P delete')
     const live = archived({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false, purging: null } })
     assert.notInclude(
       KeyHelp.footer(live, 140).map(entry => `${entry.keys} ${entry.verb}`),
-      'P purge',
+      'P delete',
       'a live row cannot be purged',
     )
   })

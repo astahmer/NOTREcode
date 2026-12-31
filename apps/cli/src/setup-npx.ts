@@ -50,7 +50,7 @@ const expectedChecksum = (sums: string, asset: string): string | SetupBootstrapF
   }
   return new SetupBootstrapFailure({
     message: `SHA256SUMS does not list ${asset}`,
-    hint: 'The release is incomplete, or NOTRECODE_SETUP_RELEASE_BASE points at the wrong directory: check the releases page.',
+    hint: 'The release is incomplete, or NOTRECODE_SETUP_RELEASE_BASE points at the wrong folder: check the releases page.',
   })
 }
 
@@ -104,7 +104,7 @@ export const installSetupBinary = Effect.fn('setup binary install')(function* (o
       () =>
         new SetupBootstrapFailure({
           message: `cannot read the download cache at ${directory}`,
-          hint: 'Point NOTRECODE_SETUP_CACHE at a readable directory and run the setup bootstrap again.',
+          hint: 'Point NOTRECODE_SETUP_CACHE at a readable folder and run the setup bootstrap again.',
         }),
     ),
   )
@@ -121,7 +121,7 @@ export const installSetupBinary = Effect.fn('setup binary install')(function* (o
       () =>
         new SetupBootstrapFailure({
           message: `cannot create the download cache at ${directory}`,
-          hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
+          hint: 'Point NOTRECODE_SETUP_CACHE at a writable folder and run the setup bootstrap again.',
         }),
     ),
   )
@@ -130,7 +130,7 @@ export const installSetupBinary = Effect.fn('setup binary install')(function* (o
       () =>
         new SetupBootstrapFailure({
           message: `cannot write ${binary}`,
-          hint: 'Point NOTRECODE_SETUP_CACHE at a writable directory and run the setup bootstrap again.',
+          hint: 'Point NOTRECODE_SETUP_CACHE at a writable folder and run the setup bootstrap again.',
         }),
     ),
   )

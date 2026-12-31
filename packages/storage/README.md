@@ -87,7 +87,7 @@ file through it without loading `@notrecode/runtime`.
 4. The log is copied into the database file every 30 s, and sooner when 32 MB wait. `storage.sqlite.logCopy` says who does it:
    `server` (default), on the server's own connection, which answers nothing meanwhile, or `thread`, on a thread of its own.
    With `thread` one place copies at a time: the server takes over when the thread ends or falls silent, with one line in the
-   log, and a command or the shared terminal daemon copies nothing while `notre serve` runs on the same home. Two servers each
+   log, and a command or the shared NOTREcode server copies nothing while `notre serve` runs on the same home. Two servers each
    have their thread during a handover; SQLite lets one copy run at a time. Compacting the database (`runs.compactDatabase`,
    `runs.reclaimSpace`) still ends with a full copy on the server's own connection. It is read at boot.
 5. Neither way can copy past a read that is still open, in this process or another. The log then grows until that read ends,

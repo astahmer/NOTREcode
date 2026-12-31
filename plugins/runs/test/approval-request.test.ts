@@ -78,7 +78,7 @@ describe('an approval binds to the request it was asked for', () => {
             for (const call of [session.kernel.invoke(runsApprove, answer), session.kernel.invoke(runsReject, answer)]) {
               const result = yield* Effect.result(call.pipe(byAgent))
               assert.isTrue(result._tag === 'Failure' && result.failure._tag === 'OperationDenied', 'a person answers the request')
-              assert.include(JSON.stringify(result), 'Ask the user to')
+              assert.include(JSON.stringify(result), 'Ask the person to')
             }
             assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'bound' })).pendingApproval, parked.pendingApproval)
 

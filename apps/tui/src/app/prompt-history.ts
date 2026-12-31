@@ -122,7 +122,7 @@ const abandon = (model: Model): Model | undefined => {
 
 /** What the status line shows while the search is open: the query, which match of how many, and the match. */
 const noticeOf = (query: string, matches: ReadonlyArray<string>, index: number): string => {
-  if (matches.length === 0) return `history ${query} — no prompt matches: backspace, or esc keeps the draft`
+  if (matches.length === 0) return `history ${query} — no message matches: backspace, or esc keeps the draft`
   const first = (matches[Math.max(0, index)] ?? '').split('\n')[0] ?? ''
   const clip = first.length > shown ? `${first.slice(0, shown - 1)}…` : first
   return `history ${query}▏ ${Math.min(index, matches.length - 1) + 1}/${matches.length}: ${clip}`
@@ -143,7 +143,7 @@ const withQuery = (model: Model, query: string): Model => {
 const open = (model: Model): Model => {
   const walk = walkOf(model)
   const base = walk === undefined ? model : rewind(model, walk)
-  if (prompts(base).length === 0) return { ...base, notice: 'this thread has sent no prompt yet: send one, then ctrl+r searches them' }
+  if (prompts(base).length === 0) return { ...base, notice: 'this thread has sent no message yet: send one, then ctrl+r searches them' }
   return withQuery(base, '')
 }
 
@@ -155,7 +155,7 @@ const take = (model: Model): Model => {
   const search = model.drafts.search
   if (search === undefined) return model
   const match = matches(model, search.query)[search.index]
-  if (match === undefined) return { ...model, notice: `no prompt matches ${search.query}: esc keeps the draft`, drafts: draftsWith(model, undefined, search) }
+  if (match === undefined) return { ...model, notice: `no message matches ${search.query}: esc keeps the draft`, drafts: draftsWith(model, undefined, search) }
   return { ...showing(model, match, undefined, undefined), notice: '' }
 }
 

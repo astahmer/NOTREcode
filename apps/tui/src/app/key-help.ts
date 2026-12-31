@@ -190,7 +190,7 @@ const sidebarHints = (model: Model): ReadonlyArray<KeyHint> =>
         hint('/', 'search'),
         hint('r', 'rename'),
         hint(model.sidebar.archived ? 'u' : 'a', model.sidebar.archived ? 'restore' : 'archive'),
-        ...(model.sidebar.archived ? [hint('P', 'purge')] : []),
+        ...(model.sidebar.archived ? [hint('P', 'delete')] : []),
         hint('v', model.sidebar.archived ? 'live' : 'archived'),
       ]
 
@@ -427,10 +427,10 @@ const keyBindings: ReadonlyArray<KeyBinding> = [
   {
     _tag: 'command',
     id: 'tui.key.interrupt',
-    label: 'Interrupt the run',
+    label: 'Stop the run',
     affects: ['items.runs'],
     keys: [keys.interrupt],
-    help: [{ spelling: keys.interrupt, what: 'interrupt the run, else clear the composer, else quit' }],
+    help: [{ spelling: keys.interrupt, what: 'stop the run, else clear the composer, else quit' }],
   },
 ]
 
@@ -440,11 +440,11 @@ const globalHelp: ReadonlyArray<HelpRow> = keyBindings.flatMap(binding => bindin
 /** The composer's editing keys, from `updateComposer` and the field editor. */
 const editorHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.enter, what: 'send; while a turn runs, steer it at the next step' },
-  { keys: 'meta+enter, ctrl+s', what: 'steer now (interrupts the model call)' },
+  { keys: 'meta+enter, ctrl+s', what: 'steer now (stops the model call)' },
   { keys: keys.newline, what: 'newline in the composer' },
   { keys: keys.editor, what: 'edit the draft in $VISUAL or $EDITOR; save and quit to bring it back' },
-  { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one or on esc' },
-  { keys: 'ctrl+r', what: 'search the prompts this thread sent: enter puts the match in the composer, esc keeps the draft' },
+  { keys: keys.upDown, what: 'a message this thread sent: up on the first line, down on the last, the unsent draft after the newest one or on esc' },
+  { keys: 'ctrl+r', what: 'search the messages this thread sent: enter puts the match in the composer, esc keeps the draft' },
   { keys: keys.word, what: 'by word; cmd+←/→ moves to the start/end of the line; shift+arrows select' },
   { keys: 'home/end, ctrl+e', what: 'line start/end; ctrl+a or cmd+a selects the whole draft' },
   { keys: 'alt+backspace, ctrl+w, alt+d', what: 'delete a word before or after the caret; ctrl+u/k delete to line start/end' },
@@ -457,11 +457,11 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.escape, what: 'close what is on top, then the search or the command list; in the composer with nothing open, nothing' },
   {
     keys: `${keys.upDown} j k`,
-    what: 'a list row, a thread, a timeline row; in the composer the arrows are the prompt history and, inside a multi-line draft, the caret',
+    what: 'a list row, a thread, a timeline row; in the composer the arrows are the message history and, inside a multi-line draft, the caret',
   },
   { keys: '/', what: 'composer: commands; sidebar: thread search; transcript: find in this thread' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
-  { keys: 'a r', what: 'the approval card; a screen uses its own keys' },
+  { keys: 'a r', what: 'the permission request card; a screen uses its own keys' },
   { keys: 'r a u v', what: 'a sidebar row: rename, archive, restore, and the filter that lists the archived threads' },
   { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
 ]

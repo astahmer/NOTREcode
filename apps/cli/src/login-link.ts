@@ -28,6 +28,6 @@ export const loginLinkFor = Effect.fn('serve login link')(function* (home: strin
   if (Option.isNone(target) || target.value.caller !== undefined) return Option.none<LoginLink>()
   return yield* ServerCalls.rendered(target.value, webLogin, {}).pipe(
     Effect.map(link => Option.some(link)),
-    Effect.catchCause(cause => Effect.logDebug('serve: the running server minted no login link', cause).pipe(Effect.as(Option.none<LoginLink>()))),
+    Effect.catchCause(cause => Effect.logDebug('serve: the running server minted no sign-in link', cause).pipe(Effect.as(Option.none<LoginLink>()))),
   )
 })

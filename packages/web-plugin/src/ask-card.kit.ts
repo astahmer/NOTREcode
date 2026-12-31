@@ -8,7 +8,7 @@ export const askCardKit: KitEntry = {
   source: "import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'",
   covers: ['@notrecode/web-plugin/ask-card'],
   description:
-    'One question on the message box: the amber edge, the question whole, one row per choice that a press or its number answers, and the quiet ways past it. It has no text field: the message box under it takes typed answers.',
+    'One question on the composer: the amber edge, the question whole, one row per choice that a press or its number answers, and the quiet ways past it. It has no text field: the composer under it takes typed answers.',
   keywords: ['question', 'answer', 'choice', 'waiting', 'composer', 'needs you'],
   usage: 'h.div.class(askCard.card).children(h.div.class(askCard.head).children(…), h.div.class(askCard.choices).children(askChoice(h, choice)))',
   examples: [

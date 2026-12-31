@@ -164,13 +164,13 @@ export const PluginManagerError = Schema.Union([
 ])
 export type PluginManagerError = typeof PluginManagerError.Type
 
-/** Where a switch is saved: a config file, or `profile`, the active user profile's own file (a built-in one is refused). */
+/** Where a switch is saved: a config file, or `profile`, the active profile's own file (a built-in one is refused). */
 export const SwitchScope = Schema.Literals(['installation', 'project', 'profile'])
 export type SwitchScope = typeof SwitchScope.Type
 
 const SwitchScopeInput = {
   scope: Schema.optionalKey(SwitchScope).annotate({
-    description: "installation (default), project, or profile: the active user profile's own file, so the switch travels with it.",
+    description: "installation (default), project, or profile: the active profile's own file, so the switch travels with it.",
   }),
 }
 
@@ -183,7 +183,7 @@ export const pluginsList = defineOperation({
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String),
     onboarding: Schema.optionalKey(Schema.Boolean).annotate({
-      description: "false skips each enabled plugin's setup checks (every `onboarding` count reads 0): the quicker read a page booting its views takes.",
+      description: "false skips each enabled plugin's setup checks (every `onboarding` count reads 0): the quicker read a page booting its panels takes.",
     }),
   }),
   output: Schema.Array(PluginSummary),
@@ -196,7 +196,7 @@ export const pluginsEnable = defineOperation({
   asksAs: 'switches a plugin on',
   exposure: ['admin'],
   description:
-    'Enable a plugin in the installation (default), project or active profile config and load it live. The plugins it requires that are off are turned on with it (transitively, the result names them in `turnedOn`), unless the person switched one of them off by hand: that one is reported as missing with the command to run. Fails with the missing requirements and how to fix them, or with the permissions to grant. `grant` adds accepted permissions to an installed plugin. Runs only when the user asked.',
+    'Enable a plugin in the installation (default), project or active profile config and load it live. The plugins it requires that are off are turned on with it (transitively, the result names them in `turnedOn`), unless the person switched one of them off by hand: that one is reported as missing with the command to run. Fails with the missing requirements and how to fix them, or with the permissions to grant. `grant` adds accepted permissions to an installed plugin. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String, ...SwitchScopeInput, grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
   output: ChangeResult,
   error: PluginManagerError,
@@ -208,12 +208,12 @@ export const pluginsDisable = defineOperation({
   asksAs: 'switches a plugin off',
   exposure: ['admin'],
   description:
-    'Disable a plugin in the installation (default), project or active profile config and unload it live. A plugin other plugins require is refused unless `withDependents: true` turns them off with it (`plugins.impact` lists them first); the result names every plugin turned off. Runs only when the user asked.',
+    'Disable a plugin in the installation (default), project or active profile config and unload it live. A plugin other plugins require is refused unless `withDependents: true` turns them off with it (`plugins.impact` lists them first); the result names every plugin disabled. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String,
     ...SwitchScopeInput,
     withDependents: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Also turn off the plugins that require it (`plugins.impact` lists them). No default: without it such a disable is refused.',
+      description: 'Also disable the plugins that require it (`plugins.impact` lists them). No default: without it such a disable is refused.',
     }),
   }),
   output: ChangeResult,

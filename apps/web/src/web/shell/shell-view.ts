@@ -897,7 +897,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           ],
         }),
       )
-    return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
+    return h.p.class(shellStyles.panelPadding).children(`No content for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
   }
 
   /** What the palette's rows read: the thread on screen it acts on, and what that thread can do now. */
@@ -1439,7 +1439,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                           }),
                         fallback: result =>
                           result._tag === 'Failure'
-                            ? h.p.attr('role', 'status').children('The search screen could not load. ', HintActions.retry(h))
+                            ? h.p.attr('role', 'status').children('The search page could not load. ', HintActions.retry(h))
                             : h.div.attr('hidden', ''),
                       })
                     : null
