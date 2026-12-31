@@ -1,14 +1,6 @@
 {
   "entries": [
     {
-      "file": "packages/language-host/test/call-as.test.ts",
-      "name": "whose call a foreign-language plugin’s callback is (M73) > runs one the host marks as the plugin’s as its service on behalf of the caller, refuses one it refuses, and leaves the rest as they were",
-      "owner": "landing lead",
-      "since": "2026-12-22",
-      "reason": "the 22:15 main-check of 2d1dcbcd2b6e on 2026-12-22 recorded it red once on the loaded m1 shard: its Lua plugin was left out of the generation after 15 ms, and the test did not print why; it passed on m1 at 79ebbb011b11 and alone on the M4. The test now asserts the generation's diagnostics first, so the next red names the cause; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q21"
-    },
-    {
       "file": "apps/web/test/scene-layout-probes.system.test.ts",
       "name": "the 390 px layout probe > every mountable scene keeps 44 px targets, no sideways scroll and a focus ring at 390 px, beyond the frozen offenders",
       "owner": "landing lead",

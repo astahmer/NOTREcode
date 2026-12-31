@@ -81,4 +81,24 @@ describe('Lua plugins (wasmoon)', () => {
       assert.strictEqual(yield* kernel.invokeEncoded('demo.name', {}), 'Ada')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.effect('starts beside browser globals another Node test left behind', () => {
+    const names = ['window', 'document', 'location'] as const
+    const saved = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const))
+    const present = (name: (typeof names)[number]) =>
+      name === 'window' ? { document: { baseURI: 'http://localhost:3000/' } } : { href: 'http://localhost:3000/', baseURI: 'http://localhost:3000/' }
+    for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: present(name) })
+    const restore = () => {
+      for (const [name, descriptor] of saved) {
+        if (descriptor === undefined) Reflect.deleteProperty(globalThis, name)
+        else Object.defineProperty(globalThis, name, descriptor)
+      }
+    }
+
+    return Effect.gen(function* () {
+      const { kernel, generation } = yield* serve(yield* tags())
+      assert.deepStrictEqual(generation.diagnostics, [], `the Lua plugin did not start: ${generation.diagnostics.join('; ')}`)
+      assert.deepStrictEqual(yield* kernel.invokeEncoded('tags.normalize', { tags: [' B', 'a'] }), { tags: ['a', 'b'] })
+    }).pipe(Effect.scoped, Effect.provide(platform), Effect.ensuring(Effect.sync(restore)))
+  })
 })
