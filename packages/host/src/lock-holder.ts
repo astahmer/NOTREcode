@@ -26,11 +26,15 @@ const isServe = (command: string): boolean => /(?:\bnotre|\.[cm]?[jt]s)\s+(?:-\S
 /**
  * `false` only when both say so: the process started after the lock was written, and it is no `notre serve`. The second
  * covers a clock that was set back or forth under a living server. Whatever cannot be read leaves the lock held.
+ *
+ * A lock that names this very process is judged by its age alone: a server killed in a container starts again with the
+ * same pid, finds it in the lock, and is itself a `notre serve` (2026-12-25, refused three times in a sandbox).
  */
 const holds = Effect.fn('lock holder check')(function* (input: { readonly pid: number; readonly lock: string }) {
   const host = yield* Host
   if (!(yield* host.isAlive(input.pid))) return false
-  if (input.pid === host.pid || host.platform === 'win32') return true
+  if (host.platform === 'win32') return true
+  const own = input.pid === host.pid
   const fs = yield* FileSystem.FileSystem
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
@@ -44,7 +48,7 @@ const holds = Effect.fn('lock holder check')(function* (input: { readonly pid: n
     if (written === undefined || age === undefined) return true
     const started = (yield* Clock.currentTimeMillis) - age
 
-    return started <= written.getTime() + slack || isServe(command.join(' '))
+    return started <= written.getTime() + slack || (!own && isServe(command.join(' ')))
   }).pipe(
     Effect.timeoutOption('5 seconds'),
     Effect.map(Option.getOrElse(() => true)),

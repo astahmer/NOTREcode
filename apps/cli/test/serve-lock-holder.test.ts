@@ -83,4 +83,24 @@ describe('the lock of a server that went down with the machine', () => {
       assert.include((yield* Effect.flip(claim)).message, 'already holds')
     }),
   )
+
+  // 2026-12-25, in a sandbox: a server killed in a container started again with the same pid and took the dead one for itself.
+  live('is taken over by a server that starts again with the pid the lock names', () =>
+    Effect.gen(function* () {
+      const { leave, claim, lockText } = yield* scratch
+      const { pid } = yield* Host
+      yield* leave({ pid, crashed: true })
+      assert.isTrue(Option.isNone(yield* claim), 'no server is replaced')
+      assert.deepStrictEqual(JSON.parse(yield* lockText), { pid })
+    }),
+  )
+
+  live('still holds when this process wrote the lock after it started', () =>
+    Effect.gen(function* () {
+      const { home, leave, claim } = yield* scratch
+      yield* leave({ pid: (yield* Host).pid, crashed: false })
+      assert.isTrue(yield* served.heldLive(home))
+      assert.include((yield* Effect.flip(claim)).message, 'already holds')
+    }),
+  )
 })
