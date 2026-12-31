@@ -257,6 +257,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotThreadViewMessage: { message: ThreadViewMessage },
   /** A rail mark was pressed: that turn's message, scrolled to — read around first when the page has not loaded it. */
   PressedTurn: { seq: Schema.Number },
+  /** A hand reached the rail: its cards are about to show the turns' words. */
+  ReachedTurns: {},
   PickedTurnScope: { panel: Schema.String, scope: TurnScope },
   ReadTurnScope: { scope: TurnScope },
   SavedTurnScope: {},
@@ -744,6 +746,10 @@ const approvalFollowed = (view: ThreadPanelModel['threadView'], before: RunContr
   }
 }
 
+/** The thread view reads its turns' words, once: what the Messages list and the rail's cards show. */
+const wantWords = (model: ThreadPanelModel): ThreadPanelStep =>
+  threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.WantedWords({ threadId: model.threadView.threadId })))
+
 const threadViewStepped = (model: ThreadPanelModel, step: ThreadViewStep): ThreadPanelStep => {
   const stays = model.threadView.threadId === step.model.threadId
   const next = { ...model, threadView: step.model, ...(stays ? {} : { reading: null, messages: closedMessages, returnTo: null }) }
@@ -843,8 +849,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     ToggledMessages: (message): ThreadPanelStep => {
       const open = (message.open ?? !model.messages.open) && turnsOf(model).length > 0
       if (open === model.messages.open) return { model, commands: [] }
-      return { model: { ...model, messages: { open, at: open ? WallClock.currentTimeMillis() : model.messages.at } }, commands: [] }
+      const next = { ...model, messages: { open, at: open ? WallClock.currentTimeMillis() : model.messages.at } }
+      // The list draws the turns' words: a thread opened on its marks alone reads them now.
+      return open ? wantWords(next) : { model: next, commands: [] }
     },
+    ReachedTurns: (): ThreadPanelStep => wantWords(model),
     // The thread view lands on that message, reading the ones around it when the page has not loaded it. Back goes to
     // where the reader was before the first of several jumps, as Slack's and VS Code's do.
     JumpedToMessage: (message): ThreadPanelStep => {
@@ -3289,10 +3298,12 @@ const sideMarksFrom = 4
 const turnAt = (turns: ReadonlyArray<TurnSummary>, seq: number): number => (turns.findLast(turn => turn.seq <= seq) ?? turns[0])?.at ?? 0
 
 /** Whether the thread's turns are here: the page does not wait for them, and the server adds a long thread's older ones bit by bit. */
-const turnsRead = ({ replay, turnsFor, turnsMissed, turnsPartial, turnsReading }: ThreadPanelModel['threadView']): TurnsRead => {
+const turnsRead = ({ replay, turnsFor, turnsMissed, turnsPartial, turnsReading, turnsWords }: ThreadPanelModel['threadView']): TurnsRead => {
   if (turnsPartial > 0) return 'partial'
   if (turnsReading !== '' || (turnsFor === '' && !replay)) return 'reading'
-  return turnsMissed ? 'missed' : 'done'
+  if (turnsMissed) return 'missed'
+  // The marks alone are no rows to list: the list waits for the words.
+  return turnsWords || replay ? 'done' : 'reading'
 }
 
 /** Back after a jump, the way to the newest message with what needs the person, and at the row's end your messages (`ThreadEdge`). */
@@ -3351,7 +3362,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             panel: inputs.panel,
             at,
             // Made into rows only for a list on screen: a long thread draws on every stream event.
-            turns: open ? turns : [],
+            turns: open && (model.threadView.turnsWords || model.threadView.replay) ? turns : [],
             read: turnsRead(model.threadView),
             failedLatest: model.runControl.state === 'failed',
             seq: readerAt(model)?.seq ?? null,
@@ -3430,6 +3441,7 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
           onEmit: event => {
             if (event._tag === 'Pressed') return inputs.wrap(ThreadPanelMessage.PressedTurn({ seq: event.seq }))
             if (event._tag === 'OpenedMessages') return inputs.wrap(ThreadPanelMessage.ToggledMessages({ open: true }))
+            if (event._tag === 'Reached') return inputs.wrap(ThreadPanelMessage.ReachedTurns())
             return inputs.wrap(ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }))
           },
         }),

@@ -821,6 +821,14 @@ export const ThreadViewModel = Schema.Struct({
   /** How many whole reads in a row lacked older turns the server still works out (`missingBefore`); `0` once the list is whole. */
   turnsPartial: Schema.Number,
   /**
+   * Whether the held turns carry their words (label, preview, last words). The thread opens on the marks alone, which the
+   * rail draws from, and reads the words once something shows them (`wordsWanted`): a long thread's words are most of
+   * what its turns weigh, and the page parsed them while it started (n6yb4hcs).
+   */
+  turnsWords: Schema.Boolean,
+  /** The Messages list opened, a hand reached the rail, or the page settled (`wordsAfter`): the next whole read carries the words. */
+  wordsWanted: Schema.Boolean,
+  /**
    * The seq the messages after the loaded window are read from (`messages.list` `asc`), once a press on the rail's oldest
    * turns showed a page that is not the newest (`Back to the newest message` reads the newest page again); null while the
    * loaded window reaches the newest message, which is what every thread starts as.
@@ -1023,9 +1031,13 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     turns: Schema.NullOr(Schema.Array(TurnSummary)),
     /** The server still works out older turns: the list is read whole again in a while. */
     partial: Schema.Boolean,
+    /** Whether the read asked for the words: without, the turns are marks only. */
+    words: Schema.Boolean,
   },
   /** Time to read an unfinished list again; `partial` is the read it followed, so only the newest wait counts. */
   TurnsDue: { threadId: Schema.String, partial: Schema.Number },
+  /** Something shows the turns' words: the Messages list, a hand on the rail, or the page settled after its first read. */
+  WantedWords: { threadId: Schema.String },
   /**
    * The page of messages around a place the window did not hold. It replaces the loaded window, so the reader lands there
    * without reading or drawing what lies between it and the newest message.
@@ -1623,23 +1635,38 @@ class FindMessages extends Command.Service<FindMessages>()('FindMessages', {
  * which a rail built from the loaded messages could not (`turn-rail-component.ts`).
  */
 class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
-  args: { threadId: Schema.String, asked: Schema.String, from: Schema.Number },
+  args: { threadId: Schema.String, asked: Schema.String, from: Schema.Number, words: Schema.Boolean },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, asked: key, from }) =>
-        client.invoke(threadsTurns, { thread: threadId, from }).pipe(
+      return ({ threadId, asked: key, from, words }) =>
+        client.invoke(threadsTurns, { thread: threadId, from, words }).pipe(
           Effect.map(answer =>
-            ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: [...answer.turns], partial: answer.missingBefore !== undefined }),
+            ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: [...answer.turns], partial: answer.missingBefore !== undefined, words }),
           ),
           // A rail that cannot read its turns draws no marks; the thread itself reads and answers as before.
-          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: null, partial: false }))),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: null, partial: false, words }))),
         )
     }),
   )
+}
+
+/**
+ * How long after the marks answered the words are read when nothing asked for them sooner: the page has drawn its first
+ * screen by then (1 to 3.5 s after the connection in the second-tab measurements of 2026-12-24), so the larger read and
+ * its parse stay off the start.
+ */
+const wordsAfter = Duration.seconds(2)
+
+/** The read of the words, once the page settled: a Messages list or a hand on the rail asks sooner. */
+class AwaitWords extends Command.Service<AwaitWords>()('AwaitWords', {
+  args: { threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ threadId }) => Effect.delay(Effect.succeed(ThreadViewMessage.WantedWords({ threadId })), wordsAfter)))
 }
 
 /** The wait before an unfinished list is read again: a second longer each time, ten at most. */
@@ -2626,6 +2653,7 @@ const layer = Layer.mergeAll(
   FindMessages.layer,
   LoadMessage.layer,
   LoadTurns.layer,
+  AwaitWords.layer,
   AwaitTurns.layer,
   LoadAround.layer,
   LoadTail.layer,
@@ -2672,6 +2700,7 @@ export type ThreadViewServices =
   | FindMessages
   | LoadMessage
   | LoadTurns
+  | AwaitWords
   | AwaitTurns
   | LoadAround
   | LoadTail
@@ -3849,14 +3878,22 @@ const withTurns = (step: ThreadViewStep): ThreadViewStep => {
   return askTurns(step, key, model.turns.at(-1)?.seq ?? 0)
 }
 
+/** A read of the newest turns always carries their words: they are few, and the rail's newest card shows them. */
 const askTurns = (step: ThreadViewStep, key: string, from: number): ThreadViewStep => {
-  const { threadId } = step.model
+  const { threadId, turnsWords, wordsWanted } = step.model
   const asked = `${key}:${String(from)}`
+  const words = from > 0 || turnsWords || wordsWanted
   return {
     ...step,
     model: { ...step.model, turnsFor: key, turnsReading: asked },
-    commands: [...step.commands, LoadTurns.make({ threadId, asked, from })],
+    commands: [...step.commands, LoadTurns.make({ threadId, asked, from, words })],
   }
+}
+
+/** The words, read whole once they are wanted, when no read is on its way: one on its way asks for them when it answers. */
+const withWords = (step: ThreadViewStep): ThreadViewStep => {
+  const { turnsWords, wordsWanted, turnsReading, turnsFor } = step.model
+  return turnsWords || !wordsWanted || turnsReading !== '' || turnsFor === '' ? step : askTurns(step, turnsFor, 0)
 }
 
 /**
@@ -5124,9 +5161,21 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const again = turns === null ? whole && model.turnsPartial > 0 : message.partial && (whole || model.turnsPartial === 0)
       const settled = whole && turns !== null ? 0 : model.turnsPartial
       const turnsPartial = again ? model.turnsPartial + 1 : settled
-      const read = withTurns(only({ ...model, turnsReading: '', turnsMissed: turns === null, turnsPartial, turns: held }))
-      return again ? { ...read, commands: [...read.commands, AwaitTurns.make({ threadId: model.threadId, partial: turnsPartial })] } : read
+      const turnsWords = whole && turns !== null ? message.words : model.turnsWords
+      // A read of the words that failed is asked again by the next thing that shows them, not in a loop.
+      const wordsWanted = turns === null && message.words && !model.turnsWords ? false : model.wordsWanted
+      const marksOnly = whole && turns !== null && !message.words && !wordsWanted
+      const read = withWords(withTurns(only({ ...model, turnsReading: '', turnsMissed: turns === null, turnsPartial, turns: held, turnsWords, wordsWanted })))
+      const waits = [
+        ...(again ? [AwaitTurns.make({ threadId: model.threadId, partial: turnsPartial })] : []),
+        ...(marksOnly ? [AwaitWords.make({ threadId: model.threadId })] : []),
+      ]
+      return waits.length === 0 ? read : { ...read, commands: [...read.commands, ...waits] }
     },
+    WantedWords: (message): ThreadViewStep =>
+      message.threadId !== model.threadId || model.threadId === '' || model.replay || model.turnsWords || model.wordsWanted
+        ? only(model)
+        : withWords(only({ ...model, wordsWanted: true })),
     TurnsDue: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.partial !== model.turnsPartial) return only(model)
       if (model.turnsReading !== '') return { model, commands: [AwaitTurns.make({ threadId: model.threadId, partial: message.partial })] }
@@ -6411,6 +6460,8 @@ const emptyModel: ThreadViewModel = {
   turnsReading: '',
   turnsMissed: false,
   turnsPartial: 0,
+  turnsWords: false,
+  wordsWanted: false,
   later: null,
   landing: false,
   stoppedAt: null,

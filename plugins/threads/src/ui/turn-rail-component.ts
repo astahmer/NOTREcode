@@ -77,6 +77,8 @@ const TurnRailEvents = UiSchema.TaggedEnum({
   ScopePicked: { scope: TurnScope },
   /** The filter's last row: the person's messages as a list (`message-list-component.ts`). */
   OpenedMessages: {},
+  /** A hand reached the marks: their cards are about to show the turns' words, which a thread opened on its marks reads now. */
+  Reached: {},
 })
 
 /** How long after the last hand left the rail lets its marks go: a finger's click comes after the finger lifted. */
@@ -427,7 +429,7 @@ export const TurnRail = TurnRailDef.make({
     Held: $ => {
       if (heldOf($.props, $.model) !== null) return $
       const { span } = drawnOf($.props, $.model)
-      return span === null ? $ : $.evolve({ held: { threadId: $.props.threadId, scope: $.props.turnScope, span } })
+      return span === null ? $ : $.evolve({ held: { threadId: $.props.threadId, scope: $.props.turnScope, span } }).emit(TurnRailEvents.Reached())
     },
     Released: $ => $.evolve({ held: null }),
     ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),

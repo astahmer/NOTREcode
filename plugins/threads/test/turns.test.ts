@@ -127,6 +127,36 @@ describe('threads.turns', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // 2026-12-24: a long thread's turns weighed 678 KB at its open, most of it words the page drew only later (n6yb4hcs).
+  it.live('reads the marks without the words when asked, and the same rows otherwise', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'First: the build')
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [
+            { _tag: 'Text', text: 'Renamed the helper.' },
+            { _tag: 'ToolCall', callId: 'c1', tool: 'fs.write', input: { path: '/a' } },
+            { _tag: 'ToolResult', callId: 'c1', output: { ok: true }, isError: true },
+          ],
+        })
+        .pipe(withInvocation(agent))
+      yield* send(kernel, thread.id, 'Second: the tests')
+
+      const whole = yield* turns(kernel, thread.id)
+      const marks = yield* kernel.invoke(threadsTurns, { thread: thread.id, words: false }).pipe(withInvocation(alice))
+      const blank = (turn: (typeof whole.turns)[number]) => ({ ...turn, label: '', preview: '', ...(turn.work ? { work: { ...turn.work, last: '' } } : {}) })
+      assert.deepStrictEqual(marks.turns, whole.turns.map(blank), 'everything a mark draws, none of the words')
+      assert.strictEqual(whole.turns[0]?.work?.last, 'Renamed the helper.')
+      assert.isBelow(JSON.stringify(marks).length, JSON.stringify(whole).length)
+      // A newer read with the words, as the page asks for once it shows them.
+      const later = yield* kernel.invoke(threadsTurns, { thread: thread.id, from: 3, words: true }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(later.turns, whole.turns.slice(-1))
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('refuses a thread this caller may not read, and redacts the labels an agent reads', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, agentRedactionPlugin()])

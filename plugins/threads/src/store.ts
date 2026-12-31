@@ -2182,7 +2182,12 @@ const makeOwnStore = (options: StoreOptions) => {
     fillTurns: turns.fillTurns,
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */
-    listTurns: (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>
+    listTurns: (input: {
+      readonly thread: string
+      readonly from?: number | undefined
+      readonly last?: number | undefined
+      readonly words?: boolean | undefined
+    }) =>
       Effect.mapError(turns.listTurns(input), storageFailure),
   }
 }

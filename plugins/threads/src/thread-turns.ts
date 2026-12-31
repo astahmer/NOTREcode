@@ -212,11 +212,12 @@ const turnState = (tools: ReadonlyArray<string>): TurnState => {
 }
 
 /** `whole`: every message of the turn is folded, so its work is known. */
-const toTurn = (row: TurnRow, whole: boolean): TurnSummary => ({
+/** A turn as the read answers it. Without `words` its label stays `''`, which a read label never is. */
+const toTurn = (row: TurnRow, whole: boolean, words: boolean): TurnSummary => ({
   seq: row.seq,
   at: row.at,
   ...(row.by === null ? {} : { by: row.by }),
-  label: row.label === '' ? 'User message' : row.label,
+  label: !words ? '' : row.label === '' ? 'User message' : row.label,
   preview: row.preview ?? '',
   state: turnState(row.tools),
   failed: row.failed !== 0,
@@ -350,10 +351,12 @@ export const makeThreadTurns = (
       decodeFolded,
     )
 
+  // Without `words` the database leaves the label, the preview and the work's last words out: nothing reads or sends them.
   // A server of the version before writes turns without their author while this one starts: only those read the message.
-  const rowsOf = (thread: string, from: number, last: number, to = Number.MAX_SAFE_INTEGER) =>
+  const rowsOf = (thread: string, from: number, last: number, to = Number.MAX_SAFE_INTEGER, words = true) =>
     Effect.flatMap(
-      sql`SELECT id, seq, at, label, preview, tools, failed, work,
+      sql`SELECT id, seq, at, ${sql.literal(words ? 'label, preview' : "'' AS label, '' AS preview")}, tools, failed,
+          ${sql.literal(words ? 'work' : "CASE WHEN work IS NULL THEN NULL ELSE json_set(work, '$.last', '') END AS work")},
           COALESCE(author_id, (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id)) AS by FROM thread_turns
         WHERE thread_id = ${thread} AND seq >= ${from} AND seq <= ${to} ORDER BY seq DESC LIMIT ${last}`,
       decodeTurns,
@@ -505,9 +508,15 @@ export const makeThreadTurns = (
     return yield* Effect.all([resume, work], { concurrency: 'unbounded', discard: true })
   })
 
-  const listTurns = Effect.fnUntraced(function* (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) {
+  const listTurns = Effect.fnUntraced(function* (input: {
+    readonly thread: string
+    readonly from?: number | undefined
+    readonly last?: number | undefined
+    readonly words?: boolean | undefined
+  }) {
     const marks = yield* catchUp(input.thread)
-    const rows = yield* rowsOf(input.thread, input.from ?? 0, input.last ?? -1)
+    const words = input.words !== false
+    const rows = yield* rowsOf(input.thread, input.from ?? 0, input.last ?? -1, Number.MAX_SAFE_INTEGER, words)
     const missing = marks && missingBefore(marks)
     const isWhole = (row: TurnRow, newer: TurnRow | undefined): boolean => {
       if (marks === undefined || missing === undefined || row.seq >= missing) return true
@@ -515,7 +524,7 @@ export const makeThreadTurns = (
       // The newest turn of a span goes on in the messages above it, which are not folded yet.
       return span !== undefined && newer !== undefined && newer.seq <= span.upto
     }
-    const turns: ReadonlyArray<TurnSummary> = rows.map((row, index) => toTurn(row, isWhole(row, rows[index - 1]))).reverse()
+    const turns: ReadonlyArray<TurnSummary> = rows.map((row, index) => toTurn(row, isWhole(row, rows[index - 1]), words)).reverse()
 
     return { turns, ...(missing === undefined ? {} : { missingBefore: missing }) }
   })

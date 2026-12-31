@@ -56,11 +56,11 @@ describe('the turn rail', () => {
       s.expect(Locator.attr('data-turn-seq', '1')).toHaveAttribute('tabindex', '0')
       s.expect(Locator.attr('data-turn-seq', '2')).toHaveAttribute('tabindex', '-1')
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
-      s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', seq: 3 })
+      s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Reached' }).emitted({ _tag: 'Pressed', seq: 3 })
       const fresh = yield* HtmlScene.make(TurnRail, railOf('all'))
       fresh.expectMount(WatchTurns({}))
       fresh.expectMount(PlaceCard({}))
-      fresh.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', seq: 1 })
+      fresh.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Reached' }).emitted({ _tag: 'Pressed', seq: 1 })
       // Each mark says which day it falls on, and the rail draws a rule where the day changes.
       s.expect(Locator.attr('data-turn-day', RailTurns.dayKey(turns[0]?.at ?? 0))).toExist()
     }),
@@ -92,7 +92,8 @@ describe('the turn rail', () => {
       const s = yield* HtmlScene.make(TurnRail, railOf('all'))
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
-      s.click(Locator.attr('data-part', 'turn-scopes'))
+      // A hand on the rail asks once for the words its cards show.
+      s.click(Locator.attr('data-part', 'turn-scopes')).emitted({ _tag: 'Reached' })
       s.expect(Locator.attr('data-part', 'turn-messages')).toHaveText(/^Your messages…/u)
       s.childEmit(Menu, 'turn-scopes', MenuEvents.Picked({ value: 'messages' })).emitted({ _tag: 'OpenedMessages' })
     }),
@@ -113,7 +114,7 @@ describe('the turn rail', () => {
           if (item.seq === seq) mark.toExist()
           else mark.toBeAbsent()
         }
-        s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', seq })
+        s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Reached' }).emitted({ _tag: 'Pressed', seq })
       }
       const users = yield* HtmlScene.make(TurnRail, railOf('users'))
       users.expectMount(WatchTurns({}))
@@ -144,7 +145,7 @@ describe('the turn rail', () => {
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
       const previous = Locator.attr('data-part', 'turn-previous')
-      s.click(previous).emitted({ _tag: 'Pressed', seq: 3 })
+      s.click(previous).emitted({ _tag: 'Reached' }).emitted({ _tag: 'Pressed', seq: 3 })
       s.click(previous).emitted({ _tag: 'Pressed', seq: 2 })
       s.click(previous).emitted({ _tag: 'Pressed', seq: 1 })
     }),
@@ -164,7 +165,7 @@ describe('the turn rail', () => {
       const mark = drawn[5]
       if (mark === undefined) throw new Error('the late turns draw six marks')
 
-      s.mounted(WatchTurns, { _tag: 'Held' })
+      s.mounted(WatchTurns, { _tag: 'Held' }).emitted({ _tag: 'Reached' })
       s.props(props => ({ ...props, turns: [...whole, turn('new', 301, { at: start + 301 * 2 * 60_000 })] }))
       s.expect(marks).toHaveCount(drawn.length)
       for (const first of drawn) s.expect(Locator.attr('data-turn-seq', String(first.seq))).toExist()
