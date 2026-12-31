@@ -60,6 +60,23 @@ const builtinsOf = (onlyBuiltins: ReadonlyArray<string>) => ({
   pluginLoad: 'off' as const,
 })
 
+const expectedAliases = {
+  btw: 'side',
+  daemon: 'serve.status',
+  'debug-config': 'config',
+  delete: 'purge',
+  experimental: 'plugins',
+  goal: 'goals',
+  import: 'sessions',
+  logout: 'accounts.disable',
+  mcp: 'mcp.servers.list',
+  memories: 'memory',
+  ps: 'processes',
+  rename: 'threads.rename',
+  warnings: 'health',
+  worktree: 'workspaces.startThread',
+}
+
 const profile = builtinsOf(['config', 'plugin-manager'])
 
 describe('the NOTREcodex pack', () => {
@@ -84,6 +101,7 @@ describe('the NOTREcodex pack', () => {
       assert.include(document.readme ?? '', 'notre packs preview packs/notrecodex')
       assert.include(document.readme ?? '', 'notre packs install packs/notrecodex')
       assert.include(document.readme ?? '', 'notre packs remove notrecodex')
+      assert.include(document.readme ?? '', 'cli-repl.aliases')
       assert.isTrue(yield* fs.exists(path.join(folder, 'README.md')))
 
       const plugins = document.plugins ?? []
@@ -100,6 +118,7 @@ describe('the NOTREcodex pack', () => {
       for (const id of neverDisabled) assert.notInclude(disabled, id, `${id} stays on: the TUI and boot need it`)
       assert.notInclude(disabled, 'storage-libsql', 'a core storage driver is never disabled')
       assert.deepStrictEqual(document.settings, { 'cli.defaultInterface': 'tui' })
+      assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
@@ -174,7 +193,9 @@ describe('the NOTREcodex pack', () => {
             for (const id of enabledIds) assert.notStrictEqual(statuses.get(id), 'disabled', `${id} is enabled by the pack`)
             for (const id of disabledIds) assert.strictEqual(statuses.get(id), 'disabled', `${id} is turned off by the pack`)
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
-            assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(configFile)).cli, { defaultInterface: 'tui' })
+            const afterInstall = JSON.parse(yield* fs.readFileString(configFile))
+            assert.deepStrictEqual(afterInstall.cli, { defaultInterface: 'tui' })
+            assert.deepStrictEqual(afterInstall.plugins.builtin['cli-repl'].config, { aliases: expectedAliases })
           }),
         })
 
@@ -196,7 +217,9 @@ describe('the NOTREcodex pack', () => {
             )
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
             assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(configFile)), before, 'the settings file is as it was')
-            assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(configFile)).cli, { defaultInterface: 'repl' })
+            const afterRemove = JSON.parse(yield* fs.readFileString(configFile))
+            assert.deepStrictEqual(afterRemove.cli, { defaultInterface: 'repl' })
+            assert.isUndefined(afterRemove.plugins.builtin['cli-repl']?.config, 'the pack’s slash aliases are removed with its plugin config')
             assert.isFalse(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'notrecodex.json')))
             assert.isUndefined((yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notrecodex' && pack.installed !== null))
           }),
