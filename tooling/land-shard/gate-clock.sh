@@ -17,7 +17,8 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || { echo "usage: gate-clock.sh --seconds <n> [--total <n>] [--lock <dir>] -- <command>..." >&2; exit 2; }
 
-held() { kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; }
+# A look starts no program: `read` is a builtin, `$(cat …)` was a fork and a `cat` a second, beside the `sleep` (f7gat4xg, 2026-12-31).
+held() { local pid=""; read -r pid 2>/dev/null <"$lock/pid"; [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
 alive() { kill -0 -- "-$child" 2>/dev/null; }
 stop() { # the command's whole process group: TERM, then KILL for what is left after ten seconds
   local n=0

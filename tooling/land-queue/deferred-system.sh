@@ -109,7 +109,7 @@ collected_none() { # collected_none <log>: vitest's own answer at the top and no
 }
 started=$SECONDS
 for file in "$@"; do
-  why=$(halt)
+  halt; why=$WHY
   [ -z "$why" ] && [ $((SECONDS - started)) -ge "$seconds" ] && why=time
   [ -n "$why" ] && { say stopped "$why"; break; }
   project=$(awk -F'\t' -v file="$file" '$2 == file { print $1; exit }' "$out/projects.tsv") limit=$cap

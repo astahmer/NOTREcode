@@ -6,15 +6,32 @@ import { Runner } from '../runner.ts'
 
 /** `gate-clock.sh`: a run's limit counts the time it ran, not the time a landing gate held its host. */
 
-const clocked = Effect.fnUntraced(function* (input: { readonly script: string; readonly gate: boolean; readonly total?: number }) {
+const clocked = Effect.fnUntraced(function* (input: {
+  readonly script: string
+  readonly gate: boolean
+  readonly total?: number
+  readonly env?: Record<string, string>
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const lock = yield* fs.makeTempDirectoryScoped()
   if (input.gate) yield* fs.writeFileString(path.join(lock, 'pid'), `${String(process.pid)}\n`)
   const [command = '', ...args] = GateClock.argv({ script: GateClock.localScript, lock, seconds: 2, total: input.total ?? 0 })
 
-  return yield* Runner.capture({ command, args: [...args, 'bash', '-c', input.script] })
+  return yield* Runner.capture({ command, args: [...args, 'bash', '-c', input.script], env: input.env })
 }, Effect.scoped)
+
+/** A folder first on PATH whose `cat` only notes that it was started: a look at the lock must start none. */
+const catTrap = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const bin = yield* fs.makeTempDirectoryScoped()
+  const mark = path.join(bin, 'cat-started')
+  yield* fs.writeFileString(path.join(bin, 'cat'), `#!/bin/sh\n: >'${mark}'\nexit 1\n`)
+  yield* fs.chmod(path.join(bin, 'cat'), 0o755)
+
+  return { env: { PATH: `${bin}:${process.env['PATH'] ?? ''}` }, started: fs.exists(mark) }
+})
 
 describe.concurrent('gate-clock', () => {
   it.effect('past its limit the command ends with its children, and the exit is 124', () =>
@@ -44,5 +61,15 @@ describe.concurrent('gate-clock', () => {
       assert.isTrue(GateClock.totalReached(ran.stdout), ran.stdout)
       assert.match(ran.stdout, /^started$/mu)
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a look at the gate lock starts no program: a gate held the whole run is still told (f7gat4xg)', () =>
+    Effect.gen(function* () {
+      const trap = yield* catTrap()
+      const ran = yield* clocked({ gate: true, script: 'sleep 2.5; exit 7', env: trap.env })
+      assert.strictEqual(ran.code, 7, ran.stdout)
+      assert.isAtLeast(GateClock.waited(ran.stdout), 2)
+      assert.isFalse(yield* trap.started, 'gate-clock started `cat` to read the lock')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

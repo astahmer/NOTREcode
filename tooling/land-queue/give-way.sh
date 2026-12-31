@@ -3,19 +3,22 @@
 # its children within seconds when a landing gate takes the lock or <owner> (the ssh session) is gone. Exit: the command's
 # own, or 75 when it was ended or never started. deferred-system.sh sources it for the same rule over many files.
 # run_giving_way <seconds, 0: no cap> <command>...: RC is the command's exit (124 past the cap); WHY says who ended it.
-halt() { # halt → why work beside the gates must stop now, or nothing
-  if kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then echo gate; elif ! kill -0 "$owner" 2>/dev/null; then echo owner; fi
+halt() { # halt → WHY: why work beside the gates must stop now, or nothing. A look starts no program, not even a subshell:
+  # each running command looks once a second, and `$(cat …)` was two processes beside the `sleep` (f7gat4xg, 2026-12-31).
+  local holder=""; WHY=""
+  read -r holder 2>/dev/null <"$lock/pid"
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then WHY=gate; elif ! kill -0 "$owner" 2>/dev/null; then WHY=owner; fi
 }
 run_giving_way() {
   local cap=$1 t0=$SECONDS pid ended; shift
-  RC=0 WHY=$(halt); [ -n "$WHY" ] && return
+  RC=0; halt; [ -n "$WHY" ] && return
   set -m
   "$@" </dev/null &
   pid=$!
   set +m
   printf '%s\n%s\n' "$pid" "$(proc_start "$pid")" >"$LAND_G/command.pid"
   while kill -0 "$pid" 2>/dev/null; do
-    WHY=$(halt)
+    halt
     [ -z "$WHY" ] && [ "$cap" -gt 0 ] && [ $((SECONDS - t0)) -ge "$cap" ] && RC=124
     [ -n "$WHY" ] || [ "$RC" = 124 ] && { stop_steps; break; }
     sleep 1
