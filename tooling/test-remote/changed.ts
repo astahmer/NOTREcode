@@ -238,17 +238,26 @@ const filesFor = Effect.fn('remote tests files for')(function* <E, R>(asked: Ask
   return verdict(asked, selection, yield* narrowed(asked, selection))
 })
 
-/** Asks `checks.select` for the workspace at `root`, the same selector the landing's affected gate asks; `seconds` is what the map recorded per file. */
-const changedFiles = Effect.fn('remote tests changed files')(function* (input: { readonly root: string; readonly guards: 'touched' | 'all' }) {
+/** What a narrowed run leaves for CI or the landing gate, in one line a person reads. */
+const restLine = 'the rest is left to CI or the landing gate'
+
+/**
+ * The files and what is left for one answer of `checks.select`, for a caller that already asked it: `unit --changed`,
+ * `test-select --run` without a fleet and `node --run t` on a Full selection share this cut.
+ */
+const filesFrom = Effect.fn('remote tests files from')(function* (input: {
+  readonly root: string
+  readonly selection: Selection
+  readonly changed: ReadonlyArray<string>
+  readonly guards: 'touched' | 'all'
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const read = (file: string) => fs.readFileString(path.join(input.root, file)).pipe(Effect.orElseSucceed(() => ''))
-  yield* Console.error(FleetMap.describe(yield* FleetMap.ensure(input.root)))
-  const answer = yield* select({ directory: input.root, base: stackBase })
   const seconds = parseDurations({ text: yield* read(FleetMap.resultsFile), project: 'unit' })
   const chosen = yield* filesFor({
-    selection: answer.selection,
-    changed: answer.changed,
+    selection: input.selection,
+    changed: input.changed,
     universe: TestSelectCore.unitFiles(input.root),
     durations: seconds,
     traces: Option.getOrElse(yield* traceOf(input.root), () => new Map<string, FileTrace>()),
@@ -259,4 +268,12 @@ const changedFiles = Effect.fn('remote tests changed files')(function* (input: {
   return { ...chosen, seconds }
 })
 
-export const ChangedFiles = { of: changedFiles, filesFor }
+/** Asks `checks.select` for the workspace at `root`, the same selector the landing's affected gate asks; `seconds` is what the map recorded per file. */
+const changedFiles = Effect.fn('remote tests changed files')(function* (input: { readonly root: string; readonly guards: 'touched' | 'all' }) {
+  yield* Console.error(FleetMap.describe(yield* FleetMap.ensure(input.root)))
+  const answer = yield* select({ directory: input.root, base: stackBase })
+
+  return yield* filesFrom({ root: input.root, selection: answer.selection, changed: answer.changed, guards: input.guards })
+})
+
+export const ChangedFiles = { of: changedFiles, ofSelection: filesFrom, filesFor, restLine }

@@ -7,14 +7,16 @@ import { budgeted, TestShards } from '../../plugins/project-checks/src/test-budg
 import { advise, formatAdvise } from '../../plugins/project-checks/src/test-advise.ts'
 import { Related } from '../../plugins/project-checks/src/related.ts'
 import { recordOf, type Selection, select, TestSelectCore, TestSelectFailed, traceOf, whyLines } from '../../plugins/project-checks/src/test-select.ts'
+import { ChangedFiles } from '../test-remote/changed.ts'
 import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
  * Vitest's record of what each file loaded. `--run` hands them to `vitest run`; a change no record can carry (a
  * toolchain file, a file added, deleted or renamed, a modified input no record names, no record) runs the whole `unit`
- * project instead, unless this machine sends checks to the fleet: then `--run` refuses it and names the fleet command,
- * and only `--allow-local` runs it here. A change that selects no file starts nothing at all. `--advise` answers the other question: which
+ * project instead, unless this machine sends checks to the fleet: then `--run` refuses it and names the fleet command;
+ * without a fleet it runs only the touched and nearest unit files and leaves the rest to CI or the landing gate; only
+ * `--allow-local` (or a CI opt-in) runs the whole project here. A change that selects no file starts nothing at all. `--advise` answers the other question: which
  * input files cost the most when they change, by the recorded seconds of the unit files that read them.
  */
 
@@ -32,10 +34,11 @@ const usage = [
   '--why         also print why: what the answer added beyond the record, each inert path (`comment-only`: a source',
   '              edit that only moved comments or whitespace; `docs-only`: a note or evidence file no traced test',
   '              reads), or the paths that forced a full run',
-  '--run         run what it selected with `vitest run`, which records the map again (or the whole unit project when it',
-  '              selected a full run, refused on a machine with fleet workers unless --allow-local is passed); no file',
-  '              selected starts no Vitest at all, and `0` exits mean that',
-  '--allow-local  with --run, run a full unit project here although this machine has fleet workers configured',
+  '--run         run what it selected with `vitest run`, which records the map again (a full selection runs the whole',
+  '              project only with --allow-local or a CI opt-in: with fleet workers it is refused naming the fleet',
+  '              command, and without one only the touched and nearest tests run here); no file selected starts no Vitest',
+  '              at all, and `0` exits mean that',
+  '--allow-local  with --run, run a full unit project here in spite of the fleet guard',
   '--budget <s>  run the files closest to the change until <s> recorded seconds are spent (touched tests and tree guards',
   '              always), and list the rest as `deferred`',
   '--sample-unrecorded  with --budget, treat a record whose unrecorded files alone would cost more than <s> as no record:',
@@ -224,19 +227,40 @@ const summary = (selection: Selection) =>
  * selection with no file starts nothing: `vitest run` without a filter is the whole project, which is the one answer an
  * empty selection must never become.
  */
-export const run = Effect.fn('test-select run')(function* (input: { readonly root: string; readonly selection: Selection; readonly allowLocal: boolean }) {
+export const run = Effect.fn('test-select run')(function* (input: {
+  readonly root: string
+  readonly selection: Selection
+  readonly allowLocal: boolean
+  /** Every path the change touched; `selection.paths` alone is only what decided a Full refusal. */
+  readonly changed?: ReadonlyArray<string> | undefined
+}) {
   if (input.selection._tag === 'Selected' && input.selection.files.length === 0) return 0
-  if (input.selection._tag === 'Full')
-    yield* Orchestrator.refuseWholeRepo({
-      cwd: input.root,
-      what: 'A run of every unit test',
-      fleet: 'node --run test:remote -- unit --changed --typecheck',
-      scoped: 'node --run t -- <test file>',
-      allowLocal: input.allowLocal,
-    })
+  let files: ReadonlyArray<string> = input.selection._tag === 'Selected' ? [...input.selection.files] : []
+  if (input.selection._tag === 'Full') {
+    if (yield* Orchestrator.allowsLocal(input.allowLocal)) {
+      // The explicit opt-in runs the whole unit project here.
+    } else if (yield* Orchestrator.sendsToFleet(input.root)) {
+      yield* Orchestrator.refuseWholeRepo({
+        cwd: input.root,
+        what: 'A run of every unit test',
+        fleet: 'node --run test:remote -- unit --changed --typecheck',
+        scoped: 'node --run t -- <test file>',
+        allowLocal: input.allowLocal,
+      })
+    } else {
+      const narrowed = yield* ChangedFiles.ofSelection({
+        root: input.root,
+        selection: input.selection,
+        changed: input.changed ?? input.selection.paths,
+        guards: 'touched',
+      })
+      files = narrowed.files
+      yield* Console.log(`test-select: ${String(files.length)} touched and nearest unit file(s) run here; ${ChangedFiles.restLine}.`)
+      if (files.length === 0) return 0
+    }
+  }
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
@@ -288,7 +312,7 @@ const program = Effect.gen(function* () {
         .map(line => `why: ${line}`)
         .join('\n'),
     )
-  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root: answer.root, selection, allowLocal: flags.allowLocal }))
+  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root: answer.root, selection, allowLocal: flags.allowLocal, changed: answer.changed }))
 })
 
 const Results = Schema.fromJsonString(
