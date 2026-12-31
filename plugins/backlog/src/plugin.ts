@@ -459,19 +459,26 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           whenLoaded(
             contribute(operation).observe({
               name: 'item-decision',
-              tap: event =>
-                event._tag === 'Succeeded'
-                  ? backlog
-                      .onReviewDecided({
-                        threadId: event.output.threadId,
-                        runId: event.output.runId,
-                        reviewId: event.output.id,
-                        decision,
-                        note: event.output.note,
-                        integration: event.output.integration,
-                      })
-                      .pipe(logged('a review decision did not move its item'))
-                  : Effect.void,
+              tap: event => {
+                if (event._tag !== 'Succeeded') return Effect.void
+                const decided = 'outcomes' in event.output
+                  ? event.output.outcomes.flatMap(outcome => (outcome._tag === 'Accepted' ? [outcome.review] : []))
+                  : [event.output]
+
+                return Effect.forEach(
+                  decided,
+                  review =>
+                    backlog.onReviewDecided({
+                      threadId: review.threadId,
+                      runId: review.runId,
+                      reviewId: review.id,
+                      decision,
+                      note: review.note,
+                      integration: review.integration,
+                    }),
+                  { discard: true },
+                ).pipe(logged('a review decision did not move its item'))
+              },
             }),
           ),
         ),

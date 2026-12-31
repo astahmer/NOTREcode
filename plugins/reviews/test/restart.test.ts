@@ -47,8 +47,10 @@ describe('a review held across a restart', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'waiting', 'the restart finds the run parked')
-          const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: held.reviewId })
-          assert.strictEqual(accepted.status, 'accepted')
+          const accepted = (yield* kernel.invoke(reviewsAccept, { reviewIds: [held.reviewId] })).outcomes[0]
+          assert.strictEqual(accepted?._tag, 'Accepted')
+          if (accepted?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+          assert.strictEqual(accepted.review.status, 'accepted')
           const completed = yield* untilState(held.runId, 'completed').pipe(Effect.timeoutOption('10 seconds'))
           assert.isTrue(Option.isSome(completed), 'accepting the review wakes the parked run in the process that restarted')
 

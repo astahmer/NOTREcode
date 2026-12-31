@@ -15,7 +15,7 @@ const decisions = [
   NotificationKinds.action({
     descriptor: { id: 'accept', label: 'Accept', fields: [], style: 'primary' },
     target: reviewsAccept,
-    fixed: subject => ({ reviewId: subject.id }),
+    fixed: subject => ({ reviewIds: [subject.id] }),
     outcome: 'resolve',
   }),
   NotificationKinds.action({

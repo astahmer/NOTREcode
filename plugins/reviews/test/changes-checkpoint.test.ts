@@ -74,7 +74,7 @@ describe('reviews.changes reads the run’s checkpoint in a plain folder', () =>
               ['add', 'after'],
             ],
           )
-          yield* kernel.invoke(reviewsAccept, { reviewId: summary.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [summary.id] })
           yield* untilState(held.runId, 'completed')
         }),
       )

@@ -112,7 +112,7 @@ export const reviewPageCommands = [
     input: PageCommands.input(ReviewIdInput),
     authority: 'human',
     needsThread: true,
-    run: { _tag: 'Operation', operation: 'reviews.accept', input: { reviewId: '{input.reviewId}' } },
+    run: { _tag: 'Operation', operation: 'reviews.accept', input: { reviewIds: ['{input.reviewId}'] } },
     rows: pendingRows({ keywords: 'accept review approve merge land', label: 'Accept review by {agent}' }),
   },
   {

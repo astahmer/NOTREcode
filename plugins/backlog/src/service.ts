@@ -845,7 +845,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       // Accepting outside the write lock: the accept's own effects (integration) may take a while.
       settledByMove.add(review)
       const kernel = yield* Kernel
-      const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review }).pipe(
+      const outcome = yield* kernel.invoke(reviewsAccept, { reviewIds: [review] }).pipe(
+        Effect.map(output => output.outcomes[0]),
         Effect.tapError(() => Effect.sync(() => settledByMove.delete(review))),
         Effect.mapError(
           error =>
@@ -856,6 +857,15 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             }),
         ),
       )
+      if (outcome === undefined || outcome._tag !== 'Accepted') {
+        yield* Effect.sync(() => settledByMove.delete(review))
+        return yield* new TransitionRefused({
+          id: item.id,
+          message: `accepting review ${review} failed: ${outcome?.message ?? 'no outcome was returned'}`,
+          hint: outcome?.hint ?? 'a person accepts the review (reviews.accept), then the item moves',
+        })
+      }
+      const accepted = outcome.review
       yield* onReviewDecided({
         threadId: accepted.threadId,
         runId: accepted.runId,

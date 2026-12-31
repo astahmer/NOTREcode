@@ -158,7 +158,7 @@ describe('reviews in the thread facts', () => {
 
           const [summary] = yield* kernel.invoke(reviewsList, { threadId, status: 'pending' })
           if (summary === undefined) return yield* Effect.die('no pending review listed')
-          yield* kernel.invoke(reviewsAccept, { reviewId: summary.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [summary.id] })
           yield* untilState(held.runId, 'completed')
 
           const after = yield* factOf

@@ -33,7 +33,7 @@ const AsksNamed = Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.St
 const InProject = Schema.Struct({ root: Schema.optionalKey(Schema.String) })
 const Synced = Schema.Struct({ ...InProject.fields, dryRun: Schema.optionalKey(Schema.Boolean) })
 const Stack = Schema.Struct({ units: Schema.Array(Schema.Struct({ thread: Schema.String })) })
-const ReviewNamed = Schema.Struct({ reviewId: Schema.String })
+const ReviewNamed = Schema.Struct({ reviewId: Schema.optionalKey(Schema.String), reviewIds: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 const Delegated = Schema.Struct({ children: Schema.Array(Schema.Struct({ runId: Schema.String, threadId: Schema.String })) })
 const AskRow = Schema.Struct({ path: Schema.String, threads: Schema.Array(Schema.String) })
@@ -207,14 +207,18 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
     )
 
   const onReview = (operation: string, right: Right) =>
-    guarded(operation, ReviewNamed, ({ reviewId }, who) =>
-      Effect.gen(function* () {
-        const found = yield* known(lookedUp('reviews.get', { reviewId }, ReviewRow))
-        if (Option.isNone(found)) return Verdict.allow
-        const hidden = Verdict.deny(`there is no review ${reviewId} you may change; \`notre review list\` shows the ones you read`)
+    guarded(operation, ReviewNamed, ({ reviewId, reviewIds }, who) =>
+      worst(
+        (reviewIds ?? (reviewId === undefined ? [] : [reviewId])).map(id =>
+          Effect.gen(function* () {
+            const found = yield* known(lookedUp('reviews.get', { reviewId: id }, ReviewRow))
+            if (Option.isNone(found)) return Verdict.allow
+            const hidden = Verdict.deny(`there is no review ${id} you may change; \`notre review list\` shows the ones you read`)
 
-        return yield* judge(who, found.value.threadId, { operation, right }, hidden)
-      }),
+            return yield* judge(who, found.value.threadId, { operation, right }, hidden)
+          }),
+        ),
+      ),
     )
 
   return [

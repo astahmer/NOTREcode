@@ -198,7 +198,7 @@ describe('a paired device answering its own parked approval', () => {
           const { pair } = yield* installation
           const credentials = yield* pairDevice({ link: yield* pair(['@default'], false), name: 'phone' })
           const client = yield* clientOf(credentials)
-          const refused = yield* Effect.flip(client.invoke(reviewsAccept, { reviewId: 'review-self' }))
+          const refused = yield* Effect.flip(client.invoke(reviewsAccept, { reviewIds: ['review-self'] }))
           assert.strictEqual(refused._tag, 'OperationDenied', 'accepting a review decides a parked gate, like approving a run')
           assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'notre pair --approve')
         }),

@@ -101,9 +101,11 @@ describe('a review an agent read, held across a restart', () => {
             assert.strictEqual(before.status, 'pending', "the reviewer's accept still waits for a person, undecided")
             assert.strictEqual(before.agentVerdict?.by, 'agent:reviewer', 'the verdict survived the restart')
 
-            const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: held.reviewId })
-            assert.strictEqual(accepted.status, 'accepted')
-            assert.strictEqual(accepted.decidedBy, 'local')
+            const accepted = (yield* kernel.invoke(reviewsAccept, { reviewIds: [held.reviewId] })).outcomes[0]
+            assert.strictEqual(accepted?._tag, 'Accepted')
+            if (accepted?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+            assert.strictEqual(accepted.review.status, 'accepted')
+            assert.strictEqual(accepted.review.decidedBy, 'local')
             yield* untilStateAfter(held.runId, 'waiting', 'running')
 
             const timeline = yield* kernel.invoke(runsTimeline, { runId: held.runId })

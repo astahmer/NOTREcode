@@ -449,6 +449,10 @@ const input = (options: {
   const fill = (value: Schema.Json): Schema.Json | undefined => {
     if (value === '{threadId}') return options.threadId ?? undefined
     if (typeof value === 'string' && value.startsWith('{input.') && value.endsWith('}')) return options.given[value.slice('{input.'.length, -1)]
+    if (Array.isArray(value)) return value.flatMap(item => {
+      const filled = fill(item)
+      return filled === undefined ? [] : [filled]
+    })
     if (isJsonObject(value)) return fillObject(value)
     return value
   }

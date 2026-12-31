@@ -51,7 +51,7 @@ describe('the review decide sheet', () => {
       s.click(action('requestchanges')).emitted(
         IslandEvents.RunCommand({ command: 'reviews.requestchanges', input: { reviewId: 'r1', text: 'rename the helper' } }),
       )
-      s.click(action('accept')).emitted(IslandEvents.RunCommand({ command: 'reviews.accept', input: { reviewId: 'r1' } }))
+      s.click(action('accept')).emitted(IslandEvents.RunCommand({ command: 'reviews.accept', input: { reviewIds: ['r1'] } }))
       s.click(action('reject')).emitted(IslandEvents.RunCommand({ command: 'reviews.reject', input: { reviewId: 'r1' } }))
     }),
   )

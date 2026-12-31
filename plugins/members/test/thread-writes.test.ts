@@ -78,7 +78,7 @@ const approving = ({ id, review }: On): ReadonlyArray<Call> => [
   ['integrations.dismiss', { thread: id }],
   ['reviews.requestChanges', { reviewId: review, text: 'once more' }],
   ['reviews.reject', { reviewId: review }],
-  ['reviews.accept', { reviewId: review }],
+  ['reviews.accept', { reviewIds: [review] }],
 ]
 const managing = ({ id }: On): ReadonlyArray<Call> => [['workspaces.remove', { thread: id, confirm: true }]]
 const commenting = ({ review }: On): ReadonlyArray<Call> => [['reviews.comment', { reviewId: review, file: 'plan.txt', line: 1, body: 'why?' }]]

@@ -1002,10 +1002,11 @@ const madeKey = () => `run-${Intent.fresh()}`
 /**
  * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), `{run.<fact>}` (absent
  * when the run has no such fact, as an approval with no request digest), `{open.<param>}` (that param of every open panel
- * that has it), `{new.<param>}` (the id the page made for that param this press), an object whose values are filled the
+ * that has it), `{new.<param>}` (the id the page made for that param this press), an object or list whose values are filled the
  * same way (`target: { thread: '{threadId}' }`), or itself.
  */
 const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<Schema.Json> => {
+  if (Array.isArray(value)) return Option.some(value.flatMap(item => Option.toArray(filledValue(item, values))))
   if (value === '{threadId}') return Option.some(values.threadId)
   if (isJsonObject(value)) return Option.some(filled(value, values))
   const fact = typeof value === 'string' ? runFact.exec(value)?.[1] : undefined

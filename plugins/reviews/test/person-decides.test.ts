@@ -40,7 +40,7 @@ describe('a review decision and an approval in advance are a person’s', () => 
 
             for (const participant of callersBesides('local')) {
               const calls = {
-                accept: answered(kernel.invoke(reviewsAccept, { reviewId })),
+                accept: answered(kernel.invoke(reviewsAccept, { reviewIds: [reviewId] })),
                 reject: answered(kernel.invoke(reviewsReject, { reviewId })),
                 requestChanges: answered(kernel.invoke(reviewsRequestChanges, { reviewId, text: 'again' })),
                 comment: answered(kernel.invoke(reviewsComment, { reviewId, file: 'a.txt', line: 1, body: 'why?' })),

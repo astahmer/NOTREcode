@@ -29,6 +29,27 @@ const decided: ReadonlyArray<RenderLine> = [
   },
 ]
 
+/** One accepted review, or why one id was refused, per line of `reviews.accept`'s outcomes. */
+const accepted: ReadonlyArray<RenderLine> = [
+  {
+    each: 'outcomes',
+    lines: [
+      {
+        when: '{review|present:1}',
+        lines: [
+          '{review.id}',
+          'status       {review.status}',
+          {
+            when: '{review.integration|present:1}',
+            lines: ['integration  {review.integration.baseAdvanced|yes:base advanced}{review.integration.baseAdvanced|no:base not moved}[[ — {review.integration.note}]]'],
+          },
+        ],
+      },
+      { when: '{review|missing:1}', lines: ['{reviewId}  refused ({tag}): {message}', '  {hint}'] },
+    ],
+  },
+]
+
 /** One comment: where it is (whole), who wrote it and whether the agent has it, then the text on its own line. */
 const commentLines: ReadonlyArray<string> = ['  {file}:{line}{side|map:old= (old),*=}  {author}  {delivered|yes:sent}{delivered|no:pending}', '    {body}']
 
@@ -104,8 +125,8 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: reviewsAccept.id,
-    cli: { path: ['review', 'accept'], aliases: [['reviews', 'accept']] },
-    render: { _tag: 'Text', lines: decided },
+    cli: { path: ['review', 'accept'], aliases: [['reviews', 'accept']], positional: ['reviewIds'] },
+    render: { _tag: 'Text', lines: accepted },
   },
   {
     _tag: 'Tool',

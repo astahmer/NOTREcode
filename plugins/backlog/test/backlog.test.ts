@@ -282,7 +282,7 @@ describe('lifecycle', () => {
 
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
 
           const done = yield* untilItem(item.id, each => each.status === 'done')
           assert.isNull(done.claim)
@@ -526,7 +526,7 @@ describe('lifecycle', () => {
           yield* untilItem(item.id, each => each.status === 'review')
           const [first] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (first === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: first.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [first.id] })
           yield* untilItem(item.id, each => each.status === 'done')
 
           yield* kernel.invoke(messagesSend, { thread: started.threadId, parts: [{ _tag: 'Text', text: 'Wake: check it again.' }] })
@@ -553,7 +553,7 @@ describe('lifecycle', () => {
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
           const done = yield* untilItem(item.id, each => each.status === 'done')
           // The accept's own receipt, before the second run adds to what the thread spent.
           yield* untilDetail(item.id, each => each.receipts.some(receipt => receipt.at >= done.updatedAt))
@@ -887,7 +887,7 @@ describe('done governance', () => {
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
           const flagged = yield* untilItem(item.id, each => each.attention === 'blocked')
           assert.strictEqual(flagged.status, 'review')
           assert.include(flagged.attentionNote ?? '', 'not integrated')
@@ -922,7 +922,7 @@ describe('done governance', () => {
           yield* untilItem(item.id, each => each.status === 'review')
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
           const done = yield* untilItem(item.id, each => each.status === 'done')
           assert.strictEqual(done.attention, 'none')
           const enqueued = yield* kernel.invoke(integrationsList, { thread: started.threadId })

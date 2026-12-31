@@ -11,7 +11,7 @@ import { runsSignal, runsWatch } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsFactsNotify } from '@notrecode/threads/facts'
-import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Match, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
 import { catalogEntries as catalogRows } from './exposures.ts'
 import { ReviewGuidelines } from './guidelines.ts'
@@ -20,6 +20,7 @@ import {
   type GateOutcome,
   QuoteNotFound,
   type Review,
+  type ReviewAcceptOutcome,
   ReviewClosed,
   type ReviewComment,
   reviewCommentsPartKind,
@@ -508,16 +509,50 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           Effect.withSpan('review open', { attributes: { runId: input.runId, round: input.round } }),
         )
 
-      const accept = (input: typeof reviewsAccept.input.Type) =>
+      const acceptOne = (reviewId: string, integrate: boolean) =>
         Effect.gen(function* () {
           const by = yield* decidedBy
           const now = yield* Clock.currentTimeMillis
           // Integrated before the decision is recorded, outside its transaction: JJ can take seconds.
-          const review = yield* Effect.flatMap(load(input.reviewId), requireOpen)
-          const integration = yield* integrateIfAsked(review, input.integrate ?? options.integrateOnAccept ?? false)
-          return yield* decide(input.reviewId, current =>
+          const review = yield* Effect.flatMap(load(reviewId), requireOpen)
+          const integration = yield* integrateIfAsked(review, integrate)
+          return yield* decide(reviewId, current =>
             Effect.succeed({ ...current, status: 'accepted' as const, decidedAt: now, decidedBy: by, integration }),
           )
+        })
+
+      const refusalOf = (reviewId: string, error: ReviewNotFound | ReviewClosed | ReviewInvalid | ReviewsFailure): ReviewAcceptOutcome =>
+        Match.valueTags(error, {
+          ReviewNotFound: () => ({
+            _tag: 'Refused',
+            reviewId,
+            tag: error._tag,
+            message: `review ${reviewId} was not found`,
+            hint: error.hint,
+          }),
+          ReviewClosed: () => ({
+            _tag: 'Refused',
+            reviewId,
+            tag: error._tag,
+            message: `review ${reviewId} is already ${error.status}`,
+            hint: error.hint,
+          }),
+          ReviewInvalid: () => ({ _tag: 'Refused', reviewId, tag: error._tag, message: error.message, hint: error.hint }),
+          ReviewsFailure: () => ({ _tag: 'Refused', reviewId, tag: error._tag, message: error.message, hint: error.hint }),
+        })
+
+      const accept = (input: typeof reviewsAccept.input.Type) =>
+        Effect.gen(function* () {
+          const outcomes = yield* Effect.forEach(
+            input.reviewIds,
+            reviewId =>
+              Effect.map(Effect.result(acceptOne(reviewId, input.integrate ?? options.integrateOnAccept ?? false)), (result): ReviewAcceptOutcome =>
+                result._tag === 'Success' ? { _tag: 'Accepted', review: result.success } : refusalOf(reviewId, result.failure),
+              ),
+            { concurrency: 1 },
+          )
+
+          return { outcomes }
         })
 
       const requestChanges = (input: typeof reviewsRequestChanges.input.Type) =>

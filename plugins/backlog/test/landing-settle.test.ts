@@ -147,7 +147,7 @@ const acceptedReview = (id: string) =>
     yield* untilItem(item.id, each => each.status === 'review')
     const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
     if (review === undefined) return yield* Effect.die('no pending review')
-    yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+    yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
 
     return { item, thread: started.threadId }
   })
@@ -281,7 +281,7 @@ describe('a review the landing queue will finish', () => {
           yield* Ref.set(listed, [entryOf(item, started.threadId, { id: 'f0001', status: 'landed', enqueuedAt: yield* Clock.currentTimeMillis })])
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })
 
           const done = yield* itemWithin(item.id, each => each.status === 'done')
           assert.strictEqual(done.status, 'done', done.attentionNote ?? 'the item was left waiting for an event that never came')
@@ -404,7 +404,7 @@ describe('a review the landing queue will finish', () => {
 
           const [pending] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (pending === undefined) return yield* Effect.die('no pending review')
-          yield* kernel.invoke(reviewsAccept, { reviewId: pending.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [pending.id] })
           const waiting = yield* untilItem(item.id, each => (each.attentionNote ?? '').includes('not integrated'))
           assert.include(waiting.attentionNote ?? '', 'no integration entry', 'the enqueue failed, so nothing is queued')
 

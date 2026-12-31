@@ -145,7 +145,7 @@ export const ReviewDecideNoDeps = Def.make({
     Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Retried: $ => $.evolve({ loaded: false, error: '' }).run(Load.make()),
     Typed: ($, { text }) => $.evolve({ text }),
-    Accepted: $ => ($.model.review === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'reviews.accept', input: { reviewId: $.model.review.id } }))),
+    Accepted: $ => ($.model.review === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'reviews.accept', input: { reviewIds: [$.model.review.id] } }))),
     Rejected: $ => ($.model.review === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'reviews.reject', input: { reviewId: $.model.review.id } }))),
     RequestedChanges: $ => {
       const review = $.model.review

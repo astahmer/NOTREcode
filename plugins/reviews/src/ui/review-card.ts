@@ -140,7 +140,18 @@ export class DecideReview extends Command.Service<DecideReview>()('review-card/D
         const said = text.trim()
         const decided =
           decision === 'accept'
-            ? client.invoke(reviewsAccept, { reviewId })
+            ? client.invoke(reviewsAccept, { reviewIds: [reviewId] }).pipe(
+                Effect.flatMap(output => {
+                  const outcome = output.outcomes[0]
+                  return outcome?._tag === 'Accepted'
+                    ? Effect.succeed(outcome.review)
+                    : Effect.fail({
+                        _tag: outcome?.tag ?? 'ReviewsFailure',
+                        message: outcome?.message ?? `review ${reviewId} was not accepted`,
+                        hint: outcome?.hint ?? 'Reload the review and try again.',
+                      })
+                }),
+              )
             : decision === 'reject'
               ? client.invoke(reviewsReject, said === '' ? { reviewId } : { reviewId, reason: said })
               : client.invoke(reviewsRequestChanges, said === '' ? { reviewId } : { reviewId, text: said })

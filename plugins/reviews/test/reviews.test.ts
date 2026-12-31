@@ -273,7 +273,7 @@ describe('review gates', () => {
           assert.isNull(summary.decidedAt)
           assert.isNull(summary.decidedBy)
 
-          yield* kernel.invoke(reviewsAccept, { reviewId: summary.id })
+          yield* kernel.invoke(reviewsAccept, { reviewIds: [summary.id] })
           yield* untilState(held.runId, 'completed')
           const [decided] = yield* kernel.invoke(reviewsList, { threadId: thread.id })
           if (decided === undefined) return yield* Effect.die('no decided review listed')
@@ -320,7 +320,7 @@ describe('review gates', () => {
           const held = yield* kernel.invoke(agentRun, { threadId, wait: true })
           assert.strictEqual(held.state, 'waiting')
           const review = yield* pendingReview(threadId)
-          const denied = yield* Effect.flip(kernel.invoke(reviewsAccept, { reviewId: review.id }).pipe(asAgent(threadId)))
+          const denied = yield* Effect.flip(kernel.invoke(reviewsAccept, { reviewIds: [review.id] }).pipe(asAgent(threadId)))
           assert.strictEqual(denied._tag, 'OperationDenied')
         }),
       )
@@ -365,13 +365,15 @@ describe('review gates', () => {
           yield* kernel.invoke(runsSignal, { event: `review:${review.id}`, runId: held.runId })
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'waiting')
 
-          const denied = yield* Effect.flip(kernel.invoke(reviewsAccept, { reviewId: review.id }).pipe(asAgent(threadId)))
+          const denied = yield* Effect.flip(kernel.invoke(reviewsAccept, { reviewIds: [review.id] }).pipe(asAgent(threadId)))
           assert.strictEqual(denied._tag, 'OperationDenied')
 
-          const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
-          assert.strictEqual(accepted.status, 'accepted')
-          assert.strictEqual(accepted.decidedBy, 'local')
-          assert.include(accepted.integration?.note ?? '', 'landing queue is not loaded')
+          const accepted = (yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id], integrate: true })).outcomes[0]
+          assert.strictEqual(accepted?._tag, 'Accepted')
+          if (accepted?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+          assert.strictEqual(accepted.review.status, 'accepted')
+          assert.strictEqual(accepted.review.decidedBy, 'local')
+          assert.include(accepted.review.integration?.note ?? '', 'landing queue is not loaded')
           yield* untilState(held.runId, 'completed')
 
           const closed = yield* Effect.flip(kernel.invoke(reviewsReject, { reviewId: review.id }))
@@ -603,7 +605,7 @@ describe('review gates', () => {
 
           // Every way to close a review is a person's: an agent asking for any of them is refused.
           for (const decision of [
-            kernel.invoke(reviewsAccept, { reviewId: review.id }),
+            kernel.invoke(reviewsAccept, { reviewIds: [review.id] }),
             kernel.invoke(reviewsReject, { reviewId: review.id }),
             kernel.invoke(reviewsRequestChanges, { reviewId: review.id, text: 'looks fine' }),
           ]) {
@@ -612,7 +614,10 @@ describe('review gates', () => {
           }
           assert.strictEqual((yield* kernel.invoke(reviewsGet, { reviewId: review.id })).status, 'pending', 'a refused call changed nothing')
 
-          const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          const acceptedOutcome = (yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id] })).outcomes[0]
+          assert.strictEqual(acceptedOutcome?._tag, 'Accepted')
+          if (acceptedOutcome?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+          const accepted = acceptedOutcome.review
           assert.strictEqual(accepted.status, 'accepted')
           assert.strictEqual(accepted.decidedBy, 'local')
           assert.strictEqual(accepted.agentVerdict?.by, 'agent:reviewer', "the reviewer's verdict stays on the record")

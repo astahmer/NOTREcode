@@ -239,19 +239,33 @@ export const reviewsGet = defineOperation({
   error: ReviewError,
 })
 
+export const ReviewAcceptOutcome = Schema.Union([
+  Schema.TaggedStruct('Accepted', { review: Review }),
+  Schema.TaggedStruct('Refused', {
+    reviewId: Schema.String,
+    /** The error tag, e.g. `ReviewNotFound` or `ReviewClosed`. */
+    tag: Schema.String,
+    message: Schema.String,
+    hint: Schema.String,
+  }),
+])
+export type ReviewAcceptOutcome = typeof ReviewAcceptOutcome.Type
+
 export const reviewsAccept = defineOperation({
   id: 'reviews.accept',
   kind: 'mutation',
   exposure: ['default'],
   approval: true,
-  description: `Accepts the reviewed work: the held run completes. With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) the thread workspace is queued for landing (landing.enqueue). ${humansOnly}`,
+  description: `Accepts the reviewed work: each held run completes. Takes one or several review ids and answers one outcome per id in the same order (\`Accepted\` with the review, or \`Refused\` with why it was not accepted). With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) each thread workspace is queued for landing (landing.enqueue). ${humansOnly}`,
   input: Schema.Struct({
-    reviewId: ReviewId,
+    reviewIds: Schema.Array(ReviewId)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(500))
+      .annotate({ description: 'The reviews to accept, as reviews.list prints their ids.' }),
     integrate: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Also enqueue a landing for the thread (landing.enqueue). Default: the plugin setting.',
     }),
   }),
-  output: Review,
+  output: Schema.Struct({ outcomes: Schema.Array(ReviewAcceptOutcome) }),
   error: ReviewError,
 })
 

@@ -44,7 +44,7 @@ describe('the Review card', () => {
     const [accept] = view.actions
     const command = TuiContributions.commands(reviewPageCommands).find(each => each.id === accept?.command)
     if (accept === undefined || command === undefined) return assert.fail('no accept command')
-    assert.deepStrictEqual(TuiContributions.input({ command, threadId: 't1', given: accept.input }), { reviewId: 'r1' })
+    assert.deepStrictEqual(TuiContributions.input({ command, threadId: 't1', given: accept.input }), { reviewIds: ['r1'] })
   })
 
   it('says nothing while no review waits', () => {
@@ -55,7 +55,7 @@ describe('the Review card', () => {
     assert.deepStrictEqual(
       reviewPageCommands.map(command => [command.id, command.run]),
       [
-        ['page.reviews.accept', { _tag: 'Operation', operation: 'reviews.accept', input: { reviewId: '{input.reviewId}' } }],
+        ['page.reviews.accept', { _tag: 'Operation', operation: 'reviews.accept', input: { reviewIds: ['{input.reviewId}'] } }],
         [
           'page.reviews.requestchanges',
           { _tag: 'Operation', operation: 'reviews.requestChanges', input: { reviewId: '{input.reviewId}', text: '{input.text}' } },

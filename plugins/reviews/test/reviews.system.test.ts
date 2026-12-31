@@ -90,7 +90,10 @@ describe('review gates on a JJ thread workspace', () => {
             const offLine = yield* Effect.flip(kernel.invoke(reviewsComment, { reviewId: review.id, file: 'feature.txt', line: 9, body: 'x' }))
             assert.strictEqual(offLine._tag, 'ReviewInvalid', 'a comment needs a line the diff shows')
 
-            const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
+            const acceptedOutcome = (yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id], integrate: true })).outcomes[0]
+            assert.strictEqual(acceptedOutcome?._tag, 'Accepted')
+            if (acceptedOutcome?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+            const accepted = acceptedOutcome.review
             assert.strictEqual(accepted.integration?.baseAdvanced, false)
             assert.include(accepted.integration?.note ?? '', 'queued for landing')
             const landed = yield* waitLanded(kernel, threadId)
@@ -167,7 +170,10 @@ describe('review gates on a multi-repo thread workspace', () => {
             const comment = yield* kernel.invoke(reviewsComment, { reviewId: review.id, file: 'web/w.txt', line: 1, body: 'nice' })
             assert.strictEqual(comment.file, 'web/w.txt')
 
-            const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
+            const acceptedOutcome = (yield* kernel.invoke(reviewsAccept, { reviewIds: [review.id], integrate: true })).outcomes[0]
+            assert.strictEqual(acceptedOutcome?._tag, 'Accepted')
+            if (acceptedOutcome?._tag !== 'Accepted') return yield* Effect.die('expected the review to be accepted')
+            const accepted = acceptedOutcome.review
             assert.strictEqual(accepted.integration?.baseAdvanced, false)
             assert.include(accepted.integration?.note ?? '', 'queued for landing')
             const landed = yield* waitLanded(kernel, threadId)
