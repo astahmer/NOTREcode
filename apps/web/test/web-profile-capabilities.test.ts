@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
-import { projectEntries, serverEntries, distributionBuiltins } from '@notrecode/runtime'
+import { builtin, distributionBuiltins, ServerStarts } from '@notrecode/runtime'
+import { Schema } from 'effect'
 import { devAgent, webBuiltins } from '../src/server/profile.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -20,7 +21,7 @@ describe('the web dev profile', () => {
     )
     assert.isTrue(enabled.has('watchtower'), 'watchtower, which `notre plugins list` names enabled, loads on the page too')
     const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' })(builtinPlugins).map(entry => entry.id))
-    const missing = serverEntries.filter(id => ids.has(id) && !enabled.has(id))
+    const missing = ServerStarts.ids(builtinPlugins, { project: true }).filter(id => ids.has(id) && !enabled.has(id))
     assert.deepStrictEqual(missing, [], 'no capability the server loads is off in the dev entry')
   })
 
@@ -29,10 +30,25 @@ describe('the web dev profile', () => {
       webBuiltins({ scriptedTurns: undefined, project: null })(builtinPlugins).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])),
     )
     assert.deepStrictEqual(
-      projectEntries.filter(id => enabled.has(id)),
+      builtinPlugins.flatMap(entry => (entry.startsOnServer === 'with-project' && enabled.has(entry.id) ? [entry.id] : [])),
       [],
     )
     assert.isTrue(enabled.has('workspace'), 'thread workspaces stay: each thread names its own folder')
+  })
+
+  it('starts what each entry declares with startsOnServer, with no list naming it (w3h8vn5r)', () => {
+    // A built-in from outside this repository says by its own entry that it starts on a server: no list in the runtime
+    // or the web app names it, yet the page turns it on, and a page without a project leaves a project reader off.
+    const declared = (id: string, startsOnServer: 'always' | 'with-project') =>
+      builtin({ id, description: id, enabledByDefault: false, startsOnServer, config: Schema.Struct({}), load: async () => [] })
+    const listed = [...builtinPlugins, declared('outside-always', 'always'), declared('outside-project', 'with-project')]
+    const enabledOn = (project: string | null) =>
+      new Set(webBuiltins({ scriptedTurns: undefined, project })(listed).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
+    const withProject = enabledOn('/scratch/project')
+    const without = enabledOn(null)
+    assert.isTrue(withProject.has('outside-always') && withProject.has('outside-project'))
+    assert.isTrue(without.has('outside-always'))
+    assert.isFalse(without.has('outside-project'), 'a project reader stays off on a page that serves no project')
   })
 
   it("keeps the default agent's catalog, so a scratch agent reaches a plugin's tools through tools_search as on `notre serve`", () => {

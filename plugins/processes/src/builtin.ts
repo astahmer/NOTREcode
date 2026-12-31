@@ -42,6 +42,8 @@ export const processesBuiltin = {
   id: 'processes',
   description: 'Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts.',
   enabledByDefault: true,
+  // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
+  startsOnServer: 'always' as const,
   config: ProcessesConfig,
   manifest: { area: 'advanced' as const, tags: ['observability'] as const },
   // A served installation replaces an idle supervisor left by an older build once it serves.
@@ -62,6 +64,8 @@ export const processesSupervisorBuiltin = {
   id: 'processes-supervisor',
   description: 'Stops the processes supervisor (processes.shutdown) and lists its orphaned processes, also while processes is disabled.',
   enabledByDefault: true,
+  // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
+  startsOnServer: 'always' as const,
   config: ProcessesSupervisorConfig,
   manifest: { area: 'advanced' as const, tags: ['observability'] as const },
   load: async (config: ProcessesSupervisorConfig) => {

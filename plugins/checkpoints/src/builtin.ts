@@ -18,6 +18,8 @@ export const checkpointsBuiltin = {
   id: 'checkpoints',
   description: 'A checkpoint at every agent turn start; rewind files and messages together.',
   enabledByDefault: true,
+  // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
+  startsOnServer: 'with-project' as const,
   config: CheckpointsConfig,
   manifest: { area: 'data' as const, tags: ['vcs', 'storage'] as const, requires: { plugins: ['threads'] } },
   load: async (config: CheckpointsConfig) => {

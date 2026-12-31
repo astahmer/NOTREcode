@@ -16,6 +16,8 @@ export const terminalBuiltin = {
   id: 'terminal',
   description: 'A terminal panel: a shell in the thread’s workspace, owned by the processes supervisor so it survives reloads and restarts. Owner only.',
   enabledByDefault: true,
+  // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
+  startsOnServer: 'always' as const,
   config: TerminalSettings,
   manifest: { area: 'general' as const, tags: ['ui'] as const, requires: { plugins: ['processes'] } },
   load: async (config: typeof TerminalSettings.Type) => {

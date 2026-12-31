@@ -23,27 +23,15 @@ export class SurfaceConfig {
 }
 
 /**
- * The entries a server surface turns on (`notre serve`, the CLI's full profile, the dev web app): one list, so `notre
- * plugins list` on a home names the plugins its server loads. The distribution ships them off, so a bare runtime (a
- * plugin's own tests, a core CLI command) boots without them.
+ * The entries a server surface turns on (`notre serve`, the CLI's full profile, the dev web app), read from each entry's
+ * own `startsOnServer`: one declaration, so `notre plugins list` on a home names the plugins its server loads and a
+ * plugin moved out of this repository keeps its place. `project: false` leaves out the entries that read the project's
+ * tree (`with-project`), for a surface that serves no project.
  */
-export const serverEntries: ReadonlyArray<string> = [
-  'models',
-  'tools',
-  'instructions',
-  'memory',
-  'workspace',
-  'checkpoints',
-  'processes',
-  'processes-supervisor',
-  'terminal',
-  'code-intel',
-  'agent-loop',
-  'watchtower',
-]
-
-/** The entries that read the project's tree: a surface that serves no project leaves them off. */
-export const projectEntries: ReadonlyArray<string> = ['tools', 'instructions', 'checkpoints', 'code-intel']
+export class ServerStarts {
+  static readonly ids = (entries: ReadonlyArray<Pick<BuiltinPlugin, 'id' | 'startsOnServer'>>, options: { readonly project: boolean }): ReadonlyArray<string> =>
+    entries.flatMap(entry => (entry.startsOnServer === 'always' || (entry.startsOnServer === 'with-project' && options.project) ? [entry.id] : []))
+}
 
 /** What one surface (the CLI, the dev web app) changes on the distribution's entries, by built-in id. */
 export interface SurfaceOverlay {

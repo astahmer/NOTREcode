@@ -2,7 +2,7 @@ import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/setting
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import type { SerializedTurn } from '@notrecode/models/settings'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { type BuiltinPlugin, forSurface, SurfaceConfig, projectEntries, serverEntries } from '@notrecode/runtime'
+import { type BuiltinPlugin, forSurface, ServerStarts, SurfaceConfig } from '@notrecode/runtime'
 import { Schema, type Types } from 'effect'
 
 /** The tools the dev agent may call besides the real ones: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
@@ -33,11 +33,14 @@ export interface WebProfileOptions {
 /**
  * The entries the dev app turns on: the ones every server profile does (`notre serve`'s, so the CLI and a scratch page
  * agree on what is enabled), plus the page's own: Settings › Past sessions reads and imports the other harnesses'
- * sessions through `sessions.*`, and Settings › AI accounts calls `ai-accounts.*`. A run without `--project` leaves the
- * entries that read one off.
+ * sessions through `sessions.*`, and Settings › AI accounts calls `ai-accounts.*`. A run without `--project` switches the
+ * entries that read one off (`startsOnServer: 'with-project'`).
  */
-const webEnabled = (project: string | null): Readonly<Record<string, boolean>> =>
-  Object.fromEntries([...serverEntries, 'ai-accounts', 'sessions'].map(id => [id, project !== null || !projectEntries.includes(id)]))
+const webEnabled = (project: string | null, entries: ReadonlyArray<BuiltinPlugin>): Readonly<Record<string, boolean>> => {
+  const page = ['ai-accounts', 'sessions']
+  const on = new Set([...ServerStarts.ids(entries, { project: project !== null }), ...page])
+  return Object.fromEntries([...ServerStarts.ids(entries, { project: true }), ...page].map(id => [id, on.has(id)]))
+}
 
 /**
  * The kernel built-ins the web app needs: the distribution's (threads, runs, usage, decisions and the capabilities a
@@ -56,9 +59,10 @@ export const webBuiltins =
     }
     if (options.offlineModel === true) models['offline'] = true
 
+    const entries = [...distribution, pluginManagerBuiltin]
     return withConfigBuiltin(
-      forSurface([...distribution, pluginManagerBuiltin], {
-        enabled: webEnabled(options.project),
+      forSurface(entries, {
+        enabled: webEnabled(options.project, entries),
         config: { models: SurfaceConfig.forced(models), 'agent-loop': SurfaceConfig.defaults(agentLoop) },
       }),
     )

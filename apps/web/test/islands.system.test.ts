@@ -22,7 +22,7 @@ import {
 
 /**
  * The registry islands on the real app, on real data: the dev profile turns on the same built-ins as the CLI
- * (`serverEntries` in `@notrecode/runtime`), so a scratch JJ repository with one thread, one thread workspace and one checkpoint
+ * (`startsOnServer` on each entry, `ServerStarts` in `@notrecode/runtime`), so a scratch JJ repository with one thread, one thread workspace and one checkpoint
  * draws rows in the Workspaces and Checkpoints panels, each panel's diff, and each write behind its confirmation. The
  * Processes panel starts a real `sleep` under the installation's supervisor and shows its output; the Health Settings
  * tab lists a real background failure (a trace export to an endpoint nothing listens on), dismisses it and runs the

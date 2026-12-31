@@ -11,6 +11,7 @@ import {
   forSurface,
   local,
   server,
+  ServerStarts,
   SurfaceConfig,
   type BuiltinPlugin,
   type RestartAsk,
@@ -30,6 +31,12 @@ export type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessS
 
 export interface CliBuiltinsOptions {
   readonly enabled: ReadonlySet<Capability>
+  /**
+   * Also turn on what every server surface turns on: the entries that declare `startsOnServer` and the `config` entry,
+   * whatever `enabled` lists. A command that loads plugin files boots them, so a plugin is never rejected because this
+   * command did not need its target.
+   */
+  readonly serverStarts?: boolean
   /** The `NOTRECODE_SCRIPTED_MODEL` script: the models entry replays it, and a turn that names no model starts on it. */
   readonly scripted: ScriptedModel | undefined
   /** Turn on auto-workspace provisioning for the threads this profile creates. */
@@ -71,12 +78,16 @@ const entryConfigs = (options: CliBuiltinsOptions): EntryConfigs => {
 export const cliBuiltins =
   (options: CliBuiltinsOptions) =>
   (distribution: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
-    const enabled = Object.fromEntries(capabilities.flatMap(capability => entriesOf(capability).map(id => [id, options.enabled.has(capability)])))
-    const entries = forSurface([...distribution, pluginManagerBuiltin], { enabled, config: entryConfigs(options) })
+    const listed = [...distribution, pluginManagerBuiltin]
+    const enabled = Object.fromEntries([
+      ...capabilities.flatMap(capability => entriesOf(capability).map(id => [id, options.enabled.has(capability)] as const)),
+      ...(options.serverStarts === true ? ServerStarts.ids(listed, { project: true }).map(id => [id, true] as const) : []),
+    ])
+    const entries = forSurface(listed, { enabled, config: entryConfigs(options) })
     // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
     const only = options.builtins
     return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), {
-      enabledByDefault: options.enabled.has('config'),
+      enabledByDefault: options.enabled.has('config') || options.serverStarts === true,
       defaults: fullSwitches,
     })
   }
@@ -88,6 +99,8 @@ export interface CliRuntimeOptions {
   readonly project: string
   /** Capabilities the command turns on by default. Omitted: all of them. */
   readonly capabilities?: ReadonlyArray<Capability>
+  /** Also turn on what every server surface turns on (`CliBuiltinsOptions.serverStarts`). */
+  readonly serverStarts?: boolean
   /** Keep only these built-in entry ids; omitted means every entry (`ProfileBuiltins` feeds it). */
   readonly builtins?: ReadonlyArray<string>
   /** Boot only these of the enabled entries and what they require; the list keeps every entry for config and settings. */
@@ -131,6 +144,7 @@ export const cliRuntimeLayer = Effect.fn('cli runtime layer')(function* (options
     scripted: options.scripted,
     offlineModel: yield* offlineModelFlag,
     autoWorkspace: options.autoWorkspace ?? false,
+    ...(options.serverStarts === true ? { serverStarts: true } : {}),
     ...pinned,
   })
 

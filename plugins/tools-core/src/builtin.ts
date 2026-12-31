@@ -43,6 +43,8 @@ export const toolsBuiltin = {
   id: 'tools',
   description: 'File and shell tools, scoped to the project (or the thread workspace when workspace records one).',
   enabledByDefault: true,
+  // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
+  startsOnServer: 'with-project' as const,
   config: ToolsConfig,
   personSettings: ['enabled', 'riskAdvice'],
   personLoosens: { sandbox: loosensSandbox },

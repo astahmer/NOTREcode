@@ -1,6 +1,16 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, Struct, type Layer, type Types } from 'effect'
-import type { AsksWhile, BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, BuiltinWriteProblem, Loosens, RuntimeServices } from './builtins.ts'
+import type {
+  AsksWhile,
+  BuiltinManifest,
+  BuiltinPlugin,
+  BuiltinProfile,
+  BuiltinServe,
+  BuiltinServerStart,
+  BuiltinWriteProblem,
+  Loosens,
+  RuntimeServices,
+} from './builtins.ts'
 import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 import type { MentionObserver, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer } from '@notrecode/runtime-contracts/contributions'
@@ -24,6 +34,7 @@ type BuiltinOptions<A, Live extends keyof A & string = never> = {
   readonly personLoosens?: Readonly<Record<string, Loosens>>
   readonly asksWhile?: AsksWhile
   readonly profiles?: ReadonlyArray<BuiltinProfile>
+  readonly startsOnServer?: BuiltinServerStart
   readonly serves?: ReadonlyArray<BuiltinServe>
   readonly exposes?: ReadonlyArray<string>
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
@@ -128,6 +139,7 @@ export const builtin = <A extends object, const Live extends keyof A & string = 
   if (options.personLoosens !== undefined) entry.personLoosens = options.personLoosens
   if (options.asksWhile !== undefined) entry.asksWhile = options.asksWhile
   if (options.profiles !== undefined) entry.profiles = options.profiles
+  if (options.startsOnServer !== undefined) entry.startsOnServer = options.startsOnServer
   if (options.serves !== undefined) entry.serves = options.serves
   if (options.exposes !== undefined) entry.exposes = options.exposes
   if (options.notificationKinds !== undefined) entry.notificationKinds = options.notificationKinds

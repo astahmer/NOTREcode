@@ -8,7 +8,6 @@ import {
   type BuiltinPlugin,
   type RestartAsk,
   local,
-  serverEntries,
   withLocalParticipant,
   type RuntimeServices,
   type ServerHandoff,
@@ -343,9 +342,6 @@ export interface CliRuntimeOptions {
   }
 }
 
-/** The capabilities every server profile turns on: `notre serve`, the CLI's full profile and the dev web app share one list. */
-const serverCapabilities: ReadonlyArray<Capability> = capabilities.filter(capability => capability === 'config' || serverEntries.includes(capability))
-
 /** The entries only the full profile loads: what a capability switches, and the opt-in runtimes and code mode. */
 const capabilityEntryIds = new Set([...capabilities.flatMap(entriesOf), 'agent-runtimes', 'codemode'])
 
@@ -395,12 +391,14 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost }))
   // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
   // every capability, so a plugin is never rejected because this command did not need its target.
-  // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
-  const capabilityList =
-    pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...serverCapabilities, ...options.capabilities]
-  const enabled = new Set<Capability>(capabilityList ?? serverCapabilities)
-  // Only a command that can call a model loads the script; the file itself is read from NOTRECODE_SCRIPTED_MODEL.
-  const scripted = enabled.has('models') ? yield* loadScriptedModel.pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint))) : undefined
+  // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then. What a server starts
+  // is each entry's own `startsOnServer`, read where the catalogue is (`cliBuiltins`), not a list of names here.
+  const capabilityList = options.capabilities
+  const serverStarts = pluginLoad !== 'off' && capabilityList !== undefined
+  // Only a command that can call a model loads the script; the file itself is read from NOTRECODE_SCRIPTED_MODEL. The
+  // models entry starts on every server (`startsOnServer`), so a boot with the server's entries can call one.
+  const callsModels = capabilityList === undefined || serverStarts || capabilityList.includes('models')
+  const scripted = callsModels ? yield* loadScriptedModel.pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint))) : undefined
   const only = yield* ProfileBuiltins
   const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
   // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
@@ -420,6 +418,7 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
     scripted,
     ...pinned,
     ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
+    ...(serverStarts ? { serverStarts: true } : {}),
     pluginLoad,
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.mode === undefined ? {} : { mode: options.mode }),

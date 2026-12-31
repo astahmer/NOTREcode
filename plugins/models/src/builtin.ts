@@ -25,6 +25,8 @@ export const modelsBuiltin = {
   id: 'models',
   description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
   enabledByDefault: true,
+  // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
+  startsOnServer: 'always' as const,
   config: ModelsEntryConfig,
   manifest: { area: 'models' as const, tags: ['agents'] as const },
   load: async (config: ModelsEntryConfig) => {

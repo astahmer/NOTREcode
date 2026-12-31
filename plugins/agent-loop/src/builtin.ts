@@ -10,6 +10,8 @@ export const agentLoopBuiltin = {
   id: 'agent-loop',
   description: 'The native agent loop (agent.run and the agent.turn run kind).',
   enabledByDefault: true,
+  // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
+  startsOnServer: 'always' as const,
   config: AgentLoopSettings,
   threadSettings: ThreadSettings.fields,
   pageSettings: ['modelRoute'],

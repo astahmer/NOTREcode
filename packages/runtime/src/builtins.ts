@@ -108,6 +108,13 @@ export interface BuiltinPlugin {
    */
   readonly profiles?: ReadonlyArray<BuiltinProfile>
   /**
+   * A server surface (`notre serve`, the CLI's full profile, the dev web app) turns this entry on, though the distribution
+   * ships it off so a bare runtime (a plugin's own tests, a core CLI command) boots without it: `always`, or `with-project`
+   * for an entry that reads the project's tree, which a surface serving no project leaves off. Absent: the entry's own
+   * default on every surface. `ServerStarts` reads it, so no list of names says what a server starts.
+   */
+  readonly startsOnServer?: BuiltinServerStart
+  /**
    * Long-lived streams the server profile keeps running while it serves and hands over on `notre serve --restart`
    * (`relay.serve`, `triggers.run`). `when` reads the entry's own config; `hint` is the recovery a stopped stream logs.
    */
@@ -168,6 +175,9 @@ export interface BuiltinWriteProblem {
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */
 export type BuiltinProfile = 'local' | 'server' | 'worker'
+
+/** How a server surface turns an entry on (`BuiltinPlugin.startsOnServer`). */
+export type BuiltinServerStart = 'always' | 'with-project'
 
 /** One stream `notre serve` keeps running for an enabled entry. */
 export interface BuiltinServe {

@@ -22,6 +22,8 @@ export const instructionsBuiltin = {
   id: 'instructions',
   description: 'AGENTS.md, CLAUDE.md and rule discovery for the project.',
   enabledByDefault: true,
+  // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
+  startsOnServer: 'with-project' as const,
   config: InstructionsConfig,
   manifest: { area: 'general' as const, tags: ['agents'] as const },
   load: async (config: typeof InstructionsConfig.Type) => {
