@@ -322,7 +322,7 @@ describe('the Agents panel', () => {
       // The open row is the one that moved, so a second move is one more press.
       s.expect(Locator.attr('data-route-panel', '1')).toExist()
       s.click(modelRow(2))
-      s.expect(Locator.attr('data-route-switch', '2')).toHaveText('Switch on')
+      s.expect(Locator.attr('data-route-switch', '2')).toHaveText('Enable')
       s.click(Locator.attr('data-route-switch', '2'))
       s.resolve(PlanRoutes, unplanned)
       s.expect(route(2)).toHaveAttribute('data-route-enabled', 'true')
@@ -983,7 +983,7 @@ describe('the Agents panel', () => {
       s.expect(Locator.attr('data-agent-route', '0')).toBeAbsent()
       s.expect(Locator.attr('data-agent-action', 'add-model')).toHaveText('Pick a model')
       s.expect(Locator.attr('data-agent-plan')).toHaveText('Default model: default')
-      s.expect(Locator.text('Harness', { exact: true })).toExist()
+      s.expect(Locator.text('Agent CLI', { exact: true })).toExist()
       s.expect(Locator.attr('data-agent-line', 'bare')).toHaveText('Pick a model')
     }),
   )
@@ -997,7 +997,7 @@ describe('the Agents panel', () => {
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
       // The primary model's row holds the agent's harness, so the form has no second control for it.
-      s.expect(Locator.text('Harness', { exact: true })).toBeAbsent()
+      s.expect(Locator.text('Agent CLI', { exact: true })).toBeAbsent()
       s.click(modelRow(0))
       s.childEmit(SelectField, 'agent-harness', SelectFieldEvents.Changed({ value: 'codex' }))
       s.click(modelRow(0))

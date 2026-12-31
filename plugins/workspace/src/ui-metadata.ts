@@ -54,7 +54,7 @@ export const pullRequestsPhonePlace = {
   plugin: 'workspace',
   slot: 'shell.phone-bar',
   id: 'pull-requests',
-  title: 'Pull requests',
+  title: 'PRs',
   icon: 'pullRequest',
   rank: 300,
   // A page the read is refused to (a guest's) has no place for it either.
