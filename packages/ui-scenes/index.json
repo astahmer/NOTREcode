@@ -52069,7 +52069,7 @@
                     "examples": [
                       {
                         "id": "columns",
-                        "label": "Two columns while a card is carried",
+                        "label": "Two columns, one of them carried over",
                         "states": ["default", "selected"],
                         "code": ""
                       }
@@ -55752,7 +55752,7 @@
                     "examples": [
                       {
                         "id": "columns",
-                        "label": "Two columns while a card is carried",
+                        "label": "Two columns, one of them carried over",
                         "states": ["default", "selected"],
                         "code": ""
                       }
@@ -59412,7 +59412,7 @@
                     "examples": [
                       {
                         "id": "columns",
-                        "label": "Two columns while a card is carried",
+                        "label": "Two columns, one of them carried over",
                         "states": ["default", "selected"],
                         "code": ""
                       }
@@ -64336,7 +64336,7 @@
                     "examples": [
                       {
                         "id": "columns",
-                        "label": "Two columns while a card is carried",
+                        "label": "Two columns, one of them carried over",
                         "states": ["default", "selected"],
                         "code": ""
                       }
