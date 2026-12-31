@@ -11,7 +11,7 @@ NOTREcode; it is configuration, never a fork.
 
 ## What it changes
 
-The pack names every built-in plugin. It turns on only the 49 that match a
+The pack names every built-in plugin. It turns on only the 50 that match a
 Codex feature, each listed below with where Codex has it. The sources were read
 in openai/codex at `cfbdbdc` on 2026-12-31.
 
@@ -66,8 +66,9 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 | `voice`                | `/voice`, dictation into the composer                                 | `codex-rs/voice-host`                              |
 | `catch-up`             | `/recap`                                                              | `codex-rs/tui/src/slash_command.rs`                |
+| `notrecodex-themes`    | The default colours, Codex's accent on dark and light                 | `codex-rs/tui/src/style.rs`                        |
 
-It turns the other 109 built-ins off: Codex has no equivalent of them.
+It turns the other 111 built-ins off: Codex has no equivalent of them.
 A plugin with no row in this table stays off; a test fails when the two
 disagree.
 
@@ -137,7 +138,7 @@ pack does not offer Codex's `commands that start with` answer. The OpenAI
 logo splash and the name Codex stay out (decision X3 of the NOTREcodex plan).
 
 It lays out the web shell like the Codex desktop app, as `web.*` settings: the
-`neutral` theme (Codex's dark grey with a blue accent) following the system's
+`codex` theme (see Themes) following the system's
 light or dark, your messages untinted, a left rail of Threads, Plugins,
 Automations and Skills only (`web.railKinds`, with `discover` named Plugins
 and `triggers` named Automations through `web.panelNames`), no usage meter,
@@ -151,6 +152,70 @@ and a phone bar of Threads, New, Search and More (`web.phoneBar`; the app has
 no phone layout). The app's screens are compared with its official
 screenshots, since the app needs a ChatGPT sign-in (pairs
 `web-codex-vs-notrecodex-*.png`).
+
+## Themes
+
+The pack enables `notrecodex-themes` and sets `web.theme` to
+`{ "mode": "system", "name": "codex" }`, picking the Codex palette in Settings ›
+Appearance on the system's light or dark. `notrecodex-themes` ships one palette
+document (`palettes/codex.json`) built from Codex's default colours: Catppuccin
+Mocha on dark and Catppuccin Latte on light (Codex's adaptive default syntax
+themes), with Codex's fixed UI accent (`#63a8f8` dark, `#1c64c8` light), light
+selection fill (`#a4cdfb`) and muted warning (`#c4a767` dark, `#8b6214` light)
+from `codex-rs/tui/src/style.rs`. The document decodes with `PaletteDocument`
+and goes through the shared `loadPaletteThemes` loader
+(`@notrecode/notret3-themes/palette`); there is no second theme system, and the
+`notret3-themes` plugin itself stays off, as Codex has no other palettes.
+Provenance, the Apache-2.0 Codex licence and the MIT Catppuccin licence are in
+`plugins/notrecodex-themes/NOTICE.md` and the `LICENSE-*` files beside it.
+
+## Keymap
+
+The pack declares a `codex` keymap preset in `web.keymapPresets` and activates
+it for the TUI with `web.keymapActive: { "tui": "codex" }`; `web.keymapBindings`
+is left for the person's own overrides. The bindings are data on the shared
+keymap contract (`packages/runtime-contracts/src/keymap.ts`), written with
+`surface: "tui"`; the web shell reads only the `web` surface today and the TUI's
+own keymap reader is not built yet. Every `command` is a typed command id that
+NOTREcode already declares on the TUI controller (`apps/tui/src/app/ui-control.ts`
+and `apps/tui/src/app/key-help.ts`), never a new command.
+
+Codex binding source: openai/codex `cfbdbdcc4a6308425c91e70d30fca332f1bdd530`
+(2026-12-28), `codex-rs/tui/src/keymap.rs` (`built_in_defaults`),
+`codex-rs/tui/src/keymap/chords/leader_defaults.rs` and
+`codex-rs/config/src/tui_keymap.rs`. No `~/.references/codex` checkout exists on
+this machine; the same commit was read from the reference checkout and verified
+against GitHub raw files at that hash. Anything Codex changes after that commit
+is unknown.
+
+Mapped Codex actions (`when: composerFocus` where a binding edits the composer):
+
+- `toggle_shortcuts` (`?`, `shift+?`) → `tui.key.help`
+- `open_transcript` (`ctrl+t`) → `tui.panes.set` with `{ "mode": "transcript" }`
+- `history_search_previous` (`ctrl+r`) → `tui.composer.history.search`
+- `insert_newline` (`ctrl+j` only) → `tui.composer.type` with `{ "text": "\n" }` (`enter`, `shift+enter`, `alt+enter` and `ctrl+m` stay the composer's own send/steer keys)
+- `move_left` (`left`, `ctrl+b`), `move_right` (`right`, `ctrl+f`), `move_up` (`up`, `ctrl+p`), `move_down` (`down`, `ctrl+n`) → `tui.composer.edit`
+- `move_word_left` (`alt+b`, `alt+left`, `ctrl+left`), `move_word_right` (`alt+f`, `alt+right`, `ctrl+right`) → `tui.composer.edit`
+- `move_line_start` (`home`, `ctrl+a`, `super+left`), `move_line_end` (`end`, `ctrl+e`, `super+right`) → `tui.composer.edit`
+- `delete_backward` (`backspace`, `shift+backspace`, `ctrl+h`), `delete_forward` (`delete`, `shift+delete`, `ctrl+d`) → `tui.composer.edit`
+- `delete_backward_word` (`alt+backspace`, `ctrl+backspace`, `ctrl+shift+backspace`, `ctrl+w`, `ctrl+alt+h`), `delete_forward_word` (`alt+delete`, `ctrl+delete`, `ctrl+shift+delete`, `alt+d`) → `tui.composer.edit`
+- `kill_line_start` (`ctrl+u`, `super+backspace`), `kill_line_end` (`ctrl+k`) → `tui.composer.edit`
+
+Unmapped Codex actions (verified in the same source, no NOTREcode TUI command to
+name; listed so nothing is silently dropped):
+
+- App/global: `back`, `forward`, `open_agents`, `find_transcript`, `select_transcript`, `focus_activity`, `open_warnings`, `open_external_editor`, `copy`, `clear_terminal`, `toggle_vim_mode` (unbound), `toggle_fast_mode` (unbound), `toggle_raw_output`, `toggle_side_conversation`, `change_host`, `choose_cloud_environment`, `hide_pane`, `hide_all_sidebars`, `focus_pane_left`, `focus_pane_right`, `minimize_pane_width`, `maximize_pane_width`, `equalize_pane_widths`, `resize_panes`, `move_divider_left`, `move_divider_right`, `close_sidebar_tab`, `focus_sidebar_tabs`, `sidebar_up`, `sidebar_down`
+- Leader chords (`ctrl+x` then a key, from `leader_defaults.rs`): `change_host` (`b`), `select_transcript` (`[`), `open_presets` (`p`), `focus_main_composer` (`c`), `focus_sidebar_content` (`s`), `hide_pane` (`-`), `focus_pane_left` (`left`, `h`), `focus_pane_right` (`right`, `l`), `toggle_pane_zoom` (`z`), `move_divider_left` (`H`), `move_divider_right` (`L`), `equalize_pane_widths` (`=`), `resize_panes` (`r`), `minimize_pane_width` (`,`), `maximize_pane_width` (`.`), `close_sidebar_tab` (`w`), `focus_sidebar_tabs` (`t`), `sidebar_up` (`shift-tab`, `up`, `k`), `sidebar_down` (`tab`, `down`, `j`), `mark_markdown` (`v`), `choose_cloud_environment` (`e`), `open_agents` (`a`), `hide_all_sidebars` (`o`). The keymap contract's `key` is one chord with no whitespace (`^\S+$`), so a two-stroke Codex leader cannot be written as a `KeymapBinding`; none is bound until the contract gives sequences a spelling.
+- Chat: `scroll_up`, `scroll_down` (unbound), `toggle_voice` (`f8`; `/voice` is a slash command, not a command id), `toggle_voice_mute` (`f9`), `interrupt_turn` (`esc`; `tui.interrupt` needs a run id), `decrease_reasoning_effort`, `increase_reasoning_effort`, `previous_permission_mode`, `next_permission_mode` (unbound), `edit_queued_message`, `prompt_stack_back`, `skip_question`
+- Composer/editor: `submit` (`enter`), `queue` (`tab`), `history_search_next` (`ctrl+s`; NOTREcode's TUI uses `ctrl+s` to steer now), `undo`, `redo`, `kill_whole_line` (unbound), `yank`, and the Vim normal/operator/search/text-object keys (the TUI's Vim mode handles its own keys; `toggle_vim_mode` has no default key)
+- Pager and list: `scroll_up`, `scroll_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `jump_top`, `jump_bottom`, `close`, `close_transcript`, `find`, `mark_markdown`; list `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_down`, `jump_top`, `jump_bottom`, `reveal_in_file_manager`, `accept`, `cancel`
+- Agents overview: `next_group`, `previous_group`, `resume`, `search`, `new_task`, `new_worktree`, `fork`, `rename`, `stop`, `archive`, `delete`, `hide`, `toggle_pin`, `toggle_grouping` (NOTREcode's TUI has no agents overview; sidebar thread actions are its own native keys)
+- Approval: `open_fullscreen`, `open_thread`, `approve`, `approve_for_session`, `approve_for_prefix`, `deny`, `decline`, `cancel` (`tui.approve` and `dialog.answer` need the run, approval or choice id, which a static keymap input cannot carry; the TUI card keeps its own answer keys)
+
+Codex's terminal foreground and background are queried at runtime (OSC 10/11)
+and differ per terminal; the palette's canvas and text therefore come from the
+adaptive default syntax themes Codex picks for a dark or light terminal, not
+from a fixed Codex constant.
 
 ## Preview, install and leave
 

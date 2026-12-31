@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, FileSystem, Path } from 'effect'
+import { KeymapActive, KeymapBinding, KeymapPreset } from '@notrecode/runtime-contracts/keymap'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, pluginsDisable, pluginsInfo, pluginsList } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
 import { decodePack, packFolder } from './pack-skeleton.ts'
@@ -58,6 +59,7 @@ const enabledIds = [
   'themes',
   'voice',
   'catch-up',
+  'notrecodex-themes',
 ]
 
 /** The core and surface plugins the pack must never disable: boot, the TUI and the desktop-app shell need them. */
@@ -111,6 +113,8 @@ const webSettings = [
   'web.phoneBar',
   'web.hiddenParts',
   'web.contextColumnStartsFolded',
+  'web.keymapPresets',
+  'web.keymapActive',
 ]
 
 const profile = builtinsOf(['config', 'plugin-manager'])
@@ -148,21 +152,21 @@ describe('the NOTREcodex pack', () => {
       const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
       const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
       assert.deepStrictEqual(enabled, enabledIds, 'only the built-ins that match a Codex feature are on')
-      assert.strictEqual(disabled.length, 109, 'every built-in with no Codex feature is turned off')
+      assert.strictEqual(disabled.length, 111, 'every built-in with no Codex feature is turned off')
       assert.deepStrictEqual(disabled, [...new Set(disabled)])
       assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
       assert.deepStrictEqual(ids, [...enabled, ...disabled])
       assert.includeMembers(disabled, ['acp', 'activity', 'cli-chat', 'multiplayer', 'notreui', 'plans', 'projects', 'terminal', 'tui-mcp', 'watchtower'])
       for (const id of neverDisabled) assert.notInclude(disabled, id, `${id} stays on: the TUI and boot need it`)
       assert.notInclude(disabled, 'storage-libsql', 'a core storage driver is never disabled')
-      const { 'tui.look': look, ...settings } = document.settings ?? {}
+      const { 'tui.look': look, 'web.keymapPresets': webPresets, 'web.keymapActive': webActive, ...settings } = document.settings ?? {}
       assert.deepStrictEqual(settings, {
         'cli.defaultInterface': 'tui',
         'approvals.mode': 'auto-edit',
         'approvals.cycle': ['ask', 'auto-edit', 'full-access'],
         'approvals.cycleFullAccess': 'always',
-        // The Codex desktop app's layout as web settings: its dark grey, the rail it draws and no meters around the composer.
-        'web.theme': { mode: 'system', name: 'neutral' },
+        // The Codex desktop app's layout as web settings: the Codex palette, the rail it draws and no meters around the composer.
+        'web.theme': { mode: 'system', name: 'codex' },
         'web.tintOwnMessages': false,
         'web.railKinds': ['discover', 'triggers', 'skills'],
         'web.panelNames': { discover: 'Plugins', triggers: 'Automations' },
@@ -201,6 +205,23 @@ describe('the NOTREcodex pack', () => {
         hint: '? for shortcuts',
       })
       assert.notInclude(JSON.stringify(look), 'Codex', 'the name Codex stays out of what NOTREcodex draws (decision X3)')
+      assert.deepStrictEqual(webActive, { tui: 'codex' })
+      assert.isTrue(Schema.is(KeymapActive)(webActive))
+      const presets = Schema.decodeUnknownSync(Schema.Array(KeymapPreset))(webPresets)
+      assert.deepStrictEqual(
+        presets.map(preset => [preset.id, preset.name]),
+        [['codex', 'Codex']],
+      )
+      const codexBindings = presets[0]?.bindings ?? []
+      assert.isAbove(codexBindings.length, 0)
+      for (const binding of codexBindings) {
+        assert.strictEqual(binding.surface, 'tui', `${binding.key} is a TUI binding`)
+        assert.isTrue(Schema.is(KeymapBinding)(binding))
+      }
+      assert.strictEqual(new Set(codexBindings.map(binding => binding.key)).size, codexBindings.length, 'no key is bound twice')
+      assert.deepInclude(codexBindings, { key: 'ctrl+r', command: 'tui.composer.history.search', surface: 'tui' })
+      assert.deepInclude(codexBindings, { key: 'ctrl+t', command: 'tui.panes.set', surface: 'tui', input: { mode: 'transcript' } })
+      assert.isFalse(codexBindings.some(binding => binding.key.includes(' ')), 'the keymap contract keys are single chords')
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       // The app draws no line under a turn and no time beside a tool row.
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'agent-loop')?.config, { turnSummary: { footer: false, toolTiming: false } })
@@ -341,6 +362,18 @@ describe('the NOTREcodex pack', () => {
               cycleFullAccess: 'always',
             })
             assert.deepStrictEqual(installedConfig.plugins.builtin['cli-repl'].config, { aliases: expectedAliases })
+            const webConfig = installedConfig.plugins.builtin.web.config
+            assert.deepStrictEqual(webConfig.theme, { mode: 'system', name: 'codex' })
+            assert.deepStrictEqual(webConfig.keymapActive, { tui: 'codex' })
+            assert.deepStrictEqual(
+              webConfig.keymapPresets.map((preset: KeymapPreset) => [
+                preset.id,
+                preset.name,
+                preset.bindings.every((binding: KeymapBinding) => binding.surface === 'tui'),
+              ]),
+              [['codex', 'Codex', true]],
+            )
+            assert.isUndefined(webConfig.keymapBindings, 'the person’s own bindings stay empty for them to set')
           }),
         })
 
