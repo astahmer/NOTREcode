@@ -14,7 +14,7 @@ import { services } from './harness.ts'
 const release = defineOperation({
   id: 'deploy.release',
   kind: 'mutation',
-  description: 'Deploys a release. Runs only when the user asked.',
+  description: 'Deploys a release. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({ ok: Schema.Boolean }),
 })
@@ -132,9 +132,9 @@ describe('MCP calls from a thread that only reads', () => {
       for (const name of [release.id, 'agent.mode']) {
         const refused = yield* client.callTool({ name, arguments: {} })
         assert.isTrue(refused.isError, name)
-        assert.include(textOf(refused), 'plan mode is read-only')
+        assert.include(textOf(refused), 'plan mode only reads')
         const meta = yield* client.callTool({ name: 'tools.call', arguments: { operation: name, input: {} } })
-        assert.include(textOf(meta), 'plan mode is read-only')
+        assert.include(textOf(meta), 'plan mode only reads')
       }
       const allowed = [status.id, 'questions.ask', 'todos.write']
       for (const name of allowed) assert.isNotTrue((yield* client.callTool({ name, arguments: {} })).isError, name)

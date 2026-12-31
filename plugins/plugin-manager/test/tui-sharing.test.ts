@@ -128,7 +128,7 @@ describe('the sharing TUI screen', () => {
         ['team', 'Share with a team', 'The team profile: members, invitations, comments, presence and multiplayer', 'this installation'],
         ['set:solo:members', 'Members', 'solo leaves it off', 'solo (minimal) leaves off'],
         ['set:solo:comments', 'Comments', 'stays on: you enabled it', 'solo (minimal) leaves off'],
-        ['set:team:members', 'Members', 'team turns it on', 'team enables'],
+        ['set:team:members', 'Members', 'team enables it', 'team enables'],
         ['set:team:presence', 'Presence', 'stays off: you disabled it', 'team enables'],
       ],
     )

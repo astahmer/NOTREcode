@@ -208,7 +208,7 @@ describe('webmcp.page', () => {
 const descriptor = (overrides: Partial<ToolDescriptor>): ToolDescriptor => ({
   operation: 'threads.archive',
   kind: 'mutation',
-  description: 'Archive a thread. Runs only when the user asked.',
+  description: 'Archive a thread. Runs only when the person asked.',
   readOnly: false,
   destructive: false,
   inputSchema: { type: 'object', properties: { threadId: { type: 'string' } } },
@@ -567,7 +567,7 @@ describe('exposure', () => {
   it('the two page operations take one channel and one tool, with a recovery hint on failure', () => {
     assert.strictEqual(pageToolsOp.kind, 'query')
     assert.strictEqual(pageCallOp.kind, 'mutation')
-    assert.include(pageCallOp.description, 'Runs only when the user asked')
+    assert.include(pageCallOp.description, 'Runs only when the person asked')
     assert.include(pageToolsOp.description, 'paired tab')
     const input = Schema.toJsonSchemaDocument(pageCallOp.input).schema
     assert.deepInclude(input, { type: 'object' })

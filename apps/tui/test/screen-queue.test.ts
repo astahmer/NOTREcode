@@ -141,7 +141,7 @@ const integrationsList = defineOperation({
 const integrationsCancel = defineOperation({
   id: 'integrations.cancel',
   kind: 'mutation',
-  description: 'Cancels one queued or running integration. Runs only when the user asked.',
+  description: 'Cancels one queued or running integration. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String }),
   output: Entry,
 })
@@ -194,8 +194,8 @@ describe('the landing queue screen', () => {
         assert.include(listed.text, '◌ aa11bb22 queued', 'a queued entry says where it stands')
         assert.include(listed.text, '✓ 6b1d0f2a landed', 'a landed entry is the record of what went in')
         // The row is clipped at 80 columns; the wide frame below and the section header carry the rest.
-        assert.include(listed.text, '! d21b3e44 parked: no-bad failed', 'the gate the bisection blamed is named on the row')
-        assert.include(listed.text, '[t] Cancel the entry', 'the one write is offered with its key')
+        assert.include(listed.text, '! d21b3e44 not landed: no-bad failed', 'the gate the bisection blamed is named on the row')
+        assert.include(listed.text, '[t] Remove the entry', 'the one write is offered with its key')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'integrations.list', input: { limit: 200 } }])
         yield* snapshot('queue', listed)
 

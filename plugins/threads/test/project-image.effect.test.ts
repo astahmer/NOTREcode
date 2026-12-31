@@ -51,7 +51,7 @@ describe('the shared project picture sheet', () => {
       const s = yield* sheet({ imageSource: 'set', image: picked })
       s.expectHas(LoadDetected.make({ path }))
       s.resolve(LoadDetected, ProjectImageMessage.Detected({ image: logo }))
-      s.expect(choice('repository')).toHaveText("Use the repository's icon")
+      s.expect(choice('repository')).toHaveText("Use this project's picture file")
       s.expect(choice('initials')).toBeAbsent()
       // Picking it clears the set picture: the preview shows the found logo and "Use this picture" sends null.
       s.click(choice('repository'))
@@ -143,6 +143,6 @@ describe('page.threads.project.image', () => {
     assert.strictEqual(projectImage.id, 'page.threads.project.image')
     assert.strictEqual(projectImage.authority, 'human')
     assert.deepInclude(projectImage.run, { _tag: 'Operation', operation: 'projects.setImage' })
-    assert.include(projectImage.description, 'Runs only when the user asked')
+    assert.include(projectImage.description, 'Runs only when the person asked')
   })
 })

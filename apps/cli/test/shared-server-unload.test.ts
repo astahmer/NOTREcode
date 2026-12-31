@@ -41,7 +41,7 @@ describe('shared server idle unload', () => {
         assert.strictEqual(parked.state, 'waitingApproval')
 
         assert.isUndefined(yield* blockingReason({ kernel, project: '/pa' }), 'the waiting run of /pb is not /pa work')
-        assert.strictEqual(yield* blockingReason({ kernel, project: '/pb' }), 'a run waits for an approval')
+        assert.strictEqual(yield* blockingReason({ kernel, project: '/pb' }), 'a run waits for a permission request')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots a kernel and migrates the runs schema on a scratch journal.
     20_000,

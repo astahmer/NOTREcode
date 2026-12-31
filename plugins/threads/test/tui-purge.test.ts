@@ -49,6 +49,6 @@ describe('the threads purge TUI screen', () => {
   it('says no archived thread is old enough when the preview answers none', () => {
     const rows = purgeScreen.rows({ threads: [], more: false })
     assert.lengthOf(rows, 1)
-    assert.strictEqual(rows[0]?.label, 'No archived thread is old enough to purge')
+    assert.strictEqual(rows[0]?.label, 'No archived thread is old enough to delete')
   })
 })

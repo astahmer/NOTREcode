@@ -21,7 +21,7 @@ import { as, boot, type Recorded, scratch, status, supervise } from './harness.t
 const turn = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
-  description: 'Records the thread a turn starts in. Runs only when the user asked.',
+  description: 'Records the thread a turn starts in. Runs only when the person asked.',
   input: Schema.Struct({ threadId: Schema.String, message: Schema.Json }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String }),
 })
@@ -29,7 +29,7 @@ const turn = defineOperation({
 const queued = defineOperation({
   id: 'agent.queue.add',
   kind: 'mutation',
-  description: 'Records the thread a message is queued in. Runs only when the user asked.',
+  description: 'Records the thread a message is queued in. Runs only when the person asked.',
   input: Schema.Struct({ threadId: Schema.String, text: Schema.String, clientId: Schema.String }),
   output: Schema.Struct({ queued: Schema.Struct({ id: Schema.String }) }),
 })
@@ -304,7 +304,7 @@ describe('a pull request wait that its pull request closes', () => {
       assert.deepInclude(ended, {
         triggerId: trigger.id,
         outcome: 'ended',
-        reason: 'PR acme/app#12 was closed without a merge; if it is reopened, set a new wait',
+        reason: 'Pull request acme/app#12 was closed without a merge; if it is reopened, set a new wait',
       })
       assert.deepStrictEqual(yield* enabled(kernel), [false])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

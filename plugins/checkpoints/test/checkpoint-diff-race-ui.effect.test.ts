@@ -103,11 +103,11 @@ describe('Checkpoints diff race', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
       s.resolve(LoadCheckpoints, loaded([checkpoint('cp1'), checkpoint('cp2')]))
-        .click(inCheckpoint('cp2', button('Diff')))
+        .click(inCheckpoint('cp2', button('Changes')))
         .expectExact(LoadDiff.make({ checkpointId: 'cp2' }))
         .expect(inCheckpoint('cp2', Locator.attr('data-checkpoint-diff-loading', 'cp2')))
         .toExist()
-        .expect(Locator.text('Reading the diff…'))
+        .expect(Locator.text('Reading the changes…'))
         .toExist()
         .resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp1', diff: diff('cp1', { patch: '+stale' }) }))
         .expect(Locator.attr('data-checkpoint-diff', 'cp1'))

@@ -26,7 +26,7 @@ const tool = (operation: string, description: string): ToolDescriptor => ({
 
 const tools: ReadonlyArray<ToolDescriptor> = [
   tool('threads.list', 'One page of threads, most recently updated first.'),
-  tool('threads.rename', 'Rename a thread. Runs only when the user asked.'),
+  tool('threads.rename', 'Rename a thread. Runs only when the person asked.'),
   tool('agent.mode', 'Set the working mode of the next turns.'),
   tool('todos.get', 'The plan of a thread.'),
   tool('policies.list', 'Every policy the installation holds.'),

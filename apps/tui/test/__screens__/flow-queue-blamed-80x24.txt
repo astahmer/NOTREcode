@@ -6,9 +6,9 @@
 │ ┌─ Landing queue · beta#main · 3 ──────────────────────────────────────────┐ │
 │ │   ✓ 6b1d0f2a landed                     queued Jan 1 · attempt 1         │ │
 │ │   ◌ aa11bb22 queued                     queued Jan 1                     │ │
-│ │ › ! d21b3e44 parked: no-bad failed · b… bad.txt is in the stacked tree … │ │
+│ │ › ! d21b3e44 not landed: no-bad failed… bad.txt is in the stacked tree … │ │
 │ │                                                                          │ │
-│ │ [t] Cancel the entry twice  [esc] close                                  │ │
+│ │ [t] Remove the entry twice  [esc] close                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

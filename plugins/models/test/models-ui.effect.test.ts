@@ -63,7 +63,7 @@ describe('Models on Effect UI', () => {
         .toHaveText(listFailure)
         .expect(byId('models-recommend-error'))
         .toHaveText(recommendFailure)
-        .expect(Locator.text('No model offered yet: connect an account in Settings › Accounts.'))
+        .expect(Locator.text('No model offered yet: add an account in Settings › Accounts.'))
         .toBeAbsent()
     }),
   )
@@ -72,7 +72,7 @@ describe('Models on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ModelsNoDeps, {})
       s.resolve(LoadModels, loaded([]))
-        .expect(Locator.text('No model offered yet: connect an account in Settings › Accounts.'))
+        .expect(Locator.text('No model offered yet: add an account in Settings › Accounts.'))
         .toExist()
         .resolve(LoadRecommend, ModelsMessage.LoadedRecommend({ recommendation: recommendation({ fallback: true, usable: false, recommended: 'scripted' }) }))
         .expect(Locator.attr('data-models-recommend', 'scripted'))
@@ -96,7 +96,7 @@ describe('Models on Effect UI', () => {
         )
         .expect(Locator.attr('data-models-no-account', ''))
         .toExist()
-        .expect(Locator.text('No AI account connected'))
+        .expect(Locator.text('No AI account added'))
         .toExist()
         .expect(Locator.attr('data-models-recommend'))
         .toBeAbsent()

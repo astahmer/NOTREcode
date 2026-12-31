@@ -2,8 +2,8 @@
 │/┌─ tools.call ─────────────────────────────────────────────────────────────┐ │
 │ │ 6 steps left                                                             │ │
 │ │                                                                          │ │
-│ │ ! needs setup Connect a model                                            │ │
-│ │   Adopt a Claude Code or Codex login (notre accounts adopt) or add an    │ │
+│ │ ! needs setup Add an account                                             │ │
+│ │   Adopt a Claude Code or Codex sign-in (notre accounts adopt) or add an  │ │
 │ │ API key; until then nothing answers a turn.                              │ │
 │ │   next: notre accounts adopt                                             │ │
 │ │   models.recommend usable is false                                       │ │

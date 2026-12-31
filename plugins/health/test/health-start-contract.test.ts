@@ -9,6 +9,6 @@ describe('health.startThread declaration', () => {
   })
 
   it('says in its description that it runs only when the user asked', () => {
-    assert.include(healthStartThread.description, 'Runs only when the user asked.')
+    assert.include(healthStartThread.description, 'Runs only when the person asked.')
   })
 })

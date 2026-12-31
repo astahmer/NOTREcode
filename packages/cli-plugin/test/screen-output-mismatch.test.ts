@@ -28,7 +28,7 @@ describe('a screen whose operation output drifted', () => {
     const error = caught(() => ScreenSpecs.decode(RowKey, { wrong: 1 }))
     assert.ok(error !== undefined, 'a drifted answer is refused instead of decoded')
     assert.strictEqual(error._tag, 'ScreenOutputMismatch')
-    assert.strictEqual(error.hint, 'upgrade the client and the server to the same version')
+    assert.strictEqual(error.hint, 'update the client and the server to the same version')
     // The TUI's one-line error row reads `message`, so the sentence a person sees stays the one its tests pin.
     assert.ok(error instanceof Error, 'the mismatch stays an Error, so a surface printing `message` shows it')
     assert.include(error.message, 'the operation output does not match the screen')

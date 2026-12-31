@@ -507,7 +507,7 @@ describe('questions.ask with several questions', () => {
         yield* kernel.invoke(questionsAnswer, { id: second?.id ?? '' }).pipe(withInvocation(alice))
         const outcome = yield* Fiber.join(asking)
         assert.strictEqual(outcome.status, 'skipped')
-        assert.strictEqual(outcome.note, 'The user skipped the questions: continue without them and do not ask again.')
+        assert.strictEqual(outcome.note, 'The person skipped the questions: continue without them and do not ask again.')
         assert.deepStrictEqual(
           outcome.answers.map(answer => answer.status),
           ['skipped', 'skipped'],

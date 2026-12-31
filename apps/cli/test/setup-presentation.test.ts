@@ -110,7 +110,7 @@ const adoptStep: Fixture = {
   optional: true,
   hint: 'Adopt a Claude Code, Codex or OpenCode login as an account.',
   command: 'notre accounts adopt',
-  label: 'Adopt logins',
+  label: 'Adopt sign-ins',
 }
 
 /**
@@ -249,7 +249,7 @@ describe('notre setup: what a step prints on the terminal it is on', () => {
 
   /**
    * QA 2026-12-01, finding 3: adopting with no new login answered
-   * `Adopt logins: no new login: did not take effect (accounts.detect adopted is 0) → notre accounts adopt` — an internal
+   * `Adopt sign-ins: no new login: did not take effect (accounts.detect adopted is 0) → notre accounts adopt` — an internal
    * verdict, a JSON path read as two facts, and a step that then asked again. The walk now says what the state is and
    * what to do about it, and leaves the step pending instead of reporting it as run. An empty adoption also means every
    * detected login already has an account, so it does not claim that nothing is signed in.
@@ -257,12 +257,12 @@ describe('notre setup: what a step prints on the terminal it is on', () => {
   live('an empty adoption leaves the step pending, and says what to do about it', () =>
     Effect.gen(function* () {
       const walked = yield* walk({ reports: [{ complete: false, steps: [adoptStep] }], actions: [adoptStep], keys: choose(0) })
-      assert.include(walked.text, '· Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run notre setup again')
+      assert.include(walked.text, '· Adopt sign-ins: No new CLI sign-in to adopt — if none is signed in, sign in, then run notre setup again')
       // No diagnostic: the sentence is the answer, and it names the one action.
       assert.notInclude(walked.text, 'still answers')
       assert.notInclude(walked.text, 'did not take effect')
       assert.notInclude(walked.text, 'accounts.detect')
-      assert.notInclude(walked.text, '✓ Adopt logins', 'an adoption that adopted nothing is not a step taken')
+      assert.notInclude(walked.text, '✓ Adopt sign-ins', 'an adoption that adopted nothing is not a step taken')
       // Pending, not settled: the step is still todo, so setup is still incomplete.
       assert.strictEqual(walked.report.steps[0]?.status, 'todo')
     }),

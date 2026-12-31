@@ -20,7 +20,7 @@ const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.dec
  * repo. One call opens a thread in that folder titled after the task, posts the request and starts the turn in plan
  * mode, so the first answer proves the account works and nothing in the project changes.
  */
-describe('setup: Explain this repo, the first task', () => {
+describe('setup: Explain this project, the first task', () => {
   live(
     'opens a plan-mode thread with the request, and the account answers it',
     () =>
@@ -32,7 +32,7 @@ describe('setup: Explain this repo, the first task', () => {
         const started = yield* notre('--json', 'ops', 'run', 'onboarding.explainRepo', JSON.stringify({ wait: true }))
         assert.isTrue(started.success, started.output)
         const task = decode(Started, started.stdout)
-        assert.strictEqual(task.title, 'Explain this repo')
+        assert.strictEqual(task.title, 'Explain this project')
 
         const listed = yield* notre('--json', 'ops', 'run', 'messages.list', JSON.stringify({ thread: task.id }))
         assert.isTrue(listed.success, listed.output)
