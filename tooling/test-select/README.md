@@ -4,7 +4,9 @@ Which `unit` test files a change has to run, answered from Vitest's own record o
 refused, with the whole project, in the five cases no record can carry. `node --run test:select` prints the answer and
 `--run` hands it to `vitest run`; `node --run test:record` writes the map. A change that touches no unit test file and no
 module one loaded selects nothing, and then `--run` starts no Vitest at all: no work and a conservative full run are two
-different answers, printed differently.
+different answers, printed differently. A full selection never runs the whole unit project locally: beside a fleet it is
+refused naming the fleet command, and without one only the touched and nearest files run here, the rest left to CI or the
+landing gate. Only `--allow-local` (or a CI opt-in) runs the whole project here.
 
 ## Why the record, and not a graph
 
@@ -272,7 +274,10 @@ node --run t -- --base 'fork_point(@ | main@origin)'    # your whole stack inste
   test the map names only because it read 100 or more source files as text; it prints how many. One whose own file you
   edited still runs. `node --run tree:check` runs the tree rules.
 - **It runs the closest files up to a cap** (`--budget`, 20 recorded seconds, each file counting 1 s more) and counts the
-  ones it left out.
+  ones it left out. A `Full` selection is narrowed through `ChangedFiles` to the touched test files and the tests nearest
+  the change, never the whole unit project: it prints one line that the rest is left to CI or the landing gate, then runs
+  those files. `--allow-local` only decides where it runs, on this machine or on the fleet; it never turns a full selection
+  into the whole project here.
 
 The last line and the exit code are the verdict, and after an edit the last line always counts the affected files the run
 left to the landing gate, also when it is green. `t: PASS` with exit 0 means every other affected unit file ran. Exit 3 is
@@ -285,7 +290,7 @@ map, or no edit. Exit 1 is a red test, 2 bad usage, 75 a place in the heavy queu
 ```sh
 node --run test:select                      # the files this change must run, one per line
 node --run test:select -- --json            # the `Selection` as JSON
-node --run test:select -- --run             # run them, and record the map again (a full run needs --allow-local here with fleet workers)
+node --run test:select -- --run             # run them and record the map again; a Full selection narrows locally unless --allow-local or CI
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
 node --run test:select -- --json --budget 900 --related --durations results.json   # without what no moved name reaches
@@ -385,10 +390,13 @@ record connects to the change, so a run cut to a budget starts with them.
 
 `--run` starts nothing for `Selected` with no file: no Vitest process, exit `0`, and the summary says `nothing to run`.
 That answer and a full run read differently on purpose — one says the change decides nothing, the other says the record
-cannot carry it and the whole project runs. For every other answer `--run` spawns `vitest run` with
-`--experimental.recordDependencies` and exits with the code the run itself exits with. A `Full` selection is refused on a
-machine with fleet workers configured, exit `2`, naming `node --run test:remote -- unit --changed --typecheck`; pass
-`--allow-local` (or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`) to run the whole unit project there anyway.
+cannot carry it. For every other answer `--run` spawns `vitest run` with `--experimental.recordDependencies` and exits
+with the code the run itself exits with. A `Full` selection never runs the whole unit project locally: on a machine with
+fleet workers configured it is refused, exit `2`, naming `node --run test:remote -- unit --changed --typecheck`; without
+fleet workers (or on a fleet host) it runs only the touched test files and the tests nearest the change, cut by the same
+`ChangedFiles` helper as `test:remote -- unit --changed`, prints one line saying the rest is left to CI or the landing
+gate, and exits with the code of that run (spawning nothing when no file is near). Pass `--allow-local`, set
+`NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` or run in CI to run the whole unit project there anyway.
 
 ## Two deviations from a bare `vitest list --changed <base>`, both measured
 

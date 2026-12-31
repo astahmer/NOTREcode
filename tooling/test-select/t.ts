@@ -5,10 +5,11 @@ import { Host, layerNode } from '@notrecode/host'
 import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Ref, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Selection } from '@notrecode/project-checks/contracts'
-import { budgeted, TestShards } from '@notrecode/project-checks/test-budget'
+import { budgeted } from '@notrecode/project-checks/test-budget'
 import { type FileTrace, select, TestSelectCore, traceOf } from '@notrecode/project-checks/test-select'
 import { Tree } from '../composition/tree.ts'
 import { FanInGraph, type ImportGraph } from '../fan-in/graph.ts'
+import { ChangedFiles } from '../test-remote/changed.ts'
 import { configuredWorkers } from '../test-remote/configured.ts'
 import { detached } from '../test-remote/detached-main.ts'
 import { newestParts, type PartReport } from '../test-remote/detached.ts'
@@ -103,6 +104,8 @@ export interface Plan {
   readonly tree?: ReadonlyArray<string> | undefined
   /** Why the answer itself may miss a test: no map, or an edit the map cannot carry. */
   readonly unsure?: string | undefined
+  /** A Full selection was narrowed to the touched and nearest tests; the rest is left to CI or the landing gate. */
+  readonly rest?: string | undefined
 }
 
 /** The unit test files that load a changed module through any chain of imports, and the changed test files. */
@@ -162,46 +165,101 @@ const asSelected = (files: ReadonlyArray<string>): Extract<Selection, { _tag: 'S
 /** More unrecorded files than an edit adds: the record is what a few runs here left, not a map. */
 const maxUnrecorded = 50
 
-/** The run for the edit against `base`, or `undefined` when nothing was edited. */
-const planEdit = Effect.fn('t plan')(function* (input: { readonly root: string; readonly request: Request; readonly hasMap: boolean }) {
+/** The run for one selection against `changed`: the gate's guards are left out unless edited, then the budget cuts it. */
+const planFrom = Effect.fn('t plan from')(function* (input: {
+  readonly root: string
+  readonly changed: ReadonlyArray<string>
+  readonly selection: Extract<Selection, { _tag: 'Selected' }>
+  readonly budgetSeconds: number
+  readonly unsure?: string | undefined
+  readonly full?: boolean | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const answer = yield* select({ base: input.request.base, directory: input.root })
-  if (Array.isReadonlyArrayEmpty(answer.changed)) return undefined
-  const usable = input.hasMap || (answer.selection._tag === 'Selected' && answer.selection.unrecorded.length <= maxUnrecorded)
-  let selection: Extract<Selection, { _tag: 'Selected' }>
-  let unsure: string | undefined
-  if (!usable) {
-    selection = asSelected(readersOf(yield* FanInGraph.tree(input.root), answer.changed))
-    unsure = 'selected from the import graph, without the test map'
-  } else if (answer.selection._tag === 'Selected') selection = answer.selection
-  else {
-    selection = TestShards.boundedFrom({ refused: answer.selection, universe: yield* TestSelectCore.unitFiles(input.root) })
-    unsure = `${answer.selection.paths.slice(0, 3).join(', ')} can reach any test`
-  }
   // A guard whose own file was edited is the test in hand; the others read the tree, and the gate runs them.
   const traces = Option.getOrElse(yield* traceOf(input.root), () => new Map<string, FileTrace>())
-  const gate = gateFilesIn({ guards: TestSelectCore.treeGuardsIn(selection.files), why: selection.why ?? {}, traces })
-  const guards = new Set(gate.filter(file => !answer.changed.includes(file)))
+  const gate = gateFilesIn({ guards: TestSelectCore.treeGuardsIn(input.selection.files), why: input.selection.why ?? {}, traces })
+  const guards = new Set(gate.filter(file => !input.changed.includes(file)))
   // The map is main's: it can name a test file this checkout deleted or does not have yet.
   const files = yield* Effect.filter(
-    selection.files.filter(file => !guards.has(file)),
+    input.selection.files.filter(file => !guards.has(file)),
     file => fs.exists(path.join(input.root, file)),
     { concurrency: 32 },
   )
   const seconds = yield* recordedSeconds(input.root)
   const cut = yield* budgeted({
-    selection: { ...selection, files, unrecorded: selection.unrecorded.filter(file => files.includes(file)) },
-    changed: answer.changed,
+    selection: { ...input.selection, files, unrecorded: input.selection.unrecorded.filter(file => files.includes(file)) },
+    changed: input.changed,
     durations: { seconds, unknownSeconds: 1 },
-    budgetSeconds: input.request.budgetSeconds,
-    maxFileSeconds: input.request.budgetSeconds,
+    budgetSeconds: input.budgetSeconds,
+    maxFileSeconds: input.budgetSeconds,
     fileOverheadSeconds: 1,
     text: file => fs.readFileString(path.join(input.root, file)).pipe(Effect.orElseSucceed(() => '')),
   })
-  const system = yield* Effect.filter(answer.changed.filter(isSystem), file => fs.exists(path.join(input.root, file)))
+  const system = yield* Effect.filter(input.changed.filter(isSystem), file => fs.exists(path.join(input.root, file)))
 
-  return { files: cut.files, left: cut.deferred?.files ?? [], system, unsure, tree: [...guards].toSorted() } satisfies Plan
+  return {
+    files: cut.files,
+    left: cut.deferred?.files ?? [],
+    system,
+    ...(input.unsure === undefined ? {} : { unsure: input.unsure }),
+    ...(input.full === true ? { rest: ChangedFiles.restLine } : {}),
+    tree: [...guards].toSorted(),
+  } satisfies Plan
+})
+
+/**
+ * A Full selection locally: the touched test files and the nearest tests, cut as `test:remote --changed` cuts the same
+ * answer (`ChangedFiles`), never the whole unit project. The rest is left to CI or the landing gate.
+ */
+const fullPlan = Effect.fn('t plan full')(function* (input: {
+  readonly root: string
+  readonly selection: Extract<Selection, { _tag: 'Full' }>
+  readonly changed: ReadonlyArray<string>
+  readonly budgetSeconds: number
+}) {
+  const narrowed = yield* ChangedFiles.ofSelection({
+    root: input.root,
+    selection: input.selection,
+    changed: input.changed,
+    guards: 'touched',
+  })
+
+  return yield* planFrom({
+    root: input.root,
+    changed: input.changed,
+    selection: asSelected(narrowed.files),
+    budgetSeconds: input.budgetSeconds,
+    full: true,
+  })
+})
+
+/** The run for the edit against `base`, or `undefined` when nothing was edited. */
+const planEdit = Effect.fn('t plan')(function* (input: { readonly root: string; readonly request: Request; readonly hasMap: boolean }) {
+  const answer = yield* select({ base: input.request.base, directory: input.root })
+  if (Array.isReadonlyArrayEmpty(answer.changed)) return undefined
+  if (answer.selection._tag === 'Full')
+    return yield* fullPlan({
+      root: input.root,
+      selection: answer.selection,
+      changed: answer.changed,
+      budgetSeconds: input.request.budgetSeconds,
+    })
+  const usable = input.hasMap || answer.selection.unrecorded.length <= maxUnrecorded
+  let selection: Extract<Selection, { _tag: 'Selected' }>
+  let unsure: string | undefined
+  if (!usable) {
+    selection = asSelected(readersOf(yield* FanInGraph.tree(input.root), answer.changed))
+    unsure = 'selected from the import graph, without the test map'
+  } else selection = answer.selection
+
+  return yield* planFrom({
+    root: input.root,
+    changed: answer.changed,
+    selection,
+    budgetSeconds: input.request.budgetSeconds,
+    ...(unsure === undefined ? {} : { unsure }),
+  })
 })
 
 /** The run for the files and folders a caller names: each must exist, and a system file is named, not run. */
@@ -390,6 +448,7 @@ export class AffectedTests {
   static readonly verdictOf = verdictOf
   static readonly ranOn = ranOn
   static readonly planNamed = planNamed
+  static readonly fullPlan = fullPlan
 }
 
 const program = Effect.gen(function* () {
@@ -415,6 +474,7 @@ const program = Effect.gen(function* () {
       })
 
     yield* Console.log(`t: ${guardsLine(plan.tree ?? [])}`)
+    if (plan.rest !== undefined) yield* Console.log(`t: ${plan.rest}`)
     return yield* finish(yield* execute(root, plan, onFleet))
   }
 
