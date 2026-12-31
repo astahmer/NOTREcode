@@ -1,6 +1,36 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { TweetLimits } from '../src/contracts.ts'
 import { TweetModel } from '../src/tweet-model.ts'
+
+describe('low-contrast UI frame sampling', () => {
+  const stride = TweetLimits.videoScanEdge * 3
+  const frameSize = stride * TweetLimits.videoScanHeight
+
+  it('detects a pale moving highlight even when the whole-frame score collapses four states to one still', () => {
+    const scan = new Uint8Array(4 * frameSize).fill(248)
+    for (let frame = 0; frame < 4; frame += 1) {
+      const top = frame * frameSize + (4 + frame * 6) * stride
+      scan.fill(232, top, top + 3 * stride)
+    }
+    const frames = TweetModel.scanFrames(scan)
+    expect(frames).toHaveLength(4)
+    for (const frame of frames.slice(1)) {
+      expect(frame.change).toBeGreaterThan(0)
+      expect(frame.sharpness).toBeGreaterThan(0)
+    }
+    expect(TweetModel.selectInformativeFrames(frames, 4)).toHaveLength(1)
+  })
+
+  it('keeps a pale panel at the distinctness boundary after a duplicate and a slightly smaller panel', () => {
+    const scan = new Uint8Array(4 * frameSize).fill(248)
+    // A 16-level change over half the image averages 8. One row less is below the threshold.
+    scan.fill(232, 2 * frameSize, 2 * frameSize + frameSize / 2 - stride)
+    scan.fill(232, 3 * frameSize, 3 * frameSize + frameSize / 2)
+    const frames = TweetModel.scanFrames(scan)
+    expect(TweetModel.selectInformativeFrames(frames, 4).map(frame => frame.index)).toEqual([0, 3])
+  })
+})
 
 describe('tweet URL parsing', () => {
   it.effect('normalizes status links and drops tracking parameters', () =>
