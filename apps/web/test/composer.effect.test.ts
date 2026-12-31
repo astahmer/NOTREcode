@@ -420,6 +420,22 @@ describe('the composer reports what the person does', () => {
       s.expect(Locator.attr('id', 'message-draft')).toBeAbsent()
     }),
   )
+
+  it.effect('a new thread says web.composerPlaceholder, a reply keeps its own line', () =>
+    Effect.gen(function* () {
+      const said = 'Ask NOTREcodex anything, @ to use plugins or use files'
+      composerChannels.of('p-said').publish(facts({ scope: 'p-said', threadId: '', newPlaceholder: said }))
+      const s = yield* HtmlScene.make(Composer, { panel: 'p-said' })
+      s.expectMount(Mentions({}))
+      s.expectMount(ComposerScroll.keep({ threadId: '' }))
+      s.expect(Locator.attr('id', 'message-draft--p-said')).toHaveAttribute('placeholder', said)
+      composerChannels.of('p-reply').publish(facts({ scope: 'p-reply', threadId: 't1', newPlaceholder: said }))
+      const reply = yield* HtmlScene.make(Composer, { panel: 'p-reply' })
+      reply.expectMount(Mentions({}))
+      reply.expectMount(ComposerScroll.keep({ threadId: 't1' }))
+      reply.expect(Locator.attr('id', 'message-draft--p-reply')).toHaveAttribute('placeholder', 'Reply   @ mention · / commands')
+    }),
+  )
 })
 
 describe('the draft the thread view draws back', () => {

@@ -105,6 +105,12 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  composerPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(120)).annotate({
+      description:
+        'What a new thread\'s empty message box says before you type, such as a distribution\'s own invitation. Unset, it reads "Ask anything   @ mention · / commands". A reply box and a busy turn keep their own lines. Every open page follows a change.',
+    }),
+  ),
   tintOwnMessages: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Use a light wash of the theme accent behind your messages. Disable it to keep them grey.',
@@ -351,6 +357,7 @@ export const webBuiltin = {
     'threadMarks',
     'threadMarksPlace',
     'busyEnter',
+    'composerPlaceholder',
     'tintOwnMessages',
     'afterSend',
     'forceStopAfter',
