@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { SourcePin } from '@notrecode/host/source-revision'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { followLand } from '../src/auto-restart.ts'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { CutMove } from '../src/cut-move.ts'
 import { Sources } from '../src/sources.ts'
@@ -26,7 +27,7 @@ const sh = (marker: string) => Sources.runCommand({ command: 'sh', args: [marker
 const files = ['a.txt', 'b.txt', 'c.txt', 'z/last.txt']
 
 /** An origin whose second revision changes every file, and a checkout on the first, in a directory a shell must quote. */
-const fixture = Effect.fn('cut move fixture')(function* (vcs: 'git' | 'jj') {
+const fixture = Effect.fn('cut move fixture')(function* (vcs: 'git' | 'jj', withCommand = false) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cut-' }), "it's here")
@@ -43,6 +44,10 @@ const fixture = Effect.fn('cut move fixture')(function* (vcs: 'git' | 'jj') {
   const from = yield* revision('old')
   if (vcs === 'git') yield* git(root, 'clone', '--quiet', origin, checkout)
   else yield* Sources.runCommand({ command: 'jj', args: ['git', 'clone', '--colocate', origin, checkout], cwd: root, hint: 'jj is required for this test' })
+  if (withCommand) {
+    yield* fs.makeDirectory(path.join(origin, 'apps/cli'), { recursive: true })
+    yield* fs.writeFileString(path.join(origin, 'apps/cli/build.ts'), '')
+  }
   const to = yield* revision('new')
   yield* git(checkout, 'config', 'user.name', 'Ada')
   yield* git(checkout, 'config', 'user.email', 'ada@example.invalid')
@@ -153,6 +158,42 @@ describe('an update cut in the middle of its move', () => {
         assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), to)
         assert.isTrue(yield* fs.exists(installed))
         assert.isFalse(yield* fs.exists(marker))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
+    'jj: the first automatic look after a timed-out move builds the command without another land',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { checkout, from, to, installed, marker } = yield* fixture('jj', true)
+        const built = `${installed}.command`
+        const install = ['touch', installed]
+        const update = yield* CheckoutUpdate.make({
+          checkout,
+          remote: 'origin',
+          branch: 'main',
+          install,
+          build: ['sh', '-c', 'test -f "$1" && git rev-parse HEAD > "$2"', 'build', installed, built],
+        })
+        assert.strictEqual((yield* update.fetch()).behind, 1)
+        // Recreate the boundary deterministically: the caller has stopped waiting, but jj completes the move.
+        yield* fs.writeFileString(marker, CutMove.script({ directory: checkout, marker, vcs: 'jj', from, to, install, lockWait: 2 }))
+        yield* Sources.runCommand({
+          command: 'jj',
+          args: ['new', '--config', 'templates.new_description=""', to],
+          cwd: checkout,
+          hint: 'jj is required for this test',
+        })
+        assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), to)
+        assert.isFalse(yield* fs.exists(built))
+        const status = yield* update.fetch()
+        assert.strictEqual(status.behind, 0)
+        assert.isTrue(yield* fs.exists(marker))
+        yield* followLand({ fetch: Effect.succeed(status), apply: update.apply() })
+        assert.isFalse(yield* fs.exists(marker))
+        assert.strictEqual((yield* fs.readFileString(built)).trim(), to)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
