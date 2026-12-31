@@ -3223,6 +3223,43 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // QF1: the approval answer can be the last live update until the CLI tool returns.
+  it.effect('scene: an approved CLI tool shows Working before and after the sidebar refreshes its facts', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
+      const row = Locator.attr('data-thread', 'cli')
+      const waiting = Locator.inside(Locator.attr('data-section', 'needs-you'), row)
+      const running = Locator.inside(Locator.attr('data-section', 'running'), row)
+      const chip = Locator.inside(row, Locator.attr('data-part', 'run-state'))
+      const expectRunning = () => {
+        s.expect(waiting).toBeAbsent()
+        s.expect(running).toExist()
+        s.expect(chip).toHaveAttribute('data-state', 'running')
+        s.expect(chip).toHaveAttribute('aria-label', 'A turn is running')
+      }
+      const facts = Subscription.keyOf('facts', ['cli', 0])
+      s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'waiting' } }))
+      s.subscription(facts, ThreadListMessage.LoadedFacts({ facts: [{ ...fact('cli', false), state: 'waiting', waitingOn: 'approval' }] }))
+      s.expect(waiting).toExist()
+      s.expect(chip).toHaveAttribute('aria-label', 'Waiting for you')
+
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
+      expectRunning()
+      s.subscription(facts, ThreadListMessage.LoadedFacts({ facts: [{ ...fact('cli', false), state: 'working', activity: 'Working' }] }))
+      expectRunning()
+
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: null } }))
+      // Without a live chip the last facts carry the row until the final read settles it.
+      s.expect(chip).toBeAbsent()
+      s.expect(waiting).toBeAbsent()
+      s.expect(running).toExist()
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'working')
+      s.subscription(facts, ThreadListMessage.LoadedFacts({ facts: [fact('cli', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), row)).toExist()
+    }),
+  )
+
   // Seen 2026-12-24 in the frames of the held-turn picture test: after Trust the row read running, Waits for you, running,
   // Waits for you, Finished, because a gap in the live state uncovered the facts read before the hold ended.
   it.effect('scene: a hold that is over never comes back from facts read before its run went on', () =>
