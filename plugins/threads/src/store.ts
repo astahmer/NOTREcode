@@ -2023,7 +2023,7 @@ const makeOwnStore = (options: StoreOptions) => {
     purgeOf: (thread: string) =>
       sql`SELECT purged_at, forked_from FROM thread_purges WHERE id = ${thread}`.pipe(
         Effect.flatMap(decodePurges),
-        Effect.map(([row]) => (row === undefined ? null : { purgedAt: row.purged_at, forkedFrom: row.forked_from })),
+        Effect.map(([row]) => (row === undefined ? null : { deletedAt: row.purged_at, forkedFrom: row.forked_from })),
         Effect.mapError(storageFailure),
       ),
 

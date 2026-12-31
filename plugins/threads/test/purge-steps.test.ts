@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { messagesList, threadsArchive, threadsFork, threadsKeepForForks, threadsPurge, threadsSearch, threadsUnarchive } from '../src/contracts.ts'
+import { messagesList, threadsArchive, threadsFork, threadsKeepForForks, threadsDelete, threadsSearch, threadsUnarchive } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makeStore } from '../src/store.ts'
 import { alice, createThread, database, send } from './harness.ts'
@@ -88,7 +88,7 @@ describe('a long thread deleted for good', () => {
       const { kernel, source, forks } = yield* forked
       const [, short = ''] = forks
       const before = yield* read(kernel, short)
-      const purge = yield* Effect.forkChild(kernel.invoke(threadsPurge, { threads: [source], confirm: true }))
+      const purge = yield* Effect.forkChild(kernel.invoke(threadsDelete, { threads: [source], confirm: true }))
       let reads = 0
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one read after the other for as long as the purge runs
       while (purge.pollUnsafe() === undefined) {
@@ -126,13 +126,13 @@ describe('a long thread deleted for good', () => {
       const [whole = '', short = ''] = forks
       at.source = source
       const before = yield* Effect.forEach(forks, thread => read(kernel, thread))
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsPurge, { threads: [source], confirm: true }))))
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsDelete, { threads: [source], confirm: true }))))
       assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS n FROM messages WHERE thread_id = ${source}`, [{ n: long }], 'no message went')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsFork, { threadId: source })))._tag, 'ThreadNotFound', 'a fork made now would miss the copy')
 
       calls.length = 0
       at.stopsAt = 0
-      assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [source], confirm: true })).purged, [source])
+      assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [source], confirm: true })).purged, [source])
       assert.deepStrictEqual([...new Set(calls.map(call => call.stored))], [long], 'every copy comes before the first message goes')
       assert.isAtMost(Math.max(...calls.map(call => call.pairs.length)), 1_000)
       const pairs = new Set(calls.flatMap(call => call.pairs.map(pair => pair.join(' '))))
@@ -171,7 +171,7 @@ describe('a long thread deleted for good', () => {
         id: 'listens',
         version: '0.0.0',
         setup: Effect.succeed([
-          contribute(threadsPurge).observe({
+          contribute(threadsDelete).observe({
             name: 'listens',
             tap: event => (event._tag === 'Succeeded' ? Deferred.succeed(ended, event.output.purged) : Effect.void),
           }),

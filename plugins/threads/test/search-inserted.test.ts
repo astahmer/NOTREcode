@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { threadsArchive, threadsPurge, threadsSearch } from '../src/contracts.ts'
+import { threadsArchive, threadsDelete, threadsSearch } from '../src/contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { ThreadSearchIndex } from '../src/search.ts'
 import { alice, createThread, database, send } from './harness.ts'
@@ -77,7 +77,7 @@ describe('text a service inserted', () => {
       assert.strictEqual((yield* noted).length, 1, 'a new one is noted as it is written')
       assert.strictEqual((yield* search(kernel, 'rename'))[0]?.matches, 3)
       yield* kernel.invoke(threadsArchive, { thread: asked }).pipe(withInvocation(alice))
-      yield* kernel.invoke(threadsPurge, { threads: [asked], confirm: true }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsDelete, { threads: [asked], confirm: true }).pipe(withInvocation(alice))
       assert.deepStrictEqual(yield* noted, [])
     }).pipe(Effect.provide(database)),
   )

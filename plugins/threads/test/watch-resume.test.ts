@@ -3,7 +3,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Stream } from 'effect'
-import { type ThreadsEvent, threadsArchive, threadsList, threadsPurge, threadsSetProject, threadsWatch } from '../src/contracts.ts'
+import { type ThreadsEvent, threadsArchive, threadsList, threadsDelete, threadsSetProject, threadsWatch } from '../src/contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
 
@@ -173,7 +173,7 @@ describe('threads.watch resume', () => {
       yield* kernel.invoke(threadsArchive, { thread: made.id }).pipe(withInvocation(alice))
       const page = yield* kernel.invoke(threadsList, { includeArchived: true }).pipe(withInvocation(alice))
       const pull = yield* watch(kernel, { includeArchived: true, since: page.since ?? '' })
-      yield* kernel.invoke(threadsPurge, { threads: [made.id], confirm: true }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsDelete, { threads: [made.id], confirm: true }).pipe(withInvocation(alice))
       const seen: Array<ThreadsEvent> = []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads the stream in order
       while (!seen.some(event => event._tag === 'Removed')) seen.push(...(yield* pull))

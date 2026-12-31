@@ -645,11 +645,11 @@ const PurgeableThread = Schema.Struct({
 })
 type PurgeableThread = typeof PurgeableThread.Type
 
-export const threadsPurgeable = defineOperation({
-  id: 'threads.purgeable',
+export const threadsDeletable = defineOperation({
+  id: 'threads.deletable',
   kind: 'query',
   description:
-    'Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message and fork counts. Read-only; the preview `threads.purge` takes ids from.',
+    'Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message and fork counts. Read-only; the preview `threads.delete` takes ids from.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     project: Schema.optionalKey(Schema.String),
@@ -664,7 +664,7 @@ export const threadsPurgeable = defineOperation({
   error: ThreadsStorageFailure,
 })
 
-/** Why `threads.purge` left a requested thread alone; the thread and everything it holds stay. */
+/** Why `threads.delete` left a requested thread alone; the thread and everything it holds stay. */
 const PurgeSkip = Schema.Struct({
   thread: Schema.String,
   /** `not-a-fork`: named in `forks` without coming from a purged thread. `held`: a fork with unfinished work (`threads.archiveHolds`). */
@@ -711,7 +711,7 @@ export const threadsKeepForForks = defineOperation({
   id: 'threads.keepForForks',
   kind: 'mutation',
   description:
-    'Asks every plugin to copy what it keeps for messages of a thread that is being deleted to the ids the same messages have in a fork. Runs only when `threads.purge` asks, before any message goes.',
+    'Asks every plugin to copy what it keeps for messages of a thread that is being deleted to the ids the same messages have in a fork. Runs only when `threads.delete` asks, before any message goes.',
   input: Schema.Struct({
     copies: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })).check(Schema.isMaxLength(maxForkCopies)),
   }),
@@ -720,17 +720,17 @@ export const threadsKeepForForks = defineOperation({
 })
 
 /** The two facts that stay of a thread deleted for good, ids only: a fork of it still follows them to where it began. */
-export const threadsPurged = defineOperation({
-  id: 'threads.purged',
+export const threadsDeleted = defineOperation({
+  id: 'threads.deleted',
   kind: 'query',
   description: 'When a thread was deleted for good and which thread it was itself forked from; null for a thread nobody deleted. Read-only.',
   input: Schema.Struct({ thread: Schema.String }),
-  output: Schema.NullOr(Schema.Struct({ purgedAt: Millis, forkedFrom: Schema.NullOr(ThreadFork) })),
+  output: Schema.NullOr(Schema.Struct({ deletedAt: Millis, forkedFrom: Schema.NullOr(ThreadFork) })),
   error: ThreadsStorageFailure,
 })
 
-export const threadsPurge = defineOperation({
-  id: 'threads.purge',
+export const threadsDelete = defineOperation({
+  id: 'threads.delete',
   kind: 'mutation',
   asksAs: { does: 'deletes threads for good', onlyWith: ['confirm'] },
   callsOthersById: ['threads.archiveHolds', 'threads.keepForForks'],
@@ -852,9 +852,9 @@ export const operations = [
   threadsSetProject,
   threadsArchive,
   threadsUnarchive,
-  threadsPurgeable,
-  threadsPurge,
-  threadsPurged,
+  threadsDeletable,
+  threadsDelete,
+  threadsDeleted,
   threadsKeepForForks,
   threadsHousekeeping,
   threadsArchiveHolds,

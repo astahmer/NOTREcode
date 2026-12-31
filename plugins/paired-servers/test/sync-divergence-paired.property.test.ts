@@ -17,7 +17,7 @@ import {
   threadsArchive,
   threadsCreate,
   threadsList,
-  threadsPurge,
+  threadsDelete,
   threadsRename,
   threadsUnarchive,
   threadsWatch,
@@ -181,7 +181,7 @@ const divergence = (seed: number) =>
         rename: () => kernel.invoke(threadsRename, { thread, title: name }),
         archive: () => kernel.invoke(threadsArchive, { thread }),
         unarchive: () => kernel.invoke(threadsUnarchive, { thread }),
-        purge: () => kernel.invoke(threadsPurge, { threads: [thread], confirm: true }),
+        purge: () => kernel.invoke(threadsDelete, { threads: [thread], confirm: true }),
         say: () => say(b, each.at % 2 === 0 ? first : second, name),
       }
 

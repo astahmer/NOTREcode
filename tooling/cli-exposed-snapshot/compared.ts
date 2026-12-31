@@ -84,7 +84,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'threads.housekeeping',
   'threads.list',
   'threads.model',
-  'threads.purgeable',
+  'threads.deletable',
   'threads.search',
   'threads.seen',
   'threads.seenMany',

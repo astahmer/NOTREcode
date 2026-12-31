@@ -18,8 +18,8 @@ import {
   threadsFork,
   threadsImport,
   threadsKeepForForks,
-  threadsPurge,
-  threadsPurgeable,
+  threadsDelete,
+  threadsDeletable,
   threadsSearch,
   threadsTurns,
 } from '../src/contracts.ts'
@@ -84,7 +84,7 @@ const forked = forkedWith()
 const archiveAndPurge = (kernel: KernelShape, thread: string) =>
   Effect.gen(function* () {
     yield* kernel.invoke(threadsArchive, { thread })
-    assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })).purged, [thread])
+    assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true })).purged, [thread])
   })
 
 describe('a fork refers to the messages it starts with', () => {
@@ -162,7 +162,7 @@ describe('a fork refers to the messages it starts with', () => {
       assert.deepStrictEqual((yield* kernel.invoke(threadsExport, { threadId: child })).messages, all)
 
       yield* kernel.invoke(threadsArchive, { thread: child })
-      const purgeable = yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })
+      const purgeable = yield* kernel.invoke(threadsDeletable, { olderThanDays: 0 })
       assert.deepStrictEqual(
         purgeable.threads.map(entry => [entry.thread.id, entry.messages]),
         [[child, 7]],
@@ -343,7 +343,7 @@ describe('a purge of a thread with forks', () => {
       const threads = [source, child, grandchild, other]
       const before = yield* Effect.forEach(threads, thread => read(kernel, thread))
 
-      const { purged, preview } = yield* kernel.invoke(threadsPurge, { threads: [source], forks: [child] })
+      const { purged, preview } = yield* kernel.invoke(threadsDelete, { threads: [source], forks: [child] })
       assert.deepStrictEqual(purged, [])
       assert.deepStrictEqual(
         preview?.map(each => [each.thread, each.messages, each.forkCount]),
@@ -351,7 +351,7 @@ describe('a purge of a thread with forks', () => {
       )
       assert.sameMembers(preview?.[0]?.forks.map(each => each.thread) ?? [], [child, grandchild, other])
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })).threads.map(each => [each.thread.id, each.forks]),
+        (yield* kernel.invoke(threadsDeletable, { olderThanDays: 0 })).threads.map(each => [each.thread.id, each.forks]),
         [[source, 3]],
       )
       assert.deepStrictEqual(yield* Effect.forEach(threads, thread => read(kernel, thread)), before)
@@ -364,7 +364,7 @@ describe('a purge of a thread with forks', () => {
       const kept = [grandchild, other]
       const before = yield* Effect.forEach(kept, thread => read(kernel, thread))
 
-      const { purged, skipped } = yield* kernel.invoke(threadsPurge, { threads: [source], forks: [child], confirm: true })
+      const { purged, skipped } = yield* kernel.invoke(threadsDelete, { threads: [source], forks: [child], confirm: true })
       assert.sameMembers([...purged], [source, child])
       assert.deepStrictEqual(skipped, [])
       assert.deepStrictEqual(yield* Effect.forEach(kept, thread => read(kernel, thread)), before)
@@ -377,7 +377,7 @@ describe('a purge of a thread with forks', () => {
       const { kernel, source, child, grandchild, other } = yield* lines
       const stranger = (yield* createThread(kernel, { title: 'Stranger' })).id
       held.thread = child
-      const refused = yield* kernel.invoke(threadsPurge, { threads: [source], forks: [stranger, child, other], confirm: true })
+      const refused = yield* kernel.invoke(threadsDelete, { threads: [source], forks: [stranger, child, other], confirm: true })
       assert.deepStrictEqual(refused.purged, [source, other])
       assert.deepStrictEqual(refused.skipped, [
         { thread: stranger, reason: 'not-a-fork' },
@@ -385,7 +385,7 @@ describe('a purge of a thread with forks', () => {
       ])
       assert.deepStrictEqual(yield* seqsOf(kernel, child), [1, 2, 3, 4, 5, 6])
 
-      const restored = yield* kernel.invoke(threadsPurge, { threads: [child], forks: [grandchild], confirm: true })
+      const restored = yield* kernel.invoke(threadsDelete, { threads: [child], forks: [grandchild], confirm: true })
       assert.deepStrictEqual(restored.purged, [])
       assert.deepStrictEqual(yield* seqsOf(kernel, grandchild), [1, 2, 3, 4, 5])
     }).pipe(Effect.provide(database)),
@@ -439,7 +439,7 @@ describe('a caller who does not read a thread as it is stored', () => {
       yield* kernel.invoke(threadsArchiveMessages, { apply: true })
       assert.strictEqual(yield* stored(source), 1, 'the older messages are in the file')
 
-      assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [source], confirm: true })).purged, [source])
+      assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [source], confirm: true })).purged, [source])
       assert.deepStrictEqual(
         asked.map(({ from, to }) => [from, to]),
         written.map((message, index) => [message.id, taken[index]?.id]),

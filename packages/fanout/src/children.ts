@@ -260,7 +260,7 @@ export const startChildren = ({
             Effect.ignore(
               Effect.andThen(
                 kernel.invokeEncoded('threads.archive', { thread }),
-                Participants.asPartOf('fanout')(kernel.invokeEncoded('threads.purge', { threads: [thread], confirm: true })),
+                Participants.asPartOf('fanout')(kernel.invokeEncoded('threads.delete', { threads: [thread], confirm: true })),
               ),
             ),
           { discard: true },

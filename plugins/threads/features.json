@@ -352,9 +352,9 @@
     {
       "id": "archive-and-purge",
       "title": "Archive, then purge what is old",
-      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true. Without it threads.purge previews: it names the threads forked from each. Those keep every message they show, the files as their agent read them and their prompt cache key, unless the person names them in `forks` to delete them too. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why. The terminal UI's `/purge` screen lists what threads.purgeable answers and purges the row it names after a second press.",
+      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.deletable previews archived threads past olderThanDays before threads.delete deletes only those still archived, with confirm: true. Without it threads.delete previews: it names the threads forked from each. Those keep every message they show, the files as their agent read them and their prompt cache key, unless the person names them in `forks` to delete them too. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why. The terminal UI's `/purge` screen lists what threads.deletable answers and purges the row it names after a second press.",
       "surfaces": ["cli", "tui", "agent", "server"],
-      "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping", "threads.archiveHolds"],
+      "operations": ["threads.archive", "threads.unarchive", "threads.deletable", "threads.delete", "threads.housekeeping", "threads.archiveHolds"],
       "settings": [
         "threads.autoArchive",
         "threads.settleAfterHours",
@@ -406,7 +406,7 @@
         {
           "kind": "unit",
           "file": "plugins/threads/test/tui-purge.test.ts",
-          "test": "lists what threads.purgeable answers, and d purges the row it names"
+          "test": "lists what threads.deletable answers, and d purges the row it names"
         },
         {
           "kind": "unit",

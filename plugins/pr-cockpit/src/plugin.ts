@@ -202,7 +202,7 @@ export const prCockpitPlugin = definePlugin({
       }),
       // `threads.watch` reports archiving, never a deletion.
       contributeEach({
-        select: operation => operation.id === 'threads.purge',
+        select: operation => operation.id === 'threads.delete',
         build: () => ({
           phase: 'observe',
           name: 'pr-cockpit-forget-purged-thread-links',

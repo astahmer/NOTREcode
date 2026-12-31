@@ -5,7 +5,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
 import { threadsShare } from '@notrecode/members/contracts'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Array, Effect, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentOf, alice, bob, boot, type Calls, carol, dave, guest, job, root, sceneWith, type Threads } from './thread-scene.ts'
@@ -178,7 +178,7 @@ const managing = (made: Work, { id, run, board }: On): ReadonlyArray<Call> => [
   ['whiteboard.remove', { boardId: board, confirm: true }],
   ['threads.setProject', { thread: id, project: `/nowhere/${made.shared.id}` }],
   ['runs.prune', { runIds: [run], confirm: true }],
-  ['threads.purge', { threads: [id] }],
+  ['threads.delete', { threads: [id] }],
 ]
 /** What the `edit` right opens: the thread's boards and shared panels, and the card that reads them. */
 const editing = ({ id, board }: On): ReadonlyArray<Call> => [
@@ -225,7 +225,7 @@ const byJobs = new Set([
   'vcs.bookmark.set',
   'vcs.rebase',
   'runs.prune',
-  'threads.purge',
+  'threads.delete',
 ])
 
 // The first case pays the cold start of the runtime, which took over 10 s on a busy worker (2026-12-26).
@@ -550,13 +550,13 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
         const whole: ReadonlyArray<Call> = [
           ['runs.prune', { olderThanDays: 400, confirm: true }],
           ['models.route.set', { target: { _tag: 'Installation' }, route: null }],
-          ['threads.purge', { threads: [made.shared.id, secret.id] }],
+          ['threads.delete', { threads: [made.shared.id, secret.id] }],
         ]
         for (const [name, who] of strangers) yield* refused(made, who, whole, true, name)
         yield* refused(made, root, whole, false, 'owner')
         const gone = on(made, 'shared')
         yield* kernel.invoke(threadsArchive, { thread: gone.id }).pipe(withInvocation(root))
-        yield* kernel.invoke(threadsPurge, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
+        yield* kernel.invoke(threadsDelete, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
         const named = [...steering(gone), ...approving(gone), ...posting(gone)].filter(([, input]) => JSON.stringify(input).includes(gone.id))
         for (const [name, who] of strangers) yield* refused(made, who, named, true, name)
       }),

@@ -2572,16 +2572,16 @@
         "files": [
           "plugins/threads/artifacts/generated/threads.archive.txt",
           "plugins/threads/artifacts/generated/threads.unarchive.txt",
-          "plugins/threads/artifacts/generated/threads.purgeable.txt",
-          "plugins/threads/artifacts/generated/threads.purge.txt",
+          "plugins/threads/artifacts/generated/threads.deletable.txt",
+          "plugins/threads/artifacts/generated/threads.delete.txt",
           "plugins/threads/artifacts/generated/threads.housekeeping.txt",
           "plugins/threads/artifacts/generated/threads.archiveHolds.txt"
         ],
         "from": [
           "op:threads.archive",
           "op:threads.unarchive",
-          "op:threads.purgeable",
-          "op:threads.purge",
+          "op:threads.deletable",
+          "op:threads.delete",
           "op:threads.housekeeping",
           "op:threads.archiveHolds"
         ]

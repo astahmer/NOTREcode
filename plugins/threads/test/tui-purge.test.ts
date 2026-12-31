@@ -3,23 +3,23 @@ import { assert, describe, it } from '@effect/vitest'
 import { ScreenSpecs } from '@notrecode/cli-plugin/tui'
 
 import { Effect, Schema } from 'effect'
-import { threadsArchive, threadsPurge, threadsPurgeable } from '../src/contracts.ts'
+import { threadsArchive, threadsDelete, threadsDeletable } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import purgeScreen from '../src/tui/purge.ts'
 import { createThread, database, send } from './harness.ts'
 
-/** The input the `d` key must hand `threads.purge`: the one thread on the row, and the explicit opt-in. */
+/** The input the `d` key must hand `threads.delete`: the one thread on the row, and the explicit opt-in. */
 const PurgeInput = Schema.Struct({ threads: Schema.Array(Schema.String), confirm: Schema.Literal(true) })
 
-describe('the threads purge TUI screen', () => {
-  it.effect('lists what threads.purgeable answers, and d purges the row it names', () =>
+describe('the threads delete TUI screen', () => {
+  it.effect('lists what threads.deletable answers, and d purges the row it names', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Old branch' })
       yield* send(kernel, thread.id, 'purge-me-marker')
       yield* kernel.invoke(threadsArchive, { thread: thread.id })
 
-      const preview = yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })
+      const preview = yield* kernel.invoke(threadsDeletable, { olderThanDays: 0 })
       const rows = purgeScreen.rows(preview)
       assert.lengthOf(rows, 1)
       assert.strictEqual(rows[0]?.key, thread.id, 'the row is keyed by the thread it purges')
@@ -41,7 +41,7 @@ describe('the threads purge TUI screen', () => {
       const input = ScreenSpecs.decode(PurgeInput, purge!.input(rows[0]!))
       assert.deepStrictEqual(input, { threads: [thread.id], confirm: true })
 
-      const purged = yield* kernel.invoke(threadsPurge, input)
+      const purged = yield* kernel.invoke(threadsDelete, input)
       assert.deepStrictEqual(purged.purged, [thread.id])
     }).pipe(Effect.provide(database)),
   )

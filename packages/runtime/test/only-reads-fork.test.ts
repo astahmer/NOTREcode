@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
-import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Option } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
 import { onlyBuiltins } from '../src/testing.ts'
@@ -171,7 +171,7 @@ describe('a thread started from one that a person sets to only read', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel.invoke(threadsArchive, { thread })
-          assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })).purged, [thread])
+          assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true })).purged, [thread])
         })
       const made = yield* Effect.gen(function* () {
         const kernel = yield* Kernel

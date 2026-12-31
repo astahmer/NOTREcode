@@ -6,7 +6,7 @@ import { statementPlans } from '@notrecode/storage/testing'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSearch, threadsTurns, threadsUnarchive } from '../src/contracts.ts'
+import { messagesList, threadsArchive, threadsDelete, threadsDeletable, threadsSearch, threadsTurns, threadsUnarchive } from '../src/contracts.ts'
 import { threadsArchiveMessages } from '../src/message-archive-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makeMessageArchive } from '../src/message-archive.ts'
@@ -143,7 +143,7 @@ describe('threads.archiveMessages', () => {
         'a search of that one thread names the moved message',
       )
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsPurgeable, {})).threads.map(entry => entry.messages),
+        (yield* kernel.invoke(threadsDeletable, {})).threads.map(entry => entry.messages),
         [3],
         'counts include the moved messages',
       )
@@ -200,7 +200,7 @@ describe('threads.archiveMessages', () => {
       yield* kernel.invoke(threadsArchiveMessages, { apply: true })
       const [cold] = yield* coldOf(fixture.thread)
       const segment = yield* segmentPath(cold?.file ?? '')
-      yield* kernel.invoke(threadsPurge, { threads: [fixture.thread], confirm: true })
+      yield* kernel.invoke(threadsDelete, { threads: [fixture.thread], confirm: true })
       assert.deepStrictEqual(yield* coldOf(fixture.thread), [])
       assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(segment), 'a purge deletes the segment with the thread')
     }).pipe(Effect.provide(onDisk)),

@@ -22,7 +22,7 @@ import {
   threadsList,
   threadsMany,
   threadsLink,
-  threadsPurge,
+  threadsDelete,
   threadsSearch,
   threadsTitles,
   threadsWatch,
@@ -201,7 +201,7 @@ const lookedUpWrites = [
   'models.route.set',
   'threads.mute',
   'threads.subscribe',
-  'threads.purge',
+  'threads.delete',
   'runs.prune',
   'landing.closePullRequest',
   'landing.drop',
@@ -1904,7 +1904,7 @@ export const makeAccess = (options: AccessOptions) => {
     }),
     whenLoaded(
       // A deleted thread's facts go with it: a guest still holding its link is then refused with what to do next.
-      contribute(threadsPurge).finalize({
+      contribute(threadsDelete).finalize({
         name: 'forget-purged-threads',
         map: output =>
           Effect.sync(() => {

@@ -299,14 +299,14 @@ describe('web: the boxes of a thread with work to land', () => {
           yield* openThreads(small, phone)
           yield* listOption(small, 'filter:archived')
           yield* openRowMenu(small, small.locator(`#threads [data-thread="${landing}"]`))
-          yield* Effect.promise(() => small.getByRole('menuitem', { name: 'Purge…', exact: true }).click())
+          yield* Effect.promise(() => small.getByRole('menuitem', { name: 'Delete…', exact: true }).click())
           yield* seeVisible(small, '#page-dialog')
           const right = yield* Effect.promise(() =>
             small.locator('#page-dialog').evaluate(dialog => dialog.parentElement?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY),
           )
           assert.isAtMost(Math.round(right), 390, 'the sheet fits the phone')
           yield* isTouchTarget(small, '#page-dialog-cancel', 'Cancel')
-          yield* isTouchTarget(small, '#page-dialog-confirm', 'Purge for good')
+          yield* isTouchTarget(small, '#page-dialog-confirm', 'Delete for good')
           yield* clickOn(small, '#page-dialog-cancel')
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

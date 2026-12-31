@@ -379,7 +379,7 @@ export const defaultOperationRights = {
   'landing.requeue': 'approve',
   'vcs.push': 'approve',
   'threads.setProject': 'manage',
-  'threads.purge': 'manage',
+  'threads.delete': 'manage',
   'runs.prune': 'manage',
   'chatBridge.bind': 'manage',
   'chatBridge.move': 'manage',

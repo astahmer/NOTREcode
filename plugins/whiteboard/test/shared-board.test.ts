@@ -7,7 +7,7 @@ import { SharedPanelRefused, sharedPanelsSet } from '@notrecode/runtime-contract
 import { sharedPanelsPlugin } from '@notrecode/shared-panels'
 import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Exit, type Schema } from 'effect'
 import { whiteboardCreate, whiteboardDraw, whiteboardList, whiteboardOpen, whiteboardRead, whiteboardUpdate } from '../src/contracts.ts'
 import { whiteboardPlugin } from '../src/index.ts'
@@ -172,7 +172,7 @@ describe('a board whose thread is deleted for good', () => {
       const before = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
 
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(person)
-      yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(person)
+      yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true }).pipe(person)
 
       const after = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
       assert.deepStrictEqual([after.board.thread, after.board.project], [null, null])
@@ -194,7 +194,7 @@ describe('a board whose thread is deleted for good', () => {
       yield* kernel.invoke(whiteboardCreate, { title: 'Pipeline', thread: thread.id, shapes: [{ kind: 'rectangle', id: 'start', text: 'Start' }] }).pipe(person)
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(person)
 
-      const preview = yield* kernel.invoke(threadsPurge, { threads: [thread.id] }).pipe(person)
+      const preview = yield* kernel.invoke(threadsDelete, { threads: [thread.id] }).pipe(person)
       assert.deepStrictEqual(preview.purged, [])
       assert.deepStrictEqual(preview.preview?.[0]?.moves, ['The whiteboard “Pipeline” stays and moves to the installation, for whoever manages it.'])
       assert.strictEqual((yield* kernel.invoke(whiteboardList, {}).pipe(person)).boards[0]?.thread, thread.id, 'still in its thread')

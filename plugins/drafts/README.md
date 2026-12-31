@@ -49,7 +49,7 @@ text with a counter, private to its person, and no Yjs.
    acting for the owner included, whatever channel it comes through. A guest gets their own text, in threads they may read.
 2. **It is in no trace, log or error.** The operations are marked `confidential`, so a trigger that watches one learns how
    the call ended and not what it carried, and neither a refused length nor an unreadable row quotes the text.
-3. **It goes with its thread.** Deleting a thread for good (`threads.purge`) removes everyone's text on it, also when the
+3. **It goes with its thread.** Deleting a thread for good (`threads.delete`) removes everyone's text on it, also when the
    deletion fails half way or the server stops during it (`src/kept-purge.ts`; the next start finishes). The thread's id
    stays in `draft_kept_purged`, so a page still open on it cannot write its words back (`DraftThreadGone`).
 

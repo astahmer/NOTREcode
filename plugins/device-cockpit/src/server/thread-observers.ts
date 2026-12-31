@@ -11,8 +11,8 @@ const threadsArchiveObserved = defineOperation({
   output: Schema.Struct({ id: Schema.String }),
 })
 
-const threadsPurgeObserved = defineOperation({
-  id: 'threads.purge',
+const threadsDeleteObserved = defineOperation({
+  id: 'threads.delete',
   kind: 'mutation',
   input: Schema.Struct({ threads: Schema.Array(Schema.String), confirm: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ purged: Schema.Array(Schema.String) }),
@@ -31,7 +31,7 @@ export const threadCleanupContributions = (deviceService: Pick<DeviceServiceShap
     }),
   ),
   whenLoaded(
-    contribute(threadsPurgeObserved).observe({
+    contribute(threadsDeleteObserved).observe({
       name: 'close-purged-thread-devices',
       tap: event =>
         event._tag === 'Succeeded' ? Effect.forEach(event.output.purged, threadId => endThread(deviceService, threadId), { discard: true }) : Effect.void,

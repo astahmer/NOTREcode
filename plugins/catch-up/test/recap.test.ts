@@ -17,7 +17,7 @@ import {
   threadsArchive,
   threadsCreate,
   threadsFork,
-  threadsPurge,
+  threadsDelete,
 } from '@notrecode/threads/contracts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { Effect } from 'effect'
@@ -108,7 +108,7 @@ describe('catchUp.recap', () => {
       const { kernel, thread, post, recap } = yield* setup
       yield* post([step('r1'), { _tag: 'Text', text: 'Gone soon.' }])
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(asAlice)
-      yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(asAlice)
+      yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true }).pipe(asAlice)
       const failed = yield* recap.pipe(Effect.flip)
       assert.strictEqual(failed._tag, 'CatchUpUnavailable')
       assert.include(failed.hint, 'notre threads list')

@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { CurrentRunScope } from '@notrecode/runs/scope'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Duration, Effect, Redacted, Schema, Stream } from 'effect'
 import { webHostOf } from './address.ts'
 import {
@@ -211,7 +211,7 @@ const channels = [
     }),
   ),
   whenLoaded(
-    contribute(threadsPurge).observe({
+    contribute(threadsDelete).observe({
       name: 'close-purged-thread-browsers',
       tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.purged, closeOn, { discard: true }) : Effect.void),
     }),

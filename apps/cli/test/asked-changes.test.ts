@@ -59,7 +59,7 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'profiles.import', shows: {}, does: { apply: true } },
   { id: 'workspaces.landAll', shows: {}, does: { confirm: true } },
   { id: 'hosting.export', shows: {}, does: { confirm: true } },
-  { id: 'threads.purge', shows: {}, does: { confirm: true } },
+  { id: 'threads.delete', shows: {}, does: { confirm: true } },
   { id: 'accounts.importFrom', shows: {}, does: { apply: true } },
   { id: 'accounts.mergeHomes', shows: {}, does: { apply: true } },
   { id: 'chatBridge.takeover', shows: {}, does: { confirm: true } },

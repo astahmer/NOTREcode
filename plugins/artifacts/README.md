@@ -156,7 +156,7 @@ What keeps a kept row right:
 
 - An edited message: messages never change, an edit forks the thread.
 - A fork: its own thread id, so its own reading.
-- A deleted thread: `threads.purge` deletes what was kept of it; archived messages come back under the same numbers.
+- A deleted thread: `threads.delete` deletes what was kept of it; archived messages come back under the same numbers.
 - A new finder, another plugin on `messages.list`, or a thread made anew under the same id: that thread is read again from
   its newest messages when someone opens its media, no other.
 - An agent's reading lasts until the server restarts, because the redaction of its pages can change with a setting.

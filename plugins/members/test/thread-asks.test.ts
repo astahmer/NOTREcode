@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentOf, alice, boot, carol, dave, everyone, guest, job, root, sceneWith } from './thread-scene.ts'
@@ -268,7 +268,7 @@ describe('an ask is shown to who reads the thread it comes from', () => {
       Effect.gen(function* () {
         const { kernel, prepared: asks, said, shared } = yield* scene
         yield* kernel.invoke(threadsArchive, { thread: shared.id }).pipe(withInvocation(root))
-        yield* kernel.invoke(threadsPurge, { threads: [shared.id], confirm: true }).pipe(withInvocation(root))
+        yield* kernel.invoke(threadsDelete, { threads: [shared.id], confirm: true }).pipe(withInvocation(root))
         const sees = (who: Invocation) => Effect.map(said(who, 'workstream.asks.list'), answer => answer.includes(asks.Shared))
         assert.isTrue(yield* sees(root))
         for (const who of [alice, dave, agentOf(dave), carol, guest]) assert.isFalse(yield* sees(who), who.participant.id)

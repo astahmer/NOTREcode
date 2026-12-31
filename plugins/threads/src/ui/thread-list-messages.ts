@@ -326,7 +326,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** Restore, from an archived row's menu: the same `threads.unarchive` the toast's Undo runs. */
   RestoreThread: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
-  /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.purge` said. */
+  /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.delete` said. */
   BeganPurge: { threadId: Schema.String, title: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
   CancelledPurge: { threadId: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
   ConfirmedPurge: { threadId: Schema.String, forks: Schema.Array(Schema.String) },

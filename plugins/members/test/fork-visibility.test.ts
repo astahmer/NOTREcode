@@ -8,7 +8,7 @@ import {
   threadsFork,
   threadsGet,
   threadsList,
-  threadsPurge,
+  threadsDelete,
   threadsSearch,
   threadsTitles,
 } from '@notrecode/threads/contracts'
@@ -140,7 +140,7 @@ describe('who reaches a fork', () => {
       const fork = yield* kernel.invoke(threadsFork, { threadId: middle.id }).pipe(withInvocation(alice))
       for (const thread of [middle.id, source]) {
         yield* kernel.invoke(threadsArchive, { thread }).pipe(withInvocation(alice))
-        yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true }).pipe(withInvocation(root))
+        yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true }).pipe(withInvocation(root))
         assert.deepStrictEqual(yield* bobReaches(kernel, fork.id), nothing)
       }
     }).pipe(Effect.provide(database)),

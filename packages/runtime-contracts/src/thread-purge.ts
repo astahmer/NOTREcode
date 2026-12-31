@@ -5,7 +5,7 @@ import { Effect, Exit, Option, Result, Schema } from 'effect'
 import { HostLifetime } from './services.ts'
 
 /**
- * What a plugin keeps per thread goes with its thread, however the deletion ends. A `threads.purge` of several threads
+ * What a plugin keeps per thread goes with its thread, however the deletion ends. A `threads.delete` of several threads
  * can fail after it deleted some, and a server can stop before the purge answers: neither says which threads are gone. So
  * the threads are noted before the purge starts, and each note is settled by what became of its thread, at the latest at
  * the next start.
@@ -22,7 +22,7 @@ export interface ThreadPurgeNotes<E extends { readonly message: string }> {
   readonly unsettled: Effect.Effect<ReadonlyArray<string>, E>
 }
 
-/** What is read of `threads.purge`, whose contract lives above this plugin. */
+/** What is read of `threads.delete`, whose contract lives above this plugin. */
 const decodeAsked = Schema.decodeUnknownOption(Schema.Struct({ threads: Schema.Array(Schema.String) }))
 const decodePurged = Schema.decodeUnknownOption(Schema.Struct({ purged: Schema.Array(Schema.String) }))
 /** Whether `threads.get`, called by id, failed because the thread does not exist. */
@@ -63,7 +63,7 @@ export const followThreadPurge = <E extends { readonly message: string }>(option
       ),
     )
 
-  /** Runs a `threads.purge` between its notes and their settling, which also happens when it fails or is interrupted. */
+  /** Runs a `threads.delete` between its notes and their settling, which also happens when it fails or is interrupted. */
   const follow = Effect.fn('thread-purge follow')(function* <A, E, R>(threads: ReadonlyArray<string>, purge: Effect.Effect<A, E, R>) {
     // A note that cannot be written must not keep the person from deleting: the settling below still runs.
     yield* options.notes
@@ -79,13 +79,13 @@ export const followThreadPurge = <E extends { readonly message: string }>(option
     )
   })
 
-  /** The `around` on `threads.purge`. */
+  /** The `around` on `threads.delete`. */
   const contribution = contributeEach({
     select: operation => operation.id === options.operations.purge,
     build: () => ({
       phase: 'around',
       name: `${options.plugin}-kept-purge`,
-      // SAFETY: `threads.purge` is a mutation, so the kernel hands its around an effect; `Next` covers both kinds.
+      // SAFETY: `threads.delete` is a mutation, so the kernel hands its around an effect; `Next` covers both kinds.
       wrap: next => input =>
         follow(Option.match(decodeAsked(input), { onNone: () => [], onSome: asked => asked.threads }), next(input) as Effect.Effect<unknown, unknown, Kernel>),
     }),

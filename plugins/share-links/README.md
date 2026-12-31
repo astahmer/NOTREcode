@@ -125,7 +125,7 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
 4. **No forwarded-client handling**: the per-minute limit keys on the socket address (`request.remoteAddress`), never
    `X-Forwarded-For` (which a client could forge), so behind a reverse proxy every viewer shares the proxy's budget. Wire
    a trusted-proxy address only with a server setting that names the proxies.
-5. **Purged threads keep their link rows.** `threads.purge` does not delete them; a snapshot page 404s once the thread
+5. **Purged threads keep their link rows.** `threads.delete` does not delete them; a snapshot page 404s once the thread
    is gone and a live page 404s as its creator loses access, so nothing is published, but `shareLinks.list --all` still
    shows the dead rows until they are revoked. Deleting them belongs to a cross-plugin observer, which would make this
    plugin depend on the threads plugin's purge operation being present.

@@ -21,7 +21,7 @@
   "test/multiplayer-inventory.test.ts": ["devices.list","health.list","invites.list","members.add","members.me","multiplayer.exposure","multiplayer.revoke","multiplayer.status","orgs.create","orgs.rules.list","orgs.rules.remove","orgs.rules.set","participants.resolve","relay.status","runs.recover","runs.watch","shareLinks.create","shareLinks.list","shareLinks.revoke","shares.list","threads.access","threads.create","threads.get","tunnel.status","web.publicOrigin"],
   "test/observer-health.test.ts": ["health.list","health.report"],
   "test/only-builtins.test.ts": [],
-  "test/only-reads-fork.test.ts": ["agent.mode","messages.list","threads.ancestry","threads.archive","threads.create","threads.fork","threads.get","threads.list","threads.purge","threads.unlistedKinds"],
+  "test/only-reads-fork.test.ts": ["agent.mode","messages.list","threads.ancestry","threads.archive","threads.create","threads.delete","threads.fork","threads.get","threads.list","threads.unlistedKinds"],
   "test/owner-operator-exposure.test.ts": ["events.watch","health.list","inbox.watch","runs.recover","runs.watch","secrets.used","threads.list","threads.watch","tools.exposed","tools.list","tools.surface","triggers.check","triggers.create","triggers.run","triggers.sources","web.login","web.publicOrigin"],
   "test/plugin-files-tracing.test.ts": ["tools.exposed"],
   "test/reads-without-programs.test.ts": ["health.list","integrations.watch","runs.list","runs.recover","runs.watch","threads.create","workspaces.create"],

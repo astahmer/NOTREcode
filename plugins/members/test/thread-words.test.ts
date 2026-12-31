@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsShare, threadsUnshare } from '@notrecode/members/contracts'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { open } from './harness.ts'
 import { agentOf, alice, bob, boot, calls, carol, dave, decodeId, decodeRun, everyone, guest, job, reviewsOf, root, scene, sceneWith } from './thread-scene.ts'
@@ -199,7 +199,7 @@ describe('the words of a thread follow the right to read it', () => {
         yield* kernel.invoke(threadsArchive, { thread: secret.id }).pipe(withInvocation(root))
         assert.include(yield* todos(alice), 'Secret step')
         assert.strictEqual(yield* todos(dave), 'OperationDenied', 'archived')
-        yield* kernel.invoke(threadsPurge, { threads: [secret.id], confirm: true }).pipe(withInvocation(root))
+        yield* kernel.invoke(threadsDelete, { threads: [secret.id], confirm: true }).pipe(withInvocation(root))
         for (const [operation, input] of [['threads.turns', { thread: secret.id }], ...namingThread(secret.id)] as const)
           for (const who of [alice, dave, bob, agentOf(dave), carol, guest])
             assert.strictEqual(yield* said(who, operation, input), 'OperationDenied', `${who.participant.id}: ${operation}`)

@@ -40,7 +40,7 @@ export const cases: ReadonlyArray<ToolSearchCase> = [
   { query: 'start a new conversation', expect: ['threads.create'], note: 'The commonest request: should be a short hop.' },
   {
     query: 'delete old threads for good',
-    expect: ['threads.purge', 'threads.purgeable'],
+    expect: ['threads.delete', 'threads.deletable'],
     note: '`for good` is the destructive part; `purge` is the word the catalog uses.',
   },
   { query: 'who is on my team', expect: ['members.list', 'orgs.roles.list', 'orgs.get'], note: 'Team, member, organization: three vocabularies.' },

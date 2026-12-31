@@ -15,16 +15,16 @@ no threads yet; create one with `notre threads new "<title>"`, and `notre thread
 $ notre threads list --all
 <id1>	<time>	settled last month
 
-$ notre threads purgeable --older-than-days 0
+$ notre threads deletable --older-than-days 0
 <id1>	<time>	1 msg	0 fork(s)	settled last month
 
-$ notre threads purge <id1>
+$ notre threads delete <id1>
 would purge <id1>	1 msg	settled last month
 
-$ notre threads purge <id1> --yes
+$ notre threads delete <id1> --yes
 purged 1
 
-$ notre threads purgeable --older-than-days 0
+$ notre threads deletable --older-than-days 0
 nothing archived long enough; archive first with notre threads archive
 
 $ notre threads list --all
@@ -44,7 +44,7 @@ has a fork (fork)
 $ notre threads archive <id3>
 archived <id3> since <time>	has a fork
 
-$ notre threads purge <id3>
+$ notre threads delete <id3>
 would purge <id3>	1 msg	has a fork
   1 fork(s) keep every message they show; delete one too with --forks <id>:
   <id5>	has a fork (fork)

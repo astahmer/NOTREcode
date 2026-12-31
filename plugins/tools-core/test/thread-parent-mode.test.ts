@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesSend, threadsArchive, threadsCreate, threadsFork, threadsLink, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesSend, threadsArchive, threadsCreate, threadsFork, threadsLink, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type ApprovalMode, approvalsGetMode, approvalsSetMode } from '../src/contracts.ts'
@@ -86,7 +86,7 @@ describe('the approval mode of a thread started from another', () => {
         const remove = (thread: string) =>
           Effect.gen(function* () {
             yield* kernel.invoke(threadsArchive, { thread })
-            assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })).purged, [thread])
+            assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true })).purged, [thread])
           }).pipe(withInvocation(alice))
         const child = yield* startedBy(kernel, lead)
         const grandchild = yield* startedBy(kernel, child)

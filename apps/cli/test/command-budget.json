@@ -697,7 +697,7 @@
       "spawns": 0,
       "bytes": 0
     },
-    "threads purgeable": {
+    "threads deletable": {
       "spawns": 0,
       "bytes": 0
     },

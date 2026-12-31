@@ -151,7 +151,7 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
-    operation: 'threads.purgeable',
+    operation: 'threads.deletable',
     cli: { capabilities: [] },
     render: {
       _tag: 'Text',
@@ -168,7 +168,7 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
-    operation: 'threads.purge',
+    operation: 'threads.delete',
     cli: { capabilities: ['sessions'], positional: ['threads'] },
     render: {
       _tag: 'Text',
@@ -535,12 +535,12 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'threads.keepForForks',
     reason:
-      'Internal to `threads.purge`: each plugin copies what the forks still need before a message goes; threads.purgeable is the exposed read of what they would lose',
+      'Internal to `threads.delete`: each plugin copies what the forks still need before a message goes; threads.deletable is the exposed read of what they would lose',
   },
 
   {
     _tag: 'Internal',
-    operation: 'threads.purged',
+    operation: 'threads.deleted',
     reason: 'Internal to the reads of a fork, which follow a deleted thread to where it began; threads.get on the fork is the exposed read',
   },
 
