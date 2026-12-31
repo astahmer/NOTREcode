@@ -1,0 +1,16 @@
+{
+  "p17": "The parcel counter processed 83 returns, held 11 for inspection and rejected 4 today. Give the shift lead a status update.",
+  "p42": "A museum pass costs €36 for three visits. What does one visit cost if I use all three?",
+  "p08": "Write a two-sentence explanation of why a room can feel colder near a window even when the thermostat reads 21 °C.",
+  "p53": "Help me compare the ferries. The Heron leaves at 07:10, takes 45 minutes and costs £9. The Swift leaves at 07:35, takes 28 minutes and costs £14.",
+  "p31": "I need a handover on the digitisation jobs. Maps has scanned 18 of 30 sheets, letters has finished all 40 and photos has done 5 of 20. All unfinished jobs are running.",
+  "p66": "Give me just the exact subject line for an email moving the studio booking from 14:00 to 16:30 on Friday.",
+  "p24": "Report this test run to the maintainer. In 8.2 seconds, 27 passed, 1 failed and 3 were skipped. The failure was 'keeps accents' at src/index.test.ts:71 with message 'expected café, got cafe'.",
+  "p91": "Write only the SQL query that counts open tickets in the tickets table, where status is the text 'open'.",
+  "p39": "The van holds 16 crates. We have 17 crates and can make only one trip. Can we take everything? Answer yes or no.",
+  "p75": "Summarise the patch by file for review. src/tide.ts gained 22 lines and lost 7. src/moon.ts gained 4 and lost none. docs/port.md gained 8 and lost 13.",
+  "p12": "Give me one sentence I can paste on the door saying the reading room is closed from 12 to 15 May and reopens on 16 May.",
+  "p86": "Show how the number of bike rentals changed across the week. Monday 42, Tuesday 55, Wednesday 38, Thursday 64, Friday 71.",
+  "p47": "Which of these revision references starts with a digit? Reply with the reference alone. The choices are cd817be and 7ac93fd.",
+  "p60": "Give me a rundown of these archive runs so I can find each one later. Coast run ar_80X passed, Forest run ar_18L failed and Valley run ar_09Q is queued."
+}
