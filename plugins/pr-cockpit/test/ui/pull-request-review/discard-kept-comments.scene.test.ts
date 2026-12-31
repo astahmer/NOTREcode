@@ -94,12 +94,12 @@ describe('discard all pending review comments', () => {
       const s = yield* submitWindow()
       s.expect(inSubmitDialog('heading', '4 comments in this review')).toExist()
       s.expect(Locator.attr('data-pr-unfinished-comments', '1')).toExist()
-      s.click(inSubmitDialog('button', 'Discard all'))
+      s.click(inSubmitDialog('button', 'Delete all'))
       s.expect(Locator.attr('data-pr-discard-comments')).toExist()
-      s.expect(inDiscard('heading', 'Discard 4 comments?')).toExist()
+      s.expect(inDiscard('heading', 'Delete 4 comments?')).toExist()
       s.expect(Locator.text('They have not been sent and cannot be brought back. Your review summary and unfinished comments stay.', { exact: true })).toExist()
       s.expect(inDiscard('button', 'Cancel')).toHaveAttribute('autofocus', '')
-      s.expect(inDiscard('button', 'Discard 4 comments')).toExist()
+      s.expect(inDiscard('button', 'Delete 4 comments')).toExist()
       s.expect(HtmlLocator.role('alertdialog', { hidden: true })).toExist()
     }),
   )
@@ -107,15 +107,15 @@ describe('discard all pending review comments', () => {
   it.effect('keeps the submit review window open on Cancel and Escape, with every comment still there', () =>
     Effect.gen(function* () {
       const cancelled = yield* submitWindow()
-      cancelled.click(inSubmitDialog('button', 'Discard all')).click(inDiscard('button', 'Cancel'))
+      cancelled.click(inSubmitDialog('button', 'Delete all')).click(inDiscard('button', 'Cancel'))
       cancelled.expect(Locator.attr('data-pr-discard-comments')).toBeAbsent()
       cancelled.expect(Locator.attr('data-pr-submit-review')).toExist()
-      cancelled.expect(inSubmitDialog('button', 'Discard all')).toExist()
+      cancelled.expect(inSubmitDialog('button', 'Delete all')).toExist()
       cancelled.expect(inSubmitDialog('button', 'Remove the comment on src/queue.ts, line 1')).toExist()
 
       const escaped = yield* submitWindow()
       escaped
-        .click(inSubmitDialog('button', 'Discard all'))
+        .click(inSubmitDialog('button', 'Delete all'))
         .childEmit(Dialog, 'pull-request-discard-comments', DialogEvents.RequestedClose({ reason: 'escape-key' }))
       escaped.expect(Locator.attr('data-pr-discard-comments')).toBeAbsent()
       escaped.expect(Locator.attr('data-pr-submit-review')).toExist()
@@ -126,7 +126,7 @@ describe('discard all pending review comments', () => {
   it.effect('removes the counted comments on confirm and keeps the summary, unfinished text and edited kept comment text', () =>
     Effect.gen(function* () {
       const s = yield* submitWindow()
-      s.click(inSubmitDialog('button', 'Discard all')).click(inDiscard('button', 'Discard 4 comments'))
+      s.click(inSubmitDialog('button', 'Delete all')).click(inDiscard('button', 'Delete 4 comments'))
       s.expect(Locator.attr('data-pr-discard-comments')).toBeAbsent()
       s.expect(Locator.attr('data-pr-submit-review')).toExist()
       s.expect(inSubmitDialog('textbox', 'Review summary')).toHaveValue('Looks nearly ready.')
@@ -145,7 +145,7 @@ describe('discard all pending review comments', () => {
       const one: ReviewDrafts = { ...noReviewDrafts, comments: [first] }
       const files = (yield* sceneAtFiles(one)).click(button('Submit review (1)'))
       files.expect(inSubmitDialog('button', 'Remove the comment on src/queue.ts, line 1')).toExist()
-      files.expect(inSubmitDialog('button', 'Discard all')).toBeAbsent()
+      files.expect(inSubmitDialog('button', 'Delete all')).toBeAbsent()
     }),
   )
 })

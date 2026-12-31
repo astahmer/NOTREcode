@@ -137,7 +137,7 @@ export const scriptedModels = (options: ScriptedOptions) => {
  * actually there instead.
  */
 const offlineReply =
-  'No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an API key, then `notre models recommend` to see what can answer, and ask again.'
+  'No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a sign-in or add an API key, then `notre models recommend` to see what can answer, and ask again.'
 
 /**
  * `offline/default`: the model a fresh installation falls back to when no provider is reachable. Every call answers

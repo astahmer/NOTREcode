@@ -30,7 +30,7 @@ const decodeRules = Schema.decodeUnknownEffect(Schema.Array(PolicyRule))
 const storageFailure = (cause: { readonly message: string }) =>
   new PolicyStorageFailure({
     message: `the saved policies could not be read or written: ${cause.message}`,
-    hint: 'Check that the SQLite database file is writable and not locked by another process, then retry; configuration rules still apply.',
+    hint: 'Check that the SQLite database file is writable and not locked by another process, then retry; deny policies from settings still apply.',
   })
 
 export const makeRuleStore = (sql: SqlClient.SqlClient) => {

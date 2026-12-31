@@ -9,7 +9,7 @@ export const launcherPanel = {
   plugin: 'launcher',
   id: 'launcher',
   title: 'New tab',
-  description: 'Choose a view to open here.',
+  description: 'Choose a panel to open here.',
   icon: 'plus',
   multiple: true,
   newTab: true,

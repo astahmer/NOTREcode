@@ -624,7 +624,7 @@ const actionsMenuMessages = {
 const ViewSwitch = (h: H, detail: PullRequestDetail, view: PullRequestPanelView) =>
   h.div
     .attr('role', 'group')
-    .attr('aria-label', 'Pull request view')
+    .attr('aria-label', 'Pull request panel')
     .class(panelClasses.segmented)
     .children(
       [

@@ -10,7 +10,7 @@ import { SecretStoresOptions } from './settings.ts'
 export const secretStoresBuiltin = {
   id: 'secret-stores',
   description:
-    'Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.',
+    'Store a pasted secret on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.',
   enabledByDefault: true,
   config: SecretStoresOptions,
   manifest: {
@@ -36,7 +36,7 @@ export const secretStoresBuiltin = {
  */
 export const secretsBuiltin = {
   id: 'secrets',
-  description: 'List the secret references the configuration and plugins use and whether each is set; values never leave the server.',
+  description: 'List the secret references the settings and plugins use and whether each is set; values never leave the server.',
   enabledByDefault: true,
   config: Schema.Struct({}),
   manifest: { tags: ['security'] as const, area: 'data' as const, capabilities: { operations: ['secrets.list'], permissions: ['fs'] as const } },

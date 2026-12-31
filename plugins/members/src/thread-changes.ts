@@ -147,7 +147,7 @@ const approving: Needs = { operation: 'runs.approve', right: 'approve' }
 const beyondThread = Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization changes it')
 const unknownThread = (thread: string) => Verdict.deny(`there is no thread ${thread} you may change; \`notre threads list\` shows the ones you read`)
 const unknownBudget = (id: string) => Verdict.deny(`there is no budget ${id} you may read or change; \`notre budgets list\` shows the ones you see`)
-const unread = Verdict.deny('what this call changes could not be read, so nothing was changed. Try again.')
+const unread = Verdict.deny('what this call changes could not be read, so nothing was changed. Retry.')
 
 /**
  * Changing a thread's agent, budget or any other setting of one thread is steering that thread: the right `agent.mode`

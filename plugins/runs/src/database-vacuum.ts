@@ -78,7 +78,7 @@ export const makeDatabaseVacuum = Effect.fn('database vacuum make')(function* ()
         new JournalError({
           operation: 'freeDiskBytes',
           message: `could not read the free space beside ${file}: ${String(error)}`,
-          hint: 'Check that the database directory is readable, then retry.',
+          hint: 'Check that the database folder is readable, then retry.',
         }),
     }),
     // The rewrite lands in the WAL first: without a checkpoint the file doubles until the next one.
@@ -112,7 +112,7 @@ const mebibyte = 1024 * 1024
 const failed = (operation: string) => (cause: Error) =>
   cause instanceof JournalError
     ? cause
-    : new JournalError({ operation, message: cause.message, hint: 'Check that the database file and its directory are writable, then retry.' })
+    : new JournalError({ operation, message: cause.message, hint: 'Check that the database file and its folder are writable, then retry.' })
 
 /** `runs.compactDatabase` and `runs.reclaimSpace` over the database this plugin's journal lives in. */
 export const makeVacuumOperations = Effect.fn('runs vacuum operations make')(function* (options: {
@@ -132,7 +132,7 @@ export const makeVacuumOperations = Effect.fn('runs vacuum operations make')(fun
         return yield* new JournalError({
           operation: 'compactDatabase',
           message: `run ${running.value} is running, and the rewrite would hold the database for its whole length`,
-          hint: 'Retry once runs.list shows no queued or running run.',
+          hint: 'Retry once runs.list shows no run in line or running.',
         })
       const free = yield* vacuum.freeDiskBytes
       const bytes = yield* vacuum.databaseBytes

@@ -228,7 +228,7 @@ const building = <M>(h: Html.H<M>, started: boolean): Content<M> =>
     .class(started ? chromeClasses.buildingMore : chromeClasses.building)
     .attr('data-notreui-building', '')
     .attr('role', 'status')
-    .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Building view…'))
+    .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Building card…'))
 
 /** An error a press or a read ended with, in the page's inline error style. */
 const errorLine = <M>(h: Html.H<M>, message: string): Content<M> | null =>

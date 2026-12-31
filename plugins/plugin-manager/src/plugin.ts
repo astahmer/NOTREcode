@@ -152,7 +152,7 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
     ? error
     : new PluginOperationFailed({
         message: error.message,
-        hint: typeof error.hint === 'string' ? error.hint : 'Check the NOTREcode home directory (NOTRECODE_HOME) and its permissions, then retry.',
+        hint: typeof error.hint === 'string' ? error.hint : 'Check the NOTREcode home folder (NOTRECODE_HOME) and its permissions, then retry.',
       })
 
 /**
@@ -166,9 +166,9 @@ export const sharingStatusRender: RenderSpec = {
     // The profile by name (M61): a solo home that selected none is on `minimal`, the solo set's name.
     { when: '{profile}', lines: ['profile: {profile}'] },
     { each: 'adds', lines: ['  + {name} ({id})'] },
-    { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
+    { when: '{adds|join:, }', lines: ['`notre sharing start` enables them, `notre sharing start --team` with presence and multiplayer'] },
     { each: 'holds', lines: ['  still shared: {label}'] },
-    { each: 'optional', lines: ['  {name} ({id}) is off: {note}. Turn it on: `{command}`'] },
+    { each: 'optional', lines: ['  {name} ({id}) is off: {note}. Enable it: `{command}`'] },
     // Each mode's set (M55), with the switches the person wrote themselves, which neither mode overrides.
     {
       each: 'sets',
@@ -178,7 +178,7 @@ export const sharingStatusRender: RenderSpec = {
     {
       each: 'sets',
       where: { field: 'profile', equals: 'team' },
-      lines: ['team turns on:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:off= stays off by your own switch}'] }],
+      lines: ['team enables:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:off= stays off by your own switch}'] }],
     },
   ],
 }
@@ -216,7 +216,7 @@ const exposures = exposeTools({
           { each: 'cli', lines: ['  {command} — {summary}'] },
           { when: '{settings|join:, }', lines: ['settings: {settings|join:, }'] },
           { each: 'requires', lines: ['needs {id}[[ {range}]]: {on|map:true=on,*=off}[[ {found}]]'] },
-          { when: '{dependents.turnsOff|join:, }', lines: ['turns off with it: {dependents.turnsOff|join:, }'] },
+          { when: '{dependents.turnsOff|join:, }', lines: ['disables with it: {dependents.turnsOff|join:, }'] },
           { when: '{dependents.degrades|join:, }', lines: ['loses a feature: {dependents.degrades|join:, }'] },
         ],
       },
@@ -228,10 +228,10 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text' as const,
         lines: [
-          { when: '{core|yes:x}', lines: ['{id} is a core plugin: it cannot be turned off'] },
+          { when: '{core|yes:x}', lines: ['{id} is a core plugin: it cannot be disabled'] },
           {
             when: '{turnsOff|join:, }',
-            lines: ['turns off with it: {turnsOff|join:, }', '`notre plugins disable {id} --with-dependents` turns them off together'],
+            lines: ['disables with it: {turnsOff|join:, }', '`notre plugins disable {id} --with-dependents` turns them off together'],
           },
           { when: '{degrades|join:, }', lines: ['loses a feature: {degrades|join:, }'] },
           { each: 'ui', empty: 'no UI disappears', lines: ['  ui {plugin}: {kind} {title}[[ in {slot}]]'] },

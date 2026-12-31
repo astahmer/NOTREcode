@@ -367,7 +367,7 @@ const errorResult = (error: WireError, deferred = false, input: Schema.Json = {}
     if (error._tag === 'ApprovalRequired' && error.operationId === mcpServersAdd.id)
       return 'Ask the person to review this server in MCP servers. The configuration is hidden here.'
     if (error._tag === 'ApprovalRequired')
-      return `Ask the user to run \`${terminalCommand(error.operationId, input)}\` in their own terminal${isLongInput(input) ? ', followed by the same input as one JSON object' : ''}; an answer from this client does not approve the call.`
+      return `Ask a person to run \`${terminalCommand(error.operationId, input)}\` in their own terminal${isLongInput(input) ? ', followed by the same input as one JSON object' : ''}; an answer from this client does not approve the call.`
     if (error._tag === 'InvalidInput')
       return `${deferred ? `Call tools.describe with ${JSON.stringify({ operations: [error.operationId] })} for its inputSchema` : `Check tools/list for the inputSchema of ${error.operationId}`}; \`notre ops describe ${error.operationId}\` prints it.`
     return errorHint({ error, channel: 'mcp' })
@@ -459,7 +459,7 @@ const callAs = Effect.fn('mcp call as')(function* (options: McpServeOptions, cal
       operationId,
       reason: onlyReads,
       by: 'only-reads',
-      hint: 'Go on with what you can read; the user decides whether this thread may write.',
+      hint: 'Go on with what you can read; a person decides whether this thread may write.',
     })
   const call = options.kernel.invokeEncoded(operationId, payload ?? {}).pipe(asCaller(caller))
   const first = yield* Effect.result(call)

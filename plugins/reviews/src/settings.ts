@@ -10,7 +10,7 @@ export const ReviewsSettings = Schema.Struct({
   /** Per agent id (`agents.list`). */
   agents: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: 'Per agent id (`agents.list`).' }),
   /** Per project directory (a thread's `project`). */
-  projects: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: "Per project directory (a thread's `project`)." }),
+  projects: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: "Per project folder (a thread's `project`)." }),
   /** Per trigger id, or `*` for every trigger-started run. */
   triggers: Schema.optionalKey(Schema.Record(Schema.String, ReviewMode)).annotate({ description: 'Per trigger id, or `*` for every trigger-started run.' }),
   /** Runs another agent started (subagents from `agent.delegate`). */

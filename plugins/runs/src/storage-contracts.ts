@@ -18,7 +18,7 @@ export const runsArchiveSteps = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Moves the step results of settled runs of `kind` (default `agent.turn`) last updated more than `olderThanDays` (default 7) ago to verified zstd segments under `archive/steps` beside the database, one per run. The run, its events and its records stay; a fork, replay or inspect of such a run restores its results first. Without `apply: true` it only counts what would move. An in-memory journal moves nothing. With the installation default it moves results only behind a verified backup younger than a day. Runs only when the runs housekeeping is due or the user asked.',
+    'Moves the step results of settled runs of `kind` (default `agent.turn`) last updated more than `olderThanDays` (default 7) ago to verified zstd segments under `archive/steps` beside the database, one per run. The run, its events and its records stay; a fork, replay or inspect of such a run restores its results first. Without `apply: true` it only counts what would move. An in-memory journal moves nothing. With the installation default it moves results only behind a verified backup younger than a day. Runs only when the runs housekeeping is due or a person asked.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     kind: Schema.optionalKey(Schema.String.annotate({ description: 'The run kind whose step results move; omitted, `agent.turn`.' })),
@@ -47,7 +47,7 @@ export const runsCompactDatabase = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Rewrites the whole database once with a full VACUUM and switches it to `auto_vacuum = INCREMENTAL`, so the daily `runs.reclaimSpace` can return freed pages in short steps from then on. The rewrite holds the database for its whole length (about 20 s for 1.5 GB), so it is refused while a run is running or when the disk has less than twice the database free, and with the installation default it runs only behind a verified backup younger than a day. Without `confirm: true` it only reports the file. Runs only when the user asked.',
+    'Rewrites the whole database once with a full VACUUM and switches it to `auto_vacuum = INCREMENTAL`, so the daily `runs.reclaimSpace` can return freed pages in short steps from then on. The rewrite holds the database for its whole length (about 20 s for 1.5 GB), so it is refused while a run is running or when the disk has less than twice the database free, and with the installation default it runs only behind a verified backup younger than a day. Without `confirm: true` it only reports the file. Runs only when a person asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Rewrite the database now and switch it to incremental vacuum; without it, only report the file.' }),
@@ -72,7 +72,7 @@ export const runsReclaimSpace = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Returns the database's free pages to the disk with `PRAGMA incremental_vacuum`, `pagesPerStep` (default 2048, 8 MB) at a time, until none are left or `budgetMillis` (default 30 000) has passed, then truncates the write-ahead log. Each step holds writers for milliseconds. Skipped while a run is running and until `runs.compactDatabase` has switched the file. Runs only when the runs housekeeping calls it, daily after the prune, or the user asked.",
+    "Returns the database's free pages to the disk with `PRAGMA incremental_vacuum`, `pagesPerStep` (default 2048, 8 MB) at a time, until none are left or `budgetMillis` (default 30 000) has passed, then truncates the write-ahead log. Each step holds writers for milliseconds. Skipped while a run is running and until `runs.compactDatabase` has switched the file. Runs only when the runs housekeeping calls it, daily after the prune, or a person asked.",
   input: Schema.Struct({
     budgetMillis: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600_000 })).annotate({
@@ -110,7 +110,7 @@ export const runsStoreLists = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Reports how the plugin and tool lists of runs are kept, and how many rows are left to convert: `once` keeps each distinct list a single time (`runs.shareLists` on), `perRun` keeps it whole in every run (off, the default). With `apply: true` it brings the runs to the form that setting asks for now, in short steps for up to `budgetMillis` (default 30 000), instead of leaving it to the server's daily pass; call it again until `finished` is true. Runs answer the same in both forms and in between; nothing is deleted. Before going back to a version of NOTREcode from before the setting, turn it off and run this until it is finished. Runs only when the user asked.",
+    "Reports how the plugin and tool lists of runs are kept, and how many rows are left to convert: `once` keeps each distinct list a single time (`runs.shareLists` on), `perRun` keeps it whole in every run (off, the default). With `apply: true` it brings the runs to the form that setting asks for now, in short steps for up to `budgetMillis` (default 30 000), instead of leaving it to the server's daily pass; call it again until `finished` is true. Runs answer the same in both forms and in between; nothing is deleted. Before going back to a version of NOTREcode from before the setting, disable it and run this until it is finished. Runs only when a person asked.",
   input: Schema.Struct({
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Bring the runs to the form `runs.shareLists` asks for; without it, only report.' })),
     budgetMillis: Schema.optionalKey(

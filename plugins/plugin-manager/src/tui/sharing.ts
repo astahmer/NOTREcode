@@ -26,11 +26,11 @@ const Status = Schema.Struct({
 /** Each set's section title and what a plugin in it does, in the words Settings › Sharing uses for the same two lists. */
 const setWords = {
   solo: { section: 'solo (minimal) leaves off', plain: 'solo leaves it off' },
-  team: { section: 'team turns on', plain: 'team turns it on' },
+  team: { section: 'team enables', plain: 'team enables it' },
 } as const
 
 /** What a person's own switch keeps, said where the set would otherwise have decided. */
-const yoursWords = { on: 'stays on: you switched it on', off: 'stays off: you switched it off' } as const
+const yoursWords = { on: 'stays on: you enabled it', off: 'stays off: you disabled it' } as const
 
 /**
  * The two sets as rows (M55), one per plugin under its set's section, after the offers: the list reads flat, so each
@@ -95,7 +95,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       : [
           {
             key: 'team',
-            label: 'Turn on the team profile',
+            label: 'Enable the team profile',
             detail: 'Adds members, invitations and multiplayer to what is on',
             section: 'this installation',
             data: { offer: 'team' },

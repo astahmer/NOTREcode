@@ -40,41 +40,41 @@ describe('handoff targets', () => {
   it('words the button and tip for each known target', () => {
     expect(handoffButtonWordsOf({ _tag: 'None' })).toEqual({
       label: 'Fix in new thread',
-      tip: "Starts a thread on this pull request's branch and puts the prompt in its message box, for you to review and send",
+      tip: "Starts a thread on this pull request's branch and puts the prompt in its composer, for you to review and send",
       hasPopup: false,
     })
     const one = thread('t1', 'Queue merges', '2026-12-13T09:00:00Z')
     expect(handoffButtonWordsOf({ _tag: 'One', thread: one })).toEqual({
       label: 'Fix in thread',
-      tip: 'Puts a prompt in the message box of “Queue merges”, for you to review and send',
+      tip: 'Puts a prompt in the composer of “Queue merges”, for you to review and send',
       hasPopup: false,
     })
     expect(handoffButtonWordsOf({ _tag: 'One', thread: thread('t3', '  ', '2026-12-13T09:00:00Z') }).tip).toBe(
-      'Puts a prompt in the message box of the linked thread, for you to review and send',
+      'Puts a prompt in the composer of the linked thread, for you to review and send',
     )
     expect(handoffButtonWordsOf({ _tag: 'Several', threads: [one, thread('t2', 'Other', '2026-12-13T10:00:00Z')] })).toEqual({
       label: 'Fix in thread',
       tip: 'Choose which of the 2 linked threads gets the prompt',
       hasPopup: true,
     })
-    expect(handoffButtonWordsOf({ _tag: 'Reading' }).tip).toBe('Reads the linked threads, then puts the prompt in a message box')
+    expect(handoffButtonWordsOf({ _tag: 'Reading' }).tip).toBe('Reads the linked threads, then puts the prompt in the composer')
     expect(handoffButtonWordsOf({ _tag: 'Unreadable' }).label).toBe('Fix in thread')
   })
 
   it('words the add discussion button and tip for each known target', () => {
     expect(discussionButtonWordsOf({ _tag: 'None' })).toEqual({
       label: 'Add to new thread',
-      tip: "Starts a thread on this pull request's branch and puts this discussion in its message box as context, for you to ask your question",
+      tip: "Starts a thread on this pull request's branch and puts this discussion in its composer as context, for you to ask your question",
       hasPopup: false,
     })
     const one = thread('t1', 'Queue merges', '2026-12-13T09:00:00Z')
     expect(discussionButtonWordsOf({ _tag: 'One', thread: one })).toEqual({
       label: 'Add to thread',
-      tip: 'Puts this discussion in the message box of “Queue merges” as context, for you to ask your question',
+      tip: 'Puts this discussion in the composer of “Queue merges” as context, for you to ask your question',
       hasPopup: false,
     })
     expect(discussionButtonWordsOf({ _tag: 'One', thread: thread('t3', '  ', '2026-12-13T09:00:00Z') }).tip).toBe(
-      'Puts this discussion in the message box of the linked thread as context, for you to ask your question',
+      'Puts this discussion in the composer of the linked thread as context, for you to ask your question',
     )
     expect(discussionButtonWordsOf({ _tag: 'Several', threads: [one, thread('t2', 'Other', '2026-12-13T10:00:00Z')] })).toEqual({
       label: 'Add to thread',
@@ -83,31 +83,31 @@ describe('handoff targets', () => {
     })
     expect(discussionButtonWordsOf({ _tag: 'Reading' })).toEqual({
       label: 'Add to thread',
-      tip: 'Reads the linked threads, then puts this discussion in a message box',
+      tip: 'Reads the linked threads, then puts this discussion in the composer',
       hasPopup: false,
     })
     expect(discussionButtonWordsOf({ _tag: 'Unreadable' })).toEqual({
       label: 'Add to thread',
-      tip: 'Reads the linked threads, then puts this discussion in a message box',
+      tip: 'Reads the linked threads, then puts this discussion in the composer',
       hasPopup: false,
     })
   })
 
   it('words the note of an added discussion and leaves out a find with the same id', () => {
     expect(handoffNoteTextOf({ subject: { _tag: 'Discussion', subjectId: 'thread-1' }, threadTitle: 'Queue merges', unread: false, cut: false })).toBe(
-      'The discussion was added to the message box of “Queue merges”: write your question there, then send it.',
+      'The discussion was added to the composer of “Queue merges”: write your question there, then send it.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'Discussion', subjectId: 'thread-1' }, threadTitle: null, unread: true, cut: false })).toBe(
-      'The discussion was added to the message box of the thread: write your question there, then send it. It says that later comments of this thread are not in it.',
+      'The discussion was added to the composer of the thread: write your question there, then send it. It says that later comments of this thread are not in it.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'Finding', subjectId: 'thread-1' }, threadTitle: 'Queue merges', unread: false, cut: false })).toBe(
-      'The prompt was added to the message box of “Queue merges”: review it there, then send it.',
+      'The prompt was added to the composer of “Queue merges”: review it there, then send it.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'Discussion', subjectId: 'thread-1' }, threadTitle: 'Queue merges', unread: true, cut: true })).toBe(
-      'The discussion was added to the message box of “Queue merges”: write your question there, then send it. It says that later comments of this thread are not in it. It was too long to hold everything: it says what is missing.',
+      'The discussion was added to the composer of “Queue merges”: write your question there, then send it. It says that later comments of this thread are not in it. It was too long to hold everything: it says what is missing.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'Finding', subjectId: 'thread-1' }, threadTitle: 'Queue merges', unread: false, cut: true })).toBe(
-      'The prompt was added to the message box of “Queue merges”: review it there, then send it. It was too long to hold everything: it says what is missing.',
+      'The prompt was added to the composer of “Queue merges”: review it there, then send it. It was too long to hold everything: it says what is missing.',
     )
     expect(sameHandoffSubject({ _tag: 'Finding', subjectId: 'thread-1' }, { _tag: 'Discussion', subjectId: 'thread-1' })).toBe(false)
   })
@@ -116,17 +116,17 @@ describe('handoff targets', () => {
     const one = thread('t1', 'Queue merges', '2026-12-13T09:00:00Z')
     expect(fixAllButtonWordsOf({ _tag: 'None' }, 1, false)).toEqual({
       label: 'Fix 1 open remark in new thread',
-      tip: "Starts a thread on this pull request's branch and puts the 1 open remark in its message box, for you to review and send",
+      tip: "Starts a thread on this pull request's branch and puts the 1 open remark in its composer, for you to review and send",
       hasPopup: false,
     })
     expect(fixAllButtonWordsOf({ _tag: 'One', thread: one }, 3, false)).toEqual({
       label: 'Fix 3 open remarks in thread',
-      tip: 'Puts the 3 open remarks in the message box of “Queue merges”, for you to review and send',
+      tip: 'Puts the 3 open remarks in the composer of “Queue merges”, for you to review and send',
       hasPopup: false,
     })
     expect(fixAllButtonWordsOf({ _tag: 'One', thread: thread('t2', '', '2026-12-13T09:00:00Z') }, 2, true)).toEqual({
       label: 'Fix 2 open remarks in thread',
-      tip: 'Puts the 2 open remarks in the message box of the linked thread, for you to review and send. Some remarks were not read from the forge; the message says so.',
+      tip: 'Puts the 2 open remarks in the composer of the linked thread, for you to review and send. Some remarks were not read from the forge; the message says so.',
       hasPopup: false,
     })
     expect(fixAllButtonWordsOf({ _tag: 'Several', threads: [one, thread('t2', 'Other', '2026-12-13T10:00:00Z')] }, 2, false)).toEqual({
@@ -136,7 +136,7 @@ describe('handoff targets', () => {
     })
     expect(fixAllButtonWordsOf({ _tag: 'Reading' }, 4, false)).toEqual({
       label: 'Fix 4 open remarks in thread',
-      tip: 'Reads the linked threads, then puts the 4 open remarks in a message box',
+      tip: 'Reads the linked threads, then puts the 4 open remarks in the composer',
       hasPopup: false,
     })
     expect(fixAllButtonWordsOf({ _tag: 'Unreadable' }, 4, false).label).toBe('Fix 4 open remarks in thread')
@@ -144,19 +144,19 @@ describe('handoff targets', () => {
 
   it('words the note of added open remarks for one and many, says when remarks were not read, and when it was too long', () => {
     expect(handoffNoteTextOf({ subject: { _tag: 'OpenRemarks' }, threadTitle: 'Queue merges', unread: false, cut: false, remarks: 2 })).toBe(
-      '2 open remarks were added to the message box of “Queue merges”: review them there, then send.',
+      '2 open remarks were added to the composer of “Queue merges”: review them there, then send.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'OpenRemarks' }, threadTitle: null, unread: false, cut: false, remarks: 1 })).toBe(
-      '1 open remark was added to the message box of the thread: review it there, then send.',
+      '1 open remark was added to the composer of the thread: review it there, then send.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'OpenRemarks' }, threadTitle: 'Queue merges', unread: true, cut: false, remarks: 2 })).toBe(
-      '2 open remarks were added to the message box of “Queue merges”: review them there, then send. It says what was not read from the forge.',
+      '2 open remarks were added to the composer of “Queue merges”: review them there, then send. It says what was not read from the forge.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'OpenRemarks' }, threadTitle: 'Queue merges', unread: false, cut: true, remarks: 2 })).toBe(
-      'The open remarks were added to the message box of “Queue merges”: review them there, then send. It was too long to hold everything: it says what is missing.',
+      'The open remarks were added to the composer of “Queue merges”: review them there, then send. It was too long to hold everything: it says what is missing.',
     )
     expect(handoffNoteTextOf({ subject: { _tag: 'OpenRemarks' }, threadTitle: 'Queue merges', unread: true, cut: true, remarks: 2 })).toBe(
-      'The open remarks were added to the message box of “Queue merges”: review them there, then send. It says what was not read from the forge. It was too long to hold everything: it says what is missing.',
+      'The open remarks were added to the composer of “Queue merges”: review them there, then send. It says what was not read from the forge. It was too long to hold everything: it says what is missing.',
     )
   })
 

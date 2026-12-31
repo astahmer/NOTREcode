@@ -397,7 +397,7 @@ describe('auto-merge confirmation on the primary button', () => {
         .expectExact(...reads)
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not turn on auto-merge: Pull request is already mergeable. The host refused it. Check that this repository allows auto-merge, that you have write access, and that there is something left for it to wait on.',
+          'Could not enable auto-merge: Pull request is already mergeable. The host refused it. Check that this repository allows auto-merge, that you have write access, and that there is something left for it to wait on.',
         )
       settleDetailReads(refused, {
         detail: makeFoundDetailPage(detailOf(), undefined, capabilities),
@@ -416,7 +416,7 @@ describe('auto-merge confirmation on the primary button', () => {
       })
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not turn on auto-merge: GitHub could not do it: GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
+          'Could not enable auto-merge: GitHub could not do it: GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
         )
         .expect(button('Retry'))
         .toExist()
@@ -563,7 +563,7 @@ describe('auto-merge confirmation on the primary button', () => {
       })
       settled
         .expect(HtmlLocator.role('alert'))
-        .toHaveText(/^Could not turn on auto-merge:.*The result is unknown/u)
+        .toHaveText(/^Could not enable auto-merge:.*The result is unknown/u)
         .expect(button('Retry'))
         .toExist()
     }),
@@ -932,7 +932,7 @@ describe('auto-merge in the actions menu', () => {
     }),
   )
 
-  it.effect('shows Could not turn off auto-merge with the reason and reads again on refusal, and retries a lost answer', () =>
+  it.effect('shows Could not disable auto-merge with the reason and reads again on refusal, and retries a lost answer', () =>
     Effect.gen(function* () {
       const refused = yield* sceneWith({ detail: detailOf({ autoMerge: { method: 'squash' } }) })
       openMenu(refused).click(menuButton('Disable auto-merge'))
@@ -951,7 +951,7 @@ describe('auto-merge in the actions menu', () => {
         .expectExact(...reads)
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not turn off auto-merge: Pull request is already merged. The host refused it. Check that you have write access, and that the merge has not already happened.',
+          'Could not disable auto-merge: Pull request is already merged. The host refused it. Check that you have write access, and that the merge has not already happened.',
         )
       settleDetailReads(refused, {
         detail: makeFoundDetailPage(detailOf({ autoMerge: { method: 'squash' } }), undefined, capabilities),
@@ -978,7 +978,7 @@ describe('auto-merge in the actions menu', () => {
         )
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not turn off auto-merge: GitHub could not do it: GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
+          'Could not disable auto-merge: GitHub could not do it: GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
         )
         .expect(button('Retry'))
         .toExist()

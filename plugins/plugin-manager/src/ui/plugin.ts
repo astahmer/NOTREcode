@@ -565,7 +565,7 @@ const overviewView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail
     ['Version', detail.version ?? '—'],
     ['Source', detail.source],
     ['Operations', String(anatomy.operations.length)],
-    ['On screen', String(anatomy.ui.length)],
+    ['In the UI', String(anatomy.ui.length)],
   ]
   const pitch = detail.pitch ?? detail.description
   return h.div.class(styles.body).children(
@@ -612,7 +612,7 @@ const slotWords = {
   'thread.row.badges': 'Thread list rows',
   'thread.row.children': 'Under thread list rows',
   'thread.composer.attachments': 'Composer attachments',
-  'thread.composer.lead': 'Above the message box',
+  'thread.composer.lead': 'Above the composer',
   'settings.sections': 'Settings',
   'sidebar.sections': 'Sidebar',
   'palette.actions': 'Command palette',
@@ -675,11 +675,11 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 const impactLine = (impact: PluginImpact): string => {
   if (impact.core) return 'Always on: notrecode needs it.'
   const parts = [
-    impact.ui.length === 0 ? '' : `${plural(impact.ui.length, 'thing leaves', 'things leave')} the screen`,
-    impact.turnsOff.length === 0 ? '' : `${impact.turnsOff.join(', ')} ${impact.turnsOff.length === 1 ? 'turns' : 'turn'} off too`,
+    impact.ui.length === 0 ? '' : `${plural(impact.ui.length, 'thing leaves', 'things leave')} the UI`,
+    impact.turnsOff.length === 0 ? '' : `${impact.turnsOff.join(', ')} ${impact.turnsOff.length === 1 ? 'is' : 'are'} disabled too`,
     impact.degrades.length === 0 ? '' : `${impact.degrades.join(', ')} ${impact.degrades.length === 1 ? 'loses' : 'lose'} a feature`,
   ].filter(part => part !== '')
-  return `If you turn this off… ${parts.length === 0 ? 'nothing else changes' : parts.join(' · ')}`
+  return `If you disable this… ${parts.length === 0 ? 'nothing else changes' : parts.join(' · ')}`
 }
 
 /** A row naming another plugin, opening its own panel, with how the two relate. */
@@ -708,7 +708,7 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
   const ui = anatomy.ui.toSorted((a, b) => reachRank(a) - reachRank(b))
   const uses = anatomy.requires.map(each => ({ id: each.id, why: each.on ? 'Needed' : 'Needed, off' }))
   const usedBy = [
-    ...anatomy.dependents.turnsOff.map(id => ({ id, why: 'Turned off with it' })),
+    ...anatomy.dependents.turnsOff.map(id => ({ id, why: 'Disabled with it' })),
     ...anatomy.dependents.degrades.map(id => ({ id, why: 'Loses a feature without it' })),
   ]
   const areas = [...new Set(anatomy.operations.map(id => id.split('.')[0] ?? id))]
@@ -727,7 +727,7 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
           .attr('data-plugin-section', 'ui')
           .class(styles.section)
           .children(
-            sectionHead(h, 'On your screen', ui.length),
+            sectionHead(h, 'In the UI', ui.length),
             h.ul.class(styles.reaches).children(
               ...ui.map(reach => {
                 const key = `${reach.kind}:${reach.id}`
@@ -898,7 +898,7 @@ const dependenciesView = PluginPanelDef.fragment((h, model: PluginPanelModel, an
         each => `${each.id}${each.range === null ? '' : ` ${each.range}`} · ${each.on ? 'on' : 'off'}${each.found === null ? '' : ` · ${each.found}`}`,
       ),
     }),
-    listSection(h, model, { id: 'turns-off', title: 'Turned off with it', rows: anatomy.dependents.turnsOff }),
+    listSection(h, model, { id: 'turns-off', title: 'Disabled with it', rows: anatomy.dependents.turnsOff }),
     listSection(h, model, { id: 'degrades', title: 'Loses a feature without it', rows: anatomy.dependents.degrades }),
   ),
 )

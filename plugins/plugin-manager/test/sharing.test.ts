@@ -53,7 +53,7 @@ describe('sharing: the first Share', () => {
             )
             assert.include(started.generation?.added ?? [], 'invites', 'the people built-ins load in this process, no restart')
             assert.deepStrictEqual([started.status.on, started.status.reason, started.status.adds], [true, 'setting', []])
-            assert.strictEqual(started.status.summary, 'Shared: sharing is turned on for this installation')
+            assert.strictEqual(started.status.summary, 'Shared: sharing is enabled for this installation')
             assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
 
             const again = yield* kernel.invoke(sharingStart, {})
@@ -316,11 +316,11 @@ describe('sharing: the team profile and back to solo', () => {
               stopped.files.map(each => each.change),
               ['sharing = false', 'profile.default removed'],
             )
-            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
+            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you enabled it in config.json' }])
             assert.includeMembers([...(stopped.generation?.removed ?? [])], ['members', 'invites', 'presence', 'multiplayer'])
             // M61: the solo set has a name, `minimal`, so the way back says which profile it returns to.
             assert.deepStrictEqual([stopped.status.on, stopped.status.mode, stopped.status.profile], [false, 'solo', 'minimal'])
-            assert.strictEqual(stopped.status.summary, 'Solo: sharing is turned off for this installation')
+            assert.strictEqual(stopped.status.summary, 'Solo: sharing is disabled for this installation')
             const now = yield* loaded
             for (const id of ['members', 'invites', 'presence', 'multiplayer']) assert.notInclude(now, id, `${id} unloads live`)
             assert.include(now, 'comments', 'the switch the person turned on stays on')
@@ -399,7 +399,7 @@ describe('sharing: the team profile and back to solo', () => {
                 'removed: nothing joined is left',
               ],
             )
-            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
+            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you enabled it in config.json' }])
             assert.deepStrictEqual([stopped.status.mode, stopped.status.profile], ['solo', 'minimal'])
             const now = yield* loaded
             for (const id of ['federation', 'team', 'members']) assert.notInclude(now, id, `${id} unloads live`)
@@ -475,7 +475,7 @@ describe('sharing: the team profile and back to solo', () => {
   // M55: a profile owns its plugin set, declared once (`profileSets` in the runtime), and the status lists it with every
   // switch the person decided themselves, so `notre sharing status` and Settings say what each way changes before it does.
   it.live(
-    'sharing.status lists what solo leaves off and what team turns on, with the person’s own switches marked',
+    'sharing.status lists what solo leaves off and what team enables, with the person’s own switches marked',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -508,7 +508,7 @@ describe('sharing: the team profile and back to solo', () => {
             )
             assert.strictEqual(team?.plugins.find(each => each.id === 'presence')?.name, 'Presence')
 
-            // Switching to team never turns on what the person switched off (M44), and the list said so first.
+            // Switching to team never enables what the person switched off (M44), and the list said so first.
             const started = yield* kernel.invoke(sharingStart, { team: true })
             assert.notInclude([...(started.generation?.added ?? [])], 'presence')
             assert.notInclude(yield* loaded, 'presence')
@@ -717,7 +717,7 @@ describe('sharing: the team profile and back to solo', () => {
             const kernel = yield* Kernel
             const status = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual([status.on, status.reason, status.mode], [true, 'plugin', 'shared'])
-            assert.strictEqual(status.summary, `Shared: ${status.detail} was switched on when this installation was upgraded`)
+            assert.strictEqual(status.summary, `Shared: ${status.detail} was enabled when this installation was updated`)
             assert.includeMembers([...(yield* loaded)], ['presence', 'share-links', 'multiplayer', 'members', 'invites', 'comments'])
             const stopped = yield* kernel.invoke(sharingStop, {})
             assert.deepStrictEqual(
@@ -772,7 +772,7 @@ describe('sharing: the team profile and back to solo', () => {
   )
 
   // M55 review: D136 makes a switch the person wrote theirs wherever they wrote it, the project file included (Settings
-  // marks it "stays on: you switched it on"), so the way back keeps it and says where, instead of refusing as M42 did.
+  // marks it "stays on: you enabled it"), so the way back keeps it and says where, instead of refusing as M42 did.
   it.live(
     'a people switch in the project file is the person’s own: stop goes back to solo, keeps it and says where it is written',
     () =>
@@ -800,7 +800,7 @@ describe('sharing: the team profile and back to solo', () => {
               stopped.files.map(each => each.change),
               ['sharing = false'],
             )
-            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in the project config' }])
+            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you enabled it in the project config' }])
             assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
             const now = yield* loaded
             assert.include(now, 'comments')

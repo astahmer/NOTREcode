@@ -145,7 +145,7 @@ describe('Settings › Plugins on Effect UI', () => {
         .expect(Locator.attr('id', 'plugin-toggle-web-app'))
         .toBeDisabled()
         .expect(Locator.attr('id', 'plugin-toggle-web-app'))
-        .toHaveAttribute('data-tip', 'Web app serves this page: turn it off from a terminal with notre plugins disable web-app')
+        .toHaveAttribute('data-tip', 'Web app serves this page: disable it from a terminal with notre plugins disable web-app')
         .expect(Locator.attr('id', 'plugin-toggle-inbox'))
         .toBeDisabled(false)
     }),

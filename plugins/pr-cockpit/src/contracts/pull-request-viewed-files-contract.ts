@@ -53,7 +53,7 @@ export const prCockpitPullRequestsSetFileViewed = defineOperation({
   personOnly: 'mark the file viewed or unviewed in PR Cockpit',
   exposure: ['ui'],
   description:
-    'Marks or unmarks one file of a pull request as viewed on the code host for the PR Cockpit Files changed list, as the signed-in person: marking as viewed is pinned to the head commit the person saw (refused when the head moved, and taken back when it moved during the write), and removing the mark needs no head check; says when the forge did not confirm a write. Checks the pull request on a fresh read first. Runs only when the user asked, from a PR Cockpit view; never an agent tool.',
+    'Marks or unmarks one file of a pull request as viewed on the code host for the PR Cockpit Files changed list, as the signed-in person: marking as viewed is pinned to the head commit the person saw (refused when the head moved, and taken back when it moved during the write), and removing the mark needs no head check; says when the forge did not confirm a write. Checks the pull request on a fresh read first. Runs only when the person asked, from a PR Cockpit panel; never an agent tool.',
   input: SetPullRequestFileViewedInput,
   output: PullRequestFileViewedOutput,
 })

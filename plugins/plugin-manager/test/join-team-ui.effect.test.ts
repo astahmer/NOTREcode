@@ -42,7 +42,7 @@ const solo = { on: false, reason: 'solo', summary: 'Solo: only you use this inst
 const shared = {
   on: true,
   reason: 'setting',
-  summary: 'Shared: sharing is turned on for this installation',
+  summary: 'Shared: sharing is enabled for this installation',
   adds: [],
   mode: 'shared',
   profile: null,

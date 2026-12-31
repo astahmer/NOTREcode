@@ -447,7 +447,7 @@ export const TimelineFailureLine = (h: ReviewH, options: { readonly message: str
         .attr('type', 'button')
         .class(`${buttonClasses.secondarySm} ${phoneTargets}`)
         .on('click', PullRequestDetailPanelMessage.ClickedRetryTimeline())
-        .children('Try again'),
+        .children('Retry'),
     )
 }
 

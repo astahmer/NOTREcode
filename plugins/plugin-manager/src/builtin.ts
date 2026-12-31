@@ -28,10 +28,10 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
           description: 'With autoRestart coalesce: the longest driving runs hold a built update back, counted from the oldest land waiting for it. Default 60.',
         }),
         batchSeconds: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-          description: 'Wait this long after the newest land before restarting, so a train of lands costs one restart. Default 300; 0 turns it off.',
+          description: 'Wait this long after the newest land before restarting, so a train of lands costs one restart. Default 300; 0 disables it.',
         }),
         minimumUptimeMinutes: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-          description: 'Never restart for a land sooner than this after the server started. Default 30; 0 turns it off.',
+          description: 'Never restart for a land sooner than this after the server started. Default 30; 0 disables it.',
         }),
         buildCommandLater: Schema.optionalKey(Schema.Boolean).annotate({
           description:
@@ -59,7 +59,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     ).annotate({ description: 'Discover: the plugin catalogs listed next to the plugins this installation has.' }),
     recommended: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
       description:
-        'The plugins the first run offers to turn on and Discover marks recommended, by id. Default: the ones their catalog pages and the public catalog mark recommended.',
+        'The plugins the first run offers to enable and Discover marks recommended, by id. Default: the ones their catalog pages and the public catalog mark recommended.',
     }),
   }),
   manifest: {

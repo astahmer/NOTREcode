@@ -559,7 +559,7 @@ export const ReviewCardNoDeps = Def.make({
                   ]),
               disclosure({
                 part: 'diff-toggle',
-                label: `Diff · ${filesLabel} · +${additions} −${deletions}`,
+                label: `Changes · ${filesLabel} · +${additions} −${deletions}`,
                 expanded: model.diffOpen,
                 message: ReviewCardMessage.ToggledDiff(),
               }),

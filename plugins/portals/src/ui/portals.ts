@@ -900,7 +900,7 @@ export const PortalsNoDeps = PortalsDef.make({
       const next = $.evolve({
         busy: false,
         enabledNeeds: [...$.model.enabledNeeds, need.plugin],
-        notice: need.setting === undefined ? `${need.plugin} is on: try again.` : `${need.plugin} is on: set ${need.setting} to finish, then try again.`,
+        notice: need.setting === undefined ? `${need.plugin} is on: retry.` : `${need.plugin} is on: set ${need.setting} to finish, then retry.`,
       })
       return need.setting === undefined ? next : next.emit(PluginNeeds.setUp(need.setting))
     },

@@ -262,11 +262,11 @@ describe('Pull request panel: load the rest of the conversation', () => {
       )
       s.expect(Locator.attr('data-pr-remark', 'c1')).toExist()
       s.expect(loadMoreButton).toBeAbsent()
-      s.expect(button('Try again')).toExist()
+      s.expect(button('Retry')).toExist()
       s.expect(moreCount).toHaveText('1 of 5 comments read.')
       s.expect(Locator.inside(loadMoreLine, HtmlLocator.role('alert'))).toHaveText('More of the discussion could not be read: rate limited')
 
-      s.click(button('Try again'))
+      s.click(button('Retry'))
         .expectExact(ReadPullRequestActivity.make({ pullRequest: target, depth: 2 }))
         .expect(button('Loading more…'))
         .toHaveAttribute('aria-disabled', 'true')

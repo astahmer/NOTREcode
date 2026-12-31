@@ -55,7 +55,7 @@ export const kinds: ReadonlyArray<Kind> = [
 const nothing = (note: string) => ({ components: [], note })
 
 export const adviceOff = nothing(
-  'Component advice is off, so the judge was not asked: pick from the catalog yourself. A person turns it on with `notre config set notreui.componentAdvice decide`.',
+  'Component advice is off, so the judge was not asked: pick from the catalog yourself. A person enables it with `notre config set notreui.componentAdvice decide`.',
 )
 
 const unanswered = nothing('No judge answered: pick from the catalog yourself. It needs `decide.jev` on or a model account `decide.ask` can call.')

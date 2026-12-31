@@ -38,7 +38,7 @@ export const fileBackend = Effect.fn('file backend')(function* (
     if (mode !== 0o600)
       return yield* Effect.fail(
         fail(
-          `${file} is mode ${mode.toString(8)}, not 600: anyone who can read it can read every stored key`,
+          `${file} is mode ${mode.toString(8)}, not 600: anyone who can read it can read every stored secret`,
           `Run \`chmod 600 ${file}\` (and \`chmod 700 ${directory}\`), then retry.`,
         ),
       )
@@ -90,7 +90,7 @@ export const fileBackend = Effect.fn('file backend')(function* (
         const value = Redacted.value(input.value)
         if (value.includes('\n'))
           return yield* Effect.fail(
-            fail('a value with a line break is not stored', 'Store a single-line key: a multi-line value is refused here and never put on a command line.'),
+            fail('a value with a line break is not stored', 'Store a single-line secret: a multi-line value is refused here and never put on a command line.'),
           )
         const values = yield* read
         yield* write({ ...values, [input.alias]: value })

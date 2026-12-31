@@ -6,7 +6,7 @@ import { PoliciesOptions } from './contracts.ts'
  */
 export const policiesBuiltin = {
   id: 'policies',
-  description: 'Deny policies: a call matching a rule is refused whatever the approval mode (policies.list, check, save, remove).',
+  description: 'Deny policies: a call matching a deny policy is refused whatever the approval mode (policies.list, check, save, remove).',
   enabledByDefault: false,
   config: PoliciesOptions,
   // Its rules refuse calls whatever the mode.

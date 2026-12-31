@@ -47,12 +47,12 @@ export const chosenLinesButtonWordsOf = (targets: HandoffTargets, one: boolean):
   return Match.value(targets).pipe(
     Match.tag('None', () => ({
       label: `Add ${line} to new thread`,
-      tip: `Starts a thread on this pull request's branch and puts ${thisLine} in its message box as context, for you to ask your question`,
+      tip: `Starts a thread on this pull request's branch and puts ${thisLine} in its composer as context, for you to ask your question`,
       hasPopup: false,
     })),
     Match.tag('One', targets => ({
       label: `Add ${line} to thread`,
-      tip: `Puts ${thisLine} in the message box of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')} as context, for you to ask your question`,
+      tip: `Puts ${thisLine} in the composer of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')} as context, for you to ask your question`,
       hasPopup: false,
     })),
     Match.tag('Several', targets => ({
@@ -62,7 +62,7 @@ export const chosenLinesButtonWordsOf = (targets: HandoffTargets, one: boolean):
     })),
     Match.tag('Reading', 'Unreadable', () => ({
       label: `Add ${line} to thread`,
-      tip: `Reads the linked threads, then puts ${thisLine} in a message box`,
+      tip: `Reads the linked threads, then puts ${thisLine} in the composer`,
       hasPopup: false,
     })),
     Match.exhaustive,

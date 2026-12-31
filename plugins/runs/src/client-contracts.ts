@@ -45,7 +45,7 @@ export const runsStart = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. Runs only when a person asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -57,16 +57,16 @@ export const runsStart = defineOperation({
      * fans out N runs starts them all and reads them through `runs.children`.
      */
     parentRunId: Schema.optionalKey(Schema.String).annotate({
-      description: 'Journals this run as a child of the named run: `runs.children` lists it and cancelling the parent cancels it.',
+      description: 'Journals this run as a child of the named run: `runs.children` lists it and stopping the parent stops it.',
     }),
     exclusiveKey: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
         description:
-          'At most one driven run per key (one sync pass per binding): a start while one is queued or running answers that run; a parked or settled one frees the key.',
+          'At most one driven run per key (one sync pass per binding): a start while one is in line or running answers that run; a parked or settled one frees the key.',
       }),
     ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
-      description: 'Cancels the run once this long passed since it started (default: its kind’s timeout); its saga follows the kind’s compensateOn.',
+      description: 'Stops the run once this long passed since it started (default: its kind’s timeout); its saga follows the kind’s compensateOn.',
     }),
     /**
      * Journal the run row and answer before the first drive, so a caller that starts it from its own fiber forks only the
@@ -87,7 +87,7 @@ export const runsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a run from its journal on its pinned plugins, after a crash, a restart or a pause. When only plugins it never called are gone, it continues on the current ones. On PlanDrift, reinstall the `removed` versions or pass `rePin: true` to use the current plugins. Runs only when the user asked.',
+    'Resumes a run from its journal on its pinned plugins, after a crash, a restart or a pause. When only plugins it never called are gone, it continues on the current ones. On PlanDrift, reinstall the `removed` versions or pass `rePin: true` to use the current plugins. Runs only when a person asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -97,7 +97,7 @@ export const runsPause = defineOperation({
   id: 'runs.pause',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when the user asked.',
+  description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when a person asked.',
   input: Schema.Struct({ runId: Schema.String }),
   output: Signalled,
   error: RunError,
@@ -108,7 +108,7 @@ export const runsCancel = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary, and a body that watches `stopRequested` (an agent turn's model call or command) is cut at once. `force` cancels a run whose drive never reaches a boundary now; it is a person's to use, and an agent's only in full access. Idempotent. Runs only when the user asked.",
+    "Stops a run. A parked run is stopped at once; a running one at its next activity boundary, and a body that watches `stopRequested` (an agent turn's model call or command) is cut at once. `force` stops a run whose drive never reaches a boundary now; it is a person's to use, and an agent's only in full access. Idempotent. Runs only when a person asked.",
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),

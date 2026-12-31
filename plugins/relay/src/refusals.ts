@@ -15,7 +15,7 @@ export const askRefusals = {
   /** No such thread, or nobody opened it to requests: one wording for both, so a link never probes which threads exist. */
   closed: 'this thread takes no requests from a phone; ask the person who shared it for a new link',
   /** This phone already waits on this thread, or the thread already has its few waiting phones. */
-  busy: 'too many requests wait on this thread; try again in a few minutes',
+  busy: 'too many requests wait on this thread; retry in a few minutes',
   denied: 'the person who shares this thread turned the request down',
   expired: 'nobody answered within five minutes; ask again, or ask the person who shares this thread to look at their inbox',
   /**

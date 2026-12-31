@@ -148,7 +148,7 @@ export const memoryNote = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Save a durable note a future thread could not cheaply rediscover (a correction, a project decision, who the user is, an external reference). Text is redacted before storage. Runs only when the user asked to remember it. Pass replaces with the ids of notes this one corrects.',
+    'Save a durable note a future thread could not cheaply rediscover (a correction, a project decision, who a person is, an external reference). Text is redacted before storage. Runs only when a person asked to remember it. Pass replaces with the ids of notes this one corrects.',
   input: Schema.Struct({
     scope: AnyNoteScope,
     kind: NoteKind,
@@ -218,7 +218,7 @@ export const memoryForget = defineOperation({
   kind: 'mutation',
   asksAs: 'deletes a note for good',
   description:
-    'Delete one note permanently. `confirm: true` is required; without it the call is rejected as invalid input and changes nothing. Runs only when the user asked to forget it.',
+    'Delete one note permanently. `confirm: true` is required; without it the call is rejected as invalid input and changes nothing. Runs only when a person asked to delete it.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ id: Schema.String, forgotten: Schema.Boolean }),
   error: forgetError,
@@ -252,7 +252,7 @@ export const memoryArchive = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Archive notes: they leave memory.search and memory.digest, stay listed under status archived and searchable with includeArchived, and memory.unarchive brings them back. Nothing is deleted. Runs only when the user asked.',
+    'Archive notes: they leave memory.search and memory.digest, stay listed under status archived and searchable with includeArchived, and memory.unarchive brings them back. Nothing is deleted. Runs only when a person asked.',
   input: Schema.Struct({
     ids: NoteIds,
     reason: Schema.optionalKey(NonEmptyText(300)).annotate({ description: 'Why the notes are archived, shown next to them.' }),
@@ -265,7 +265,7 @@ export const memoryUnarchive = defineOperation({
   id: 'memory.unarchive',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Bring archived notes back into search and the digest. Runs only when the user asked.',
+  description: 'Bring archived notes back into search and the digest. Runs only when a person asked.',
   input: Schema.Struct({ ids: NoteIds }),
   output: Schema.Array(Note),
   error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
@@ -275,7 +275,7 @@ export const memoryPin = defineOperation({
   id: 'memory.pin',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Pin or unpin one note: a pinned note is never proposed by memory.purify, however old or unused. Runs only when the user asked.',
+  description: 'Pin or unpin one note: a pinned note is never proposed by memory.purify, however old or unused. Runs only when a person asked.',
   input: Schema.Struct({ id: Schema.String, pinned: Schema.Boolean }),
   output: Note,
   error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
@@ -369,7 +369,7 @@ export const memoryPropose = defineOperation({
   id: 'memory.propose',
   kind: 'mutation',
   description:
-    'Store a reviewable set of changes to notes (archive, rewrite, shorten, merge), each item with its reason. Changes no note: a person reviews it in the Memory panel’s Review tab and applies the items they pick with memory.apply. Use it for purify, distill or clean-up passes. Runs only when the user or agent asked.',
+    'Store a reviewable set of changes to notes (archive, rewrite, shorten, merge), each item with its reason. Changes no note: a person reviews it in the Memory panel’s Review tab and applies the items they pick with memory.apply. Use it for purify, distill or clean-up passes. Runs only when a person or agent asked.',
   input: Schema.Struct({
     title: NonEmptyText(120).annotate({ description: 'What the person sees on the proposal card.' }),
     source: Schema.optionalKey(NonEmptyText(32)).annotate({ description: 'The pass that produced it (purify, distill…); defaults to agent.' }),
@@ -386,7 +386,7 @@ export const memoryClean = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Look over the active notes without a model and store a proposal: archive notes a newer note replaced and older copies of the same text, shorten very long notes. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+    'Look over the active notes without a model and store a proposal: archive notes a newer note replaced and older copies of the same text, shorten very long notes. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when a person or agent asked.',
   input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: 'Only notes filed from this project.' }) }),
   output: Schema.Struct({ proposal: Schema.NullOr(Proposal), hint: Schema.String }),
   error: proposalErrors,
@@ -397,7 +397,7 @@ export const memoryPurify = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed, and merge two notes of one scope and kind that share most of their words. Pinned notes and notes in an open proposal are skipped. With `purifyModel: decide` and a `purifyMaxBytes` cap in config, a judge (`decide.ask`) is asked once per residue note — the active notes the deterministic pass proposed nothing for — and a fail becomes an archive item; the `modelPass` preview always reports its notes, redacted bytes, route and state, and a missing cap or a residue over the cap refuses the whole pass. `dryRun` returns the preview (state `preview` when the pass would run), stores nothing and calls no judge. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed, and merge two notes of one scope and kind that share most of their words. Pinned notes and notes in an open proposal are skipped. With `purifyModel: decide` and a `purifyMaxBytes` cap in config, a judge (`decide.ask`) is asked once per residue note — the active notes the deterministic pass proposed nothing for — and a fail becomes an archive item; the `modelPass` preview always reports its notes, redacted bytes, route and state, and a missing cap or a residue over the cap refuses the whole pass. `dryRun` returns the preview (state `preview` when the pass would run), stores nothing and calls no judge. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when a person or agent asked.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description:
@@ -433,7 +433,7 @@ export const memoryImport = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Import notes from a DSH memory database, read only, into this installation’s store: each admitted note is redacted before storage and stores straight away. `projects` maps each DSH project to this installation’s project; rows of unmapped projects, archived or forgotten rows and rows with `valid = 0` are skipped. DSH `category` becomes `kind`, `global` scope becomes `personal`, `repo` and `path:<dir>` become `project`, `agent:<name>` becomes `role:<name>`, and `superseded_by` chains import as `replaces`. A rerun skips an unchanged row (same id and hash) and reports a row whose hash changed upstream in `changedUpstream` without overwriting its note; `dryRun` returns the same report and writes nothing. Only a person imports. Runs only when the user asked.',
+    'Import notes from a DSH memory database, read only, into this installation’s store: each admitted note is redacted before storage and stores straight away. `projects` maps each DSH project to this installation’s project; rows of unmapped projects, archived or forgotten rows and rows with `valid = 0` are skipped. DSH `category` becomes `kind`, `global` scope becomes `personal`, `repo` and `path:<dir>` become `project`, `agent:<name>` becomes `role:<name>`, and `superseded_by` chains import as `replaces`. A rerun skips an unchanged row (same id and hash) and reports a row whose hash changed upstream in `changedUpstream` without overwriting its note; `dryRun` returns the same report and writes nothing. Only a person imports. Runs only when a person asked.',
   input: Schema.Struct({
     source: Schema.Literal('dsh').annotate({ description: 'The store to import from: dsh, a DSH memory database.' }),
     path: Schema.optionalKey(
@@ -473,7 +473,7 @@ export const memoryApply = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Apply picked items of a memory proposal (items, which win over all) or every pending one (all: true). Without either it returns what it would do and changes nothing. An item whose note changed since is marked stale and left alone. Nothing is deleted: dropped and replaced notes are archived. Only a person applies. Runs only when the user asked.',
+    'Apply picked items of a memory proposal (items, which win over all) or every pending one (all: true). Without either it returns what it would do and changes nothing. An item whose note changed since is marked stale and left alone. Nothing is deleted: dropped and replaced notes are archived. Only a person applies. Runs only when a person asked.',
   input: Schema.Struct({
     proposal: Schema.String.annotate({ description: 'The proposal id, as memory.proposals lists it.' }),
     items: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
@@ -496,7 +496,7 @@ export const memoryDismiss = defineOperation({
   id: 'memory.dismiss',
   kind: 'mutation',
   exposure: ['admin'],
-  description: 'Skip pending items of a memory proposal (the picked items, or every pending one). Changes no note. Runs only when the user asked.',
+  description: 'Skip pending items of a memory proposal (the picked items, or every pending one). Changes no note. Runs only when a person asked.',
   input: Schema.Struct({
     proposal: Schema.String.annotate({ description: 'The proposal id, as memory.proposals lists it.' }),
     items: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
@@ -512,7 +512,7 @@ export const memoryDistill = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Move project, reference and feedback notes into the repository. Without `drafts` it returns the inventory — the active, unpinned notes of those kinds that belong to that repository and are in no open proposal, each with its `hash` and `widens: true` when it is personal — and stores nothing. With `drafts` (`note`, `destination` one of agents-rule, docs, skill, test, lint-rule, keep, drop, `path` repo-relative, `text` the drafted content, `reason`) it stores one proposal (source `distill`) with `distill` items (a `keep` draft stores no item, a `drop` draft becomes an archive item) and returns the preview. Changes no note; returns the inventory, the stored proposal (null without drafts) and a hint. Runs only when the user or agent asked.',
+    'Move project, reference and feedback notes into the repository. Without `drafts` it returns the inventory — the active, unpinned notes of those kinds that belong to that repository and are in no open proposal, each with its `hash` and `widens: true` when it is personal — and stores nothing. With `drafts` (`note`, `destination` one of agents-rule, docs, skill, test, lint-rule, keep, drop, `path` repo-relative, `text` the drafted content, `reason`) it stores one proposal (source `distill`) with `distill` items (a `keep` draft stores no item, a `drop` draft becomes an archive item) and returns the preview. Changes no note; returns the inventory, the stored proposal (null without drafts) and a hint. Runs only when a person or agent asked.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description: 'The repository folder whose notes are distilled; defaults to the calling thread’s project.',
@@ -554,7 +554,7 @@ export const memoryReconcile = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Reconcile notes moving into the repository: archive one whose drafted content is on the default branch (`moved to <path>`), return one to active when its revision no longer resolves or its 14-day lease passed, and leave the rest moving. Deterministic, no model. Runs only when the user or agent asked, or on the hourly interval.',
+    'Reconcile notes moving into the repository: archive one whose drafted content is on the default branch (`moved to <path>`), return one to active when its revision no longer resolves or its 14-day lease passed, and leave the rest moving. Deterministic, no model. Runs only when a person or agent asked, or on the hourly interval.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     archived: Schema.Array(Schema.String),

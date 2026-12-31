@@ -85,7 +85,7 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'mcp.servers.disable',
     cli: { capabilities: [], path: ['mcp', 'disable'], aliases: [['mcp', 'servers', 'disable']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: notre mcp enable {name}'] },
+    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its settings stay; next: notre mcp enable {name}'] },
   },
 
   {
@@ -188,7 +188,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'events.watch',
-    reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
+    reason: 'subscription: triggers and MCP resource subscribers follow it; events.recent is the exposed read',
   },
 
   { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },

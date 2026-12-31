@@ -762,7 +762,7 @@ const signInView = (h: H, model: McpServersModel, row: ServerRow) => {
       .class(styles.problem)
       .children(
         h.p.attr('data-mcp-signin', 'failed').attr('role', 'alert').class(inlineError).children(mine.failure),
-        h.p.class(styles.problemText).children('Press Sign in to try again, or from a terminal: ', command),
+        h.p.class(styles.problemText).children('Press Sign in to retry, or from a terminal: ', command),
       )
   if (mine.url === '') return h.p.attr('data-mcp-signin', 'starting').attr('role', 'status').class(styles.problemText).children('Starting the sign-in…')
   return h.p
@@ -1246,7 +1246,7 @@ export const McpServersNoDeps = McpServersDef.make({
       $.evolve({
         busy: false,
         servers: withServer($.model.servers, server),
-        notice: server.enabled ? `${server.name} is on: ${ServerModel.statusLine(server)}.` : `${server.name} is off: its tools are gone until you turn it on.`,
+        notice: server.enabled ? `${server.name} is on: ${ServerModel.statusLine(server)}.` : `${server.name} is off: its tools are gone until you enable it.`,
       }),
     ClickedRemove: ($, { name }) => $.evolve({ notice: '', error: '', asking: true }).run(AskRemoveServer.make({ name })),
     CancelledRemove: $ => $.evolve({ asking: false }),

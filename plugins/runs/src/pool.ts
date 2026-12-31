@@ -32,7 +32,7 @@ export const PoolInput = Schema.Struct({
       'Why the pool acts: `minimum` starts work no person asked for in this press, so only what a person authorized starts; `request` is a call somebody made, so any item this board may start, made by a person or an agent, starts.',
   }),
   minimum: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-    description: 'How many turns the pool keeps working; 0 turns the minimum off, and nothing starts on its own.',
+    description: 'How many turns the pool keeps working; 0 disables the minimum, and nothing starts on its own.',
   }),
   maximum: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
     description: 'The most turns that may hold a place; null leaves this call without a ceiling.',

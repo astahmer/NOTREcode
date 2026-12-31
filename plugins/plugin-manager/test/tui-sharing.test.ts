@@ -88,7 +88,7 @@ describe('the sharing TUI screen', () => {
       rows.map(row => [row.key, row.label, row.section]),
       [
         ['state', '● Shared', 'this installation'],
-        ['team', 'Turn on the team profile', 'this installation'],
+        ['team', 'Enable the team profile', 'this installation'],
         ['hold:data:members_orgs', '1 organization', 'still shared'],
         ['hold:token:bob', 'bob signs in with a server token', 'still shared'],
       ],
@@ -102,7 +102,7 @@ describe('the sharing TUI screen', () => {
 
   // M55: the two sets Settings › Sharing lists, read from `sharing.status`, each plugin under its own section and the
   // person's own switch said where it overrides the set. A row of a set offers no key: it says, it does not switch.
-  it('lists what solo leaves off and what team turns on, with the person’s own switches, after the offers', () => {
+  it('lists what solo leaves off and what team enables, with the person’s own switches, after the offers', () => {
     const sets = [
       {
         profile: 'solo',
@@ -127,9 +127,9 @@ describe('the sharing TUI screen', () => {
         ['share', 'Share', 'Sign-in links, presence and comments for the people you invite', 'this installation'],
         ['team', 'Share with a team', 'The team profile: members, invitations, comments, presence and multiplayer', 'this installation'],
         ['set:solo:members', 'Members', 'solo leaves it off', 'solo (minimal) leaves off'],
-        ['set:solo:comments', 'Comments', 'stays on: you switched it on', 'solo (minimal) leaves off'],
-        ['set:team:members', 'Members', 'team turns it on', 'team turns on'],
-        ['set:team:presence', 'Presence', 'stays off: you switched it off', 'team turns on'],
+        ['set:solo:comments', 'Comments', 'stays on: you enabled it', 'solo (minimal) leaves off'],
+        ['set:team:members', 'Members', 'team turns it on', 'team enables'],
+        ['set:team:presence', 'Presence', 'stays off: you disabled it', 'team enables'],
       ],
     )
     assert.deepStrictEqual(

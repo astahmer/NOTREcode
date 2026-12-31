@@ -24,7 +24,7 @@ const refusedCwd = (input: { readonly check: CheckDefinition; readonly startedAt
   exitCode: null,
   startedAt: input.startedAt,
   durationMs: 0,
-  output: `cwd ${input.check.cwd ?? '.'} leaves the workspace; use a directory under the workspace root.`,
+  output: `cwd ${input.check.cwd ?? '.'} leaves the workspace; use a folder under the workspace root.`,
   tests: null,
 })
 

@@ -101,7 +101,7 @@ export const setupCommand = defineCliCommand({
     unskip: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: 'Offer a skipped step again (`<plugin>/<id>`, repeatable).' })),
     web: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: "Open the web UI's setup page (<server>/?setup) with a one-use login link; starts `notre serve` when this home runs none.",
+        description: "Open the web UI's setup page (<server>/?setup) with a one-use sign-in link; starts `notre serve` when this home runs none.",
       }),
     ),
     port: Schema.optionalKey(Schema.Int.annotate({ description: 'With --web, when it starts `notre serve`: the port to bind (default server.port).' })),

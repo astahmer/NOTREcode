@@ -3,7 +3,7 @@ import { StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import { Schema } from 'effect'
 import { SpawnLimits } from './limits.ts'
 
-const mutates = 'Mutates running processes: runs only when the user asked for this change.'
+const mutates = 'Mutates running processes: runs only when a person asked for this change.'
 
 /** A process the supervisor owns. `orphaned` means a supervisor restart found the pid alive but lost its output pipes; `lost` means it vanished without an exit code; `unknown` means the fleet machine it was last seen running on does not answer. */
 export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned', 'lost', 'unknown'] as const
@@ -205,7 +205,7 @@ export const processesStart = defineOperation({
       description: 'Shell command line, run with `/bin/sh -c` in `cwd`.',
     }),
     cwd: Schema.optionalKey(Schema.String).annotate({
-      description: 'Working directory. Defaults to the workspace root of `thread`, else of the calling thread.',
+      description: 'Working folder. Defaults to the workspace root of `thread`, else of the calling thread.',
     }),
     env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({
       description: "Extra environment. The supervisor's environment is inherited underneath.",

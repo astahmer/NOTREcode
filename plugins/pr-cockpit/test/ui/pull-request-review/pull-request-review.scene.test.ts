@@ -820,7 +820,7 @@ describe('Pull request panel: conversation', () => {
       )
       s.expect(lost)
         .toHaveText(/So that it drains\./u)
-        .click(Locator.inside(lost, button('Discard')))
+        .click(Locator.inside(lost, button('Delete')))
         .resolve(HtmlCommand.Focus, { found: false })
       expect(pendingFocusKeyOf(s)).toBe(ViewButtonRef.at('conversation').key)
       s.resolve(...focused)
@@ -1003,7 +1003,7 @@ describe('Pull request panel: conversation', () => {
     }),
   )
 
-  it.effect('puts a prompt about one thread in the linked thread’s message box, sending nothing', () =>
+  it.effect('puts a prompt about one thread in the linked thread’s composer, sending nothing', () =>
     Effect.gen(function* () {
       const thread = makeReviewThread()
       const s = yield* conversationScene(makePullRequestActivity({ threads: [thread] }), [queueMerges])
@@ -1023,7 +1023,7 @@ describe('Pull request panel: conversation', () => {
           IslandEvents.RunCommand({ command: 'composer.type', input: { text: prompt, append: true, paragraph: true, thread: 't1' } }),
         )
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “Queue merges”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “Queue merges”: review it there, then send it.')
         .expectNone()
     }),
   )
@@ -1055,21 +1055,21 @@ describe('Pull request panel: conversation', () => {
       const none = yield* conversationScene(activity)
       none
         .expect(inThread('thread-1', button('Fix in new thread')))
-        .toHaveAttribute('data-tip', "Starts a thread on this pull request's branch and puts the prompt in its message box, for you to review and send")
+        .toHaveAttribute('data-tip', "Starts a thread on this pull request's branch and puts the prompt in its composer, for you to review and send")
         .expect(inThread('thread-1', button('Fix in new thread')))
         .toHaveAttribute('aria-busy', 'false')
         .expect(inThread('thread-1', button('Add to new thread')))
         .toHaveAttribute(
           'data-tip',
-          "Starts a thread on this pull request's branch and puts this discussion in its message box as context, for you to ask your question",
+          "Starts a thread on this pull request's branch and puts this discussion in its composer as context, for you to ask your question",
         )
 
       const one = yield* conversationScene(activity, [queueMerges])
       one
         .expect(inThread('thread-1', button('Fix in thread')))
-        .toHaveAttribute('data-tip', 'Puts a prompt in the message box of “Queue merges”, for you to review and send')
+        .toHaveAttribute('data-tip', 'Puts a prompt in the composer of “Queue merges”, for you to review and send')
         .expect(inThread('thread-1', button('Add to thread')))
-        .toHaveAttribute('data-tip', 'Puts this discussion in the message box of “Queue merges” as context, for you to ask your question')
+        .toHaveAttribute('data-tip', 'Puts this discussion in the composer of “Queue merges” as context, for you to ask your question')
 
       const several = yield* conversationScene(activity, [newestThread, queueMerges])
       several
@@ -1094,9 +1094,9 @@ describe('Pull request panel: conversation', () => {
       })
       settleActivityRead(unreadable.click(button('Discussion')), activity)
         .expect(inThread('thread-1', button('Fix in thread')))
-        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in a message box')
+        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in the composer')
         .expect(inThread('thread-1', button('Add to thread')))
-        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts this discussion in a message box')
+        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts this discussion in the composer')
     }),
   )
 
@@ -1161,7 +1161,7 @@ describe('Pull request panel: conversation', () => {
           IslandEvents.RunCommand({ command: 'composer.type', input: { text: prompt, append: true, paragraph: true, thread: 't9' } }),
         )
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “#7 Add the merge queue”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “#7 Add the merge queue”: review it there, then send it.')
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .resolve(ReadPullRequestLinkedThreads, handoffRead([linkedThread('t9', '#7 Add the merge queue', '2026-12-14T09:00:00Z')]))
@@ -1244,7 +1244,7 @@ describe('Pull request panel: conversation', () => {
         .expect(inThread('thread-1', Locator.attr('data-pr-handoff-problem', 'thread-1')))
         .toHaveText('The linked threads could not be read: away')
         .expect(inThread('thread-1', button('Fix in thread')))
-        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in a message box')
+        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in the composer')
         .expectNone()
       expect(fromNew.current.emitted).toEqual([])
 
@@ -1435,7 +1435,7 @@ describe('Pull request panel: conversation', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([untitled]))
         .emitted(...threadHandoff(untitled, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of the thread: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of the thread: review it there, then send it.')
     }),
   )
 
@@ -1459,7 +1459,7 @@ describe('Pull request panel: conversation', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, commentPrompt))
         .expect(note)
-        .toHaveText(/^The prompt was added to the message box/u)
+        .toHaveText(/^The prompt was added to the composer/u)
         .click(fix)
         .expectExact(readLinkedThreads)
         .expect(note)
@@ -1514,7 +1514,7 @@ describe('Pull request panel: conversation', () => {
       s.resolve(ReadPullRequestLinkedThreads, handoffRead([renamed]))
         .emitted(...threadHandoff(renamed, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “Rework the queue again”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “Rework the queue again”: review it there, then send it.')
         .expectNone()
     }),
   )
@@ -1535,7 +1535,7 @@ describe('Pull request panel: conversation', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([newestThread, queueMerges, olderSameTitle]))
         .emitted(...threadHandoff(newestThread, prompt))
         .expect(inRemark('comment-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “Rework the queue”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “Rework the queue”: review it there, then send it.')
         .expect(chooser)
         .toBeAbsent()
         .expectNone()
@@ -1555,13 +1555,13 @@ describe('Pull request panel: conversation', () => {
         {
           left: [queueMerges],
           label: 'Fix in thread',
-          tip: 'Puts a prompt in the message box of “Queue merges”, for you to review and send',
+          tip: 'Puts a prompt in the composer of “Queue merges”, for you to review and send',
           popup: false,
         },
         {
           left: [],
           label: 'Fix in new thread',
-          tip: "Starts a thread on this pull request's branch and puts the prompt in its message box, for you to review and send",
+          tip: "Starts a thread on this pull request's branch and puts the prompt in its composer, for you to review and send",
           popup: false,
         },
       ] as const
@@ -1641,7 +1641,7 @@ describe('Pull request panel: conversation', () => {
         .expect(inRemark('comment-1', Locator.attr('data-pr-handoff-problem', 'comment-1')))
         .toHaveText('The linked threads could not be read: away')
         .expect(inRemark('comment-1', button('Fix in thread')))
-        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in a message box')
+        .toHaveAttribute('data-tip', 'Reads the linked threads, then puts the prompt in the composer')
         .expectNone()
       expect(s.current.emitted).toEqual([])
     }),
@@ -1710,7 +1710,7 @@ describe('Pull request panel: conversation', () => {
             s.resolve(ReadPullRequestLinkedThreads, handoffRead(each.answer))
               .emitted(...threadHandoff(queueMerges, prompt))
               .expect(inThread('thread-1', HtmlLocator.role('status')))
-              .toHaveText('The prompt was added to the message box of “Queue merges”: review it there, then send it.')
+              .toHaveText('The prompt was added to the composer of “Queue merges”: review it there, then send it.')
               .expectNone()
           } else if (each.kind === 'several') {
             s.resolve(ReadPullRequestLinkedThreads, handoffRead(each.answer))
@@ -1844,7 +1844,7 @@ describe('Pull request panel: conversation', () => {
         .expect(HtmlLocator.role('alert'))
         .toHaveText(`Start thread: The thread started, but is not linked to this pull request: ${linkFailure}`)
         .expect(inRemark('comment-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “#7 Add the merge queue”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “#7 Add the merge queue”: review it there, then send it.')
         .resolve(ReadPullRequestLinkedThreads, handoffRead([]))
     }),
   )
@@ -1888,12 +1888,12 @@ describe('Pull request panel: conversation', () => {
         .expect(remarkBody)
         .toHaveText(comment.body)
         .expect(inRemark('comment-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “#7 Add the merge queue”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “#7 Add the merge queue”: review it there, then send it.')
         .resolve(ReadPullRequestLinkedThreads, handoffRead([linkedThread('t9', '#7 Add the merge queue', '2026-12-14T09:00:00Z')]))
     }),
   )
 
-  it.effect('adds a comment’s discussion to a new thread, with the context in its message box and the note beside the comment', () =>
+  it.effect('adds a comment’s discussion to a new thread, with the context in its composer and the note beside the comment', () =>
     Effect.gen(function* () {
       const activity = makePullRequestActivity({ comments: [makePullRequestComment()] })
       const prompt = discussionPromptOf(activity, 'comment-1')
@@ -1906,7 +1906,7 @@ describe('Pull request panel: conversation', () => {
         .expectExact(ReadPullRequestLinkedThreads.make({ pullRequest: target }))
         .emitted(...threadHandoff({ threadId: 't9', title: '#7 Add the merge queue' }, prompt))
         .expect(inRemark('comment-1', HtmlLocator.role('status')))
-        .toHaveText('The discussion was added to the message box of “#7 Add the merge queue”: write your question there, then send it.')
+        .toHaveText('The discussion was added to the composer of “#7 Add the merge queue”: write your question there, then send it.')
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .resolve(ReadPullRequestLinkedThreads, handoffRead([linkedThread('t9', '#7 Add the merge queue', '2026-12-13T09:00:00Z')]))
@@ -1925,7 +1925,7 @@ describe('Pull request panel: conversation', () => {
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
         .toHaveText(
-          'The discussion was added to the message box of “Queue merges”: write your question there, then send it. It says that later comments of this thread are not in it.',
+          'The discussion was added to the composer of “Queue merges”: write your question there, then send it. It says that later comments of this thread are not in it.',
         )
         .expectNone()
     }),
@@ -1943,7 +1943,7 @@ describe('Pull request panel: conversation', () => {
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
         .toHaveText(
-          'The prompt was added to the message box of “Queue merges”: review it there, then send it. It was too long to hold everything: it says what is missing.',
+          'The prompt was added to the composer of “Queue merges”: review it there, then send it. It was too long to hold everything: it says what is missing.',
         )
         .expectNone()
     }),
@@ -1961,7 +1961,7 @@ describe('Pull request panel: conversation', () => {
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
         .toHaveText(
-          'The discussion was added to the message box of “Queue merges”: write your question there, then send it. It was too long to hold everything: it says what is missing.',
+          'The discussion was added to the composer of “Queue merges”: write your question there, then send it. It was too long to hold everything: it says what is missing.',
         )
         .expectNone()
     }),
@@ -1988,7 +1988,7 @@ describe('Pull request panel: conversation', () => {
     }),
   )
 
-  it.effect('chooses which of several linked threads gets a discussion and adds it to the picked thread’s message box', () =>
+  it.effect('chooses which of several linked threads gets a discussion and adds it to the picked thread’s composer', () =>
     Effect.gen(function* () {
       const activity = makePullRequestActivity({ threads: [makeReviewThread()] })
       const prompt = discussionPromptOf(activity, 'thread-1')
@@ -2008,7 +2008,7 @@ describe('Pull request panel: conversation', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([newestThread, queueMerges]))
         .emitted(...threadHandoff(newestThread, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The discussion was added to the message box of “Rework the queue”: write your question there, then send it.')
+        .toHaveText('The discussion was added to the composer of “Rework the queue”: write your question there, then send it.')
         .expectNone()
     }),
   )
@@ -2154,7 +2154,7 @@ describe('Pull request panel: fix all open remarks', () => {
           .expect(fixAllButton)
           .toHaveAttribute(
             'data-tip',
-            "Starts a thread on this pull request's branch and puts the 2 open remarks in its message box, for you to review and send",
+            "Starts a thread on this pull request's branch and puts the 2 open remarks in its composer, for you to review and send",
           )
 
         const diff = yield* filesScene({ activity })
@@ -2460,7 +2460,7 @@ describe('Pull request panel: fix all open remarks', () => {
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
         .toHaveText(
-          'The open remarks were added to the message box of “Queue merges”: review them there, then send. It was too long to hold everything: it says what is missing.',
+          'The open remarks were added to the composer of “Queue merges”: review them there, then send. It was too long to hold everything: it says what is missing.',
         )
         .expectNone()
     }),
@@ -2527,7 +2527,7 @@ describe('Pull request panel: fix all open remarks', () => {
     }),
   )
 
-  it.effect('adds every open remark to a new thread’s message box from the conversation, opens the thread and names it in the note', () =>
+  it.effect('adds every open remark to a new thread’s composer from the conversation, opens the thread and names it in the note', () =>
     Effect.gen(function* () {
       const activity = activityWithOpenRemarks()
       const prompt = fixAllPromptOf(activity)
@@ -2542,7 +2542,7 @@ describe('Pull request panel: fix all open remarks', () => {
         .expectExact(ReadPullRequestLinkedThreads.make({ pullRequest: target }))
         .emitted(...threadHandoff({ threadId: 't9', title: '#7 Add the merge queue' }, prompt))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
-        .toHaveText('2 open remarks were added to the message box of “#7 Add the merge queue”: review them there, then send.')
+        .toHaveText('2 open remarks were added to the composer of “#7 Add the merge queue”: review them there, then send.')
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .resolve(ReadPullRequestLinkedThreads, handoffRead([linkedThread('t9', '#7 Add the merge queue', '2026-12-13T09:00:00Z')]))
@@ -2561,13 +2561,13 @@ describe('Pull request panel: fix all open remarks', () => {
       s.expect(fixAllButton)
         .toHaveText('Fix 1 open remark in thread')
         .expect(fixAllButton)
-        .toHaveAttribute('data-tip', 'Puts the 1 open remark in the message box of “Queue merges”, for you to review and send')
+        .toHaveAttribute('data-tip', 'Puts the 1 open remark in the composer of “Queue merges”, for you to review and send')
         .click(fixAllButton)
         .expectExact(readLinkedThreads)
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
-        .toHaveText('1 open remark was added to the message box of “Queue merges”: review it there, then send.')
+        .toHaveText('1 open remark was added to the composer of “Queue merges”: review it there, then send.')
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .expectNone()
@@ -2632,7 +2632,7 @@ describe('Pull request panel: fix all open remarks', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([newestThread, queueMerges]))
         .emitted(...threadHandoff(newestThread, prompt))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
-        .toHaveText('2 open remarks were added to the message box of “Rework the queue”: review them there, then send.')
+        .toHaveText('2 open remarks were added to the composer of “Rework the queue”: review them there, then send.')
         .expectNone()
     }),
   )
@@ -2692,14 +2692,14 @@ describe('Pull request panel: fix all open remarks', () => {
         .expect(fixAllButton)
         .toHaveAttribute(
           'data-tip',
-          'Puts the 1 open remark in the message box of “Queue merges”, for you to review and send. Some remarks were not read from the forge; the message says so.',
+          'Puts the 1 open remark in the composer of “Queue merges”, for you to review and send. Some remarks were not read from the forge; the message says so.',
         )
         .click(fixAllButton)
         .expectExact(readLinkedThreads)
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, fixAllPromptOf(missingActivity)))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
-        .toHaveText('1 open remark was added to the message box of “Queue merges”: review it there, then send. It says what was not read from the forge.')
+        .toHaveText('1 open remark was added to the composer of “Queue merges”: review it there, then send. It says what was not read from the forge.')
         .expectNone()
 
       const unreadActivity = makePullRequestActivity({
@@ -2708,13 +2708,13 @@ describe('Pull request panel: fix all open remarks', () => {
       const unread = yield* conversationScene(unreadActivity, [queueMerges])
       unread
         .expect(fixAllButton)
-        .toHaveAttribute('data-tip', 'Puts the 1 open remark in the message box of “Queue merges”, for you to review and send')
+        .toHaveAttribute('data-tip', 'Puts the 1 open remark in the composer of “Queue merges”, for you to review and send')
         .click(fixAllButton)
         .expectExact(readLinkedThreads)
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, fixAllPromptOf(unreadActivity)))
         .expect(Locator.inside(fixAllArea, HtmlLocator.role('status')))
-        .toHaveText('1 open remark was added to the message box of “Queue merges”: review it there, then send. It says what was not read from the forge.')
+        .toHaveText('1 open remark was added to the composer of “Queue merges”: review it there, then send. It says what was not read from the forge.')
         .expectNone()
     }),
   )
@@ -2735,7 +2735,7 @@ describe('Pull request panel: review of the diff', () => {
     }),
   )
 
-  it.effect('lets a thread in the diff hand over to its linked thread, adding the prompt to its message box', () =>
+  it.effect('lets a thread in the diff hand over to its linked thread, adding the prompt to its composer', () =>
     Effect.gen(function* () {
       const s = yield* filesScene({
         activity: makePullRequestActivity({ threads: [makeReviewThread()] }),
@@ -2748,12 +2748,12 @@ describe('Pull request panel: review of the diff', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, queueMergesPrompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The prompt was added to the message box of “Queue merges”: review it there, then send it.')
+        .toHaveText('The prompt was added to the composer of “Queue merges”: review it there, then send it.')
         .expectNone()
     }),
   )
 
-  it.effect('lets a thread in the diff add its discussion to its linked thread, adding the context to its message box', () =>
+  it.effect('lets a thread in the diff add its discussion to its linked thread, adding the context to its composer', () =>
     Effect.gen(function* () {
       const activity = makePullRequestActivity({ threads: [makeReviewThread()] })
       const prompt = discussionPromptOf(activity, 'thread-1')
@@ -2765,7 +2765,7 @@ describe('Pull request panel: review of the diff', () => {
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, prompt))
         .expect(inThread('thread-1', HtmlLocator.role('status')))
-        .toHaveText('The discussion was added to the message box of “Queue merges”: write your question there, then send it.')
+        .toHaveText('The discussion was added to the composer of “Queue merges”: write your question there, then send it.')
         .expectNone()
     }),
   )
@@ -5384,14 +5384,14 @@ describe('Pull request panel: loaded activity reaches Fix all and Files changed'
       s.expect(fixAllButton).toHaveText('Fix 1 open remark in thread')
       s.expect(fixAllButton).toHaveAttribute(
         'data-tip',
-        'Puts the 1 open remark in the message box of “Queue merges”, for you to review and send. Some remarks were not read from the forge; the message says so.',
+        'Puts the 1 open remark in the composer of “Queue merges”, for you to review and send. Some remarks were not read from the forge; the message says so.',
       )
       s.click(button('Load more'))
         .expectExact(ReadPullRequestActivity.make({ pullRequest: target, depth: 2 }))
         .resolve(ReadPullRequestActivity, PullRequestDetailPanelMessage.SucceededReadPullRequestActivity({ page: makeFoundActivityPage(full), depth: 2 }))
       s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(fixAllButton).toHaveText('Fix 2 open remarks in thread')
-      s.expect(fixAllButton).toHaveAttribute('data-tip', 'Puts the 2 open remarks in the message box of “Queue merges”, for you to review and send')
+      s.expect(fixAllButton).toHaveAttribute('data-tip', 'Puts the 2 open remarks in the composer of “Queue merges”, for you to review and send')
 
       const prompt = fixAllPromptOf(full)
       expect(prompt).not.toContain('Some review remarks were not read')
@@ -5400,7 +5400,7 @@ describe('Pull request panel: loaded activity reaches Fix all and Files changed'
         .resolve(ReadPullRequestLinkedThreads, handoffRead([queueMerges]))
         .emitted(...threadHandoff(queueMerges, prompt))
       s.expect(Locator.inside(fixAllArea, HtmlLocator.role('status'))).toHaveText(
-        '2 open remarks were added to the message box of “Queue merges”: review them there, then send.',
+        '2 open remarks were added to the composer of “Queue merges”: review them there, then send.',
       )
     }),
   )
@@ -5411,7 +5411,7 @@ describe('Pull request panel: loaded activity reaches Fix all and Files changed'
       const second = remarkThread('thread-2', 'src/queue.ts', 'Why drain?')
       const partial = makePullRequestActivity({ threads: [first], truncated: true, threadsTruncated: true, threadsTotalCount: 2 })
       const full = makePullRequestActivity({ threads: [first, second], threadsTotalCount: 2 })
-      const note = 'Some discussions are not read yet, so their threads are missing from this diff. The Discussion view has the rest.'
+      const note = 'Some discussions are not read yet, so their threads are missing from this diff. The Discussion panel has the rest.'
 
       const cut = yield* filesScene({ activity: partial })
       cut.expect(Locator.text(note)).toExist()
@@ -6450,7 +6450,7 @@ describe('Pull request panel: cancelled fields keep their text', () => {
         .toHaveText(/Unfinished reply.*Because\./u)
         .expect(inThread('thread-1', button('Continue')))
         .toExist()
-        .expect(inThread('thread-1', button('Discard')))
+        .expect(inThread('thread-1', button('Delete')))
         .toExist()
         .click(inThread('thread-1', button('Reply')))
         .resolve(...focused)
@@ -6468,7 +6468,7 @@ describe('Pull request panel: cancelled fields keep their text', () => {
         .click(Locator.inside(Locator.attr('data-pr-review-form', 'Reply'), button('Cancel')))
         .expect(closed)
         .toExist()
-        .click(Locator.inside(closed, button('Discard')))
+        .click(Locator.inside(closed, button('Delete')))
         .resolve(...focused)
         .expect(closed)
         .toBeAbsent()
@@ -6563,12 +6563,12 @@ describe('Pull request panel: cancelled fields keep their text', () => {
         .toHaveText(/So that it drains\./u)
         .expect(Locator.attr('data-pr-lost-edit', 'gone-comment'))
         .toHaveText(/My kept edit/u)
-        .click(Locator.inside(Locator.attr('data-pr-lost-edit', 'gone-comment'), button('Discard')))
+        .click(Locator.inside(Locator.attr('data-pr-lost-edit', 'gone-comment'), button('Delete')))
         .resolve(HtmlCommand.Focus, { found: false })
         .resolve(...focused)
         .expect(Locator.attr('data-pr-lost-edit', 'gone-comment'))
         .toBeAbsent()
-        .click(Locator.inside(Locator.attr('data-pr-lost-reply', 'gone'), button('Discard')))
+        .click(Locator.inside(Locator.attr('data-pr-lost-reply', 'gone'), button('Delete')))
         .resolve(HtmlCommand.Focus, { found: false })
         .resolve(...focused)
         .expect(Locator.attr('data-pr-lost-reply', 'gone'))
@@ -6730,7 +6730,7 @@ describe('Pull request panel: cancelled fields keep their text', () => {
         .click(Locator.inside(form, button('Cancel')))
         .expect(closed)
         .toExist()
-        .click(Locator.inside(closed, button('Discard')))
+        .click(Locator.inside(closed, button('Delete')))
         .resolve(...focused)
         .expect(closed)
         .toBeAbsent()

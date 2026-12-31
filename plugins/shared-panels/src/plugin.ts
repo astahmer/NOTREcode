@@ -76,7 +76,7 @@ const unknownKind = (kind: string) =>
   new SharedPanelRefused({
     reason: 'unknown-kind',
     message: `No plugin that is on shares panels of the kind "${kind}".`,
-    hint: 'Turn on the plugin the panel belongs to: `notre plugins list` shows them, `notre plugins enable <plugin>` turns one on. What was set stays stored.',
+    hint: 'Enable the plugin the panel belongs to: `notre plugins list` shows them, `notre plugins enable <plugin>` enables one. What was set stays stored.',
   })
 
 const unknownPanel = (message: string, hint: string) => new SharedPanelRefused({ reason: 'unknown-panel', message, hint })
@@ -90,7 +90,7 @@ const check = (input: typeof sharedPanelsCheck.input.Type) =>
         Effect.fail(
           new SharedPanelFailure({
             message: `The plugin that owns panels of the kind "${input.kind}" did not answer within ${checkSeconds} seconds.`,
-            hint: 'Try again. If it goes on, `notre shared-panels kinds` names the plugin; turn it off and on again.',
+            hint: 'Retry. If it goes on, `notre shared-panels kinds` names the plugin; disable and enable it again.',
           }),
         ),
     }),
@@ -107,7 +107,7 @@ const requireThread = Effect.fn('shared-panels thread')(function* (thread: strin
           ? unknownPanel('The thread of this panel does not exist.', 'Open a thread that exists, and use the panel there.')
           : new SharedPanelFailure({
               message: `the thread of this panel could not be read: ${failed.message}`,
-              hint: 'Try again; nothing was changed.',
+              hint: 'Retry; nothing was changed.',
             }),
       ),
     ),
@@ -469,7 +469,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'people-only',
             message: `Only a person writes their own values in a panel of the kind "${kind}", and ${changes.find(change => change.key.startsWith(mine) || change.key.startsWith('person/'))?.key ?? 'a key'} is one.`,
-            hint: 'Ask the user to set it in the thread; read the values of every person with sharedPanels.get.',
+            hint: 'Ask the person to set it in the thread; read the values of every person with sharedPanels.get.',
           })
         }
         const person = yield* personOf()

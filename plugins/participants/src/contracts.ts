@@ -150,7 +150,7 @@ export const participantsSet = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Edit the caller’s own profile: display name, color and avatar. The participant is the authenticated caller, never a field; `null` clears a field back to its default. A peer edits its profile at its home installation instead. Runs only when the user asked.',
+    'Edit the caller’s own profile: display name, color and avatar. The participant is the authenticated caller, never a field; `null` clears a field back to its default. A peer edits its profile at its home installation instead. Runs only when a person asked.',
   input: Schema.Struct(profileUpdateFields),
   output: Profile,
   error: ParticipantsError,
@@ -161,7 +161,7 @@ export const participantsSetFor = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Edit a local identity’s profile for it (a token participant, a paired device, an agent), for the owner of the installation. A target that belongs to another installation is refused: it edits its own profile at home. Runs only when the user asked.',
+    'Edit a local identity’s profile for it (a token participant, a paired device, an agent), for the owner of the installation. A target that belongs to another installation is refused: it edits its own profile at home. Runs only when a person asked.',
   input: Schema.Struct({ participant: ParticipantId, ...profileUpdateFields }),
   output: Profile,
   error: ParticipantsError,
@@ -172,7 +172,7 @@ export const participantsNickname = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Nickname a participant in the caller’s own view: only the caller sees it, and `null` removes it. Useful for two agents or two people whose default names collide. Runs only when the user asked.',
+    'Nickname a participant in the caller’s own view: only the caller sees it, and `null` removes it. Useful for two agents or two people whose default names collide. Runs only when a person asked.',
   input: Schema.Struct({ participant: ParticipantId, name: Schema.NullOr(Name) }),
   output: Profile,
   error: ParticipantsError,

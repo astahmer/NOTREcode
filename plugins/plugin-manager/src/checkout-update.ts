@@ -67,9 +67,9 @@ export interface InstalledHistory {
  */
 const undescribed = ['--config', 'templates.new_description=""']
 
-const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then try again.'
+const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then retry.'
 
-const stillRunning = 'Another git or jj command may hold the repository. Try again in a few minutes: the command goes on meanwhile.'
+const stillRunning = 'Another git or jj command may hold the repository. Retry in a few minutes: the command goes on meanwhile.'
 
 /** Runs a program in the checkout, never a shell, and never on a terminal prompt: a credential ask fails instead of hanging. */
 const run = Effect.fn('checkout command')(function* (options: {
@@ -264,7 +264,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         if (output.exitCode === 0 && !busy) return Effect.void
         const failed = Store.failed(
           `${step.command} ${step.args.join(' ')} ${busy ? 'found the repository locked by another process' : `exited with ${output.exitCode}`}: ${output.stderr || output.stdout}`,
-          busy ? 'Try again in a moment. If no git or jj command runs in that checkout, a crashed one left the lock file named above: delete it.' : gitHint,
+          busy ? 'Retry in a moment. If no git or jj command runs in that checkout, a crashed one left the lock file named above: delete it.' : gitHint,
         )
         return Effect.fail({ busy, failed })
       }),
@@ -573,7 +573,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     fs.writeFileString(`${marker}.tmp`, content).pipe(
       Effect.andThen(fs.rename(`${marker}.tmp`, marker)),
       Effect.mapError(error =>
-        Store.failed(`The update could not write ${marker}: ${error.message}`, 'Nothing moved. Make that directory writable, then Update.'),
+        Store.failed(`The update could not write ${marker}: ${error.message}`, 'Nothing moved. Make that folder writable, then Update.'),
       ),
     )
 

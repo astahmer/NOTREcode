@@ -167,7 +167,7 @@ export const clientsDisconnect = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'End one connected session of this server from the server side: its socket closes and its calls stop. The client may dial again with the same credential; `clients.revoke` keeps a paired device out. A person only, never an agent; runs only when the user asked. @admin.',
+    'End one connected session of this server from the server side: its socket closes and its calls stop. The client may dial again with the same credential; `clients.revoke` keeps a paired device out. A person only, never an agent; runs only when a person asked. @admin.',
   input: Schema.Struct({ session: Text(200).annotate({ description: 'The session id `server.clients` lists.' }) }),
   output: Schema.Struct({ session: Schema.String, disconnected: Schema.Boolean }),
   error: ClientActionRefused,
@@ -178,12 +178,12 @@ export const clientsRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Revoke the credential behind one session, not only its socket: a paired device (`devices.revoke`) or a browser login (`web.revoke`). Its credential is refused from the next call and its open sessions close. Without `confirm: true` it only answers what it would revoke. The browser making this call is refused unless `self: true`. A person only, never an agent; runs only when the user asked. Pair or sign in again to restore access. @admin.',
+    'Revoke the credential behind one session, not only its socket: a paired device (`devices.revoke`) or a browser sign-in (`web.revoke`). Its credential is refused from the next call and its open sessions close. Without `confirm: true` it only answers what it would revoke. The browser making this call is refused unless `self: true`. A person only, never an agent; runs only when a person asked. Pair or sign in again to restore access. @admin.',
   input: Schema.Struct({
-    session: Text(200).annotate({ description: 'The session id `server.clients` lists; a paired device’s or a browser login’s.' }),
+    session: Text(200).annotate({ description: 'The session id `server.clients` lists; a paired device’s or a browser sign-in’s.' }),
     confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true revokes; absent or false answers the preview and changes nothing.' }),
     self: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'true also revokes the browser login making this call, which signs this browser out. Absent refuses it.',
+      description: 'true also revokes the browser sign-in making this call, which signs this browser out. Absent refuses it.',
     }),
   }),
   output: Schema.Struct({
@@ -206,7 +206,7 @@ export const clientsRename = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
+    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser sign-in or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when a person asked. @admin.',
   input: Schema.Struct({
     name: Schema.NullOr(Text(80)).annotate({ description: 'The new name, at most 80 characters; null or empty clears it.' }),
   }),

@@ -576,7 +576,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}${stopped}`,
+          reason: `a person rejected the plan approval of step ${input.step.key}: ${outcome.reason}${stopped}`,
           hint: `Ask them what to change, then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
         }))
       repair = true

@@ -77,7 +77,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
       {
         key: 'no-organization',
         label: '○ no organization · membership is off',
-        detail: '`notre orgs create <id>` turns it on',
+        detail: '`notre orgs create <id>` enables it',
         section: 'organizations',
         data: { org: '' },
       },

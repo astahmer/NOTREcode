@@ -199,7 +199,7 @@ export const SlotWait = Html.component({ name: 'SlotWait', props: SlotWaitProps,
                           .children(
                             first
                               ? 'This thread goes first: its turns start before those of other threads, now and later.'
-                              : 'Going first moves this turn up at once. It stays on for this thread until you turn it off.',
+                              : 'Going first moves this turn up at once. It stays on for this thread until you disable it.',
                           ),
                         model.error === '' ? [] : h.p.class(styles.error).attr('role', 'alert').children(model.error),
                       ),

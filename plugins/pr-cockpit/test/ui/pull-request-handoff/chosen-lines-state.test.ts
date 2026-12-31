@@ -372,26 +372,26 @@ describe('chosen lines subject, words and note', () => {
     const thisPlural = 'these lines'
     expect(chosenLinesButtonWordsOf({ _tag: 'None' }, false)).toEqual({
       label: `Add ${plural} to new thread`,
-      tip: `Starts a thread on this pull request's branch and puts ${thisPlural} in its message box as context, for you to ask your question`,
+      tip: `Starts a thread on this pull request's branch and puts ${thisPlural} in its composer as context, for you to ask your question`,
       hasPopup: false,
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'None' }, true)).toEqual({
       label: 'Add line to new thread',
-      tip: "Starts a thread on this pull request's branch and puts this line in its message box as context, for you to ask your question",
+      tip: "Starts a thread on this pull request's branch and puts this line in its composer as context, for you to ask your question",
       hasPopup: false,
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'One', thread: queueMerges }, false)).toEqual({
       label: 'Add lines to thread',
-      tip: 'Puts these lines in the message box of “Queue merges” as context, for you to ask your question',
+      tip: 'Puts these lines in the composer of “Queue merges” as context, for you to ask your question',
       hasPopup: false,
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'One', thread: queueMerges }, true)).toEqual({
       label: 'Add line to thread',
-      tip: 'Puts this line in the message box of “Queue merges” as context, for you to ask your question',
+      tip: 'Puts this line in the composer of “Queue merges” as context, for you to ask your question',
       hasPopup: false,
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'One', thread: thread('t3', '  ', '2026-12-13T09:00:00Z') }, true).tip).toBe(
-      'Puts this line in the message box of the linked thread as context, for you to ask your question',
+      'Puts this line in the composer of the linked thread as context, for you to ask your question',
     )
     expect(chosenLinesButtonWordsOf({ _tag: 'Several', threads: [queueMerges, thread('t2', 'Other', '2026-12-13T10:00:00Z')] }, false)).toEqual({
       label: 'Add lines to thread',
@@ -405,12 +405,12 @@ describe('chosen lines subject, words and note', () => {
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'Reading' }, false)).toEqual({
       label: 'Add lines to thread',
-      tip: 'Reads the linked threads, then puts these lines in a message box',
+      tip: 'Reads the linked threads, then puts these lines in the composer',
       hasPopup: false,
     })
     expect(chosenLinesButtonWordsOf({ _tag: 'Unreadable' }, true)).toEqual({
       label: 'Add line to thread',
-      tip: 'Reads the linked threads, then puts this line in a message box',
+      tip: 'Reads the linked threads, then puts this line in the composer',
       hasPopup: false,
     })
   })
@@ -423,12 +423,12 @@ describe('chosen lines subject, words and note', () => {
         unread: false,
         cut: false,
       }),
-    ).toBe('The line was added to the message box of “Queue merges”: write your question there, then send it.')
+    ).toBe('The line was added to the composer of “Queue merges”: write your question there, then send it.')
     expect(handoffNoteTextOf({ subject, threadTitle: 'Queue merges', unread: false, cut: false })).toBe(
-      'The lines were added to the message box of “Queue merges”: write your question there, then send it.',
+      'The lines were added to the composer of “Queue merges”: write your question there, then send it.',
     )
     expect(handoffNoteTextOf({ subject, threadTitle: null, unread: false, cut: true })).toBe(
-      'The lines were added to the message box of the thread: write your question there, then send it. It was too long to hold everything: it says what is missing.',
+      'The lines were added to the composer of the thread: write your question there, then send it. It was too long to hold everything: it says what is missing.',
     )
   })
 })

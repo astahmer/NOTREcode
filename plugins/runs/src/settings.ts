@@ -19,11 +19,11 @@ export const RunsConfig = Schema.Struct({
   }),
   maxRunningTurns: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })))).annotate({
     description:
-      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays queued, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken'), and starts when one frees: threads marked `runs.goesFirst` first, then oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
+      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays in line, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken'), and starts when one frees: threads marked `runs.goesFirst` first, then oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
   }),
   minRunningTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).annotate({
     description:
-      'Working and queued turns count toward this minimum. Parked turns do not. Below the minimum, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) turns it off: nothing starts on its own. A start it makes is an ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
+      'Working and in-line turns count toward this minimum. Parked turns do not. Below the minimum, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) disables it: nothing starts on its own. A start it makes is an ordinary turn, stopped with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
   }),
   pool: Schema.optionalKey(
     Schema.Struct({
@@ -59,7 +59,7 @@ export const RunsConfig = Schema.Struct({
   }),
   hostedRuns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
     description:
-      'How many turns `notre serve` runs at once in processes of their own projects: a trusted project with settings of its own (approvals, sandbox, plugins) that the server does not apply gets a process that does. Default 4; 0 turns it off, and such a turn then waits for a person to start it there.',
+      'How many turns `notre serve` runs at once in processes of their own projects: a trusted project with settings of its own (approvals, sandbox, plugins) that the server does not apply gets a process that does. Default 4; 0 disables it, and such a turn then waits for a person to start it there.',
   }),
   stallWatchdog: Schema.optionalKey(
     Schema.Struct({
@@ -71,7 +71,7 @@ export const RunsConfig = Schema.Struct({
   }),
   hungCallMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 * 24 * 60 }))).annotate({
     description:
-      'Fail a running run as stalled (reason starting with `stalled:` and naming the call) when one of its tool calls got no result and it reported nothing else for this many minutes, so its coordinator learns. Default 30; 0 turns it off.',
+      'Fail a running run as stalled (reason starting with `stalled:` and naming the call) when one of its tool calls got no result and it reported nothing else for this many minutes, so its coordinator learns. Default 30; 0 disables it.',
   }),
   records: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -87,11 +87,11 @@ export const RunsConfig = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, restored when a fork, replay or inspect reads them. Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` turns it off.',
+      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, restored when a fork, replay or inspect reads them. Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` disables it.',
   }),
   shareLists: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Store each distinct plugin and tool list of runs once instead of in every run, which on a busy installation saves several hundred megabytes. On: new runs use it and the server converts the existing ones in short steps, from a minute after it starts, or 16 minutes after the update that brought this setting. Off: it writes every list back the same way. Runs answer the same throughout. A version of NOTREcode from before this setting cannot read a converted run, so turn it off and wait until `notre runs store-lists` answers `finished: true` before going back to one. Default false.',
+      'Store each distinct plugin and tool list of runs once instead of in every run, which on a busy installation saves several hundred megabytes. On: new runs use it and the server converts the existing ones in short steps, from a minute after it starts, or 16 minutes after the update that brought this setting. Off: it writes every list back the same way. Runs answer the same throughout. A version of NOTREcode from before this setting cannot read a converted run, so disable it and wait until `notre runs store-lists` answers `finished: true` before going back to one. Default false.',
     default: false,
   }),
   storageWarning: Schema.optionalKey(
@@ -104,7 +104,7 @@ export const RunsConfig = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours` (default 24). On by default; `enabled: false` turns it off.',
+      'Warn in the inbox (health, once per `warnEveryDays`, default 7) when the journal holds more than `maxRuns` runs (default 10 000) or `maxHeldMegabytes` of recorded prompts (default 512), measured every `checkEveryHours` (default 24). On by default; `enabled: false` disables it.',
   }),
 })
 export type RunsConfig = typeof RunsConfig.Type

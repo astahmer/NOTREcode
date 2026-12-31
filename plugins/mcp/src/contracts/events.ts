@@ -32,7 +32,7 @@ export const eventsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['admin'],
   description:
-    'Live events (MCP server notifications and anything plugins publish), filtered by source and type. Automations bind triggers to it; pass the last `seq` as `after` to resume.',
+    'Live events (MCP server notifications and anything plugins publish), filtered by source and type. Triggers bind to it; pass the last `seq` as `after` to resume.',
   input: EventFilter,
   output: HarnessEvent,
   onGenerationChange: 'restart',
@@ -51,7 +51,7 @@ export const eventsRecent = defineOperation({
 export const eventsPublish = defineOperation({
   id: 'events.publish',
   kind: 'mutation',
-  description: 'Publish an event to `events.watch` subscribers (automations, MCP resource subscribers). Runs only when the user or a plugin asked.',
+  description: 'Publish an event to `events.watch` subscribers (triggers, MCP resource subscribers). Runs only when a person or a plugin asked.',
   input: Schema.Struct({
     source: Schema.NonEmptyString,
     type: Schema.NonEmptyString,

@@ -68,7 +68,7 @@ export const decide = (input: { readonly previous: Seen | null; readonly view: P
   const pr = snapshot(input.view)
   const previous = input.previous
   const config = input.config
-  const target = `PR ${config.repo}#${config.number}`
+  const target = `pull request ${config.repo}#${config.number}`
   if (pr.state === 'MERGED' || pr.state === 'CLOSED')
     return {
       plan: { _tag: 'Stop', phase: pr.state === 'MERGED' ? 'merged' : 'closed' },
@@ -105,7 +105,7 @@ export const decide = (input: { readonly previous: Seen | null; readonly view: P
       : [
           `${target} "${pr.title}" needs you.`,
           ...reasons,
-          'Fix it on the PR branch and push; the steward keeps watching. Do not merge: a person merges with prSteward.merge.',
+          'Fix it on the pull request branch and push; the steward keeps watching. Do not merge: a person merges with prSteward.merge.',
           ...(pr.url === null ? [] : [pr.url]),
         ].join('\n')
   return {
@@ -120,7 +120,7 @@ export const decide = (input: { readonly previous: Seen | null; readonly view: P
 
 /** `PR o/r#12 "title": OPEN · review CHANGES_REQUESTED · checks failing (lint) · behind base · 3 feedback`. */
 export const summarize = (config: StewardConfig, phase: string, pr: PrState | null): string => {
-  const target = `PR ${config.repo}#${config.number}`
+  const target = `pull request ${config.repo}#${config.number}`
   if (pr === null) return `${target}: not checked yet · ${phase}`
   return [
     `${target} "${pr.title}": ${pr.state}`,

@@ -213,7 +213,7 @@ export const prCockpitPlugin = definePlugin({
                   onNone: () => Effect.void,
                   onSome: answer =>
                     Effect.forEach(answer.purged, threadPullRequests.forgetThread, { discard: true }).pipe(
-                      Effect.tapError(error => Effect.logWarning('PR Cockpit thread links: a purged thread’s links were not forgotten', error.message)),
+                      Effect.tapError(error => Effect.logWarning('PR Cockpit thread links: a deleted thread’s links were not removed', error.message)),
                       Effect.ignore,
                     ),
                 }),

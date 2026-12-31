@@ -381,7 +381,7 @@ describe('Pull request panel: unchanged lines around hunks', () => {
       answerText(s, file.path, { _tag: 'Unavailable', reason: 'time' })
       settleFocus(s)
       s.expect(inFile(file.path, Locator.attr('data-diff-gap-error', `${file.path}:1`))).toHaveText('Reading this file took too long.')
-      s.expect(inFile(file.path, Locator.attr('data-retry-gap-text', `${file.path}:1`))).toHaveText('Try again')
+      s.expect(inFile(file.path, Locator.attr('data-retry-gap-text', `${file.path}:1`))).toHaveText('Retry')
       s.click(inFile(file.path, Locator.attr('data-retry-gap-text', `${file.path}:1`)))
       settleFocus(s)
       const retried = pendingTextRead(s, file.path)

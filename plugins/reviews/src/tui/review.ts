@@ -124,7 +124,7 @@ const reviewScreen: ScreenSpec = {
   actions: [
     {
       key: 'd',
-      label: 'Diff',
+      label: 'Changes',
       operation: 'reviews.threadDiff',
       input: row => ({ threadId: threadOf(row) }),
       confirm: false,

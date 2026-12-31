@@ -40,14 +40,14 @@ const essentials = [
     id: 'adopt-logins',
     title: 'Use the CLI logins already on this machine',
     optional: true,
-    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins', prompts: [] },
     command: 'notre accounts adopt',
   }),
   step({
     plugin: 'harness',
     id: 'model-source',
-    title: 'Connect a model',
-    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+    title: 'Add an account',
+    action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins', prompts: [] },
     command: 'notre accounts adopt',
   }),
   step({
@@ -77,7 +77,7 @@ const essentials = [
 ] as const
 
 const extras = [
-  step({ plugin: 'ai-accounts', id: 'agent-runtimes', title: 'Turn on the runtime of your subscription', optional: true }),
+  step({ plugin: 'ai-accounts', id: 'agent-runtimes', title: 'Enable the runtime of your subscription', optional: true }),
   step({ plugin: 'harness', id: 'network-sandbox', title: 'Network for isolated plugins', status: 'unavailable', optional: true }),
   step({ plugin: 'sessions', id: 'import-recent', title: 'Import your most recent sessions', status: 'skipped', optional: true }),
 ] as const
@@ -134,7 +134,7 @@ describe('the first-run card', () => {
         .toExist()
         // The essentials, in the report's order; the done one is not one of them.
         .expect(Locator.attr('id', 'onboarding-essentials'))
-        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Import your DSH accounts[\s\S]*Choose what agents may do unasked/u)
+        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Add an account[\s\S]*Import your DSH accounts[\s\S]*Choose what agents may do unasked/u)
         // Counted over the steps the card lists, not the optional extras behind More (dogfood 2026-12-04 #8).
         .expect(Locator.text('1 of 5 done'))
         .toExist()
@@ -246,7 +246,7 @@ describe('the first-run card', () => {
   const plugins = step({
     plugin: 'harness',
     id: 'recommended-plugins',
-    title: 'Turn on the recommended plugins',
+    title: 'Enable the recommended plugins',
     action: { operation: 'plugins.applyRecommended', input: {}, label: 'Enable', prompts: [] },
   })
 
@@ -283,7 +283,7 @@ describe('the first-run card', () => {
   it.effect('scene: an account step on the line opens the card at it rather than signing in from the line', () =>
     Effect.gen(function* () {
       const s = yield* line(given.steps)
-      s.click(button('Adopt logins'))
+      s.click(button('Adopt sign-ins'))
         .expectExact(LoadFeatures)
         .resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
@@ -415,7 +415,7 @@ describe('the first-run card', () => {
         .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
         .toExist()
         // The other account step draws the same view, not a bare button.
-        .click(inStep('harness/model-source', button('Connect a model')))
+        .click(inStep('harness/model-source', button('Add an account')))
         .expect(Locator.attr('data-inline-accounts', 'harness/model-source'))
         .toExist()
     }),
@@ -590,12 +590,12 @@ describe('the first-run card', () => {
       const recommended = step({
         plugin: 'harness',
         id: 'recommended-plugins',
-        title: 'Turn on recommended plugins',
+        title: 'Enable recommended plugins',
         optional: true,
         action: {
           operation: 'plugins.applyRecommended',
           input: { ids: '{{plugins}}' },
-          label: 'Turn on',
+          label: 'Enable',
           prompts: [
             {
               key: 'plugins',
@@ -621,7 +621,7 @@ describe('the first-run card', () => {
         .click(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Whiteboard' })))
         .expect(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Whiteboard' })))
         .toBeChecked(false)
-        .click(inStep('harness/recommended-plugins', button('Turn on')))
+        .click(inStep('harness/recommended-plugins', button('Enable')))
         .expectHas(RunOnboardingAction.make({ operation: 'plugins.applyRecommended', input: { ids: 'backlog' } }))
         .resolve(RunOnboardingAction, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: report([{ ...recommended, status: 'done', action: null }]) }))
@@ -653,7 +653,7 @@ describe('the first-run card', () => {
         .resolve(SkipOnboardingStep, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: answered }))
         .expect(Locator.attr('id', 'onboarding-question'))
-        .toHaveText('Connect a model')
+        .toHaveText('Add an account')
         .expect(Locator.attr('id', 'onboarding-position'))
         .toHaveText('Step 3 of 5')
         .click(button('All steps'))
@@ -661,7 +661,7 @@ describe('the first-run card', () => {
         .toExist()
         .click(button('One at a time'))
         .expect(Locator.attr('id', 'onboarding-question'))
-        .toHaveText('Connect a model')
+        .toHaveText('Add an account')
     }),
   )
 })
@@ -701,7 +701,7 @@ describe('what the first-run card reads', () => {
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
-      s.click(button('Adopt logins'))
+      s.click(button('Adopt sign-ins'))
         .expectExact(LoadFeatures)
         .expect(Locator.attr('data-onboarding-collapsed', ''))
         .toExist()

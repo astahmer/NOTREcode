@@ -420,16 +420,16 @@ export class AskDisable extends Command.Service<AskDisable>()('plugin-manager-is
 
       return (args: { readonly id: string; readonly turnsOff: ReadonlyArray<string>; readonly degrades: ReadonlyArray<string>; readonly ui: number }) =>
         askFirst(dialogs, {
-          title: `Turn off ${args.id}?`,
+          title: `Disable ${args.id}?`,
           body: [
-            `${args.turnsOff.join(', ')} ${args.turnsOff.length === 1 ? 'needs' : 'need'} it and will turn off too.`,
+            `${args.turnsOff.join(', ')} ${args.turnsOff.length === 1 ? 'needs' : 'need'} it and will be disabled too.`,
             args.degrades.length === 0 ? '' : `${args.degrades.join(', ')} will lose what ${args.degrades.length === 1 ? 'it calls' : 'they call'} on it.`,
             args.ui === 0 ? '' : `${args.ui} piece${args.ui === 1 ? '' : 's'} of UI will disappear.`,
             'Undo turns them all back on.',
           ]
             .filter(line => line !== '')
             .join(' '),
-          confirmLabel: `Turn off ${args.id} and ${args.turnsOff.length} plugin${args.turnsOff.length === 1 ? '' : 's'}`,
+          confirmLabel: `Disable ${args.id} and ${args.turnsOff.length} plugin${args.turnsOff.length === 1 ? '' : 's'}`,
           tone: 'danger',
           yes: PluginManagerMessage.ConfirmedDisable({ id: args.id }),
         })
@@ -740,8 +740,8 @@ const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && !plugin.co
 /** Why a switch is read-only, said on hover instead of a refusal after the click (JetBrains' disabled checkbox). */
 const lockedReason = (plugin: PluginSummary) => {
   if (plugin.core) return `${plugin.name} is part of NOTREcode's core and stays on`
-  if (hostsThisPage(plugin)) return `${plugin.name} serves this page: turn it off from a terminal with ${disableCommand(plugin.id)}`
-  return plugin.kind === 'hot' ? 'A plugin file: move it out of the plugin directory to unload it' : ''
+  if (hostsThisPage(plugin)) return `${plugin.name} serves this page: disable it from a terminal with ${disableCommand(plugin.id)}`
+  return plugin.kind === 'hot' ? 'A plugin file: move it out of the plugin folder to unload it' : ''
 }
 
 const PluginManagerDef = Html.component({
@@ -825,7 +825,7 @@ const installView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
             .attr('type', 'text')
             .attr('id', 'plugin-install-source')
             .attr('aria-label', 'Plugin source')
-            .attr('placeholder', 'Directory, git URL (#ref) or npm:package')
+            .attr('placeholder', 'Folder, git URL (#ref) or npm:package')
             .class(styles.field)
             .value(model.installSource)
             .on('input', ({ value }) => PluginManagerMessage.SourceTyped({ value })),

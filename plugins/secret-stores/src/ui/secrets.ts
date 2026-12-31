@@ -677,7 +677,7 @@ const removeQuestion = SecretsDef.fragment((h, entry: SecretEntry) =>
     .children(
       h.p
         .class(styles.questionText)
-        .children(`Remove the stored key for secret:${entry.alias} from ${entry.store ?? 'its store'}? A config that writes it will read it as missing.`),
+        .children(`Remove the stored secret for secret:${entry.alias} from ${entry.store ?? 'its store'}? A config that writes it will read it as missing.`),
       h.button
         .attr('type', 'button')
         .attr('data-secret-remove-confirmed', entry.alias)
@@ -758,7 +758,7 @@ const emptyView = SecretsDef.fragment((h, model: SecretsModel, entries: Readonly
       .attr('data-secrets-empty', '')
       .class(classes(styles.table, styles.empty))
       .children(
-        model.host === '' ? 'No secret yet. Add one, then use secret:NAME wherever a setting asks for a key.' : `${model.host} references no secret.`,
+        model.host === '' ? 'No secret yet. Add one, then use secret:NAME wherever a setting asks for a secret.' : `${model.host} references no secret.`,
         model.host === ''
           ? h.button
               .attr('type', 'button')
@@ -840,7 +840,7 @@ const addMenu = SecretsDef.fragment((h, model: SecretsModel) => {
                     model.providers === null
                       ? h.div.attr('role', 'status').class(styles.muted).children('Loading providers…')
                       : providers.length === 0
-                        ? h.div.class(styles.muted).children('No provider reads a key here.')
+                        ? h.div.class(styles.muted).children('No provider reads a secret here.')
                         : [],
                   )
               : menu

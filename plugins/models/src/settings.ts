@@ -70,7 +70,7 @@ export const ModelsSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
+      'Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` disables it.',
   }),
   /**
    * Bounds a model stream that stalls: `firstByteMillis` before its first byte, `idleMillis` between parts. Defaults

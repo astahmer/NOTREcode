@@ -585,7 +585,7 @@ describe('Pull request panel: files marked as viewed', () => {
       const failed = yield* openFiles({ files: [fileA] })
       answerReadFailure(failed, 'GitHub did not answer')
       failed.expect(readProblem).toHaveText(/The marks could not be read: GitHub did not answer/u)
-      failed.expect(Locator.inside(readProblem, button('Try again'))).toExist()
+      failed.expect(Locator.inside(readProblem, button('Retry'))).toExist()
       failed.expect(viewedCount).toBeAbsent()
       failed.expect(toggle('src/a.ts')).toBeAbsent()
       const failedHead = inFile('src/a.ts', Locator.attr('aria-expanded'))
@@ -594,7 +594,7 @@ describe('Pull request panel: files marked as viewed', () => {
       failed.click(failedHead)
       failed.expect(failedHead).toHaveAttribute('aria-expanded', 'true')
 
-      failed.click(button('Try again')).expectHas(ReadPullRequestViewedFiles.make({ pullRequest: target, readSeq: 2, afterWrite: 0 }))
+      failed.click(button('Retry')).expectHas(ReadPullRequestViewedFiles.make({ pullRequest: target, readSeq: 2, afterWrite: 0 }))
       answerRead(failed, { 'src/a.ts': 'viewed' })
       failed.expect(readProblem).toBeAbsent()
       failed.expect(viewedCount).toHaveText('1 of 1 files viewed')
@@ -612,7 +612,7 @@ describe('Pull request panel: files marked as viewed', () => {
       kept.expect(toggle('src/a.ts')).toHaveAttribute('aria-pressed', 'true')
       kept.expect(viewedCount).toHaveText('1 of 1 files viewed')
 
-      kept.click(button('Try again')).expectHas(ReadPullRequestViewedFiles.make({ pullRequest: target, readSeq: 3, afterWrite: 0 }))
+      kept.click(button('Retry')).expectHas(ReadPullRequestViewedFiles.make({ pullRequest: target, readSeq: 3, afterWrite: 0 }))
       answerRead(kept, { 'src/a.ts': 'unviewed' })
       kept.expect(readProblem).toBeAbsent()
       kept.expect(toggle('src/a.ts')).toHaveAttribute('aria-pressed', 'false')

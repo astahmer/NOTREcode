@@ -127,7 +127,7 @@ export class Revoke extends Command.Service<Revoke>()('server-clients-panel/Revo
               ClientsPanelMessage.Acted({
                 notice:
                   answer.kind === 'login'
-                    ? 'Login revoked. Sign in again with a link from notre web login.'
+                    ? 'Sign-in revoked. Sign in again with a link from notre web login.'
                     : 'Device revoked. Pair it again to let it back in.',
               }),
             onFailure: error => ClientsPanelMessage.Acted({ notice: refusalOf(error) }),
@@ -533,10 +533,10 @@ export const ClientsPanelNoDeps = ClientsPanelDef.make({
         revoke.kind === 'device'
           ? { ask: `Revoke ${name} (${revoke.target})? Its token stops working and its sessions close; pair it again to restore access.`, act: 'Revoke device' }
           : revoke.self
-            ? { ask: `${name} is the browser you are using: revoking its login signs it out here.`, act: 'Sign out this browser' }
+            ? { ask: `${name} is the browser you are using: revoking its sign-in signs it out here.`, act: 'Sign out this browser' }
             : {
-                ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from notre web login lets it back in.`,
-                act: 'Revoke login',
+                ask: `Revoke the sign-in of ${name}? It signs it out and closes its sessions; a new link from notre web login lets it back in.`,
+                act: 'Revoke sign-in',
               }
       return [
         buttons,

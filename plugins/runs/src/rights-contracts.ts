@@ -56,7 +56,7 @@ export const approvalsTakeBack = defineOperation({
   exposure: ['ui'],
   personOnly: 'take it back in the Rights and changes panel',
   description:
-    'Take back one thing a person allowed, by its id from approvals.allowed: a change is put back to what it replaced, unless something changed it since; an “Allow for this thread” answer stops holding, so the next call asks again. Runs only when the user asked, and only a person who could make the change themselves takes it back.',
+    'Take back one thing a person allowed, by its id from approvals.allowed: a change is reverted to what it replaced, unless something changed it since; an “Allow for this thread” answer stops holding, so the next call asks again. Runs only when a person asked, and only a person who could make the change themselves takes it back.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The id `approvals.allowed` lists.' }) }),
   output: Schema.Struct({ takenBack: Schema.Literals(['change', 'answer']), title: Schema.String }),
   error: RightsFailure,

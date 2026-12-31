@@ -412,7 +412,7 @@ describe('MCP servers on Effect UI', () => {
         .expect(inRow('alpha', Locator.attr('data-mcp-fix')))
         .toBeAbsent()
         .expect(Locator.attr('id', 'mcp-servers-notice'))
-        .toHaveText('alpha is off: its tools are gone until you turn it on.')
+        .toHaveText('alpha is off: its tools are gone until you enable it.')
         .click(Locator.inside(Locator.attr('data-mcp-switch', 'alpha'), HtmlLocator.role('switch')))
         .expectExact(SwitchServer.make({ name: 'alpha', enabled: true }))
         .resolve(SwitchServer, McpServersMessage.Switched({ server: server('alpha') }))

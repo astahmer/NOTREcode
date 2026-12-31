@@ -162,12 +162,12 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
                 popover
                   .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                   .attr('data-share-entry', 'sheet')
-                  .attr('aria-label', 'Turn on sharing')
+                  .attr('aria-label', 'Enable sharing')
                   .attr('aria-busy', String(model.busy))
                   .children(
                     h.div.class(anchoredPanel.header).children(h.h2.class(anchoredPanel.title).children('Share')),
                     h.div.class(anchoredPanel.body).children(
-                      h.p.class(styles.lead).children('Only you use this installation. Sharing turns on what a second person needs:'),
+                      h.p.class(styles.lead).children('Only you use this installation. Sharing enables what a second person needs:'),
                       h.ul
                         .class(styles.list)
                         .attr('data-share-entry', 'adds')
@@ -191,7 +191,7 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
                       Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ShareEntryMessage.ClickedStart() })
                         .attr('data-share-entry', 'start')
                         .class(buttonClasses.primarySm)
-                        .children(model.busy ? 'Turning on…' : 'Turn on sharing'),
+                        .children(model.busy ? 'Enabling…' : 'Enable sharing'),
                     ),
                   ),
               ),

@@ -1416,7 +1416,7 @@ const screenBody = (h: H, model: Model, screens: ReadonlyArray<SetupScreen>, scr
   switch (screen.kind) {
     case 'welcome':
       return [
-        h.p.class(page.lead).children('Connect your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.'),
+        h.p.class(page.lead).children('Add your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.'),
       ]
     case 'theme':
       return themeScreen(h, model)

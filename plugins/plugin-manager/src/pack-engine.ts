@@ -470,7 +470,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (!(yield* fs.exists(file))) return Option.none<PackRecord>()
       const record = yield* Schema.decodeUnknownEffect(RecordJson)(yield* fs.readFileString(file)).pipe(
         Effect.mapError(error =>
-          failed(`${file} is not a pack installation record: ${error.message}`, 'Restore it from a backup, or delete it to forget the installation.'),
+          failed(`${file} is not a pack installation record: ${error.message}`, 'Restore it from a backup, or delete it to clear the installation.'),
         ),
       )
 
@@ -638,7 +638,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (yield* ClaudeCode.isPlugin(root)) return yield* readPlugin(root, fetched.describe)
       return yield* failed(
         `${options.source} holds no pack`,
-        'Point at a directory with notrecode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), or a pack .json file.',
+        'Point at a folder with notrecode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), or a pack .json file.',
       )
     })
 
@@ -689,7 +689,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (found === undefined)
         return yield* failed(
           `no pack named ${input.name ?? '(none given)'}`,
-          '`notre packs list` shows the packs; pass a name, a pack document, or a source (a pack directory, a Claude Code plugin folder, a git URL).',
+          '`notre packs list` shows the packs; pass a name, a pack document, or a source (a pack folder, a Claude Code plugin folder, a git URL).',
         )
 
       return {
@@ -862,7 +862,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             'Add a "source" for it to the pack, install it first (notre plugins install), or use a runtime that ships it (the notre CLI has every capability built in).',
           )
         if (known?.kind === 'hot') {
-          items.push(skip('plugin', plugin.id, `plugin ${plugin.id}`, 'a plugin file in a plugin directory: packs do not change it'))
+          items.push(skip('plugin', plugin.id, `plugin ${plugin.id}`, 'a plugin file in a plugin folder: packs do not change it'))
           continue
         }
         const target = known ?? placeholderKnown(plugin.id)
@@ -928,7 +928,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       for (const agent of contents.agents) {
         const detail = `agent ${agent.id}${agent.model === undefined ? '' : ` (${agent.model})`}${agent.tools === undefined ? '' : `, ${agent.tools.length} tools`}`
         if (agentLoop === undefined) {
-          items.push(skip('agent', agent.id, detail, 'this runtime has no agent-loop plugin; agents are its configuration'))
+          items.push(skip('agent', agent.id, detail, 'this runtime has no agent-loop plugin; agents are its settings'))
           continue
         }
         // An agent runs only on a model: one the pack leaves without gets the installation migration's, so the diff
@@ -1259,7 +1259,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           return yield* revertPrompt(item, dryRun)
         case 'plugin':
         case 'agent':
-          return { outcome: 'kept' as const, reason: 'reverted with the configuration' }
+          return { outcome: 'kept' as const, reason: 'reverted with the settings' }
       }
     })
 

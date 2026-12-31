@@ -103,14 +103,14 @@ describe('the receipt', () => {
     const said = (now: Partial<Leftover>) => Actions.staleOf({ expected, action: 'remove', ids, items: [wake, { ...saved, ...now }] })
     assert.strictEqual(
       said({ removable: false, ignoredFiles: 1, brief: 'report.md (no longer matches its saved copy)' }),
-      'Nothing was deleted, and nothing else was changed. “Compare” now holds 1 unsaved file: report.md (no longer matches its saved copy). Save it, then try again.',
+      'Nothing was deleted, and nothing else was changed. “Compare” now holds 1 unsaved file: report.md (no longer matches its saved copy). Save it, then retry.',
     )
     assert.strictEqual(
       said({ removable: false, commits: 2 }),
       'Nothing was done: “Compare” changed after you were asked: It holds 2 commit(s) nothing durable keeps: land or abandon them first.',
     )
     // A change that keeps nothing back (another size) names no row.
-    assert.strictEqual(said({ sizeBytes: 1 }), 'Nothing was done: something changed after you were asked. Check the list and try again.')
+    assert.strictEqual(said({ sizeBytes: 1 }), 'Nothing was done: something changed after you were asked. Check the list and retry.')
   })
 
   it('sums the bytes of the items it will act on, and says unknown rather than zero', () => {

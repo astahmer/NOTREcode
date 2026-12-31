@@ -253,7 +253,7 @@ describe('Settings › Notification rules: per device (VISION §6.29)', () => {
         .expect(Locator.attr('data-cell', 'budgets.exceeded/push'))
         .toBeChecked()
         .expect(Locator.attr('data-device-note', ''))
-        .toHaveText('A device can only be quieter than the account: what the account turns off stays off here.')
+        .toHaveText('A device can only be quieter than the account: what the account disables stays disabled here.')
         .click(Locator.attr('data-cell', 'questions.asked/push'))
         .expectExact(SetChannelRule.make({ kind: 'questions.asked', channel: 'push', decision: 'enabled', device: 'sub-phone' }))
         .resolve(SetChannelRule, NotificationRulesMessage.Saved({ view: withDevices() }))

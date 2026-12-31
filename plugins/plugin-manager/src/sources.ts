@@ -31,7 +31,7 @@ const runCommand = Effect.fn('plugin source command')(function* (options: {
 })
 
 const gitHint = 'Check the URL and ref (`git ls-remote <url>`), that git is installed, and your access to the repository.'
-const npmHint = 'Check the package name and version (`npm view <spec> version`), that npm is installed, and the registry you are logged in to.'
+const npmHint = 'Check the package name and version (`npm view <spec> version`), that npm is installed, and the registry you are signed in to.'
 
 /** The bare word an install takes as a plugin id, when no directory, git URL or npm package answered. */
 const installedId = /^[a-z0-9][a-z0-9-]*$/u
@@ -81,8 +81,8 @@ const parseSource = Effect.fn('source parse')(function* (options: {
     )
   if (noSubpath && npmName.test(text)) return { _tag: 'Npm', spec: text } satisfies PluginSource
   return yield* Store.failed(
-    `Installed files are unchanged. ${text} is neither a directory, a git URL nor an npm package`,
-    'Pass a local directory (./plugin), a git URL (github:owner/repo#tag, git+https://…, …/repo.git), a tarball URL (https://…/plugin.tgz) or an npm package (name, @scope/name).',
+    `Installed files are unchanged. ${text} is neither a folder, a git URL nor an npm package`,
+    'Pass a local folder (./plugin), a git URL (github:owner/repo#tag, git+https://…, …/repo.git), a tarball URL (https://…/plugin.tgz) or an npm package (name, @scope/name).',
   )
 })
 
@@ -113,7 +113,7 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
     Local: local =>
       Effect.gen(function* () {
         if (!(yield* fs.exists(local.path)))
-          return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing directory, or install from git or npm.')
+          return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing folder, or install from git or npm.')
 
         return { root: local.path, resolved: {} satisfies Resolved, tag: false }
       }),

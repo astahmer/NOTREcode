@@ -140,7 +140,7 @@ export const list = defineCliCommand({
 export const comment = defineCliCommand({
   args: Schema.Struct({
     reviewId: Schema.String.annotate({ description: 'Review id from `notre review list`.' }),
-    at: Schema.String.annotate({ description: 'The line, as path:line of the reviewed diff.' }),
+    at: Schema.String.annotate({ description: 'The line, as path:line of the reviewed changes.' }),
     body: Schema.String.annotate({ description: 'The comment.' }),
   }),
   flags: Schema.Struct({ old: Schema.optionalKey(Schema.Boolean.annotate({ description: 'The line number is on the old side (a deleted line).' })) }),

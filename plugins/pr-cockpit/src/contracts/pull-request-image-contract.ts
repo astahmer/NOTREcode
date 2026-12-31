@@ -26,7 +26,7 @@ export const prCockpitPullRequestsImage = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'One image shown in the named text of a pull request: its description, or a remark with its id. For the PR Cockpit Pull request panel, whose page may load no other server’s images. The address only says which image of that text is meant: the forge’s own rendering of the text says where it is downloaded from, without credentials, from a closed list of servers. Unavailable with the reason from a closed list when the named text shows no such image or the download is refused; or a sign-in, not-found or forge failure outcome. Read-only.',
+    'One image shown in the named text of a pull request: its description, or a comment with its id. For the PR Cockpit Pull request panel, whose page may load no other server’s images. The address only says which image of that text is meant: the forge’s own rendering of the text says where it is downloaded from, without credentials, from a closed list of servers. Unavailable with the reason from a closed list when the named text shows no such image or the download is refused; or a sign-in, not-found or forge failure outcome. Read-only.',
   input: PullRequestImageInput,
   output: PullRequestImageOutput,
 })

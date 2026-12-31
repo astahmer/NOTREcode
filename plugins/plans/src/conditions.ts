@@ -113,7 +113,7 @@ const approvalOutcome = Effect.fn('approval outcome')(function* (input: {
   readonly stopped: Stopped | null
 }) {
   const scope = yield* RunScope
-  const asked = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'gate'}).`
+  const asked = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'plan approval'}).`
   // First, because a list row shows only a reason's first line.
   const reason = input.stopped === null ? asked : `${stoppedWarning(input.stopped)}\n${asked}`
   // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
@@ -125,7 +125,7 @@ const approvalOutcome = Effect.fn('approval outcome')(function* (input: {
     : ({
         _tag: 'Rejected',
         by: decision.by,
-        reason: decision.reason ?? `${decision.by} rejected the gate`,
+        reason: decision.reason ?? `${decision.by} rejected the plan approval`,
       } satisfies ConditionOutcome)
 })
 

@@ -28,7 +28,7 @@ const occurrences = (haystack: string, needle: string): number => {
 }
 
 const digestInstruction =
-  'Memory: durable notes from earlier threads. They are history, not proof: verify changeable claims against current code; current user instructions win. Cite one that shaped the answer as memory: n:<id>.'
+  'Memory: durable notes from earlier threads. They are history, not proof: verify changeable claims against current code; current instructions from the person win. Cite one that shaped the answer as memory: n:<id>.'
 
 const noteLine = (note: Note): string =>
   `- n:${note.id} [${note.kind}${note.scope === 'personal' ? '' : `, ${note.scope}`}] ${Utf8.clip(Utf8.oneLine(note.text), 220)}`

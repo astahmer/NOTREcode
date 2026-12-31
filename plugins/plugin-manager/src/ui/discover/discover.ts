@@ -1698,7 +1698,7 @@ const indexNote = (h: Html.H<DiscoverMessage>, sources: ReadonlyArray<MarketSour
         failing
           .map(source =>
             source.state === 'unreachable'
-              ? `${source.name} could not load. Try again later.`
+              ? `${source.name} could not load. Retry later.`
               : (source.detail ?? `${source.name}: showing the plugins fetched earlier.`),
           )
           .join(' '),
@@ -1944,7 +1944,7 @@ const shotView = (
 /** VS Code's Feature Contributions, from `plugins.anatomy`: what turning it on puts on screen and on the command line. */
 const addsView = (h: Html.H<DiscoverMessage>, anatomy: PluginAnatomy) => {
   const groups = [
-    { label: 'Panels and views', items: anatomy.ui.filter(each => each.kind === 'panel' || each.kind === 'settings').map(each => each.title) },
+    { label: 'Panels and Settings pages', items: anatomy.ui.filter(each => each.kind === 'panel' || each.kind === 'settings').map(each => each.title) },
     { label: 'Commands', items: anatomy.ui.filter(each => each.kind === 'page-command' || each.kind === 'composer-command').map(each => each.title) },
     { label: 'CLI', items: anatomy.cli.map(each => `notre ${each.command}`) },
     {

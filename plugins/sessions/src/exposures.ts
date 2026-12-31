@@ -62,7 +62,7 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{session.title}',
-        '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:notrecode thread}',
+        '{session.id} · {session.messages} messages · {session.cwd|default:(no folder)} · {session.path|default:notrecode thread}',
         { each: 'messages', lines: ['\n[{seq}] {role}[[ · {at|time}]]\n{text}'] },
         { status: '[[more: `notre sessions show {session.id} --offset {next}`]]' },
       ],

@@ -304,7 +304,7 @@ const personOnly = Effect.fn('clients caller check')(function* (options: { reado
     session: options.session,
     reason: 'not-a-person',
     message: `${caller.kind} "${caller.id}" cannot ${options.action} a client of this server`,
-    hint: 'Only a person ends or revokes a connection: ask the user to do it from the Clients panel or with notre clients.',
+    hint: 'Only a person ends or revokes a connection: ask a person to do it from the Clients panel or with notre clients.',
   })
 })
 
@@ -413,7 +413,7 @@ const clientActions = (options: {
         return yield* new ClientActionRefused({
           session: input.session,
           reason: 'not-revocable',
-          message: `${input.session} connects with a server token, not as a paired device or a browser login`,
+          message: `${input.session} connects with a server token, not as a paired device or a browser sign-in`,
           hint: 'Disconnect it instead, or remove the token it uses from server.tokens.',
         })
       const answer = { session: input.session, kind: found.kind, target: found.target }
@@ -424,7 +424,7 @@ const clientActions = (options: {
           return yield* new ClientActionRefused({
             session: input.session,
             reason: 'current-browser',
-            message: 'this is the browser you are using: revoking its login signs it out',
+            message: 'this is the browser you are using: revoking its sign-in signs it out',
             hint: 'Pass self: true (notre clients revoke --self true) to sign this browser out, or revoke it from another one.',
           })
       }
@@ -449,14 +449,14 @@ const clientActions = (options: {
         return yield* new ClientActionRefused({
           session: input.session,
           reason: 'no-logins',
-          message: 'web.revoke is not loaded, so no browser login can be revoked here',
+          message: 'web.revoke is not loaded, so no browser sign-in can be revoked here',
           hint: 'Enable the web-auth plugin (notre plugins enable web-auth), then revoke again.',
         })
       yield* delegated({
         session: input.session,
         operation: 'web.revoke',
         input: { id: found.target, confirm: true },
-        hint: 'notre web sessions lists the browser logins; revoke it there.',
+        hint: 'notre web sessions lists the browser sign-ins; revoke it there.',
       })
 
       return { ...answer, revoked: true }
@@ -582,7 +582,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: clientsRevoke.id,
-      title: 'Revoke the device or browser login behind a session',
+      title: 'Revoke the device or browser sign-in behind a session',
       cli: { path: ['clients', 'revoke'], positional: ['session'], capabilities: [] },
       render: {
         _tag: 'Text',

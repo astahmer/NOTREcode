@@ -441,7 +441,7 @@ const ThreadPullRequestsPanelNoDeps = ThreadPullRequestsPanelDef.make({
     SucceededUnlinkThreadPullRequest: ($, { outcome }) =>
       readLinks($.evolve({ unlinking: null, openMenu: null, actionFailure: outcome._tag === 'NotLinked' ? outcome.message : null }), $.model.threadId),
     FailedUnlinkThreadPullRequest: ($, { message }) =>
-      readLinks($.evolve({ unlinking: null, actionFailure: `Could not unlink: ${message}` }), $.model.threadId),
+      readLinks($.evolve({ unlinking: null, actionFailure: `Could not remove: ${message}` }), $.model.threadId),
     ClickedLinkPullRequest: $ => $.evolve({ linkDialog: { ...closedLinkDialog, open: true } }),
     RequestedCloseLinkDialog: $ => $.evolve({ linkDialog: closedLinkDialog }),
     UpdatedLinkText: ($, { text }) => $.evolve({ linkDialog: { ...$.model.linkDialog, text, refusal: null } }),

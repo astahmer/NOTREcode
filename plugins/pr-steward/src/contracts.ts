@@ -6,14 +6,14 @@ import { Effect, Schema } from 'effect'
 export const StewardConfig = Schema.Struct({
   repo: Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)).annotate({ description: 'owner/name' }),
   number: Schema.Int.check(Schema.isGreaterThan(0)),
-  threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose agent works on the PR: woken with the review or CI context.' }),
+  threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose agent works on the pull request: woken with the review or CI context.' }),
   wakeOnReview: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Wake the agent on new review comments or requested changes. Default true.',
     default: true,
   }),
   wakeOnChecks: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Wake the agent when CI checks start failing. Default true.', default: true }),
   keepBranchUpdated: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Run `gh pr update-branch` when the PR falls behind its base. Default true.',
+    description: 'Run `gh pr update-branch` when the pull request falls behind its base. Default true.',
     default: true,
   }),
   every: Schema.optionalKey(Schema.String).annotate({ description: 'How often the github.pr trigger polls (`2m`). Default from the plugin config, else 2m.' }),
@@ -101,7 +101,7 @@ export class MergeRefused extends Schema.TaggedError<MergeRefused>()('MergeRefus
   id: Schema.String,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('A person merges: run `notre pr-steward merge <id> --approved` yourself once the PR is open and green.')),
+    Schema.withConstructorDefault(Effect.succeed('A person merges: run `notre pr-steward merge <id> --approved` yourself once the pull request is open and green.')),
   ),
 }) {}
 
@@ -118,7 +118,7 @@ export const prStewardWatch = defineOperation({
   kind: 'mutation',
   asksAs: 'follows a pull request and keeps its branch updated',
   description:
-    'Starts stewarding a GitHub PR for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. `also` starts a steward for each more repository’s PR in the same call, so a project that spans repositories is watched in one action. It never merges: prSteward.merge is a person’s call. Idempotent per PR; watching again resumes a stopped steward. Runs only when the user asked.',
+    'Starts stewarding a GitHub pull request for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. `also` starts a steward for each more repository’s pull request in the same call, so a project that spans repositories is watched in one action. It never merges: prSteward.merge is a person’s call. Idempotent per pull request; watching again resumes a stopped steward. Runs only when a person asked.',
   input: Schema.Struct({
     ...StewardConfig.fields,
     /** More repositories of the same project: one steward each, under the same thread and options. */
@@ -132,7 +132,7 @@ export const prStewardCheck = defineOperation({
   id: 'prSteward.check',
   kind: 'mutation',
   description:
-    'Reads the PR now (gh pr view) and acts on what changed since the last check: wakes the agent, updates the branch, stops once merged or closed. The steward’s triggers call it; call it to check without waiting. Runs only when the user or an automation asked.',
+    'Reads the pull request now (gh pr view) and acts on what changed since the last check: wakes the agent, updates the branch, stops once merged or closed. The steward’s triggers call it; call it to check without waiting. Runs only when a person or a trigger asked.',
   input: Schema.Struct({
     ...Id.fields,
     threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -146,7 +146,7 @@ export const prStewardCheck = defineOperation({
 export const prStewardStatus = defineOperation({
   id: 'prSteward.status',
   kind: 'query',
-  description: 'One steward: its config, the PR as last seen (review, checks, failing checks, behind base), a one-line summary and recent actions.',
+  description: 'One steward: its config, the pull request as last seen (review, checks, failing checks, behind base), a one-line summary and recent actions.',
   input: Id,
   output: StewardStatus,
   error: StewardError,
@@ -155,7 +155,7 @@ export const prStewardStatus = defineOperation({
 export const prStewardList = defineOperation({
   id: 'prSteward.list',
   kind: 'query',
-  description: 'Every PR steward, most recently updated first.',
+  description: 'Every steward, most recently updated first.',
   input: Schema.Struct({}),
   output: Schema.Array(StewardStatus),
   error: StewardError,
@@ -164,7 +164,7 @@ export const prStewardList = defineOperation({
 export const prStewardStop = defineOperation({
   id: 'prSteward.stop',
   kind: 'mutation',
-  description: 'Stops stewarding a PR: its triggers are disabled, history stays; prSteward.watch resumes it. Runs only when the user asked.',
+  description: 'Stops stewarding a pull request: its triggers are disabled, history stays; prSteward.watch resumes it. Runs only when a person asked.',
   input: Id,
   output: StewardStatus,
   error: StewardError,
@@ -174,7 +174,7 @@ export const prStewardMerge = defineOperation({
   id: 'prSteward.merge',
   kind: 'mutation',
   description:
-    'Merges the PR with gh, as a person’s explicit decision: requires `approved: true`, refuses any caller that is not a human (agents and automations never merge) and a PR that is not open. Runs only when the user asked.',
+    'Merges the pull request with gh, as a person’s explicit decision: requires `approved: true`, refuses any caller that is not a human (agents and triggers never merge) and a pull request that is not open. Runs only when a person asked.',
   input: Schema.Struct({
     ...Id.fields,
     approved: ConfirmOptIn.annotate({ description: 'Required: the person merging confirms it.' }),

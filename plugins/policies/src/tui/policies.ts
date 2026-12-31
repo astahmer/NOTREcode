@@ -46,7 +46,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 const removedText = (output: Schema.Json): string => {
   const removed = ScreenSpecs.decode(Removed, output)
-  return removed.removed ? 'removed the saved rule: it stops applying now' : 'no saved rule had that name: it may come from the configuration'
+  return removed.removed ? 'removed the saved deny policy: it stops applying now' : 'no saved deny policy had that name: it may come from settings'
 }
 
 /**
@@ -78,7 +78,7 @@ const policiesScreen: ScreenSpec = {
       input: row => {
         if (row.key === 'empty') throw new Error('there is no saved policy to remove yet: save one with notre policies save')
         const { name, source } = keyOf(row)
-        if (source === 'config') throw new Error('the configuration owns that rule: change it in plugins.builtin.policies.config')
+        if (source === 'config') throw new Error('settings own that deny policy: change it in `plugins.builtin.policies.config`')
         return { name, confirm: true }
       },
       confirm: true,

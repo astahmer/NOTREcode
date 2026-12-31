@@ -10,9 +10,9 @@ const Defaults = Schema.Struct({
 export const ModelGroups = Schema.Record(
   Schema.String,
   Schema.Struct({
-    routes: Schema.Array(ModelId).annotate({ description: 'Exact route IDs, including the provider or harness prefix.' }),
+    routes: Schema.Array(ModelId).annotate({ description: 'Exact route IDs, including the provider or agent CLI prefix.' }),
     ...Defaults.fields,
-    providers: Schema.optionalKey(Schema.Record(Schema.String, Defaults)).annotate({ description: 'Override individual values by provider or harness id.' }),
+    providers: Schema.optionalKey(Schema.Record(Schema.String, Defaults)).annotate({ description: 'Override individual values by provider or agent CLI id.' }),
   }),
 )
   .annotate({

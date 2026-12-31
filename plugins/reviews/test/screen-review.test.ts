@@ -163,7 +163,7 @@ describe('the review screen', () => {
         assert.include(opened.text, '+2 −0')
         assert.include(opened.text, 'M README.md')
         assert.include(opened.text, 'D kept.txt')
-        assert.include(opened.text, '[d] Diff')
+        assert.include(opened.text, '[d] Changes')
         yield* snapshot('review', opened)
 
         yield* term.type('d')

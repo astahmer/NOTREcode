@@ -8,7 +8,7 @@ const only = (what: string) =>
     decides
       ? Verdict.allow
       : Verdict.deny(
-          `${participant.kind} ${participant.id} cannot ${what}; ask the user to do it, with a question (notre review, or the review card in the thread)`,
+          `${participant.kind} ${participant.id} cannot ${what}; ask a person to do it, with a question (notre review, or the review card in the thread)`,
         ),
   )
 

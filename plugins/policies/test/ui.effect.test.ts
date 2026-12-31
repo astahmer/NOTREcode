@@ -221,7 +221,7 @@ describe('Policies panel', () => {
         .resolve(CheckPolicy, PoliciesMessage.Checked({ decision: { tool: 'demo.list', denied: false, rule: null, reason: null } }))
         .expect(Locator.attr('data-policies-denied', 'false'))
         .toExist()
-        .expect(Locator.text('Allowed: no rule denies Demo: List.'))
+        .expect(Locator.text('Allowed: no deny policy denies Demo: List.'))
         .toExist()
     }),
   )
@@ -279,7 +279,7 @@ describe('Policies panel', () => {
         .expect(Locator.attr('data-policy', fromConfig.name))
         .toExist()
         .expect(Locator.attr('data-policies-notice'))
-        .toHaveText(/Removed “no force push”: the rule stops applying now/)
+        .toHaveText(/Removed “no force push”: the deny policy stops applying now/)
     }),
   )
 

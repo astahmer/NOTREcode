@@ -60,7 +60,7 @@ export const processesBuiltin = {
 /** Stays loaded while `processes` is disabled, so the supervisor and what it runs can still be listed and stopped. */
 export const processesSupervisorBuiltin = {
   id: 'processes-supervisor',
-  description: 'Stops the processes supervisor (processes.shutdown) and lists its orphaned processes, also while processes is disabled.',
+  description: 'Stops the processes supervisor (processes.shutdown) and lists its leftover processes, also while processes is disabled.',
   enabledByDefault: true,
   config: ProcessesSupervisorConfig,
   manifest: { area: 'advanced' as const, tags: ['observability'] as const },

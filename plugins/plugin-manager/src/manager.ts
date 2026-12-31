@@ -154,7 +154,7 @@ const stopHint = (holds: ReadonlyArray<SharingHold>) => {
       : null,
     kinds.has('token') ? 'Take the other people’s tokens out of the server.tokens setting (`notre config get server.tokens` lists them).' : null,
     kinds.has('switch')
-      ? 'The listed plugins are switched on by the active profile: pick another one (`notre profiles use <name>`), or take them out of it.'
+      ? 'The listed plugins are enabled by the active profile: pick another one (`notre profiles use <name>`), or take them out of it.'
       : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
     'Then `notre sharing stop` again.',
@@ -295,7 +295,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         id: plugin.id,
         kind: 'hot',
         manifest: {},
-        description: 'A plugin file in a plugin directory.',
+        description: 'A plugin file in a plugin folder.',
         source: 'plugin file',
         builtin: undefined,
         lock: undefined,
@@ -930,7 +930,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     Effect.gen(function* () {
       if (scope !== 'project') return control.files.installation
       if (control.files.project === null)
-        return yield* Store.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
+        return yield* Store.failed('this runtime has no project', 'Run the command from the project folder, or use the installation scope.')
       if (!(yield* control.projectTrusted))
         return yield* Store.failed(
           'this project is not trusted, so its .notrecode/config.json is not read',
@@ -954,7 +954,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       if (active?.source === 'builtin')
         return yield* Store.failed(
           `${active.name} is a built-in profile and cannot be edited`,
-          `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then try again.`,
+          `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then retry.`,
         )
       if (active === undefined || active.source === 'missing' || active.file === null)
         return yield* Store.failed(
@@ -1078,7 +1078,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       ? Effect.fail(
           Store.failed(
             `${known.id} is a plugin file, not a built-in or installed plugin`,
-            'Move its *.plugin.ts file out of the plugin directory to unload it, or plugins.revert to an earlier version.',
+            'Move its *.plugin.ts file out of the plugin folder to unload it, or plugins.revert to an earlier version.',
           ),
         )
       : Effect.void
@@ -1269,7 +1269,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         return yield* new PluginConfigInvalid({
           id: known.id,
           issues: [],
-          message: `${known.id} takes no configuration`,
+          message: `${known.id} takes no settings`,
           hint: `Enable or disable it instead: notre plugins enable ${known.id}.`,
         })
       if (issues.length === 0) return
@@ -1277,7 +1277,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         id: known.id,
         issues,
         message: `the config of ${known.id} is invalid: ${describeIssues(issues)}`,
-        hint: `\`notre plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
+        hint: `\`notre plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and retry.`,
       })
     })
 
@@ -1368,7 +1368,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       .filter(entry => entry.people === true && ownSwitch([installation, project], entry.id, joined) === true)
       .map(entry => ({
         id: entry.id,
-        label: `${entry.id} stays on: you switched it on in ${ownSwitch([{}, project], entry.id, joined) === true ? 'the project config' : 'config.json'}`,
+        label: `${entry.id} stays on: you enabled it in ${ownSwitch([{}, project], entry.id, joined) === true ? 'the project config' : 'config.json'}`,
       }))
   })
 
@@ -1432,7 +1432,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         .flatMap((entry): ReadonlyArray<SharingHold> => {
           if (ownSwitch(files, entry.id, joined) === true) return []
           if (profile !== undefined && profile.builtinIds.includes(entry.id) && !dropsProfile)
-            return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on by the ${profile.name} profile` }]
+            return [{ kind: 'switch', id: entry.id, label: `${entry.id} is enabled by the ${profile.name} profile` }]
           return []
         })
       const worded = probed.map((hold): SharingHold => {
@@ -1639,7 +1639,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
   /** Reads the lockfile only when `parse` asks, and matches the id as an own key: nothing inherited, nothing fuzzy. */
   const installedIdHint = (id: string) =>
-    Store.orFail('Check the permissions of the NOTREcode home directory and that plugins.lock.json is readable.')(
+    Store.orFail('Check the permissions of the NOTREcode home folder and that plugins.lock.json is readable.')(
       Effect.map(Store.readLock(lockFile), lock => Object.hasOwn(lock.plugins, id)),
     )
 
@@ -1654,7 +1654,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       if (request.pin !== undefined && request.pin.integrity !== integrity)
         return yield* Store.failed(
           `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
-          'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
+          'The source changed under the same commit or version (a force-push, a republished package or an edited folder): review it, then `notre plugins update` to accept the new content.',
         )
       const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
       const declared: LockEntryFields = {
@@ -1678,7 +1678,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
       return { manifest, entry, tag: fetched.tag, ready }
     }).pipe(
-      Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
+      Store.orFail('Check the source and the permissions of the NOTREcode home folder.'),
       Effect.mapError(error => Store.failed(`Installed files are unchanged. ${error.message}`, error.hint)),
       Effect.withSpan('plugin stage', { attributes: { source: request.source._tag } }),
     )

@@ -147,7 +147,7 @@ describe('the review card', () => {
       s.click(part('commands-toggle'))
       s.expect(part('commands')).toExist()
       s.expect(Locator.inside(part('commands'), Locator.tag('code'))).toHaveText('pnpm test')
-      s.expect(part('diff-toggle')).toHaveText('Diff · 1 file · +1 −0')
+      s.expect(part('diff-toggle')).toHaveText('Changes · 1 file · +1 −0')
       s.expect(part('diff')).toBeAbsent()
       s.click(part('diff-toggle'))
       s.expect(part('diff')).toExist()

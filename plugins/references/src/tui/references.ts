@@ -52,7 +52,7 @@ const threadOf = (row: ScreenRow): string => {
 /** What a reference is and where it lives, on one muted line under its name; a clone also names its origin. */
 const detailOf = (reference: Schema.Schema.Type<typeof Reference>) =>
   reference.kind === 'directory'
-    ? `directory · ${reference.path}`
+    ? `folder · ${reference.path}`
     : `git · ${reference.path} · ${reference.source}${reference.ref === null ? '' : ` @ ${reference.ref}`}`
 
 const removedText = (output: Schema.Json): string => {

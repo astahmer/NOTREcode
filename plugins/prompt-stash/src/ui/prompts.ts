@@ -191,7 +191,7 @@ export const mutationNote = (kind: PromptMutation['kind']): string =>
     ? 'Saved.'
     : kind === 'limit'
       ? 'The library is full: remove a prompt, or raise `prompt-stash.maxPrompts` in Settings › Plugins. Nothing changed.'
-      : 'This prompt changed elsewhere since this panel read it: the rows are the newer library, so read it and try again.'
+      : 'This prompt changed elsewhere since this panel read it: the rows are the newer library, so read it and retry.'
 
 const styles = {
   row: css.class({

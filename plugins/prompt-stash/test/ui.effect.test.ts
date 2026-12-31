@@ -269,7 +269,7 @@ describe('Prompts panel', () => {
   it('names what a refused write did, without pretending the library changed', () => {
     assert.strictEqual(mutationNote('applied'), 'Saved.')
     assert.include(mutationNote('limit'), 'prompt-stash.maxPrompts')
-    assert.include(mutationNote('conflict'), 'read it and try again')
+    assert.include(mutationNote('conflict'), 'read it and retry')
   })
 
   it.effect('scene: a link opens the panel on its search, asked of prompts.list', () =>

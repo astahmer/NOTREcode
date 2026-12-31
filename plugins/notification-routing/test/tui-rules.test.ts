@@ -82,7 +82,7 @@ describe('the TUI Notification rules screen', () => {
     const rows = rulesScreen.rows({ ...view, channels: ['in-app'], rules: [] })
     assert.deepStrictEqual(
       rowOf(rows, 'channels-none').detail,
-      'turn on OS notifications (`notre plugins enable notification-os`) in /config, or web push in the web Settings',
+      'enable OS notifications (`notre plugins enable notification-os`) in /config, or web push in the web Settings',
     )
   })
 })

@@ -162,7 +162,7 @@ export const runsDecideMany = defineOperation({
   exposure: ['default', 'guest'],
   approval: true,
   description:
-    'Approves or rejects several pending approvals at once, answering each in order. Each item binds to the call the person read with `request` (the digest from runs.get): one that now asks for another call answers `Refused` (ApprovalChanged) and records nothing. Rejections take a `reason`; approvals take `remember`. Runs only when the user asked.',
+    'Approves or rejects several pending approvals at once, answering each in order. Each item binds to the call the person read with `request` (the digest from runs.get): one that now asks for another call answers `Refused` (ApprovalChanged) and records nothing. Rejections take a `reason`; approvals take `remember`. Runs only when a person asked.',
   input: Schema.Struct({
     decisions: Schema.Array(
       Schema.Struct({
@@ -202,7 +202,7 @@ export const runsRecover = defineOperation({
   id: 'runs.recover',
   kind: 'mutation',
   description:
-    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Each restart counts against the run's `maxRedrives` (default 3); past it the run fails with a reason naming `notre runs retry`. In a runtime scoped to a project it resumes only that project's runs; one whose thread belongs elsewhere stays parked and is reported. A run whose pinned generation this process never loaded continues on the current plugins, and fails with `runs.retry --re-pin` as its reason when a plugin it depends on is gone, unless its kind declares `repinOnDrift`. Runs only when the user asked.",
+    "Resumes every run left in line or running by a crash or restart; the runtime calls it at boot. Each restart counts against the run's `maxRedrives` (default 3); past it the run fails with a reason naming `notre runs retry`. In a runtime scoped to a project it resumes only that project's runs; one whose thread belongs elsewhere stays parked and is reported. A run whose pinned generation this process never loaded continues on the current plugins, and fails with `runs.retry --re-pin` as its reason when a plugin it depends on is gone, unless its kind declares `repinOnDrift`. Runs only when a person asked.",
   input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
   output: RecoveryReport,
   error: RunError,
@@ -246,7 +246,7 @@ export const runsReconcile = defineOperation({
   id: 'runs.reconcile',
   kind: 'mutation',
   description:
-    'Internal to a queue: resumes one run it started and left stranded, on that run’s thread and project, respecting a live lease and the run’s redrive cap. Not exposed. Runs only when the user asked.',
+    'Internal to a queue: resumes one run it started and left stranded, on that run’s thread and project, respecting a live lease and the run’s redrive cap. Not exposed. Runs only when a person asked.',
   input: Schema.Struct({
     runId: Schema.String,
     /** The thread the owner recorded for the run: a mismatched one is refused, so a call never adopts another thread's run. */
@@ -265,7 +265,7 @@ export const runsCompensate = defineOperation({
   asksAs: 'undoes what a run did',
   exposure: ['default'],
   description:
-    'Undoes a failed, cancelled or completed run: replays its journal and runs the `compensate` effect of every committed activity, newest first, each journaled once (a repeat or a restart continues where it stopped). Completed child runs are compensated too. A compensated run cannot be retried. Requires `confirm: true`. Runs only when the user asked.',
+    'Undoes a failed, stopped or completed run: replays its journal and runs the `compensate` effect of every committed activity, newest first, each journaled once (a repeat or a restart continues where it stopped). Completed child runs are compensated too. A compensated run cannot be retried. Requires `confirm: true`. Runs only when a person asked.',
   input: Schema.Struct({
     runId: Schema.String,
     rePin,
@@ -297,7 +297,7 @@ export const runsSkip = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Skips the failed activity of a failed run: `value` becomes its committed result (decoded with the activity's output Schema; a mismatch is SkipRejected and the run stays failed) and the run continues after it. Runs only when the user asked.",
+    "Skips the failed activity of a failed run: `value` becomes its committed result (decoded with the activity's output Schema; a mismatch is SkipRejected and the run stays failed) and the run continues after it. Runs only when a person asked.",
   input: Schema.Struct({
     runId: Schema.String,
     activity: Schema.String.annotate({ description: 'The failed activity name, as runs.timeline shows it.' }),
@@ -521,7 +521,7 @@ export const runsFork = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'A "what if" branch of a run: a new run on the current plugins that keeps the first `through` journaled steps (answered from a copy of the journal, not repeated) and runs the rest live. An agent turn continues in a fork of its thread (`threads.fork`, linked in `threads.tree`); the original is never touched. Runs only when the user asked.',
+    'A "what if" fork of a run: a new run on the current plugins that keeps the first `through` journaled steps (answered from a copy of the journal, not repeated) and runs the rest live. An agent turn continues in a fork of its thread (`threads.fork`, linked in `threads.tree`); the original is never touched. Runs only when a person asked.',
   input: Schema.Struct({
     runId: Schema.String,
     through: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
@@ -539,7 +539,7 @@ export type JournaledStep = typeof JournaledStep.Type
 export const runsForkInput = defineOperation({
   id: 'runs.forkInput',
   kind: 'mutation',
-  description: 'Internal to the runs plugin: runs.fork asks the run kind for the forked run input. Runs only when the user asked.',
+  description: 'Internal to the runs plugin: runs.fork asks the run kind for the forked run input. Runs only when a person asked.',
   seam: true,
   input: Schema.Struct({
     runId: Schema.String,
@@ -562,7 +562,7 @@ export const runsPrune = defineOperation({
   asksAs: 'deletes runs for good',
   exposure: ['default'],
   description:
-    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What only they held (a recorded system prompt) is deleted too. A file journal first writes each run’s rows to a verified zstd segment under `archive/runs` beside it and counts them in `runs_daily`; the runs leave every list. Cannot be undone from here: requires `confirm: true` and runs only when the user asked.',
+    'Deletes settled runs (completed, failed or stopped, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What only they held (a recorded system prompt) is deleted too. A file journal first writes each run’s rows to a verified zstd segment under `archive/runs` beside it and counts them in `runs_daily`; the runs leave every list. Cannot be undone from here: requires `confirm: true` and runs only when a person asked.',
   input: Schema.Struct({
     runIds: Schema.optionalKey(Schema.Array(Schema.String)),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -903,7 +903,7 @@ export const runsDrive = defineOperation({
   kind: 'mutation',
   openEnded: true,
   version: `${runMachineId}@${runMachineVersion}`,
-  description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
+  description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when a person asked.',
   input: Schema.Struct({
     runId: Schema.String,
     epoch: Schema.Number,
@@ -920,7 +920,7 @@ export const runsBody = defineOperation({
   kind: 'mutation',
   openEnded: true,
   outcomes: ['RunSuspended'],
-  description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
+  description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when a person asked.',
   seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),
   output: Schema.Json,
@@ -937,7 +937,7 @@ export const runsRelease = defineOperation({
   id: 'runs.release',
   kind: 'mutation',
   description:
-    'Internal to the runs plugin: stops what a run past its redrive cap left running outside the server, called before the run is failed. Runs only when the user asked.',
+    'Internal to the runs plugin: stops what a run past its redrive cap left running outside the server, called before the run is failed. Runs only when a person asked.',
   seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String }),
   output: Schema.Struct({ notes: Schema.Array(Schema.String) }),
@@ -953,7 +953,7 @@ export const runsAsked = defineOperation({
   id: 'runs.asked',
   kind: 'mutation',
   description:
-    'Internal to the runs plugin: a run that keeps working while it asks opened its request, or had it answered, or a run was held back, or let go. Changes nothing itself. Runs only when the user asked.',
+    'Internal to the runs plugin: a run that keeps working while it asks opened its request, or had it answered, or a run was held back, or let go. Changes nothing itself. Runs only when a person asked.',
   seam: true,
   input: RunSummary,
   output: Schema.Struct({}),

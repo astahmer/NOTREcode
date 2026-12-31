@@ -350,7 +350,7 @@ describe("a decision in a paired server's thread that no person makes", () => {
       const refused = yield* Effect.flip(a.invoke(agentInterrupt, { runId: 'server:b/run_1' }).pipe(withInvocation(agent)))
       assert.deepStrictEqual(refused._tag === 'OperationDenied' ? [refused.reason, refused.hint] : [], [
         'only a person may stop a turn in a thread on b',
-        "Ask the user to stop a turn from that thread's page.",
+        "Ask a person to stop a turn from that thread's page.",
       ])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -57,7 +57,7 @@ export class ReferencesStorageFailure extends Schema.TaggedError<ReferencesStora
 export const referencesList = defineOperation({
   id: 'references.list',
   kind: 'query',
-  description: 'List saved references (named outside directories and git clones) and which are attached to a thread (the caller’s own by default). Read-only.',
+  description: 'List saved references (named outside folders and git clones) and which are attached to a thread (the caller’s own by default). Read-only.',
   input: Schema.Struct({ threadId: ThreadId }),
   output: Schema.Struct({ references: Schema.Array(Reference), attached: Schema.Array(ReferenceName) }),
   error: ReferencesStorageFailure,
@@ -67,10 +67,10 @@ export const referencesSave = defineOperation({
   id: 'references.save',
   kind: 'mutation',
   description:
-    'Save a named reference: an absolute directory (or ~/…) read in place, or a git URL shallow-cloned under the installation’s references folder. Saving an existing name replaces it (a git reference is cloned again). Runs only when the user asked to add a reference.',
+    'Save a named reference: an absolute folder (or ~/…) read in place, or a git URL shallow-cloned under the installation’s references folder. Saving an existing name replaces it (a git reference is cloned again). Runs only when a person asked to add a reference.',
   input: Schema.Struct({
     name: ReferenceName,
-    source: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({ description: 'Absolute directory path (or ~/…) or git URL.' }),
+    source: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({ description: 'Absolute folder path (or ~/…) or git URL.' }),
     ref: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Branch or tag to clone a git reference at.' }),
     ),
@@ -84,7 +84,7 @@ export const referencesRemove = defineOperation({
   id: 'references.remove',
   kind: 'mutation',
   description:
-    'Forget a saved reference and detach it from every thread; a git clone is deleted, a directory is left untouched. Requires confirm: true. Runs only when the user asked to remove it.',
+    'Remove a saved reference and detach it from every thread; a git clone is deleted, a folder is left untouched. Requires confirm: true. Runs only when a person asked to remove it.',
   input: Schema.Struct({ name: ReferenceName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: ReferencesStorageFailure,
@@ -94,7 +94,7 @@ export const referencesAttach = defineOperation({
   id: 'references.attach',
   kind: 'mutation',
   description:
-    'Attach a saved reference to a thread, so its path and origin are part of that thread’s instructions from the next model call. Runs only when the user asked to attach it.',
+    'Attach a saved reference to a thread, so its path and origin are part of that thread’s instructions from the next model call. Runs only when a person asked to attach it.',
   input: Schema.Struct({ name: ReferenceName, threadId: ThreadId }),
   output: Attached,
   error: Schema.Union([UnknownReference, NoThread, ReferencesStorageFailure]),
@@ -103,7 +103,7 @@ export const referencesAttach = defineOperation({
 export const referencesDetach = defineOperation({
   id: 'references.detach',
   kind: 'mutation',
-  description: 'Detach a reference from a thread; the saved reference stays. Runs only when the user asked to detach it.',
+  description: 'Detach a reference from a thread; the saved reference stays. Runs only when a person asked to detach it.',
   input: Schema.Struct({ name: ReferenceName, threadId: ThreadId }),
   output: Attached,
   error: Schema.Union([NoThread, ReferencesStorageFailure]),
@@ -118,7 +118,7 @@ export const ReferencesOptions = Schema.Struct({
     description: 'Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`.',
   }),
   /** The directory `~/` expands to. Default `$HOME`. */
-  home: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The directory `~/` expands to. Default `$HOME`.' }),
+  home: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The folder `~/` expands to. Default `$HOME`.' }),
   /** The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup. */
   git: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The git executable. Default `git` (looked up on `PATH`); an absolute path avoids the lookup.',

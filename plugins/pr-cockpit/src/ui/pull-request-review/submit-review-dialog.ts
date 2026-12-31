@@ -304,7 +304,7 @@ const DiscardCommentsQuestion = (
                 confirmDialog
                   .popup(h.div.class(`${dialogClasses.sheet} ${styles.discardSheet} ${phoneTargets}`).attr('data-pr-discard-comments', ''))
                   .children(
-                    confirmDialog.title(h.h2.class(dialogClasses.title)).children(`Discard ${countLabel}?`),
+                    confirmDialog.title(h.h2.class(dialogClasses.title)).children(`Delete ${countLabel}?`),
                     confirmDialog.description(h.p.class(styles.note)).children(text),
                     h.div
                       .class(dialogClasses.actions)
@@ -323,7 +323,7 @@ const DiscardCommentsQuestion = (
                           .attr('data-pr-discard-confirm', '')
                           .disabled(blocked)
                           .on('click', options.onConfirm)
-                          .children(`Discard ${countLabel}`),
+                          .children(`Delete ${countLabel}`),
                       ),
                   ),
               ),
@@ -423,7 +423,7 @@ export const SubmitReviewDialog = (h: ReviewH, options: { readonly context: Revi
                               .attr('data-pr-discard-all', '')
                               .disabled(discardBlocked)
                               .on('click', reviewing(ReviewMessage.ClickedDiscardKeptComments()))
-                              .children('Discard all'),
+                              .children('Delete all'),
                         ),
                       h.ul
                         .class(styles.comments)

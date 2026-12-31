@@ -52,7 +52,7 @@ const freeLocks = (gitDirectory: string, wait: number) => [
   '    done',
   '    if [ -z "$holder" ]; then rm -f "$lock"; continue; fi',
   '  fi',
-  '  echo "Another git or jj process holds $lock: let it finish, then try again." >&2',
+  '  echo "Another git or jj process holds $lock: let it finish, then retry." >&2',
   '  exit 1',
   'done',
 ]

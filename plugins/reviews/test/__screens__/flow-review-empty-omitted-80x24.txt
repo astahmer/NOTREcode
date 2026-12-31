@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [d] Diff  [esc] close                                                    │ │
+│ │ [d] Changes  [esc] close                                                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>             esc close · ↑↓ move · d Diff
+ local  ● idle  default  pair <lease>          esc close · ↑↓ move · d Changes

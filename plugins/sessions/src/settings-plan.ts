@@ -160,7 +160,7 @@ const denyRules = (input: PlanInput): ReadonlyArray<ImportItem> => {
           kind: 'deny-rule' as const,
           name: `${input.source}: ${text}`.slice(0, 120),
           status: 'unsupported' as const,
-          summary: 'a deny rule with no notrecode equivalent',
+          summary: 'a deny policy with no NOTREcode equivalent',
           operation: null,
           input: null,
           secrets: [],

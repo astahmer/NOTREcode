@@ -236,7 +236,7 @@ describe('render specs', () => {
     // The header keeps the same one-column gap and the rest of the report is unchanged.
     assert.match(report, /^BACKEND +WRITES +STATE +WHERE$/m)
     assert.include(report, '  next: run notre secrets set --for openai')
-    assert.include(report, 'a new key is written to secret-service')
+    assert.include(report, 'a new secret is written to secret-service')
   })
 
   it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {

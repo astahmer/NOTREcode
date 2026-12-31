@@ -101,10 +101,10 @@ const styles = {
 }
 
 /** The solo set is the `minimal` profile's (M61): naming it here matches `notre sharing status` and the terminal. */
-const setTitles = { solo: 'Solo (minimal) leaves off', team: 'Team turns on' } as const
+const setTitles = { solo: 'Solo (minimal) leaves off', team: 'Team enables' } as const
 
 /** What a person's own switch keeps, said where the mode would otherwise have decided. */
-const yoursNote = { on: ', stays on: you switched it on', off: ', stays off: you switched it off' } as const
+const yoursNote = { on: ', stays on: you enabled it', off: ', stays off: you disabled it' } as const
 
 /**
  * Each mode's set, declared once in the runtime (`profileSets`, D136): solo leaves the people plugins off, team turns its
@@ -172,7 +172,7 @@ const backToSolo = (h: Html.H<typeof SharingSettingsMessage.Type>, status: Shari
           .class(settingsNote)
           .attr('data-sharing-settings', 'solo-note')
           .children(
-            'Back to solo turns off what sharing, the team profile and a team join turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.',
+            'Back to solo disables what sharing, the team profile and a team join enabled. A plugin you enabled yourself stays enabled, and threads, runs and accounts stay.',
           ),
     h.div.class(classes(styles.actions, phoneTargets)).children(
       Button(h, { props: { type: 'button', disabled: held || busy !== '' }, onPress: SharingSettingsMessage.ClickedStop() })
@@ -216,7 +216,7 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
         status === null || status.on
           ? []
           : [
-              h.p.class(styles.lead).children('Sharing turns on what a second person needs:'),
+              h.p.class(styles.lead).children('Sharing enables what a second person needs:'),
               h.ul
                 .class(styles.list)
                 .attr('data-sharing-settings', 'adds')
@@ -232,17 +232,17 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               h.p
                 .class(settingsNote)
                 .children(
-                  'Nothing is shared until you invite someone. For a team, the team profile also turns on presence and multiplayer. Switch back to solo here while nothing is shared.',
+                  'Nothing is shared until you invite someone. For a team, the team profile also enables presence and multiplayer. Switch back to solo here while nothing is shared.',
                 ),
               h.div.class(classes(styles.actions, phoneTargets)).children(
                 Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedStart() })
                   .attr('data-sharing-settings', 'start')
                   .class(buttonClasses.primarySm)
-                  .children(model.busy === 'start' ? 'Turning on…' : 'Turn on sharing'),
+                  .children(model.busy === 'start' ? 'Enabling…' : 'Enable sharing'),
                 Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedTeam() })
                   .attr('data-sharing-settings', 'team')
                   .class(buttonClasses.secondarySm)
-                  .children(model.busy === 'team' ? 'Turning on…' : 'Turn on for a team'),
+                  .children(model.busy === 'team' ? 'Enabling…' : 'Enable for a team'),
               ),
             ],
         status?.on === true

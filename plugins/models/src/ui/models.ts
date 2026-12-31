@@ -247,7 +247,7 @@ const noAccountView = ModelsDef.fragment(h =>
     .attr('data-models-no-account', '')
     .class(styles.recommend)
     .children(
-      h.p.class(styles.recommended).children('No AI account connected'),
+      h.p.class(styles.recommended).children('No AI account added'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: ModelsMessage.ClickedAddAccount() })
           .attr('data-action', 'add-account')
@@ -289,7 +289,7 @@ const listView = ModelsDef.fragment((h, model: ModelsModel) => {
   if (model.listError !== '') return []
   if (model.loading) return h.p.attr('data-models-loading', '').attr('role', 'status').class(styles.loading).children('Reading the models…')
   if (model.recommendation?.recommended === null) return []
-  return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: connect an account in Settings › Accounts.')
+  return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: add an account in Settings › Accounts.')
 })
 
 export const ModelsNoDeps = ModelsDef.make({

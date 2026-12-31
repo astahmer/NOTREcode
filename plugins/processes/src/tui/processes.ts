@@ -32,7 +32,7 @@ const silent = {
   exited: 'Exited without output.',
   failed: 'Failed without output.',
   stopped: 'Stopped without output.',
-  orphaned: 'Orphaned without output.',
+  orphaned: 'Leftover without output.',
   lost: 'Lost without output.',
   unknown: 'Its machine does not answer.',
 } satisfies Record<Schema.Schema.Type<typeof Process>['status'], string>

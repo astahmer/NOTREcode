@@ -100,7 +100,7 @@ const readLayer = Effect.fn('layer read')(function* (entry: DocumentLocation) {
     Effect.mapError(error =>
       failed(
         `${entry.file} is not a preset document: ${error.message}`,
-        `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run notre presets catalog.`,
+        `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each true (enabled) or false (disabled) — rename or remove whatever the message above refuses — then run notre presets catalog.`,
       ),
     ),
   )

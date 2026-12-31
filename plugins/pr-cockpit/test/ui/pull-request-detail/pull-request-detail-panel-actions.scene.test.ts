@@ -260,7 +260,7 @@ describe('PullRequestDetailPanel actions', () => {
     }),
   )
 
-  it.effect('puts a Fix checks prompt into the linked thread’s message box: opens the thread, then types the prompt, sending nothing', () =>
+  it.effect('puts a Fix checks prompt into the linked thread’s composer: opens the thread, then types the prompt, sending nothing', () =>
     Effect.gen(function* () {
       const failing = makePullRequestCheck({ name: 'test', status: 'failure', detailsUrl: 'https://ci.example/runs/9' })
       const s = yield* sceneWith({ checks: [makePullRequestCheck({ name: 'lint' }), failing], threads: [queueMerges] })
@@ -269,7 +269,7 @@ describe('PullRequestDetailPanel actions', () => {
         [{ name: 'test', workflow: 'CI', detailsUrl: 'https://ci.example/runs/9' }],
       )
       s.expect(button('Fix checks'))
-        .toHaveAttribute('data-tip', 'Puts a prompt in the message box of “Queue merges”, for you to review and send')
+        .toHaveAttribute('data-tip', 'Puts a prompt in the composer of “Queue merges”, for you to review and send')
         .click(button('Fix checks'))
         .emitted(
           IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }),
@@ -277,7 +277,7 @@ describe('PullRequestDetailPanel actions', () => {
           IslandEvents.RunCommand({ command: 'composer.type', input: { text: prompt, append: true, paragraph: true, thread: 't1' } }),
         )
         .expect(Locator.attr('data-pr-action-outcome'))
-        .toHaveText('Prompt put in the message box of “Queue merges”: review it there, then send it.')
+        .toHaveText('Prompt put in the composer of “Queue merges”: review it there, then send it.')
         .expectNone()
     }),
   )
@@ -343,7 +343,7 @@ describe('PullRequestDetailPanel Start thread', () => {
     linkFailure: null,
   } as const
 
-  it.effect('starts a thread on the branch, busy while it runs, then opens it with nothing typed in its message box', () =>
+  it.effect('starts a thread on the branch, busy while it runs, then opens it with nothing typed in its composer', () =>
     Effect.gen(function* () {
       const s = yield* sceneWith()
       s.expect(button('Start thread'))

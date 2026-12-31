@@ -228,8 +228,8 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           return Effect.fail(
             failure(
               'forbidden',
-              'public pages are turned off on this installation',
-              'The installation owner can turn them on: notre config set plugins.builtin.share-links.config.publicPages everyone (or admins).',
+              'public pages are disabled on this installation',
+              'The installation owner can enable them: notre config set plugins.builtin.share-links.config.publicPages everyone (or admins).',
             ),
           )
         if (publish === 'admins-only')

@@ -181,7 +181,7 @@ export const PatchGapRow = (
             .class(`${buttonClasses.secondarySm} ${phoneTargets}`)
             .attr('data-retry-gap-text', gapLabel)
             .on('click', gotPatchExpansionMessage(PatchExpansionMessage.PressedTryAgain({ ...request, gapIndex: gap.gapIndex })))
-            .children('Try again'),
+            .children('Retry'),
       )
   }
   if (entry._tag === 'Mismatch' && pendingHere(entry, gap.gapIndex)) {

@@ -169,7 +169,7 @@ export class AskRemovePolicy extends Command.Service<AskRemovePolicy>()('policie
       return ({ name }: { readonly name: string }) =>
         askPerson<typeof PoliciesMessage.Type>(dialogs, {
           plugin: 'policies',
-          title: 'Remove this rule?',
+          title: 'Remove this deny policy?',
           body: `“${name}” stops applying now, to every call.`,
           confirmLabel: 'Remove',
           tone: 'danger',
@@ -198,7 +198,7 @@ export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-isla
               answer.removed
                 ? PoliciesMessage.Removed({ name })
                 : PoliciesMessage.Failed({
-                    message: `No saved policy is called “${name}” any more: an installation rule is changed in the configuration, not here.`,
+                    message: `No saved policy is called “${name}” any more: an installation deny policy is changed in Settings, not here.`,
                   }),
             onFailure: error => PoliciesMessage.Failed({ message: describeError(error) }),
           }),
@@ -433,7 +433,7 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
       rule.reason === '' ? [] : h.p.attr('data-policy-reason', rule.name).class(panelClasses.note).children(rule.reason),
       // An installation rule is changed in the configuration: a button here could only pretend.
       rule.source === 'config'
-        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation rule: change it in Settings › Plugins › Policies.')
+        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation deny policy: change it in Settings › Plugins › Policies.')
         : h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
               .attr('data-policy-remove', rule.name)
@@ -463,7 +463,7 @@ const decisionView = PoliciesDef.fragment((h, decision: Decision, title: string)
               .class(styles.why)
               .children(decision.reason ?? ''),
           ]
-        : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no rule denies ${title}.`),
+        : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no deny policy denies ${title}.`),
     ),
 )
 
@@ -607,7 +607,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
     Removed: ($, { name }) =>
       $.evolve({
         busy: false,
-        notice: `Removed “${name}”: the rule stops applying now, to every call.`,
+        notice: `Removed “${name}”: the deny policy stops applying now, to every call.`,
         rules: $.model.rules.filter(rule => rule.name !== name),
       }),
   },
@@ -621,7 +621,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
         PanelParts.header(h, {
           title: 'Policies',
           count: model.error === '' ? model.rules.length : undefined,
-          subtitle: 'Calls these rules deny never run, whatever the approval mode says.',
+          subtitle: 'Calls these deny policies refuse never run, whatever the approval mode says.',
         }),
         model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''

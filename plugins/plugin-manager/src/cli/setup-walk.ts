@@ -68,8 +68,8 @@ const describeRun = (label: string, answers: Readonly<Record<string, string>>, o
   const pending = Option.isSome(adopted) && adopted.value.adopted.length === 0
   const detail = Option.isSome(adopted)
     ? pending
-      ? 'No new CLI login to adopt — if none is signed in, sign in, then run notre setup again'
-      : `${adopted.value.adopted.map(account => account.id).join(', ')}${adopted.value.runtimesEnabled === true ? '; agent runtimes turned on' : ''}`
+      ? 'No new CLI sign-in to adopt — if none is signed in, sign in, then run notre setup again'
+      : `${adopted.value.adopted.map(account => account.id).join(', ')}${adopted.value.runtimesEnabled === true ? '; agent CLIs enabled' : ''}`
     : Option.isSome(created)
       ? `"${created.value.title}" (${created.value.id})`
       : chosen.join(', ')

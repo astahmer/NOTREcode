@@ -101,7 +101,7 @@ export const devicesPair = defineOperation({
   asksAs: 'pairs a device',
   exposure: ['admin'],
   description:
-    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed. With `invite` (a named person\'s invitation, D122) the phone joins as that invitation\'s guest: it reaches only the invited thread under the `@guest` ceiling, `confirm: true` is required, the sharer approves its match code in Share (`invites.approve`), and revoking the invitation revokes the device.',
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when a person asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed. With `invite` (a named person\'s invitation, D122) the phone joins as that invitation\'s guest: it reaches only the invited thread under the `@guest` ceiling, `confirm: true` is required, the sharer approves its match code in Share (`invites.approve`), and revoking the invitation revokes the device.',
   input: Schema.Struct({
     expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
@@ -145,7 +145,7 @@ export const devicesRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the user asked; `confirm: true` is required. Pair again to restore access.',
+    'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when a person asked; `confirm: true` is required. Pair again to restore access.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Device,
   error: RelayFailure,
@@ -156,7 +156,7 @@ export const devicesTrust = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when the user asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
+    'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when a person asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
   input: Schema.Struct({ id: Schema.String, owner: Schema.Boolean, confirm: Schema.Literal(true) }),
   output: Device,
   error: RelayFailure,
@@ -169,7 +169,7 @@ export const devicesConfirm = defineOperation({
   exposure: ['admin'],
   approval: true,
   description:
-    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
+    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when a person asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
   input: Schema.Struct({ id: Schema.String, code: Schema.String.check(Schema.isMinLength(1)) }),
   output: Device,
   error: RelayFailure,
@@ -210,7 +210,7 @@ export const devicesSelf = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'The paired device making this call: its name, exposure and last use. With `revoke: true` the device revokes itself (its token and key stop working and its sessions close); that part runs only when the user asked. Fails for a caller that is not a paired device.',
+    'The paired device making this call: its name, exposure and last use. With `revoke: true` the device revokes itself (its token and key stop working and its sessions close); that part runs only when a person asked. Fails for a caller that is not a paired device.',
   input: Schema.Struct({ revoke: Schema.optionalKey(ConfirmOptIn) }),
   output: Device,
   error: RelayFailure,
@@ -242,7 +242,7 @@ export const relayPair = defineOperation({
   asksAs: 'pairs with another installation',
   exposure: ['admin'],
   description:
-    'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when the user asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
+    'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when a person asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
   input: Schema.Struct({ link: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))) }),
   output: RelayPeer,
   error: RelayFailure,

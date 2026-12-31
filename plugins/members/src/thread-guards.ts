@@ -41,9 +41,9 @@ export const isNoAsk = Schema.is(Schema.Struct({ _tag: Schema.Literal('Operation
 
 export const beyondThread = Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization changes it')
 export const namesNone = Verdict.deny(
-  'this names no thread it acts in, so only an owner or admin of the organization may do it. Name a thread you may steer, then try again.',
+  'this names no thread it acts in, so only an owner or admin of the organization may do it. Name a thread you may steer, then retry.',
 )
-export const unread = Verdict.deny('what this call is about could not be read, so nothing was done. Try again.')
+export const unread = Verdict.deny('what this call is about could not be read, so nothing was done. Retry.')
 /** What the caller may not know of is answered as what does not exist, in the words of what was asked. */
 export const hiddenThread = (thread: string, right?: Right) =>
   Verdict.deny(`there is no thread ${thread} you may ${right === 'read' ? 'read' : 'change'}; \`notre threads list\` shows the ones you read`)

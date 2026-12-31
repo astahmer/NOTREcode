@@ -90,12 +90,12 @@ export const handoffButtonWordsOf = (targets: HandoffTargets): HandoffButtonWord
   return Match.value(targets).pipe(
     Match.tag('None', () => ({
       label: 'Fix in new thread',
-      tip: "Starts a thread on this pull request's branch and puts the prompt in its message box, for you to review and send",
+      tip: "Starts a thread on this pull request's branch and puts the prompt in its composer, for you to review and send",
       hasPopup: false,
     })),
     Match.tag('One', targets => ({
       label: 'Fix in thread',
-      tip: `Puts a prompt in the message box of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')}, for you to review and send`,
+      tip: `Puts a prompt in the composer of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')}, for you to review and send`,
       hasPopup: false,
     })),
     Match.tag('Several', targets => ({
@@ -105,7 +105,7 @@ export const handoffButtonWordsOf = (targets: HandoffTargets): HandoffButtonWord
     })),
     Match.tag('Reading', 'Unreadable', () => ({
       label: 'Fix in thread',
-      tip: 'Reads the linked threads, then puts the prompt in a message box',
+      tip: 'Reads the linked threads, then puts the prompt in the composer',
       hasPopup: false,
     })),
     Match.exhaustive,
@@ -116,12 +116,12 @@ export const discussionButtonWordsOf = (targets: HandoffTargets): HandoffButtonW
   return Match.value(targets).pipe(
     Match.tag('None', () => ({
       label: 'Add to new thread',
-      tip: "Starts a thread on this pull request's branch and puts this discussion in its message box as context, for you to ask your question",
+      tip: "Starts a thread on this pull request's branch and puts this discussion in its composer as context, for you to ask your question",
       hasPopup: false,
     })),
     Match.tag('One', targets => ({
       label: 'Add to thread',
-      tip: `Puts this discussion in the message box of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')} as context, for you to ask your question`,
+      tip: `Puts this discussion in the composer of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')} as context, for you to ask your question`,
       hasPopup: false,
     })),
     Match.tag('Several', targets => ({
@@ -131,7 +131,7 @@ export const discussionButtonWordsOf = (targets: HandoffTargets): HandoffButtonW
     })),
     Match.tag('Reading', 'Unreadable', () => ({
       label: 'Add to thread',
-      tip: 'Reads the linked threads, then puts this discussion in a message box',
+      tip: 'Reads the linked threads, then puts this discussion in the composer',
       hasPopup: false,
     })),
     Match.exhaustive,
@@ -143,13 +143,13 @@ export const fixAllButtonWordsOf = (targets: HandoffTargets, openRemarks: number
   const label = `Fix ${remarks} in ${targets._tag === 'None' ? 'new thread' : 'thread'}`
   const baseTip = (() => {
     return Match.value(targets).pipe(
-      Match.tag('None', () => `Starts a thread on this pull request's branch and puts the ${remarks} in its message box, for you to review and send`),
+      Match.tag('None', () => `Starts a thread on this pull request's branch and puts the ${remarks} in its composer, for you to review and send`),
       Match.tag(
         'One',
-        targets => `Puts the ${remarks} in the message box of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')}, for you to review and send`,
+        targets => `Puts the ${remarks} in the composer of ${handoffThreadLabelOf(targets.thread.title, 'the linked thread')}, for you to review and send`,
       ),
       Match.tag('Several', targets => `Choose which of the ${targets.threads.length} linked threads gets the ${remarks}`),
-      Match.tag('Reading', 'Unreadable', () => `Reads the linked threads, then puts the ${remarks} in a message box`),
+      Match.tag('Reading', 'Unreadable', () => `Reads the linked threads, then puts the ${remarks} in the composer`),
       Match.exhaustive,
     )
   })()
@@ -187,20 +187,20 @@ export const handoffNoteTextOf = (facts: HandoffNoteFacts): string => {
   const thread = handoffThreadLabelOf(facts.threadTitle, 'the thread')
   const ending = `${facts.unread ? ' It says that later comments of this thread are not in it.' : ''}${facts.cut ? CUT_NOTE : ''}`
   return Match.valueTags(facts.subject, {
-    Finding: () => `The prompt was added to the message box of ${thread}: review it there, then send it.${ending}`,
-    Discussion: () => `The discussion was added to the message box of ${thread}: write your question there, then send it.${ending}`,
+    Finding: () => `The prompt was added to the composer of ${thread}: review it there, then send it.${ending}`,
+    Discussion: () => `The discussion was added to the composer of ${thread}: write your question there, then send it.${ending}`,
     OpenRemarks: () => {
       const count = facts.remarks ?? 0
       const added = facts.cut
-        ? `The open remarks were added to the message box of ${thread}: review them there, then send.`
+        ? `The open remarks were added to the composer of ${thread}: review them there, then send.`
         : count === 1
-          ? `1 open remark was added to the message box of ${thread}: review it there, then send.`
-          : `${count} open remarks were added to the message box of ${thread}: review them there, then send.`
+          ? `1 open remark was added to the composer of ${thread}: review it there, then send.`
+          : `${count} open remarks were added to the composer of ${thread}: review them there, then send.`
       return `${added}${facts.unread ? ' It says what was not read from the forge.' : ''}${facts.cut ? CUT_NOTE : ''}`
     },
     Lines: subject => {
       const added = subject.anchor.start === null ? 'The line was added' : 'The lines were added'
-      return `${added} to the message box of ${thread}: write your question there, then send it.${facts.cut ? CUT_NOTE : ''}`
+      return `${added} to the composer of ${thread}: write your question there, then send it.${facts.cut ? CUT_NOTE : ''}`
     },
   })
 }

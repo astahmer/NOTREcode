@@ -205,7 +205,7 @@ export const ChangedImageArea = (
           .style({ alignSelf: 'flex-start', width: 'fit-content' })
           .attr('data-retry-image', file.path)
           .on('click', gotChangedImageMessage(ChangedImageMessage.PressedTryAgain(request)))
-          .children('Try again'),
+          .children('Retry'),
       ),
     )
   }
@@ -243,7 +243,7 @@ export const ChangedImageArea = (
           .style({ alignSelf: 'flex-start', width: 'fit-content' })
           .attr('data-retry-image', file.path)
           .on('click', gotChangedImageMessage(ChangedImageMessage.PressedTryAgain(request)))
-          .children('Try again'),
+          .children('Retry'),
       ),
   )
 }

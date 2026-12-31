@@ -11,7 +11,7 @@ export const plansPanel = {
   id: 'plans',
   title: 'Plans',
   category: 'work',
-  description: 'Multi-step agent jobs: their steps, what each waits on, and the gates a person answers.',
+  description: 'Multi-step agent jobs: their steps, what each waits on, and the plan approvals a person answers.',
   icon: 'plan',
   multiple: true,
   keywords: 'plan steps approve reject gate extend rounds pause resume cancel todos',

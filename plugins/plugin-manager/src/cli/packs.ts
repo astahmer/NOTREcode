@@ -103,7 +103,7 @@ const projectScopeFlag = Schema.optionalKey(
 )
 const packArgument = Schema.String.annotate({
   description:
-    'A pack name (`notre packs list`), a pack .json file, - for stdin, a directory (notrecode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
+    'A pack name (`notre packs list`), a pack .json file, - for stdin, a folder (notrecode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
 })
 const packGrantFlag = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({
@@ -191,7 +191,7 @@ export const update = defineCliCommand({
   flags: Schema.Struct({
     from: Schema.optionalKey(Schema.String.annotate({ description: 'Read the new version from here instead of where it was installed from.' })),
     plugin: marketplacePluginFlag,
-    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Update without showing the diff and asking.' })),
+    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Update without showing the changes and asking.' })),
     grant: packGrantFlag,
   }),
   prepare: bootedProfile,

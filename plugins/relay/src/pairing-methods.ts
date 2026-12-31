@@ -94,7 +94,7 @@ const notACode = failure(
 
 /** A transport failure carries no hint of its own: the recovery path is the one a pairing retry takes. */
 const hintOf = (error: { readonly _tag: string } & { readonly hint?: string }): string =>
-  'hint' in error && error.hint !== undefined ? error.hint : 'Check that the relay the offer names is reachable from here, then try again.'
+  'hint' in error && error.hint !== undefined ? error.hint : 'Check that the relay the offer names is reachable from here, then retry.'
 
 /** Every store refusal is the method's own refusal: same tags, same recovery path, never a bare storage error. */
 const stored = <A, R>(effect: Effect.Effect<A, { readonly message: string; readonly hint: string }, R>) =>

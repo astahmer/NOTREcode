@@ -29,7 +29,7 @@ const channelNames = new Map([
 const heldReasons = {
   'quiet-hours': 'quiet hours',
   mute: 'muted',
-  default: 'off until you turn it on',
+  default: 'off until you enable it',
   permission: 'not available here',
   preference: 'your rule',
   breakthrough: 'breaks through',

@@ -8,7 +8,7 @@ const readFailure = (file: string) => (cause: { readonly message: string }) =>
   new ProcessControlFailure({
     operation: 'read log',
     message: `could not read ${file}: ${cause.message}`,
-    hint: 'The log is written by the supervisor under NOTRECODE_HOME/processes/logs. Check that the directory is readable.',
+    hint: 'The log is written by the supervisor under NOTRECODE_HOME/processes/logs. Check that the folder is readable.',
   })
 
 /** Reads at most `length` bytes at `offset`. `undefined` at or past EOF. */

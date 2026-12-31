@@ -480,7 +480,7 @@ export default defineScenes({
     },
     {
       id: 'reviews-card',
-      label: 'The review card in a thread: the diff, the test the agent ran, a line comment and the decision',
+      label: 'The review card in a thread: the changes, the test the agent ran, a line comment and the decision',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [cardList('pending'), cardGet(cardReview)],

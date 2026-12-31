@@ -459,7 +459,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (!Participants.actsAsPerson(invocation.participant))
             return yield* refused(
               `only a person may resume a plan (${invocation.participant.id} is ${invocation.participant.kind})`,
-              'Tell the user why the plan stopped and ask them to resume it (notre plans resume).',
+              'Tell a person why the plan stopped and ask them to resume it (notre plans resume).',
             )
           const row = yield* resolve(input)
           yield* kernel.invoke(runsResume, { runId: row.runId })
@@ -487,12 +487,12 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (run.state !== 'waiting' || run.pendingWait?.event !== planExtendEvent)
             return yield* refused(
               `plan ${row.id} is ${run.state} and parked on no step`,
-              'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (notre plans show says which).',
+              'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its plan approval (notre plans show says which).',
             )
           if (PlanKeys.waitsForPerson(run.pendingWait.key) && !(yield* callerIsPerson))
             return yield* refused(
               `plan ${row.id} waits for a person to do an action it was refused (${invocation.participant.id} is ${invocation.participant.kind})`,
-              `Tell the user what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
+              `Tell a person what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
             )
           yield* kernel.invoke(runsSignal, {
             event: planExtendEvent,
@@ -526,7 +526,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               'That run parked on a wait this plugin does not own; read it with runs.get and answer it with runs.approve.',
             )
           if (key !== undefined && key !== step.key)
-            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the gate that is waiting (notre plans show), or omit `key`.')
+            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the plan approval that is waiting (notre plans show), or omit `key`.')
           const gate = PlanRules.mayApprove({
             participant: invocation.participant,
             owner: row.owner,

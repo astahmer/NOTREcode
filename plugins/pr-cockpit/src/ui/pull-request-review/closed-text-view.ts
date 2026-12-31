@@ -73,7 +73,7 @@ const DiscardButton = (h: ReviewH, closed: ClosedText, size: 'xs' | 'sm') =>
     .class(`${size === 'sm' ? buttonClasses.ghostSm : buttonClasses.ghostXs} ${phoneTargets}`)
     .attr('data-pr-discard-closed', reviewFieldKey(closed.field))
     .on('click', reviewing(ReviewMessage.DiscardedFieldText({ field: closed.field })))
-    .children('Discard')
+    .children('Delete')
 
 const ContinueButton = (h: ReviewH, closed: ClosedText) =>
   h.button

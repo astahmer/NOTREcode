@@ -122,7 +122,7 @@ describe('the notreui scenes', () => {
       const asked: Array<string> = []
       const { element } = yield* mountScene('notreui-building', 'card', asked)
       yield* settled(element, () => element.querySelector('[data-notreui-building]') !== null)
-      assert.include(element.textContent, 'Building view…')
+      assert.include(element.textContent, 'Building card…')
       assert.strictEqual(element.querySelector('[data-notreui-building]')?.getAttribute('role'), 'status')
       assert.isNotNull(element.querySelector('[data-notreui-building] [data-shimmer]'))
       assert.isNull(element.querySelector('[data-notreui-actions]'))
@@ -135,7 +135,7 @@ describe('the notreui scenes', () => {
       const asked: Array<string> = []
       const { element } = yield* mountScene('notreui-building-partial', 'card', asked)
       yield* settled(element, () => element.querySelector('[data-notreui-building]') !== null)
-      for (const drawn of ['Weekly revenue', '$48,210', 'Headphones', 'Building view…']) assert.include(element.textContent, drawn)
+      for (const drawn of ['Weekly revenue', '$48,210', 'Headphones', 'Building card…']) assert.include(element.textContent, drawn)
       assert.isNotNull(element.querySelector('svg title'))
       assert.strictEqual(element.querySelectorAll('tbody tr').length > 0, true)
       assert.notInclude(element.textContent, '13,400')

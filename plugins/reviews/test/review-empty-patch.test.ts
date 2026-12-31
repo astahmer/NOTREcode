@@ -130,7 +130,7 @@ const detailOf = (output: Schema.Json) => reviewScreen.rows(output)[0]?.detail ?
 
 const diffAction = (output: Schema.Json) => {
   const action = reviewScreen.actions.find(candidate => candidate.key === 'd')
-  if (action?.format === undefined) throw new Error('the review screen has no `d` Diff action with a format')
+  if (action?.format === undefined) throw new Error('the review screen has no `d` Changes action with a format')
   return action.format(output)
 }
 

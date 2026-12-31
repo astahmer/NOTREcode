@@ -16,7 +16,7 @@ export const entries: ReadonlyArray<Exposure> = [
           lines: ['{id|pad:13} {writable|yes:yes|default:-|pad:8}{state|pad:9}{location}', '[[  next: {next}]]'],
         },
         '',
-        'a new key is written to {writeTo|default:nothing: no store takes a write}',
+        'a new secret is written to {writeTo|default:nothing: no store takes a write}',
       ],
     },
   },

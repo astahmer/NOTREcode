@@ -131,7 +131,7 @@ const refusal = (id: RpcId | undefined) =>
     JSON.stringify({
       jsonrpc: '2.0',
       id: id ?? null,
-      error: { code: -32603, message: 'notre serve does not answer. It is probably restarting: try again in a minute, or start it with `notre serve`.' },
+      error: { code: -32603, message: 'notre serve does not answer. It is probably restarting: retry in a minute, or start it with `notre serve`.' },
     }),
     503,
   )

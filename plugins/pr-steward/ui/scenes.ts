@@ -25,7 +25,7 @@ const steward: StewardStatus = {
     failingChecks: ['unit tests'],
     feedback: 0,
   },
-  summary: 'PR example/billing#12 "Round totals once, on the invoice": OPEN · checks failing (unit tests) · 0 feedback · watching',
+  summary: 'Pull request example/billing#12 "Round totals once, on the invoice": OPEN · checks failing (unit tests) · 0 feedback · watching',
   triggerIds: ['pr-steward-example-billing-12'],
   lastCheckedAt: at - 2 * minute,
   actions: [

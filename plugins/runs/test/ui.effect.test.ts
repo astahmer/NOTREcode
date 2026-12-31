@@ -238,7 +238,7 @@ describe('Runs on Effect UI', () => {
       const s = yield* opened()
       s.resolve(LoadRuns, RunsMessage.Failed({ message: 'OperationFailed: the store is locked', tag: 'OperationFailed' }))
         .expect(Locator.attr('data-runs-error'))
-        .toHaveText(/OperationFailed: the store is locked[\s\S]*Refresh to try again/)
+        .toHaveText(/OperationFailed: the store is locked[\s\S]*Refresh to retry/)
         .expect(Locator.attr('data-runs-notice'))
         .toBeAbsent()
     }),

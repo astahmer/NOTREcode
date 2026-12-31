@@ -31,7 +31,7 @@ export const LeftoversSettings = Schema.Struct({
   /** With auto-reap on, how many days after its thread's archive a scratch home or an unpinned artifact is removed. Default 7. */
   autoReapAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'With autoReap on, remove a scratch home or an artifact once its thread was archived or purged this many days ago. A picture, a recording, a page, a report, a patch, a data file, a scratch home that holds one or whose own file store or database holds a stored file, a pinned or held artifact, and anything of an open thread, stays. Default 7.',
+      'With autoReap on, remove a scratch home or an artifact once its thread was archived or deleted this many days ago. A picture, a recording, a page, a report, a patch, a data file, a scratch home that holds one or whose own file store or database holds a stored file, a pinned or held artifact, and anything of an open thread, stays. Default 7.',
   }),
   /** How many branches a remote the ledger names may hold before Leftovers warns. Default 20. */
   branchBudget: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({

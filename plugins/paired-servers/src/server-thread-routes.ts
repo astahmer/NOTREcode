@@ -99,7 +99,7 @@ const deniedThere = (server: WebServer, denied: OperationDenied) =>
         operationId: denied.operationId,
         reason: `${server.name} does not serve ${denied.operationId}`,
         by: server.name,
-        hint: `Update NOTREcode on ${server.name}, or turn on the plugin there that serves ${denied.operationId}.`,
+        hint: `Update NOTREcode on ${server.name}, or enable the plugin there that serves ${denied.operationId}.`,
       })
     : new OperationDenied({ operationId: denied.operationId, reason: `${denied.reason} (on ${server.name})`, by: server.name, hint: denied.hint })
 const asJson = <E>(value: unknown, failure: () => E): Effect.Effect<Json, E> => (isJson(value) ? Effect.succeed(value) : Effect.fail(failure()))
@@ -210,7 +210,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
                 operationId: operation,
                 reason: `only a person may ${act} in a thread on ${server.name}`,
                 by: 'paired-servers',
-                hint: `Ask the user to ${act} from that thread's page.`,
+                hint: `Ask a person to ${act} from that thread's page.`,
               }),
             ),
       )

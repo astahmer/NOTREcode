@@ -110,7 +110,7 @@ export const PoolControl = Html.component({ name: 'RunningRange', model: Model, 
               onCommit: write => Message.Commit({ write }),
             }),
           ),
-          model.failed && h.p.attr('role', 'alert').children('Could not save the limit. Try again.'),
+          model.failed && h.p.attr('role', 'alert').children('Could not save the limit. Retry.'),
         )
     },
   })

@@ -89,7 +89,7 @@ export const fixFindingPrompt = (pullRequest: PullRequestForPrompt, finding: Fin
  */
 export const THREAD_OPEN_PAGE_COMMAND = 'thread.open'
 
-/** The page command that writes into the focused thread's message box and sends nothing (shell-actions.ts, `composer.type`). */
+/** The page command that writes into the focused thread's composer and sends nothing (shell-actions.ts, `composer.type`). */
 const COMPOSER_TYPE_PAGE_COMMAND = 'composer.type'
 
 export interface ThreadHandoff {
