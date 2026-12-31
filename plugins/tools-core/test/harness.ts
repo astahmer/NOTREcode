@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation } from '@notrecode/kernel/invocation'
+import { type ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -29,6 +30,8 @@ export const workspace = (
     readonly root?: string
     /** Wraps the real file system the kernel runs on, so a test can answer a platform edge from memory. */
     readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem
+    /** The issuer whose grants the kernel honours, so a test can approve a parked call the way a person's answer does. */
+    readonly approvalIssuer?: ApprovalIssuerShape
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -45,7 +48,7 @@ export const workspace = (
     const plugins = [personOnlyPlugin, ...(options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]), ...(options.plugins ?? [])]
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
-    const made = makeKernel(plugins)
+    const made = makeKernel(plugins, options.approvalIssuer === undefined ? undefined : { approvalIssuer: options.approvalIssuer })
     const kernel = yield* (
       options.fileSystem === undefined
         ? made

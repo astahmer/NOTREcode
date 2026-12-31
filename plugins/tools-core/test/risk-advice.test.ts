@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -106,6 +107,25 @@ describe('approvals risk advice', () => {
     }),
   )
 
+  it.live('a call a person approved runs without asking the judge again: one question per parked call', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const issuer = makeApprovalIssuer()
+      const { kernel, root } = yield* workspace({
+        approvals: { riskAdvice: 'decide' },
+        approvalIssuer: issuer,
+        plugins: [rulesJudge({ asked, verdict: 'pass', reason: 'a one-line file inside the workspace' })],
+      })
+      const input = { path: 'a.txt', content: 'a' }
+      const parked = yield* Effect.flip(kernel.invoke(fsWrite, input).pipe(withInvocation(agentIn('t1', root))))
+      assert.strictEqual(parked._tag, 'ApprovalRequired')
+      const change = parked._tag === 'ApprovalRequired' ? parked.change : undefined
+      const grant = issuer.issue({ operationId: fsWrite.id, input, ...(change === undefined ? {} : { change }), by: 'human:alice', person: true })
+      yield* kernel.invoke(fsWrite, input).pipe(withApproval(grant), withInvocation(agentIn('t1', root)))
+      assert.lengthOf(yield* Ref.get(asked), 1, 'the answer the person read is the only judge call; the approved run spends none')
+    }),
+  )
+
   it.live('an abstaining judge, and a kernel with no judge, add nothing to the parked reason', () =>
     Effect.gen(function* () {
       const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
@@ -154,6 +174,23 @@ describe('approvals risk advice', () => {
       assert.include(reason ?? '', 'approval mode full-access', 'the reason names the mode that would have let it run')
       assert.include(reason ?? '', 'advisor: risky, it pipes a checkout into a network tool')
       assert.lengthOf(yield* Ref.get(asked), 1, 'one judge call for the one guarded call')
+    }),
+  )
+
+  it.live('gate runs a call a person approved after a risky verdict without asking the judge again', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const issuer = makeApprovalIssuer()
+      const { kernel, root } = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'full-access' },
+        approvalIssuer: issuer,
+        plugins: [rulesJudge({ asked, verdict: 'fail', reason: 'it pipes a checkout into a network tool' })],
+      })
+      const input = { command: 'printf gate' }
+      assert.isDefined(parkedReason(yield* Effect.flip(kernel.invoke(shellRun, input).pipe(withInvocation(agentIn('t1', root))))))
+      const grant = issuer.issue({ operationId: shellRun.id, input, by: 'human:alice', person: true })
+      yield* kernel.invoke(shellRun, input).pipe(withApproval(grant), withInvocation(agentIn('t1', root)))
+      assert.lengthOf(yield* Ref.get(asked), 1, 'the risky verdict the person overrode is the only judge call')
     }),
   )
 

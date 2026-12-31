@@ -1,3 +1,4 @@
+import { type ApprovalGrant, CurrentApproval } from '@notrecode/kernel/approval'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, type Participant, type ParticipantKind } from '@notrecode/kernel/invocation'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
@@ -230,6 +231,13 @@ const riskAdvice = (described: string) =>
   }).pipe(Effect.withSpan('approval risk advice'))
 
 /**
+ * Whether the approval in context answers this very call, compared as the kernel compares it (operation and canonical
+ * input). The kernel still decides whether it covers the ask; this only spares the risk judge a question already answered.
+ */
+const grantedCall = (grant: ApprovalGrant | undefined, operationId: string, canonicalInput: string | undefined) =>
+  grant !== undefined && grant.operationId === operationId && grant.input === canonicalInput
+
+/**
  * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
  * thread (its own mode, else never looser than the threads it was made from), then its project (the stricter, when the call names another folder than the thread's own project), then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
  * for commands and for edits of a project's own `.notrecode` settings, `full-access` (alias `full-auto`) asks for nothing.
@@ -328,7 +336,11 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           return ApprovalModes.stricter(base.mode, above) === base.mode ? base : ({ mode: above, source: 'parent' } as const)
         })
 
-      const verdictFor = (operation: AnyOperation, { call, described, loads }: SaidCall & { readonly loads: boolean }, invocation: Invocation) =>
+      const verdictFor = (
+        operation: AnyOperation,
+        { call, described, loads, granted }: SaidCall & { readonly loads: boolean; readonly granted: boolean },
+        invocation: Invocation,
+      ) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
           const operationId = operation.id
@@ -351,10 +363,12 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             if (options.riskAdvice === 'gate' && loads) return Verdict.ask(`${reason} · it changes which code runs while the call review is on`)
             // The gate can only add a park: `pass`, an abstain, a missing judge or a timeout leave the mode's allow.
             if (options.riskAdvice !== 'gate') return Verdict.allow
+            // A person already answered this call: the kernel admits it on their grant, so a second judge call buys nothing.
+            if (granted) return Verdict.ask(reason)
             const advice = yield* riskAdvice(described)
             return Option.isSome(advice) && advice.value.startsWith('risky') ? Verdict.ask(`${reason} · advisor: ${advice.value}`) : Verdict.allow
           }
-          if (options.riskAdvice !== 'decide' && options.riskAdvice !== 'gate') return Verdict.ask(reason)
+          if (granted || (options.riskAdvice !== 'decide' && options.riskAdvice !== 'gate')) return Verdict.ask(reason)
           const advice = yield* riskAdvice(described)
 
           return Verdict.ask(Option.match(advice, { onNone: () => reason, onSome: clause => `${reason} · advisor: ${clause}` }))
@@ -373,6 +387,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           guard: input =>
             Effect.gen(function* () {
               const invocation = yield* Effect.service(CurrentInvocation)
+              const granted = grantedCall(yield* CurrentApproval, operation.id, JSON.stringify(input))
               const fields = yield* StandingCall.filled(
                 operation,
                 yield* ThreadOfRun.added(
@@ -384,7 +399,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
                 const does = isAgentMade(invocation.participant) ? yield* startedRun(operation, fields) : undefined
                 if (does === undefined) return Verdict.allow
 
-                return yield* verdictFor(operation, { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false }, invocation)
+                return yield* verdictFor(operation, { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false, granted }, invocation)
               }
               const said = saidCall(
                 operation,
@@ -394,7 +409,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
 
               if (said === undefined || (yield* OwnAddress.namedBy(operation, fields))) return Verdict.allow
 
-              return yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields) }, invocation)
+              return yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields), granted }, invocation)
             }),
         }),
       })
