@@ -306,6 +306,7 @@ const styles = {
     fontSize: '2xs',
     cursor: 'pointer',
     _hover: { color: 'fg', textDecoration: 'underline' },
+    phone: { minWidth: 'tap', minHeight: 'tap' },
     phoneLayout: { minHeight: 'tap', $raw: { marginBlock: '-8px' } },
   }),
   /** The row's body, indented under the title; flush left in the phone layout and once its pane is as narrow as a phone, whatever the window. */

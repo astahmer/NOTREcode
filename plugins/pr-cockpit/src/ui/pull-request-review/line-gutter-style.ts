@@ -17,13 +17,13 @@ export const lineGutterStyles = {
     userSelect: 'none',
     '&:active': { backgroundColor: 'transparent', backgroundImage: 'none', $raw: { boxShadow: 'none' } },
     '&[data-line-button-wide]': { width: '100%', insetInlineEnd: 0 },
-    '&:focus-visible > span': {
-      opacity: 1,
+    '&:focus-visible': {
       outlineWidth: '2px',
       outlineStyle: 'solid',
       outlineColor: 'focus',
-      outlineOffset: '1px',
+      outlineOffset: '-2px',
     },
+    '&:focus-visible > span': { opacity: 1 },
     '&[data-drag-target] > span': { opacity: 1 },
     '&:active > span': { transform: 'translateY(-50%) scale(0.94)' },
   }),

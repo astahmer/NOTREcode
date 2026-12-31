@@ -111,6 +111,8 @@ const isNarrow = (host: HTMLElement) => isNarrowWidth(frameOf(host).clientWidth)
 export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: HTMLElement, initial, changes) =>
   Stream.callback<CodeEvent>(queue =>
     Effect.gen(function* () {
+      // The viewer's ready check waits for code that has to load: a scene with a code file is not drawn until its lines are.
+      host.setAttribute('data-code-view-pending', '')
       const cm = yield* pageCode(() => import('./code-view-cm.ts'))
       let args = initial
       let narrow = initial.narrow ?? isNarrow(host)
@@ -139,6 +141,7 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
             onComment: place => Queue.offerUnsafe(queue, { _tag: 'Comment', ...place }),
           },
         )
+        host.removeAttribute('data-code-view-pending')
         handle.mark(args.marks)
         if (args.spot !== undefined) handle.spot(args.spot)
         if (kept !== null) handle.restore(kept)

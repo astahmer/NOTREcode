@@ -159,8 +159,10 @@ const theme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--notre-color-accent-subtle)' },
   // The ring shows for keyboard focus only: a click on the code focuses it too (so its keys arrive), without a frame.
+  // It hangs on :focus-visible directly rather than on CodeMirror's asynchronous cm-focused class, so a keyboard ring
+  // is drawn on the first frame the content holds the keys.
   '&.cm-focused': { outline: 'none' },
-  '&.cm-focused:has(.cm-content:focus-visible)': { outline: '2px solid var(--notre-color-focus)', outlineOffset: '-2px' },
+  '&:has(.cm-content:focus-visible)': { outline: '2px solid var(--notre-color-focus)', outlineOffset: '-2px' },
   // A changed line is tinted and carries its sign (GitHub's and VS Code's diff): + on the head, − on the base. Only the
   // words that changed get the stronger tint; a line added, deleted or rewritten whole keeps the line tint alone.
   '.cm-line': { position: 'relative', paddingInlineStart: '18px' },
@@ -243,6 +245,10 @@ const theme = EditorView.theme({
     color: 'var(--notre-color-fg-muted)',
     padding: '0 8px 0 18px',
     '&:before, &:after': { content: 'none' },
+  },
+  // A phone unfolds an unchanged run with a 44 px target, as every other control there.
+  '@media (max-width: 767px)': {
+    '.cm-collapsedLines': { display: 'flex', alignItems: 'center', minHeight: '44px' },
   },
   '.cm-foldPlaceholder': { backgroundColor: 'var(--notre-color-bg-muted)', border: 'none', color: 'var(--notre-color-fg-muted)' },
   '.cm-diffLineNumbers .cm-gutterElement': { minWidth: '3ch', paddingInline: '3px 5px', textAlign: 'right' },

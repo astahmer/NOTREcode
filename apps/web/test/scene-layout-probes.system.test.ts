@@ -71,19 +71,38 @@ const probe = (page: Page, root: string): Effect.Effect<Findings> =>
           const name = (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().replaceAll(/\s+/gu, ' ').slice(0, 24)
           return `${element.tagName.toLowerCase()}${element.id === '' ? '' : `#${element.id}`} "${name}"`
         }
+        // A pseudo-element overlay (`::after` inset past the box, the app's fingerReach) is part of the target's hit area.
+        const pseudoBoxes = (element: HTMLElement) =>
+          (['::before', '::after'] as const).flatMap(pseudo => {
+            const style = getComputedStyle(element, pseudo)
+            if (style.content === 'none' || style.pointerEvents === 'none' || style.display === 'none') return []
+            if (style.position !== 'absolute' && style.position !== 'fixed') return []
+            const width = Number.parseFloat(style.width)
+            const height = Number.parseFloat(style.height)
+            return Number.isFinite(width) && Number.isFinite(height) ? [{ width, height }] : []
+          })
         const small = drawn
           .filter(element => {
             // A press anywhere on a checkbox's or radio's label is a press on it: the label's box is the target.
             const pressed = element.matches('input[type="checkbox"], input[type="radio"]') ? (element.closest('label') ?? element) : element
             const box = pressed.getBoundingClientRect()
-            return Math.round(box.width) < target || Math.round(box.height) < target
+            const pseudos = pseudoBoxes(pressed)
+            const width = Math.max(Math.round(box.width), ...pseudos.map(each => Math.round(each.width)))
+            const height = Math.max(Math.round(box.height), ...pseudos.map(each => Math.round(each.height)))
+            return width < target || height < target
           })
           .map(label)
         const outlined = (element: Element) => {
           const style = getComputedStyle(element)
           return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
         }
-        const ringed = (element: HTMLElement) => outlined(element) || getComputedStyle(element).boxShadow !== 'none'
+        const pseudoRinged = (element: HTMLElement) =>
+          (['::before', '::after'] as const).some(pseudo => {
+            const style = getComputedStyle(element, pseudo)
+            if (style.content === 'none' || style.display === 'none') return false
+            return (style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none'
+          })
+        const ringed = (element: HTMLElement) => outlined(element) || getComputedStyle(element).boxShadow !== 'none' || pseudoRinged(element)
         const containers = (element: Element): ReadonlyArray<Element> => {
           const parent = element.parentElement
           return parent === null || !scope.contains(parent) ? [] : [parent, ...containers(parent)]
@@ -146,9 +165,18 @@ describe('the 390 px layout probe', () => {
         yield* Effect.promise(() =>
           page.setContent(`
             <meta name="viewport" content="width=device-width">
-            <style>button:focus-visible { outline: 2px solid blue } li:has(:focus-visible[data-title]) { outline: 2px solid blue }</style>
+            <style>
+              button:focus-visible { outline: 2px solid blue }
+              li:has(:focus-visible[data-title]) { outline: 2px solid blue }
+              .reached-pseudo { position: relative; width: 32px; height: 32px; border: 0; box-sizing: border-box }
+              .reached-pseudo::after { content: ""; position: absolute; inset: -6px }
+              .pseudo-ring { position: relative; width: 48px; height: 48px; outline: none }
+              .pseudo-ring:focus-visible::after { content: ""; position: absolute; inset: 0; outline: 2px solid blue }
+            </style>
             <main id="good">
               <button id="sound" style="width:48px;height:48px">ok</button>
+              <button class="reached-pseudo">ok</button>
+              <button class="pseudo-ring">ok</button>
               <ul><li><button id="card" data-title style="width:48px;height:48px;outline:none">ok</button></li></ul>
             </main>`),
         )
@@ -179,8 +207,21 @@ describe('the 390 px layout probe', () => {
                     await page.goto(`${pages.url}${captureLink(scene.id, '390')}`)
                   })
                   const ready = yield* Effect.exit(sceneReady(page, scene))
-                  if (ready._tag === 'Failure')
+                  if (ready._tag === 'Failure') {
+                    // An island a phone hides on purpose (the Open in editor split, the ▶ scripts menu) mounts and draws
+                    // nothing at 390 px: nothing to measure, not a refusal. A scene the viewer refused stays a finding.
+                    const hidden = yield* Effect.promise(() =>
+                      page.evaluate(() => {
+                        if (document.querySelector('#scene-refusal') !== null) return false
+                        const island = document.querySelector('#scene-frame [data-scene-island]')
+                        if (!(island instanceof HTMLElement)) return false
+                        const style = getComputedStyle(island)
+                        return style.display === 'none' || style.visibility === 'hidden'
+                      }),
+                    )
+                    if (hidden) return { scene: scene.id, findings: { small: [], overflow: 0, noRing: [] } }
                     return { scene: scene.id, findings: { refused: Cause.pretty(ready.cause).split('\n')[0] ?? '', small: [], overflow: 0, noRing: [] } }
+                  }
                   const findings = yield* probe(page, '#scene-frame')
 
                   return { scene: scene.id, findings }

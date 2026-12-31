@@ -29,6 +29,7 @@ export const chipStyles = {
     boxDecorationBreak: 'clone',
     _hover: { backgroundColor: 'accent-subtle' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { minWidth: 'tap', minHeight: 'tap', alignItems: 'center' },
     // The composer's reference an arrow picked (`composer-editor.ts`): the focus ring a sent message's button shows.
     '[data-picked] > &': { backgroundColor: 'accent-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '&[data-state="pending"]': { color: 'fg-muted' },

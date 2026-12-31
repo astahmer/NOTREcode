@@ -167,4 +167,9 @@ export const sceneReady = (page: Page, scene: ReadyScene, timeoutMs = 10_000) =>
         )
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
     }
+    // A code view loads its renderer on demand: a file's lines, and so the scene's final layout, arrive after its first draw.
+    while ((await page.locator('#scene-frame [data-code-view-pending]').count()) > 0) {
+      if (performance.now() - start > timeoutMs) throw new Error(`${scene.id}: the scene mounted but its code view is still loading after ${timeoutMs} ms`)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    }
   })

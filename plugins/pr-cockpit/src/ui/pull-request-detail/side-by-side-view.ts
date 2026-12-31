@@ -24,6 +24,7 @@ const styles = {
     display: 'block',
     minWidth: 0,
     minHeight: '1lh',
+    phone: { minHeight: 'tap' },
     boxSizing: 'border-box',
     $raw: { paddingLeft: '7ch' },
     '&[data-diff-line="added"]': { backgroundColor: 'success-subtle' },

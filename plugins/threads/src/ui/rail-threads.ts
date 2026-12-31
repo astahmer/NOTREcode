@@ -119,6 +119,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:active': { backgroundColor: 'bg-active' },
+    // A phone gets a 44 px finger target around the 32 px tile without growing the folded rail's 32 px rows.
+    phone: { '&::after': { content: '""', position: 'absolute', inset: '-8px' } },
   }),
   // A thread's own mark: the first letter of its name, in the rail's small size.
   initial: css.class({ fontSize: '2xs', lineHeight: 'none', fontWeight: 'medium' }),

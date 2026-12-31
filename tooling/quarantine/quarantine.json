@@ -1,14 +1,6 @@
 {
   "entries": [
     {
-      "file": "apps/web/test/scene-layout-probes.system.test.ts",
-      "name": "the 390 px layout probe > every mountable scene keeps 44 px targets, no sideways scroll and a focus ring at 390 px, beyond the frozen offenders",
-      "owner": "landing lead",
-      "since": "2026-12-23",
-      "reason": "not load and not a flake: 21 scenes, named in the row, are over their frozen ceiling on main in every run (small targets, 8 px of overflow in two, missing focus rings in the three reviews scenes); the system run after aafde12d81d9 landed on 2026-12-23 reported it as a new red again. No ceiling was raised and the assertions stay; a scene the row does not name is a new fault",
-      "issue": "plans/17-verification-debt.md W20"
-    },
-    {
       "file": "plugins/annotations/test/annotations.system.test.ts",
       "name": "web: annotations > select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage",
       "owner": "landing lead",

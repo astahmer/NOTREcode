@@ -11,6 +11,7 @@ const styles = {
     position: 'relative',
     display: 'grid',
     gridTemplateColumns: '5ch 5ch 2ch minmax(0, 1fr)',
+    phone: { minHeight: 'tap', alignItems: 'center' },
     '&[data-diff-line="added"]': { backgroundColor: 'success-subtle' },
     '&[data-diff-line="removed"]': { backgroundColor: 'danger-subtle' },
     '&[data-diff-line="note"]': { color: 'fg-subtle', fontStyle: 'italic' },
