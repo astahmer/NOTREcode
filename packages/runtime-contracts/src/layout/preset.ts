@@ -33,7 +33,8 @@ export const decodeLayoutPresets = (value: unknown): ReadonlyArray<LayoutPreset>
 /**
  * The first built-in layout preset, available without declaring it in `web.layoutPresets`: a project/thread sidebar on
  * the left, the review, files and browser panels docked on the right, and a terminal drawer at the bottom. As in t3code,
- * the right panel and the terminal drawer start closed until their toggle opens them.
+ * the right panel and the terminal drawer start closed until their toggle opens them, and neither side draws a rail nor
+ * the main column a tab strip.
  */
 export const t3codeLayoutPreset: LayoutPreset = {
   id: 't3code',
@@ -60,10 +61,11 @@ export const t3codeLayoutPreset: LayoutPreset = {
       active: 'g1',
       maximized: null,
       docks: {
-        left: { group: 'g2', collapsed: false, width: 280 },
-        right: { group: 'g3', collapsed: true, width: 420 },
+        left: { group: 'g2', collapsed: false, width: 280, rail: false },
+        right: { group: 'g3', collapsed: true, width: 420, rail: false },
       },
       bottom: { group: 'g4', collapsed: true, height: 260 },
+      tabs: false,
       seq: 7,
     },
     states: {},
