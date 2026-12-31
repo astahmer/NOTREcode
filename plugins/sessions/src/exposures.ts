@@ -109,6 +109,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         '{source} settings: {items|count} item(s); `sessions.settings.apply` imports the new ones.',
         { each: 'items', lines: ['{status}\t{kind}\t{name}\t{summary}[[\tsecrets: {secrets|join:, }]]', { status: '{reason}' }] },
+        { each: 'skipped', lines: ['skipped\t{key}\t{reason}'] },
         { each: 'files', lines: [{ status: '{path}: {status}[[ — {reason}]]' }] },
       ],
     },

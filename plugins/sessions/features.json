@@ -104,7 +104,7 @@
     {
       "id": "harness-settings",
       "title": "Preview and import another harness's settings",
-      "summary": "sessions.settings.preview reads a harness's own config (Claude Code deny rules and MCP servers, Codex TOML, opencode JSONC and pi settings) and reports each item as new, same, differs, loosens or unsupported, never by content and never with a secret value. sessions.settings.apply imports the new items, skips a mode that would loosen, and turns every MCP environment and header value into a secret reference named after the server.",
+      "summary": "sessions.settings.preview reads a harness's own config (Claude Code deny rules and MCP servers, Codex config.toml model/provider/profiles/MCP/approval/sandbox/project-doc, opencode JSONC and pi settings) and reports each item as new, same, differs, loosens or unsupported, every unmapped Codex key in skipped with its reason, never by content and never with a secret value. sessions.settings.apply imports the new items through config.set, mcp.servers.add, policies.save and profiles.import, skips a mode or sandbox that would loosen, and turns every MCP environment and header value into a secret reference named after the server.",
       "surfaces": ["agent"],
       "operations": ["sessions.settings.preview", "sessions.settings.apply"],
       "proof": [
@@ -127,6 +127,21 @@
           "kind": "unit",
           "file": "plugins/sessions/test/settings.test.ts",
           "test": "reports an undecodable file by path, never by content"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "reads Codex model provider, profiles, sandbox write knobs and project doc keys, listing every unmapped key with a reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "previews and applies a Codex config.toml into NOTREcode settings, then reports them same"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/settings.test.ts",
+          "test": "skips Codex values with no NOTREcode equivalent and never invents a mapping"
         }
       ]
     },

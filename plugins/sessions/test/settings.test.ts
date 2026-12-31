@@ -4,6 +4,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configPlugin, configGet } from '@notrecode/config'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeApprovalIssuer, withApproval, type ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -12,13 +13,14 @@ import { policiesPlugin } from '@notrecode/policies'
 import { loadConfig } from '@notrecode/runtime/config'
 import { makeProjectTrust } from '@notrecode/runtime/trust'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
+import { distributionBuiltins } from '@notrecode/runtime/builtins'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { HarnessSettings } from '../src/settings-readers.ts'
 import { HarnessSettingsReaders } from '../src/settings-readers.ts'
-import { planItems, type CurrentSettings } from '../src/settings-plan.ts'
+import { planImport, planItems, type CurrentSettings } from '../src/settings-plan.ts'
 import { stripJsonComments } from '../src/jsonc.ts'
 import { sessionsSettingsApply, sessionsSettingsPreview } from '../src/settings-contracts.ts'
 import { settingsImportPlugin } from '../src/settings-plugin.ts'
@@ -26,7 +28,23 @@ import { fixtureSecret, writeBrokenClaudeJson, writeSettingsHome } from './setti
 
 const alice = human('alice', { correlationId: 'corr-settings' })
 
-const emptyCurrent: CurrentSettings = { servers: null, rules: null, mode: null, model: null, models: null }
+/** The real built-in entries the Codex import writes to: their config Schemas validate the settings it sets. */
+const distribution = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+const configBuiltins = distribution.filter(entry => ['tools', 'agent-runtimes', 'agent-loop'].includes(entry.id))
+const modelsEntry = distribution.find(entry => entry.id === 'models')
+
+const emptyCurrent: CurrentSettings = {
+  servers: null,
+  rules: null,
+  mode: null,
+  model: null,
+  modelEffort: null,
+  models: null,
+  sandbox: undefined,
+  projectDocBytes: undefined,
+  profileDefault: undefined,
+  profiles: undefined,
+}
 
 const settingsOf = (input: Partial<HarnessSettings>): HarnessSettings => ({
   mcpServers: [],
@@ -35,6 +53,14 @@ const settingsOf = (input: Partial<HarnessSettings>): HarnessSettings => ({
   mode: undefined,
   sandbox: undefined,
   model: undefined,
+  modelProvider: undefined,
+  modelProviderNames: [],
+  reasoningEffort: undefined,
+  profiles: [],
+  activeProfile: undefined,
+  sandboxWorkspaceWrite: undefined,
+  projectDocMaxBytes: undefined,
+  skipped: [],
   ...input,
 })
 
@@ -121,6 +147,72 @@ describe('settings import readers', () => {
     const remote = read.settings.mcpServers[0]
     assert.deepStrictEqual(remote?.transport.kind === 'http' ? remote.transport.headerKeys : undefined, ['X-Api-Key'])
     assert.deepStrictEqual(remote?.transport.kind === 'http' ? remote.transport.bearerEnv : undefined, 'REMOTE_TOKEN')
+    assert.notInclude(JSON.stringify(read), fixtureSecret)
+  })
+
+  it('reads Codex model provider, profiles, sandbox write knobs and project doc keys, listing every unmapped key with a reason', () => {
+    const read = HarnessSettingsReaders.codex({
+      files: [
+        {
+          path: '/home/.codex/config.toml',
+          role: 'codex',
+          text: [
+            'model = "gpt-5.6"',
+            'model_provider = "openai"',
+            'model_reasoning_effort = "high"',
+            'approval_policy = "on-request"',
+            'sandbox_mode = "workspace-write"',
+            'project_doc_max_bytes = 65536',
+            'project_doc_fallback_filenames = ["WORKFLOW.md"]',
+            'project_root_markers = [".hg"]',
+            'profile = "fast"',
+            'personality = "friendly"',
+            '',
+            '[sandbox_workspace_write]',
+            'network_access = true',
+            'exclude_slash_tmp = true',
+            'writable_roots = ["/work/data"]',
+            '',
+            '[profiles.fast]',
+            'model = "gpt-5.6"',
+            'model_provider = "openai"',
+            'model_reasoning_effort = "low"',
+            'approval_policy = "never"',
+            'sandbox_mode = "danger-full-access"',
+            'web_search = "live"',
+            '',
+            '[mcp_servers.codexhub]',
+            'command = "codex-mcp"',
+            'enabled = false',
+          ].join('\n'),
+        },
+      ],
+    })
+    assert.strictEqual(read.settings.model, 'gpt-5.6')
+    assert.strictEqual(read.settings.modelProvider, 'openai')
+    assert.strictEqual(read.settings.reasoningEffort, 'high')
+    assert.deepStrictEqual(read.settings.sandboxWorkspaceWrite, { networkAccess: true, writableRoots: ['/work/data'] })
+    assert.strictEqual(read.settings.projectDocMaxBytes, 65536)
+    assert.strictEqual(read.settings.activeProfile, 'fast')
+    assert.deepInclude(read.settings.profiles[0], {
+      name: 'fast',
+      model: 'gpt-5.6',
+      modelProvider: 'openai',
+      reasoningEffort: 'low',
+      mode: 'never',
+      sandbox: 'danger-full-access',
+    })
+    const skipped = new Map(read.settings.skipped.map(entry => [entry.key, entry.reason]))
+    for (const key of [
+      'project_doc_fallback_filenames',
+      'project_root_markers',
+      'personality',
+      'sandbox_workspace_write.exclude_slash_tmp',
+      'profiles.fast.web_search',
+      'mcp_servers.codexhub.enabled',
+    ]) {
+      assert.include(skipped.get(key) ?? '', 'NOTREcode', `${key} is skipped with a reason`)
+    }
     assert.notInclude(JSON.stringify(read), fixtureSecret)
   })
 
@@ -249,6 +341,124 @@ describe('settings plan', () => {
     assert.strictEqual(itemsOf(settingsOf({ mode: 'acceptEdits' }), emptyCurrent)[0]?.status, 'unavailable', 'no config plugin')
   })
 
+  it('maps every Codex key it knows to a NOTREcode setting and skips the unmapped ones with a reason', () => {
+    const current: CurrentSettings = {
+      ...emptyCurrent,
+      mode: 'ask',
+      models: new Set(['openai/gpt-5.6']),
+      sandbox: null,
+      projectDocBytes: null,
+      profileDefault: null,
+      profiles: new Map(),
+    }
+    const plan = planImport({
+      source: 'codex',
+      current,
+      settings: settingsOf({
+        model: 'gpt-5.6',
+        modelProvider: 'openai',
+        reasoningEffort: 'high',
+        mode: 'on-request',
+        sandbox: 'workspace-write',
+        sandboxWorkspaceWrite: { networkAccess: true, writableRoots: ['/work/data'] },
+        projectDocMaxBytes: 65536,
+        activeProfile: 'fast',
+        profiles: [
+          {
+            name: 'fast',
+            model: 'gpt-5.6',
+            modelProvider: 'openai',
+            reasoningEffort: 'low',
+            mode: 'never',
+            sandbox: 'danger-full-access',
+          },
+        ],
+        skipped: [{ key: 'personality', reason: 'Codex personality has no NOTREcode equivalent' }],
+      }),
+    })
+    const byId = new Map(plan.items.map(item => [item.id, item]))
+    assert.deepInclude(byId.get('default-model:codex'), {
+      status: 'new',
+      input: { key: 'agent-loop.modelRoute', value: { model: 'openai/gpt-5.6', account: null, effort: 'high' } },
+    })
+    assert.deepInclude(byId.get('sandbox-mode:codex'), {
+      status: 'new',
+      input: { key: 'tools.sandbox', value: { mode: 'enforce', network: true, allowWrite: ['/work/data'] } },
+    })
+    assert.deepInclude(byId.get('project-doc:codex'), {
+      status: 'new',
+      input: { key: 'agent-runtimes.codexProjectDocBytes', value: 65536 },
+    })
+    assert.deepInclude(byId.get('active-profile:codex'), {
+      status: 'new',
+      input: { key: 'profile.default', value: 'fast' },
+    })
+    const profile = byId.get('profile:fast')
+    assert.strictEqual(profile?.status, 'new')
+    assert.strictEqual(profile?.operation, 'profiles.import')
+    assert.deepInclude(profile?.input, {
+      place: 'home',
+      apply: true,
+      confirm: true,
+      document: {
+        format: 'notrecode.profile',
+        version: 1,
+        name: 'fast',
+        description: 'Imported from Codex config.toml',
+        config: {
+          approvals: { mode: 'full-access' },
+          plugins: {
+            builtin: {
+              'agent-loop': {
+                config: { modelRoute: { model: 'openai/gpt-5.6', account: null, effort: 'low' } },
+              },
+              tools: { config: { sandbox: { mode: 'off' } } },
+            },
+          },
+        },
+      },
+    })
+    assert.deepInclude(plan.skipped, { key: 'personality', reason: 'Codex personality has no NOTREcode equivalent' })
+  })
+
+  it('skips Codex values with no NOTREcode equivalent and never invents a mapping', () => {
+    const current: CurrentSettings = {
+      ...emptyCurrent,
+      mode: 'ask',
+      models: new Set(['corp/corp-model']),
+      sandbox: null,
+      projectDocBytes: null,
+      profileDefault: null,
+      profiles: new Map(),
+    }
+    const plan = planImport({
+      source: 'codex',
+      current,
+      settings: settingsOf({
+        model: 'corp-model',
+        modelProvider: 'corp',
+        modelProviderNames: ['corp'],
+        sandbox: 'read-only',
+        projectDocMaxBytes: 0,
+        profiles: [],
+        skipped: [],
+      }),
+    })
+    const skipped = new Map(plan.skipped.map(entry => [entry.key, entry.reason]))
+    assert.include(skipped.get('sandbox_mode') ?? '', 'tools.sandbox')
+    assert.include(skipped.get('project_doc_max_bytes') ?? '', '1024')
+    assert.include(skipped.get('model_provider') ?? '', 'provider')
+    assert.strictEqual(plan.items.find(item => item.id === 'default-model:codex')?.status, 'unsupported')
+    assert.strictEqual(
+      plan.items.find(item => item.id === 'sandbox-mode:codex'),
+      undefined,
+    )
+    assert.strictEqual(
+      plan.items.find(item => item.id === 'project-doc:codex'),
+      undefined,
+    )
+  })
+
   it('maps model ids to provider/model, keeps a known one new or same, and refuses one models.list does not offer', () => {
     const models = new Set(['anthropic/claude-sonnet-4-5', 'openai/gpt-5', 'opencode/gpt-5'])
     const modelOf = (settings: Partial<HarnessSettings>, current: Partial<CurrentSettings>, source: 'claude' | 'codex' | 'opencode' | 'pi') =>
@@ -308,13 +518,16 @@ describe('settings plan', () => {
 const withKernel = <A, E>(
   options: {
     readonly mcp?: boolean
+    readonly models?: boolean
+    readonly fullBuiltins?: boolean
+    readonly envCodexHome?: boolean
     readonly config?: boolean
     readonly brokenClaudeJson?: boolean
     readonly platform?: string | undefined
     /** The FileSystem the plugins are set up with: a test wraps the real one to act inside a read. */
     readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem
   },
-  use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string; readonly issuer: ApprovalIssuerShape }) => Effect.Effect<A, E>,
+  use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string; readonly issuer: ApprovalIssuerShape }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -339,6 +552,13 @@ const withKernel = <A, E>(
       )
       return yield* Effect.gen(function* () {
         const issuer = makeApprovalIssuer()
+        const models =
+          options.models === true && modelsEntry !== undefined
+            ? yield* modelsEntry.resolve({}).pipe(
+                // SAFETY: BuiltinPlugin.resolve erases each plugin's setup requirements; the models entry provides ModelsConfig and HttpClient itself, so these need no runtime service.
+                Effect.map(resolved => resolved as ReadonlyArray<Plugin<never>>),
+              )
+            : []
         // The plugins take their FileSystem at setup, so a wrapped one is provided while the kernel is built.
         const kernel = yield* Effect.flatMap(FileSystem.FileSystem, real =>
           Effect.provideService(
@@ -349,10 +569,13 @@ const withKernel = <A, E>(
               [
                 threadsPlugin,
                 policiesPlugin(),
-                ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),
+                ...(options.config === false ? [] : [configPlugin({ builtins: options.fullBuiltins === true ? configBuiltins : [] })]),
                 // The fixtures lay every harness out the unix way, whatever machine runs them.
-                settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
+                options.envCodexHome === true
+                  ? settingsImportPlugin({ platform: options.platform ?? 'linux' })
+                  : settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
                 ...(options.mcp === true ? [mcpPlugin({ connectTimeout: '300 millis' })] : []),
+                ...models,
               ],
               { approvalIssuer: issuer },
             ),
@@ -360,7 +583,18 @@ const withKernel = <A, E>(
         )
         return yield* use({ kernel, home, project: fixture.project, issuer }).pipe(withInvocation(alice))
       }).pipe(Effect.provide(services))
-    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))))
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              NOTRECODE_HOME: home,
+              ...(options.envCodexHome === true ? { HOME: home, CODEX_HOME: path.join(home, 'alt-codex') } : {}),
+            },
+          }),
+        ),
+      ),
+    )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const preview = (kernel: KernelShape, input: typeof sessionsSettingsPreview.input.Type) => kernel.invoke(sessionsSettingsPreview, input)
@@ -481,6 +715,126 @@ describe('settings import', () => {
 
           const codex = yield* preview(kernel, { source: 'codex' })
           assert.strictEqual(statusOf(codex, 'approval-mode:codex'), 'differs', 'on-request is stricter than auto-edit')
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'reads the Codex config from $CODEX_HOME when it is set, not the default ~/.codex',
+    () =>
+      withKernel({ envCodexHome: true, config: false }, ({ kernel, home }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const dir = path.join(home, 'alt-codex')
+          yield* fs.makeDirectory(dir, { recursive: true })
+          yield* fs.writeFileString(path.join(dir, 'config.toml'), 'model = "gpt-5-codex"\n')
+          const codex = yield* preview(kernel, { source: 'codex' })
+          assert.deepInclude(
+            codex.files.map(entry => ({ path: entry.path, status: entry.status })),
+            { path: path.join(dir, 'config.toml'), status: 'read' },
+          )
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'previews and applies a Codex config.toml into NOTREcode settings, then reports them same',
+    () =>
+      withKernel({ fullBuiltins: true, models: true }, ({ kernel, home }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(home, '.codex', 'config.toml')
+          yield* fs.writeFileString(
+            file,
+            [
+              'model = "gpt-5-codex"',
+              'model_provider = "openai"',
+              'model_reasoning_effort = "high"',
+              'approval_policy = "on-request"',
+              'sandbox_mode = "workspace-write"',
+              'project_doc_max_bytes = 65536',
+              'project_doc_fallback_filenames = ["WORKFLOW.md"]',
+              'personality = "friendly"',
+              'profile = "fast"',
+              '',
+              '[sandbox_workspace_write]',
+              'network_access = true',
+              'writable_roots = ["/work/data"]',
+              '',
+              '[profiles.fast]',
+              'model = "gpt-5-codex"',
+              'model_provider = "openai"',
+              'model_reasoning_effort = "high"',
+              'approval_policy = "on-request"',
+              'sandbox_mode = "workspace-write"',
+              'web_search = "live"',
+              '',
+              '[mcp_servers.codexhub]',
+              'command = "codex-mcp"',
+              `env = { CODEX_TOKEN = "${fixtureSecret}" }`,
+              'enabled = false',
+              '',
+            ].join('\n'),
+          )
+
+          const before = yield* preview(kernel, { source: 'codex' })
+          assert.deepInclude(
+            before.files.map(entry => ({ path: entry.path, status: entry.status })),
+            { path: file, status: 'read' },
+          )
+          assert.strictEqual(statusOf(before, 'default-model:codex'), 'new', JSON.stringify(before.items.find(item => item.id === 'default-model:codex')))
+          assert.strictEqual(statusOf(before, 'approval-mode:codex'), 'same', 'on-request maps to ask, the default')
+          assert.strictEqual(statusOf(before, 'sandbox-mode:codex'), 'new')
+          assert.strictEqual(statusOf(before, 'project-doc:codex'), 'new')
+          assert.strictEqual(statusOf(before, 'profile:fast'), 'new')
+          assert.strictEqual(statusOf(before, 'active-profile:codex'), 'new')
+          assert.strictEqual(statusOf(before, 'mcp-server:codexhub'), 'unavailable')
+          const skippedBefore = before.skipped.map(entry => entry.key)
+          assert.includeMembers(skippedBefore, ['project_doc_fallback_filenames', 'personality', 'profiles.fast.web_search', 'mcp_servers.codexhub.enabled'])
+          assert.notInclude(JSON.stringify(before), fixtureSecret)
+
+          const applied = yield* kernel.invoke(sessionsSettingsApply, { source: 'codex', confirm: true })
+          assert.isTrue(
+            applied.applied.every(entry => entry.ok),
+            JSON.stringify(applied.applied),
+          )
+          assert.deepStrictEqual(applied.applied.map(entry => entry.id).sort(), [
+            'active-profile:codex',
+            'default-model:codex',
+            'profile:fast',
+            'project-doc:codex',
+            'sandbox-mode:codex',
+          ])
+
+          const valueOfKey = (key: string) =>
+            kernel
+              .invokeEncoded('config.get', { key })
+              .pipe(
+                Effect.map(
+                  output =>
+                    Option.getOrUndefined(
+                      Schema.decodeUnknownOption(Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) }))(output),
+                    )?.settings[0]?.value,
+                ),
+              )
+          assert.deepInclude(yield* valueOfKey('tools.sandbox'), { mode: 'enforce', network: true, allowWrite: ['/work/data'] })
+          assert.strictEqual(yield* valueOfKey('agent-runtimes.codexProjectDocBytes'), 65536)
+          assert.strictEqual(yield* valueOfKey('profile.default'), 'fast')
+          const route = yield* valueOfKey('agent-loop.modelRoute')
+          assert.deepInclude(route, { model: 'openai/gpt-5-codex', account: null, effort: 'high' })
+          const profile = yield* kernel.invokeEncoded('profiles.get', { name: 'fast' })
+          assert.include(JSON.stringify(profile), '"ask"')
+          assert.include(JSON.stringify(profile), '"openai/gpt-5-codex"')
+          assert.include(JSON.stringify(profile), '"enforce"')
+          assert.notInclude(JSON.stringify(profile), fixtureSecret)
+
+          const after = yield* preview(kernel, { source: 'codex' })
+          for (const id of ['default-model:codex', 'sandbox-mode:codex', 'project-doc:codex', 'profile:fast', 'active-profile:codex'])
+            assert.strictEqual(statusOf(after, id), 'same', id)
         }),
       ),
     10_000,

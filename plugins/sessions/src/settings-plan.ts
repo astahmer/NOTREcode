@@ -1,7 +1,14 @@
 import { Option, Schema } from 'effect'
 import type { McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
-import type { HarnessSource, ImportItem, ImportStatus } from './settings-contracts.ts'
-import type { HarnessMcpServer, HarnessSettings, HarnessTransport } from './settings-readers.ts'
+import type { HarnessSource, ImportItem, ImportStatus, SkippedKey } from './settings-contracts.ts'
+import type {
+  HarnessProfile,
+  HarnessSandboxWorkspaceWrite,
+  HarnessSkippedKey,
+  HarnessMcpServer,
+  HarnessSettings,
+  HarnessTransport,
+} from './settings-readers.ts'
 
 /**
  * The plan of an import, computed without side effects: each harness setting mapped to the NOTREcode operation that
@@ -24,14 +31,29 @@ export interface CurrentSettings {
   readonly mode: string | null
   /** The model of the effective `agent-loop.modelRoute` (Use for new threads); null when unset or the config plugin is not loaded. */
   readonly model: string | null
+  /** The effort of the effective `agent-loop.modelRoute`; null when unset. */
+  readonly modelEffort: string | null
   /** Every model id `models.list` offers; null when the models plugin is not loaded. */
   readonly models: ReadonlySet<string> | null
+  /** The effective `tools.sandbox`; null when unset, undefined when the config plugin or the setting is unavailable. */
+  readonly sandbox: Schema.Json | undefined
+  /** The effective `agent-runtimes.codexProjectDocBytes`; null when unset, undefined when unavailable. */
+  readonly projectDocBytes: Schema.Json | undefined
+  /** The effective `profile.default`; null when unset, undefined when the config plugin is not loaded. */
+  readonly profileDefault: Schema.Json | undefined
+  /** Stored user profiles by name, their `profiles.get` documents; undefined when the config plugin is not loaded. */
+  readonly profiles: ReadonlyMap<string, Schema.Json> | undefined
 }
 
 export interface PlanInput {
   readonly source: HarnessSource
   readonly settings: HarnessSettings
   readonly current: CurrentSettings
+}
+
+export interface PlannedImport {
+  readonly items: ReadonlyArray<ImportItem>
+  readonly skipped: ReadonlyArray<SkippedKey>
 }
 
 const modes = ['ask', 'auto-edit', 'auto-review', 'full-access'] as const
@@ -283,19 +305,80 @@ const modeItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
   ]
 }
 
-/** A bare model id takes its harness's provider; a `provider/model` id stays as written. */
-const mappedModel = (input: PlanInput): string | undefined => {
-  const native = input.settings.model
-  if (native === undefined) return undefined
-  if (native.includes('/')) return native
-  if (input.source === 'claude') return `anthropic/${native}`
-  if (input.source === 'codex') return `openai/${native}`
-  return native
+const reasoningEffortNames = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+
+/** Codex spells `off` as `none`; every other level has the same name in NOTREcode. */
+const mappedEffort = (raw: string): string | undefined => {
+  if (raw === 'none') return 'off'
+  return reasoningEffortNames.has(raw) ? raw : undefined
 }
 
-const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
-  const target = mappedModel(input)
-  if (target === undefined) return []
+const providerProblem = (provider: string) =>
+  `Codex model_provider \`${provider}\` has no NOTREcode equivalent: NOTREcode providers are accounts in models.accounts (\`notre accounts add\`), and a model id names its provider as \`provider/model\`.`
+
+/** A bare model id takes its harness's provider; a `provider/model` id stays as written. */
+const mappedModel = (
+  input: PlanInput,
+  skipped: Array<SkippedKey>,
+): { readonly target: string; readonly effort: string | null } | { readonly unsupported: string } | undefined => {
+  const native = input.settings.model
+  if (native === undefined) {
+    if (input.source === 'codex' && input.settings.modelProvider !== undefined)
+      skipped.push({
+        key: 'model_provider',
+        reason: 'NOTREcode names the provider in the model id of agent-loop.modelRoute; no model is set to attach it to.',
+      })
+    if (input.settings.reasoningEffort !== undefined)
+      skipped.push({
+        key: 'model_reasoning_effort',
+        reason:
+          'NOTREcode stores reasoning effort on the model route (agent-loop.modelRoute.effort) or agent-loop.reasoningEffort; no model is set for it here.',
+      })
+    return undefined
+  }
+  if (input.source === 'codex') {
+    const provider = input.settings.modelProvider
+    if (provider !== undefined && provider !== 'openai') {
+      const reason = providerProblem(provider)
+      skipped.push({ key: 'model_provider', reason })
+      if (!native.includes('/')) return { unsupported: reason }
+    }
+  }
+  let effort: string | null = null
+  if (input.settings.reasoningEffort !== undefined) {
+    const mapped = mappedEffort(input.settings.reasoningEffort)
+    if (mapped === undefined)
+      skipped.push({
+        key: 'model_reasoning_effort',
+        reason: `Codex reasoning effort \`${input.settings.reasoningEffort}\` is not one NOTREcode knows; choose one in the model picker.`,
+      })
+    else effort = mapped
+  }
+  if (native.includes('/')) return { target: native, effort }
+  if (input.source === 'claude') return { target: `anthropic/${native}`, effort }
+  if (input.source === 'codex') return { target: `${input.settings.modelProvider ?? 'openai'}/${native}`, effort }
+  return { target: native, effort }
+}
+
+const modelItem = (input: PlanInput, skipped: Array<SkippedKey>): ReadonlyArray<ImportItem> => {
+  const mapped = mappedModel(input, skipped)
+  if (mapped === undefined) return []
+  if ('unsupported' in mapped)
+    return [
+      {
+        id: `default-model:${input.source}`,
+        kind: 'default-model',
+        name: input.source,
+        status: 'unsupported',
+        summary: 'agent-loop.modelRoute',
+        operation: null,
+        input: null,
+        secrets: [],
+        reason: mapped.unsupported,
+      },
+    ]
+  const target = mapped.target
+  const effort = mapped.effort
   const known = input.current.models
   if (known === null)
     return [
@@ -325,24 +408,396 @@ const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         reason: `no such model in \`notre models list\` (${target}); pick one in the composer's model picker and press Use for new threads`,
       },
     ]
-  const status: ImportStatus = input.current.model === target ? 'same' : 'new'
+  const sameModel = input.current.model === target
+  const sameEffort = (input.current.modelEffort ?? null) === effort
+  const status: ImportStatus = sameModel && sameEffort ? 'same' : sameModel ? 'differs' : 'new'
+  const reason =
+    status === 'same'
+      ? 'already the effective model'
+      : status === 'differs'
+        ? 'the effective model is the same but its reasoning effort differs; name it in items to apply it'
+        : null
   return [
     {
       id: `default-model:${input.source}`,
       kind: 'default-model',
       name: input.source,
       status,
-      summary: `agent-loop.modelRoute ${target}`,
+      summary: `agent-loop.modelRoute ${target}${effort === null ? '' : ` · effort ${effort}`}`,
       operation: 'config.set',
-      input: { key: 'agent-loop.modelRoute', value: { model: target, account: null, effort: null } },
+      input: { key: 'agent-loop.modelRoute', value: { model: target, account: null, effort } },
       secrets: [],
-      reason: status === 'same' ? 'already the effective model' : null,
+      reason,
+    },
+  ]
+}
+
+type SandboxView = {
+  readonly mode: 'off' | 'enforce'
+  readonly network: boolean
+  readonly allowWrite: ReadonlyArray<string>
+}
+
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const decodeJsonRecord = Schema.decodeUnknownOption(JsonRecord)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const isJsonRecord = Schema.is(JsonRecord)
+const asJsonRecord = (value: Schema.Json | null | undefined): Readonly<Record<string, Schema.Json>> | undefined =>
+  value === null || value === undefined ? undefined : Option.getOrUndefined(decodeJsonRecord(value))
+
+const sandboxView = (value: Schema.Json | null | undefined): SandboxView => {
+  const record = asJsonRecord(value)
+  const mode = record?.['mode'] === 'enforce' ? 'enforce' : 'off'
+  const network = record?.['network'] === true
+  const rawWrites = record?.['allowWrite']
+  const writes = isJsonArray(rawWrites) ? rawWrites.filter((entry): entry is string => Schema.is(Schema.String)(entry)) : []
+  return { mode, network, allowWrite: [...new Set(writes)].sort() }
+}
+
+const stableJson = (value: Schema.Json): string => {
+  if (isJsonArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (isJsonRecord(value))
+    return `{${Object.keys(value)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${stableJson(value[key] ?? null)}`)
+      .join(',')}}`
+  return JSON.stringify(value) ?? 'null'
+}
+
+const sandboxLooser = (current: SandboxView, planned: SandboxView): boolean => {
+  if (current.mode === 'enforce' && planned.mode === 'off') return true
+  if (current.mode !== planned.mode) return false
+  if (planned.network && !current.network) return true
+  return planned.allowWrite.some(path => !current.allowWrite.includes(path))
+}
+
+const plannedSandbox = (
+  sandbox: string,
+  workspaceWrite: HarnessSandboxWorkspaceWrite | undefined,
+): { readonly value: Schema.Json } | { readonly reason: string } => {
+  if (sandbox === 'danger-full-access') return { value: { mode: 'off' } }
+  if (sandbox === 'workspace-write')
+    return {
+      value: {
+        mode: 'enforce',
+        ...(workspaceWrite?.networkAccess === true ? { network: true } : {}),
+        ...(workspaceWrite !== undefined && workspaceWrite.writableRoots.length > 0 ? { allowWrite: [...workspaceWrite.writableRoots] } : {}),
+      },
+    }
+  if (sandbox === 'read-only')
+    return {
+      reason:
+        'NOTREcode’s tools.sandbox always allows writing the workspace; approvals.onlyReads is a per-thread, person-only hold, not an installation setting, so sandbox_mode read-only is not imported.',
+    }
+  return { reason: `\`${sandbox}\` is not a sandbox mode NOTREcode knows (danger-full-access and workspace-write map to tools.sandbox).` }
+}
+
+const sandboxReason = (status: ImportStatus): string | null => {
+  switch (status) {
+    case 'same':
+      return 'already the effective tools.sandbox'
+    case 'loosens':
+      return 'looser than the current tools.sandbox; name it in items to apply it'
+    case 'differs':
+      return 'differs from the current tools.sandbox; name it in items to apply it'
+    default:
+      return null
+  }
+}
+
+const sandboxItem = (input: PlanInput, skipped: Array<SkippedKey>): ReadonlyArray<ImportItem> => {
+  if (input.source !== 'codex' || input.settings.sandbox === undefined) return []
+  const planned = plannedSandbox(input.settings.sandbox, input.settings.sandboxWorkspaceWrite)
+  if ('reason' in planned) {
+    skipped.push({ key: 'sandbox_mode', reason: planned.reason })
+    return []
+  }
+  const value = planned.value
+  const id = `sandbox-mode:${input.source}`
+  if (input.current.sandbox === undefined)
+    return [
+      {
+        id,
+        kind: 'sandbox-mode',
+        name: input.source,
+        status: 'unavailable',
+        summary: `tools.sandbox ${JSON.stringify(value)}`,
+        operation: null,
+        input: null,
+        secrets: [],
+        reason: 'the config plugin or the tools.sandbox setting is not loaded, so tools.sandbox cannot be read or set',
+      },
+    ]
+  const currentView = sandboxView(input.current.sandbox)
+  const plannedView = sandboxView(value)
+  const same = stableJson(currentView) === stableJson(plannedView)
+  let status: ImportStatus
+  if (same) status = 'same'
+  else if (input.current.sandbox === null) status = 'new'
+  else status = sandboxLooser(currentView, plannedView) ? 'loosens' : 'differs'
+  const reason = sandboxReason(status)
+  return [
+    {
+      id,
+      kind: 'sandbox-mode',
+      name: input.source,
+      status,
+      summary: `tools.sandbox ${JSON.stringify(value)}`,
+      operation: 'config.set',
+      input: { key: 'tools.sandbox', value },
+      secrets: [],
+      reason,
+    },
+  ]
+}
+
+const projectDocItem = (input: PlanInput, skipped: Array<SkippedKey>): ReadonlyArray<ImportItem> => {
+  if (input.source !== 'codex' || input.settings.projectDocMaxBytes === undefined) return []
+  const bytes = input.settings.projectDocMaxBytes
+  if (bytes < 1024) {
+    skipped.push({
+      key: 'project_doc_max_bytes',
+      reason: `agent-runtimes.codexProjectDocBytes takes at least 1024 bytes; Codex’s ${bytes} (no project instructions) has no NOTREcode setting in this importer.`,
+    })
+    return []
+  }
+  const id = `project-doc:${input.source}`
+  const summary = `agent-runtimes.codexProjectDocBytes ${bytes}`
+  if (input.current.projectDocBytes === undefined)
+    return [
+      {
+        id,
+        kind: 'project-doc',
+        name: input.source,
+        status: 'unavailable',
+        summary,
+        operation: null,
+        input: null,
+        secrets: [],
+        reason: 'the config plugin or the agent-runtimes.codexProjectDocBytes setting is not loaded, so it cannot be read or set',
+      },
+    ]
+  const same = input.current.projectDocBytes === bytes
+  const status: ImportStatus = same ? 'same' : input.current.projectDocBytes === null ? 'new' : 'differs'
+  const reason =
+    status === 'same'
+      ? 'already the effective agent-runtimes.codexProjectDocBytes'
+      : status === 'differs'
+        ? `differs from the current agent-runtimes.codexProjectDocBytes (${String(input.current.projectDocBytes)}); name it in items to apply it`
+        : null
+  return [
+    {
+      id,
+      kind: 'project-doc',
+      name: input.source,
+      status,
+      summary,
+      operation: 'config.set',
+      input: { key: 'agent-runtimes.codexProjectDocBytes', value: bytes },
+      secrets: [],
+      reason,
+    },
+  ]
+}
+
+const profileNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u
+const reservedProfileNames = new Set(['minimal', 'full', 'team'])
+
+interface BuiltProfile {
+  readonly name: string
+  readonly document: Schema.Json
+  readonly parts: ReadonlyArray<string>
+}
+
+const buildProfile = (input: PlanInput, profile: HarnessProfile, skipped: Array<SkippedKey>): BuiltProfile | undefined => {
+  if (!profileNamePattern.test(profile.name) || reservedProfileNames.has(profile.name)) {
+    skipped.push({
+      key: `profiles.${profile.name}`,
+      reason: `Codex profile name \`${profile.name}\` is not a valid NOTREcode profile name (lower-case letters, digits and dashes, at most 40) or is a built-in profile name; create it under another name with \`notre profiles create\`.`,
+    })
+    return undefined
+  }
+  const name = profile.name
+  const parts: Array<string> = []
+  let approvals: Schema.Json | undefined
+  const builtin: { [id: string]: Schema.Json } = {}
+
+  if (profile.mode !== undefined) {
+    const mapped = codexMode(profile.mode, profile.sandbox ?? input.settings.sandbox)
+    if (mapped === undefined)
+      skipped.push({
+        key: `profiles.${name}.approval_policy`,
+        reason: `the Codex approval policy \`${profile.mode}\` has no NOTREcode equivalent; a profile can set approvals.mode to ask, auto-edit, auto-review or full-access.`,
+      })
+    else {
+      approvals = { mode: mapped }
+      parts.push(`approvals.mode ${mapped}`)
+    }
+  }
+
+  if (profile.model !== undefined) {
+    const provider = profile.modelProvider ?? input.settings.modelProvider
+    if (provider !== undefined && provider !== 'openai' && !profile.model.includes('/'))
+      skipped.push({ key: `profiles.${name}.model`, reason: providerProblem(provider) })
+    else {
+      const target = profile.model.includes('/') ? profile.model : `${provider ?? 'openai'}/${profile.model}`
+      let effort: string | null = null
+      if (profile.reasoningEffort !== undefined) {
+        const mapped = mappedEffort(profile.reasoningEffort)
+        if (mapped === undefined)
+          skipped.push({
+            key: `profiles.${name}.model_reasoning_effort`,
+            reason: `Codex reasoning effort \`${profile.reasoningEffort}\` is not one NOTREcode knows; choose one in the model picker.`,
+          })
+        else effort = mapped
+      }
+      builtin['agent-loop'] = { config: { modelRoute: { model: target, account: null, effort } } }
+      parts.push(`agent-loop.modelRoute ${target}${effort === null ? '' : ` (${effort})`}`)
+    }
+  } else if (profile.modelProvider !== undefined) {
+    skipped.push({
+      key: `profiles.${name}.model_provider`,
+      reason: 'the Codex profile names a model_provider without a model; NOTREcode names the provider in the model id of agent-loop.modelRoute.',
+    })
+  }
+
+  if (profile.sandbox !== undefined) {
+    const mapped = plannedSandbox(profile.sandbox, input.settings.sandboxWorkspaceWrite)
+    if ('reason' in mapped) skipped.push({ key: `profiles.${name}.sandbox_mode`, reason: mapped.reason })
+    else {
+      builtin['tools'] = { config: { sandbox: mapped.value } }
+      parts.push(`tools.sandbox ${JSON.stringify(mapped.value)}`)
+    }
+  }
+
+  if (parts.length === 0) {
+    skipped.push({
+      key: `profiles.${name}`,
+      reason: `Codex profile \`${name}\` sets no key this importer can map to a NOTREcode profile (a NOTREcode profile carries plugin switches, plugin config and approval mode).`,
+    })
+    return undefined
+  }
+
+  const config: Schema.Json = {
+    ...(approvals === undefined ? {} : { approvals }),
+    ...(Object.keys(builtin).length === 0 ? {} : { plugins: { builtin } }),
+  }
+  return {
+    name,
+    document: {
+      format: 'notrecode.profile',
+      version: 1,
+      name,
+      description: 'Imported from Codex config.toml',
+      config,
+    },
+    parts,
+  }
+}
+
+interface ProfilePlanResult {
+  readonly items: ReadonlyArray<ImportItem>
+  readonly names: ReadonlySet<string>
+}
+
+const profileItems = (input: PlanInput, skipped: Array<SkippedKey>): ProfilePlanResult => {
+  const items: Array<ImportItem> = []
+  const names = new Set<string>()
+  if (input.source !== 'codex') return { items, names }
+  for (const profile of input.settings.profiles) {
+    const built = buildProfile(input, profile, skipped)
+    if (built === undefined) continue
+    names.add(built.name)
+    const id = `profile:${built.name}`
+    const summary = `profiles.import ${built.name} (${built.parts.join(', ')})`
+    if (input.current.profiles === undefined) {
+      items.push({
+        id,
+        kind: 'profile',
+        name: `codex profile ${built.name}`,
+        status: 'unavailable',
+        summary,
+        operation: null,
+        input: null,
+        secrets: [],
+        reason: 'the config plugin is not loaded, so user profiles cannot be read or imported',
+      })
+      continue
+    }
+    const existing = input.current.profiles.get(built.name)
+    const same = existing !== undefined && stableJson(existing) === stableJson(built.document)
+    const status: ImportStatus = existing === undefined ? 'new' : same ? 'same' : 'differs'
+    const reason =
+      status === 'same'
+        ? 'this profile already has the same settings'
+        : status === 'differs'
+          ? `a profile named ${built.name} already exists; importing replaces it (name it in items to apply)`
+          : null
+    items.push({
+      id,
+      kind: 'profile',
+      name: `codex profile ${built.name}`,
+      status,
+      summary,
+      operation: 'profiles.import',
+      input: { document: built.document, place: 'home', apply: true, confirm: true },
+      secrets: [],
+      reason,
+    })
+  }
+  return { items, names }
+}
+
+const activeProfileItem = (input: PlanInput, mappedProfiles: ReadonlySet<string>, skipped: Array<SkippedKey>): ReadonlyArray<ImportItem> => {
+  if (input.source !== 'codex' || input.settings.activeProfile === undefined) return []
+  const active = input.settings.activeProfile
+  if (!mappedProfiles.has(active)) {
+    skipped.push({
+      key: 'profile',
+      reason: `Codex profile \`${active}\` is not defined in [profiles] with settings this importer can map, so profile.default cannot be set to it.`,
+    })
+    return []
+  }
+  const id = `active-profile:${input.source}`
+  const summary = `profile.default ${active}`
+  if (input.current.profileDefault === undefined)
+    return [
+      {
+        id,
+        kind: 'active-profile',
+        name: input.source,
+        status: 'unavailable',
+        summary,
+        operation: null,
+        input: null,
+        secrets: [],
+        reason: 'the config plugin is not loaded, so profile.default cannot be read or set',
+      },
+    ]
+  const current = typeof input.current.profileDefault === 'string' ? input.current.profileDefault : null
+  const status: ImportStatus = current === active ? 'same' : current === null ? 'new' : 'differs'
+  const reason =
+    status === 'same'
+      ? 'already the default profile'
+      : status === 'differs'
+        ? `another profile is the default (${current}); name it in items to apply it`
+        : null
+  return [
+    {
+      id,
+      kind: 'active-profile',
+      name: input.source,
+      status,
+      summary,
+      operation: 'config.set',
+      input: { key: 'profile.default', value: active },
+      secrets: [],
+      reason,
     },
   ]
 }
 
 /** The `mcp.servers.add` transport input: every environment or header value a `secret:ALIAS` reference. */
-/** The `mcp.servers.add` transport input and the secret aliases it references. */
 interface PlannedTransport {
   readonly input: Schema.Json
   readonly secrets: ReadonlyArray<string>
@@ -467,10 +922,28 @@ const reasonOfServer = (status: ImportStatus, bearer: string | null): string | n
   return bearer
 }
 
-/** Everything importing `settings` would do, in a stable order: MCP servers, deny rules, approval mode, model. */
-export const planItems = (input: PlanInput): ReadonlyArray<ImportItem> => [
-  ...input.settings.mcpServers.map(server => serverItem(input, server)),
-  ...denyRules(input),
-  ...modeItem(input),
-  ...modelItem(input),
-]
+const mergedSkipped = (base: ReadonlyArray<HarnessSkippedKey>, extra: ReadonlyArray<SkippedKey>): ReadonlyArray<SkippedKey> => {
+  const byKey = new Map<string, string>()
+  for (const entry of [...base, ...extra]) if (!byKey.has(entry.key)) byKey.set(entry.key, entry.reason)
+  return [...byKey.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, reason]) => ({ key, reason }))
+}
+
+/** Everything importing `settings` would do, and every Codex key it cannot map with the reason. */
+export const planImport = (input: PlanInput): PlannedImport => {
+  const skipped: Array<SkippedKey> = []
+  const profiles = profileItems(input, skipped)
+  const items: ReadonlyArray<ImportItem> = [
+    ...input.settings.mcpServers.map(server => serverItem(input, server)),
+    ...denyRules(input),
+    ...modeItem(input),
+    ...modelItem(input, skipped),
+    ...sandboxItem(input, skipped),
+    ...projectDocItem(input, skipped),
+    ...profiles.items,
+    ...activeProfileItem(input, profiles.names, skipped),
+  ]
+  return { items, skipped: mergedSkipped(input.settings.skipped, skipped) }
+}
+
+/** The importable items in a stable order: MCP servers, deny rules, approval mode, model, sandbox, project doc, profiles. */
+export const planItems = (input: PlanInput): ReadonlyArray<ImportItem> => planImport(input).items
