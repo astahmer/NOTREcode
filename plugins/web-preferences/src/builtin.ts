@@ -107,7 +107,7 @@ const WebConfig = Schema.Struct({
   composerHint: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "What an empty message box says while no turn runs, on a new thread and in a thread alike. Empty keeps the built-in hint (Ask anything, or Reply, then @ mention · / commands). Every open page follows a change.",
+        'What an empty message box says while no turn runs, on a new thread and in a thread alike. Empty keeps the built-in hint (Ask anything, or Reply, then @ mention · / commands). Every open page follows a change.',
       default: '',
     }),
   ),
@@ -310,14 +310,16 @@ const WebConfig = Schema.Struct({
         'Named keymaps as data, each { id, name, bindings: [{ key, command, when?, surface }] }: `key` is a chord such as `mod+b`, `command` a typed page command or operation id, `when` an optional context expression (`composerFocus && !terminalFocus`) and `surface` web, tui or any. Any pack or person declares its own preset here and selects one with `web.keymapActive`. The built-in `t3code` keymap preset is always available first.',
     }),
   ),
-  keymapActive: Schema.optionalKey(KeymapActive.annotate({
-    description:
-      'The active keymap preset per surface: `web` (and later `tui`) names a preset from the built-in `t3code` keymap or `web.keymapPresets`. Unset, the shell keeps its own keys plus `web.keymapBindings`; an id no preset names also keeps them.',
-  })),
+  keymapActive: Schema.optionalKey(
+    KeymapActive.annotate({
+      description:
+        'The active keymap preset per surface: `web` (and later `tui`) names a preset from the built-in `t3code` keymap or `web.keymapPresets`. Unset, the shell keeps its own keys plus `web.keymapBindings`; an id no preset names also keeps them.',
+    }),
+  ),
   keymapBindings: Schema.optionalKey(
     Schema.Array(KeymapBinding).annotate({
       description:
-        'Your own key bindings, applied on top of the active preset: each { key, command, when?, surface, input? }. An entry replaces the preset binding of the same command and answers its chord before the preset’s other commands.',
+        'Your own key bindings, applied on top of the active preset (Settings › Keybindings writes them): each { key, command, when?, surface, input? }. An entry replaces the preset bindings of the same command and input and answers its chord before the preset’s other commands; an empty key leaves that action without one.',
     }),
   ),
   documentWidth: Schema.optionalKey(

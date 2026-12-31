@@ -14,6 +14,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/code-section": "./src/ui/code-section.ts",
     "./ui/history": "./src/ui/history.ts",
+    "./ui/keybindings": "./src/ui/keybindings.ts",
     "./ui/portable": "./src/ui/portable.ts",
     "./ui/profiles": "./src/ui/profiles.ts",
     "./save-target": "./src/ui/save-target.ts",

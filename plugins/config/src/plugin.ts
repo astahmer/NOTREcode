@@ -30,7 +30,7 @@ import {
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { ConfigHistory } from './history.ts'
-import { codeSettingsSection, fleetSwitchCommand, historyPanel, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
+import { codeSettingsSection, fleetSwitchCommand, historyPanel, keybindingsSettingsSection, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { ConfigChange } from './contracts.ts'
 import {
   profileOperations,
@@ -528,7 +528,10 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
-        contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, codeSettingsSection, historyPanel, fleetSwitchCommand] }),
+        contributeUi({
+          plugin: 'config',
+          entries: [profileSettingsSection, portableSettingsSection, codeSettingsSection, keybindingsSettingsSection, historyPanel, fleetSwitchCommand],
+        }),
       ]
     }),
   })

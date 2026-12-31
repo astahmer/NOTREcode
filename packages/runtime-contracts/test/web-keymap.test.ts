@@ -11,6 +11,10 @@ import {
   resolveKeymap,
   t3codeKeymapPreset,
   webKeyChordProblem,
+  keymapRebind,
+  keymapReset,
+  keymapRows,
+  keymapUnassign,
   whenHolds,
 } from '../src/keymap.ts'
 
@@ -147,11 +151,68 @@ describe('keymap presets', () => {
     assert.deepStrictEqual(
       first?.bindings.find(binding => binding.key === 'mod+s'),
       {
+        title: 'Composer: Stash',
         key: 'mod+s',
         command: 'page.notret3stash.stash',
         when: '!terminalFocus',
         surface: 'web',
       },
     )
+  })
+
+  it('lists one Keybindings row per action, and rebinds, unassigns and resets it in web.keymapBindings', () => {
+    const preset: ReadonlyArray<KeymapBinding> = [
+      { title: 'Chat: New', key: 'mod+n', command: 'page.thread.new', when: '!terminalFocus', surface: 'web' },
+      { title: 'Chat: New', key: 'mod+shift+o', command: 'page.thread.new', when: '!terminalFocus', surface: 'web' },
+      { title: 'Terminal: Next', key: 'ctrl+alt+]', command: 'page.tab.step', when: 'terminalFocus && !isMac', surface: 'web', input: { step: 1 } },
+      { title: 'Terminal: Next', key: 'cmd+shift+]', command: 'page.tab.step', when: 'terminalFocus && isMac', surface: 'web', input: { step: 1 } },
+      { key: 'mod+shift+4', command: 'page.usage.show', when: 'usagePageOpen', surface: 'web', input: { choice: 'quarter' } },
+      { key: 'ctrl+s', command: 'thread.save', surface: 'tui' },
+    ]
+    const rows = keymapRows({ preset, overrides: [] })
+    assert.deepStrictEqual(
+      rows.map(row => [row.title, row.keys, row.source]),
+      [
+        ['Chat: New', ['mod+n', 'mod+shift+o'], 'Default'],
+        ['Terminal: Next', ['ctrl+alt+]', 'cmd+shift+]'], 'Default'],
+        ['Usage show: quarter', ['mod+shift+4'], 'Default'],
+      ],
+      'one row per command and input, web only, a name read from the id when the preset gives none',
+    )
+    const next = rows[1]
+    assert.isDefined(next)
+    if (next === undefined) return
+    assert.strictEqual(next.when, 'terminalFocus', 'a new key works on every keyboard')
+    const rebound = keymapRebind([], next, 'mod+alt+n')
+    assert.deepStrictEqual(rebound, [{ key: 'mod+alt+n', command: 'page.tab.step', surface: 'web', when: 'terminalFocus', input: { step: 1 } }])
+    const resolved = resolveKeymap({ presets: [{ id: 'p', name: 'P', bindings: preset }], active: { web: 'p' }, overrides: rebound, surface: 'web' })
+    assert.deepStrictEqual(
+      resolved.bindings.filter(binding => binding.command === 'page.tab.step').map(binding => binding.key),
+      ['mod+alt+n'],
+      'the person’s key replaces both platform keys of the action',
+    )
+    const afterRebind = keymapRows({ preset, overrides: rebound })[1]
+    assert.deepStrictEqual([afterRebind?.keys, afterRebind?.source, afterRebind?.defaultKeys], [['mod+alt+n'], 'Custom', ['ctrl+alt+]', 'cmd+shift+]']])
+    const unassigned = keymapUnassign(rebound, next)
+    assert.deepStrictEqual(
+      unassigned.map(binding => binding.key),
+      [''],
+    )
+    assert.isTrue(Schema.is(KeymapBinding)(unassigned[0]), 'an empty key decodes: the action keeps no key')
+    assert.isTrue(keymapRows({ preset, overrides: unassigned })[1]?.unassigned)
+    assert.notInclude(
+      resolveKeymap({ presets: [{ id: 'p', name: 'P', bindings: preset }], active: { web: 'p' }, overrides: unassigned, surface: 'web' }).bindings.map(
+        binding => binding.command,
+      ),
+      'page.tab.step',
+    )
+    assert.deepStrictEqual(keymapReset(unassigned, next), [])
+    const clash = keymapRows({ preset, overrides: keymapRebind([], rows[0]!, 'mod+shift+o') })
+    assert.deepStrictEqual(clash[0]?.conflicts, [])
+    const twice = keymapRows({
+      preset,
+      overrides: [{ key: 'mod+n', command: 'page.usage.show', when: '!terminalFocus', surface: 'web', input: { choice: 'quarter' } }],
+    })
+    assert.deepStrictEqual(twice[0]?.conflicts, ['Usage show: quarter'], 'two actions on one key in the same context are named')
   })
 })
