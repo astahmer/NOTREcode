@@ -20,6 +20,9 @@ export interface SlashCommand {
 const ops = (...operations: ReadonlyArray<string>): SlashCommandTarget => ({ kind: 'operations', operations })
 const local = (action: string): SlashCommandTarget => ({ kind: 'local', action })
 
+/** The operations `/permissions` reads, named once for every channel that runs it. */
+export const PermissionsReads = { mode: 'approvals.getMode', policies: 'policies.list' } as const
+
 /** The commands both terminals understand, in the order `/help` lists them. */
 export const slashCommands: ReadonlyArray<SlashCommand> = [
   {
@@ -55,7 +58,7 @@ export const slashCommands: ReadonlyArray<SlashCommand> = [
     name: 'permissions',
     usage: '/permissions',
     summary: 'The approval mode in effect and the deny policies.',
-    target: ops('approvals.getMode', 'policies.list'),
+    target: ops(PermissionsReads.mode, PermissionsReads.policies),
   },
   {
     name: 'hooks',

@@ -827,39 +827,18 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
       const level = argument.trim()
       return run(
         { ...model, notice: level === '' ? 'reading the effort' : `setting effort ${level}` },
-        {
-          _tag: 'Invoke',
-          operation: level === '' ? 'models.route.get' : 'models.route.set',
-          input: JSON.stringify(level === '' ? { target } : { target, effort: level }),
-          render: toolNamed(model, level === '' ? 'models.route.get' : 'models.route.set')?.render,
-        },
+        invokeTool(model, level === '' ? 'models.route.get' : 'models.route.set', level === '' ? { target } : { target, effort: level }),
       )
     }
     case 'permissions':
       return run({ ...model, notice: 'reading permissions' }, { _tag: 'InspectPermissions', thread: model.selected })
     case 'hooks': {
       const status = argument.trim()
-      return run(
-        { ...model, notice: 'listing hooks' },
-        {
-          _tag: 'Invoke',
-          operation: 'hooks.list',
-          input: JSON.stringify(status === '' ? {} : { status }),
-          render: toolNamed(model, 'hooks.list')?.render,
-        },
-      )
+      return run({ ...model, notice: 'listing hooks' }, invokeTool(model, 'hooks.list', status === '' ? {} : { status }))
     }
     case 'export': {
       if (model.selected === null) return stay({ ...model, notice: '/export acts on a thread: open one first' })
-      return run(
-        { ...model, notice: 'exporting this thread' },
-        {
-          _tag: 'Invoke',
-          operation: 'threads.export',
-          input: JSON.stringify({ threadId: model.selected }),
-          render: toolNamed(model, 'threads.export')?.render,
-        },
-      )
+      return run({ ...model, notice: 'exporting this thread' }, invokeTool(model, 'threads.export', { threadId: model.selected }))
     }
     case 'copy': {
       const copied = lastAssistantText(model)
@@ -1842,6 +1821,14 @@ const inSidebar = (target: Target | null) => target !== null && (target._tag ===
 
 /** The operation a chip or header names, from the catalog the palette reads; null until `tools.list` answered. */
 const toolNamed = (model: Model, operation: string) => (model.tools ?? []).find(tool => tool.operation === operation)
+
+/** Runs an operation the person named and draws its answer the way its tool row says. */
+const invokeTool = (model: Model, operation: string, input: Schema.Json): Command => ({
+  _tag: 'Invoke',
+  operation,
+  input: JSON.stringify(input),
+  render: toolNamed(model, operation)?.render,
+})
 
 /** The operation's own form, prefilled from its schema, so a chip that switches something shows what it changes. */
 const openOperationForm = (model: Model, tool: ToolDescriptor, thread: string | null = model.selected): Next =>

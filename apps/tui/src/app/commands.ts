@@ -1,7 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { Host } from '@notrecode/host'
-import { PermissionModeAnswer, PolicyRulesAnswer, SlashAliases, SlashText } from '@notrecode/cli-plugin/slash-commands'
+import { PermissionModeAnswer, PermissionsReads, PolicyRulesAnswer, SlashAliases, SlashText } from '@notrecode/cli-plugin/slash-commands'
 import { TuiContributions, type TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -63,6 +63,9 @@ const writeSetting = (connection: Connection, key: string, value: Schema.Json) =
 
 /** Every UI entry the plugins declare, as JSON: the one read the mention menu, the slots and `/voice` share. */
 const readContributions = (connection: Connection) => connection.invokeEncoded('ui.contributions', {})
+
+/** The approval mode in force for a thread, or the installation's when no thread is given. */
+const readModeOf = (connection: Connection, input: { readonly thread?: string }) => connection.invokeEncoded(PermissionsReads.mode, input)
 
 /** The operation the plugin that declares dictation transcribes with; none while no such plugin is on. */
 const dictationOperationOf = (contributions: Schema.Json): string | undefined => {
@@ -581,13 +584,14 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
           )
         const stringOf = (value: Schema.Json): string | null => (typeof value === 'string' && value !== '' ? value : null)
         // The thread's own mode (a thread setting wins over the project's and the default), and `plan` while it plans.
+        const settingMode = readSetting('approvals.mode')
         const threadMode =
           command.thread === null
-            ? readSetting('approvals.mode')
-            : connection.invokeEncoded('approvals.getMode', { thread: command.thread }).pipe(
+            ? settingMode
+            : readModeOf(connection, { thread: command.thread }).pipe(
                 Effect.flatMap(decodeModeAnswer),
                 Effect.map((answer): Schema.Json => answer.mode),
-                Effect.catch(() => readSetting('approvals.mode')),
+                Effect.catch(() => settingMode),
               )
         const [effort, approval, branch, loopMode] = yield* Effect.all(
           [
@@ -648,10 +652,10 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
       ),
     InspectPermissions: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const mode = yield* connection
-          .invokeEncoded('approvals.getMode', command.thread === null ? {} : { thread: command.thread })
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PermissionModeAnswer)))
-        const rulesAnswer = yield* connection.invokeEncoded('policies.list', {}).pipe(
+        const mode = yield* readModeOf(connection, command.thread === null ? {} : { thread: command.thread }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(PermissionModeAnswer)),
+        )
+        const rulesAnswer = yield* connection.invokeEncoded(PermissionsReads.policies, {}).pipe(
           Effect.map(answer => ({ _tag: 'Some' as const, answer })),
           Effect.catch(error => Effect.succeed({ _tag: 'None' as const, message: describe(error) })),
         )
