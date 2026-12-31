@@ -139,6 +139,15 @@ describe('the NOTREt3 sidebar', () => {
     }),
   )
 
+  it.effect('scene: the phone head’s sidebar toggle, above Search as in t3code’s drawer, goes back to the page it covers', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.inside(Locator.attr('data-sidebar-phone-head', ''), Locator.attr('data-sidebar-close', ''))).toExist()
+      s.click(Locator.attr('data-sidebar-close', ''))
+      s.emitted(IslandEvents.RunCommand({ command: 'history.back', input: {} }))
+    }),
+  )
+
   it('sorts a dragged thread by its orderAt, and places a drop halfway between its new neighbours', () => {
     const dragged = SidebarRows.of({ threads, facts: allFacts.map(fact => (fact.thread === 't-working' ? { ...fact, orderAt: now } : fact)), now })
     assert.deepStrictEqual(
