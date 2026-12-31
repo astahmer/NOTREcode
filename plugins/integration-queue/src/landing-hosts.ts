@@ -39,20 +39,20 @@ const absolutePath = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 
 /** A host name or ssh alias: letters, digits, dot, dash and underscore, starting with a letter or digit. */
 export const FleetHostName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u)).annotate({
-  description: 'Host name or ssh alias: letters, digits, dot, dash and underscore, starting with a letter or digit.',
+  description: 'Machine name or ssh alias: letters, digits, dot, dash and underscore, starting with a letter or digit.',
 })
 
 export const FleetHost = Schema.Struct({
   name: FleetHostName,
   ssh: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256), Schema.isPattern(/^[^\s,]+$/u)).annotate({
-      description: 'Ssh destination (alias or user@host); defaults to the host name.',
+      description: 'Ssh destination (alias or user@host); defaults to the machine name.',
     }),
   ),
-  config: Schema.optionalKey(absolutePath.annotate({ description: 'Absolute path of the host’s lander.conf.' })),
+  config: Schema.optionalKey(absolutePath.annotate({ description: 'Absolute path of the machine’s lander.conf.' })),
   command: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096), Schema.isPattern(/^[^\r\n]+$/u)).annotate({
-      description: 'The host’s land command (`bash …/land-git.sh`); defaults to the fleet command.',
+      description: 'The machine’s land command (`bash …/land-git.sh`); defaults to the fleet command.',
     }),
   ),
 })
@@ -138,7 +138,7 @@ export class ProbeRules {
   /** The reason a person can act on: what to write, install or deploy, as the shell words it. */
   static explain(why: string, host: LanderHost, conf: string) {
     if (why.startsWith('missing-config'))
-      return `${why} (write ${host.config === '' ? 'its lander.conf' : host.config} on ${host.name} with node tooling/land-queue/setup-lander.ts, and name it in ${conf}: host ${host.name},config=…,cmd=…)`
+      return `${why} (write ${host.config === '' ? 'its lander.conf' : host.config} on ${host.name} with node tooling/land-queue/setup-lander.ts, and name it in ${conf}: machine ${host.name},config=…,cmd=…)`
     if (why.startsWith('no-clone')) return `no-clone (the clone LANDER_CLONE names in ${host.config} is missing on ${host.name})`
     if (why.startsWith('no-git')) return `no-git (install git on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
     if (why.startsWith('no-origin-'))

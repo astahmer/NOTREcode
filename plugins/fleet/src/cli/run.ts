@@ -71,7 +71,7 @@ export const fleetRunCommand = defineCliCommand({
         description: 'Run only on a worker advertising every label, comma-separated (`gpu,region=eu`). A requirement: never falls back here.',
       }),
     ),
-    cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot (`.` by default).' })),
+    cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working folder inside the workspace snapshot (`.` by default).' })),
     workspace: Schema.optionalKey(
       Schema.String.annotate({ description: "Folder on the server's machine to copy to the worker. Without it the command runs there in an empty folder." }),
     ),
@@ -81,7 +81,7 @@ export const fleetRunCommand = defineCliCommand({
       }),
     ),
     timeout: Schema.optionalKey(
-      Schema.Int.annotate({ description: 'Kill the process group after this many milliseconds. Default: the fleet command timeout.' }),
+      Schema.Int.annotate({ description: 'Stop the process group after this many milliseconds. Default: the fleet command timeout.' }),
     ),
   }),
   run: ({ args, flags }) =>

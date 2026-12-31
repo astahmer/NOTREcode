@@ -47,7 +47,7 @@ male manage manner map mark market marry mass master match matter maybe meal mea
 meet member memory mental mention menu merely mess message metal method middle mile mind minor minute miss mistake mix
 mode model modern moment money month mood moon moral morning mother motion mountain mouth move movie mud murder muscle
 music mutual name narrow nation natural nature neat neck need negative neighbour nerve new news nice night nine noise
-normal north nose note notice noun novel number nurse object obtain obvious occur ocean offer office officer oil okay
+normal north nose note notification noun novel number nurse object obtain obvious occur ocean offer office officer oil okay
 old open operate opinion oppose option order ordinary organ origin ought outside oven owe owner pack page paid pain
 paint pair pale palm paper parent park part partly party pass past path patient pattern pay peace peak pen people
 perfect perform period permit person phone photo phrase pick picture piece pig pile pill pink pipe place plain plan
@@ -112,7 +112,7 @@ fevrier mars avril mai juin juillet aout septembre octobre novembre decembre
 const commonSoftwareWords = `
 add added adding api app apps application args array async auth backend batch bug bugs build builds button cache call
 callback change changelog check checks class client clone code column commit config console copy create data date debug
-default delete deploy deployed deploying dependency design detail dev developer diff directory docs doc document done
+default delete deploy deployed deploying dependency design detail dev developer diff folder docs doc document done
 download draft driver edit editor email env error errors event example exception export failed failing fail feature
 fetch field file files filter fix fixed flag fold folder form format frame function generate get git global handle
 handler header help hook host html icon image import index init input install interface item js json key keys label

@@ -134,7 +134,7 @@ const firecrackerNetwork = (input: { readonly probe: Probed; readonly host: Micr
     ...ip,
     ...(probe.binaries.unshare === null ? ['unshare (util-linux)'] : []),
     ...(probe.userns === false ? ['unprivileged user namespaces (sysctl kernel.unprivileged_userns_clone=1)'] : []),
-    ...(input.host.relayCommand === undefined ? ['relayCommand (the bundled relay on the host)'] : []),
+    ...(input.host.relayCommand === undefined ? ['relayCommand (the bundled relay on the machine)'] : []),
   ]
   const mode = input.options.firecrackerNetwork ?? 'auto'
   if (mode === 'sudo') return { network: 'sudo' as const, missing: sudo }
@@ -154,11 +154,11 @@ const missingFor = (
   if (engine === 'firecracker')
     return [
       ...(probe.os !== null && probe.os !== 'Linux' ? ['Linux (Firecracker runs only on Linux with KVM)'] : []),
-      ...(probe.os === 'Linux' || probe.os === null ? (probe.kvm === 'no' ? ['KVM (/dev/kvm: a bare-metal or nested-virtualization Linux host)'] : []) : []),
+      ...(probe.os === 'Linux' || probe.os === null ? (probe.kvm === 'no' ? ['KVM (/dev/kvm: a bare-metal or nested-virtualization Linux machine)'] : []) : []),
       ...(probe.kvm === 'denied' ? ['access to /dev/kvm for the user (add it to the kvm group)'] : []),
       ...(probe.binaries.firecracker === null ? ['the firecracker binary'] : []),
       ...(input.host.kernelImage === undefined
-        ? ['kernelImage (a vmlinux on the host)']
+        ? ['kernelImage (a vmlinux on the machine)']
         : probe.kernelImage
           ? []
           : [`the kernel image ${input.host.kernelImage}`]),

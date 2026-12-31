@@ -1,11 +1,11 @@
 # @notrecode/compute-local
 
-Compute provider `local` for [@notrecode/compute](../compute/README.md): each machine is a directory under `homeRoot`
+Compute provider `local` for [@notrecode/compute](../compute/README.md): each machine is a folder under `homeRoot`
 (default `$TMPDIR/notrecode-compute/<id>`) and a fleet worker on this machine.
 
 1. `localComputePlugin(options)` — a `worker-main.ts` OS process per machine (`nodePath`, default this Node), detached
    in its own process group, the one-time token in `NOTRECODE_ENROLLMENT_TOKEN`, stderr to `<machine>/worker.log`.
-   Destroy kills the group and removes the directory. Options: `nodePath`, `workerMain`, `homeRoot`,
+   Destroy kills the group and removes the folder. Options: `nodePath`, `workerMain`, `homeRoot`,
    `costMicrosPerHour` (0), `tools` (`node`). A relative `nodePath` makes the provider not configured, with a hint.
 
 Config: `plugins.builtin.compute-local`, off by default: `enabled`, and in `config` `homeRoot`, `nodePath` and

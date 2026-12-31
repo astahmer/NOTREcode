@@ -171,11 +171,11 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
     if (!path.isAbsolute(input.cwd))
       return yield* new InstructionsError({
         message: `cwd must be an absolute path, got ${input.cwd}`,
-        hint: 'pass the absolute directory the work happens in',
+        hint: 'pass the absolute folder the work happens in',
       })
     const cwd = path.resolve(input.cwd)
     if (!(yield* isDirectory(fs, cwd)))
-      return yield* new InstructionsError({ message: `cwd ${cwd} is not a directory`, hint: 'pass an existing directory as cwd' })
+      return yield* new InstructionsError({ message: `cwd ${cwd} is not a folder`, hint: 'pass an existing folder as cwd' })
     const workspaceRoot = input.workspaceRoot === undefined ? yield* findWorkspaceRoot(fs, path, cwd) : path.resolve(cwd, input.workspaceRoot)
     if (!isWithin(workspaceRoot, cwd, path))
       return yield* new InstructionsError({
@@ -336,7 +336,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
           const target = expanded === undefined ? reference : path.resolve(directory, expanded)
           const imported: Candidate = { path: target, scope: candidate.scope, reason: importReason, base: candidate.base, depth: candidate.depth + 1 }
           if (expanded === undefined) {
-            skip(imported, 'home directory unknown', 'set the plugin option home, or use a path relative to the importing file')
+            skip(imported, 'home folder unknown', 'set the plugin option home, or use a path relative to the importing file')
             continue
           }
           if (candidate.depth + 1 > options.maxImportDepth) {

@@ -5,7 +5,7 @@ is a CRDT, so two editors that never saw each other's writes merge instead of on
 stores and replays CRDT bytes, it never merges text itself.
 
 Gap row VT18 ([plans/14](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24),
-`CANDIDATE` with the user leaning `MUST`, [plans/09](../../plans/09-decisions.md)); VISION 6.12. On by default (invite-collab lead decision, 2026-11-26): a thread's
+`CANDIDATE` with the person leaning `MUST`, [plans/09](../../plans/09-decisions.md)); VISION 6.12. On by default (invite-collab lead decision, 2026-11-26): a thread's
 composer binds to one shared draft as soon as two people watch it; `notre plugins disable drafts` turns it off.
 
 ## What it provides
@@ -59,7 +59,7 @@ How it works:
    changes, and at once when the field or the page is left. `drafts.keptWatch` brings what another device kept.
 2. **No write is blind.** `drafts.keep` names the `seq` it was edited from; a draft that moved on is answered, and the page
    joins both against the text they last agreed on (`src/kept-merge.ts`): edits in different places both apply, two
-   wordings of one place both stay, and a small notice says so. A word an input method is composing is never rewritten.
+   wordings of one place both stay, and a small notification says so. A word an input method is composing is never rewritten.
 3. **A stored message empties it, an empty box does not.** The server clears the draft when `messages.send` or
    `agent.queue.add` succeeds with its words, so a failed send loses nothing and a message that waited in the queue leaves
    what was typed since.
@@ -101,7 +101,7 @@ disagree on binary values and a draft is small next to a portable contract.
    `UPDATE draft_documents SET seq = seq + 1 … RETURNING`, as the first statement of the transaction, so two processes can
    never assign the same `seq`; SQLite's write lock orders them. Inside one process a semaphore serializes writes.
 3. **A re-read, not a lost edit.** A watcher holds its own cursor; it reads the log rows after it from the store rather
-   than from bus payloads, so a dropped notice costs a re-read. A cursor that fell into the folded range gets a fresh
+   than from bus payloads, so a dropped notification costs a re-read. A cursor that fell into the folded range gets a fresh
    `Snapshot` instead of silence (tested by driving the follower directly).
 4. **Bounded memory.** Materialized documents are cached per process (LRU, `maxCachedDocuments`, default 32) and only
    trusted when their position _and_ compaction watermark match the row, so another process's write is never papered
@@ -249,5 +249,5 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 ## Provenance
 
 Yjs 13.6.33 (MIT, `yjs/yjs`). Nothing ported from another project: the storage, the bounded log, the resume contract and
-the events-bus notices are written against notrecode's own contracts (`@notrecode/kernel`, `@notrecode/storage`,
+the events-bus notifications are written against notrecode's own contracts (`@notrecode/kernel`, `@notrecode/storage`,
 `@notrecode/events-bus`, `@notrecode/mcp`).

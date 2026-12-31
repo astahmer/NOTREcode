@@ -60,9 +60,9 @@ export const fleetSwitchCommand = {
   _tag: 'PageCommand',
   plugin: 'config',
   id: 'page.config.fleeton',
-  title: 'Turn on Fleet',
+  title: 'Enable Fleet',
   description:
-    'Turns on the fleet coordinator (`fleet.enabled`): this server then hosts the machines that run threads, tests and commands, listed in the Fleet panel. Run only when the user asked.',
+    'Enables the fleet coordinator (`fleet.enabled`): this server then coordinates the machines that run threads, tests and commands, listed in the Fleet panel. Run only when the person asked.',
   input: { type: 'object', properties: {} },
   authority: 'human',
   run: { _tag: 'Operation', operation: 'config.set', input: { key: 'fleet.enabled', value: true } },
@@ -72,7 +72,7 @@ export const fleetSwitchCommand = {
     list: 'settings',
     unless: 'value',
     keywords: 'fleet machines workers hosts coordinator',
-    label: ['Turn on Fleet'],
+    label: ['Enable Fleet'],
     runWith: {},
   },
 } satisfies UiContribution

@@ -11,7 +11,7 @@ const presetNotices = (describe: (error: unknown) => string) => ({
   presetLeave: (error: LayoutStoreFailure, name: string) =>
     `The layout ${name} was not saved before switching: ${describe(error)}. Nothing moved; switch again.`,
   presetRename: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not renamed: ${describe(error)}. Its old name still works.`,
-  presetRemove: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not deleted: ${describe(error)}. Try again from the layout chip.`,
+  presetRemove: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not deleted: ${describe(error)}. Retry from the layout chip.`,
 })
 
 const noPresets = 'This page keeps no named layouts.'

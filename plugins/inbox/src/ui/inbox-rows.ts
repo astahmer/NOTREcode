@@ -47,12 +47,12 @@ export const countOf = (counts: TabCounts, filter: InboxFilter) =>
 
 /** What each kind asks, as a mark and its tone: the ones that need the person in the status inks. A notice draws its icon. */
 const kinds = {
-  needsApproval: { mark: '?', label: 'Needs approval', tone: 'warning' },
+  needsApproval: { mark: '?', label: 'Needs you', tone: 'warning' },
   failed: { mark: '!', label: 'Failed', tone: 'danger' },
   mentioned: { mark: '@', label: 'Mentioned you', tone: 'accent' },
   replied: { mark: '↩', label: 'Replied', tone: 'accent' },
   finished: { mark: '✓', label: 'Finished', tone: 'success' },
-  notification: { mark: null, label: 'Notice', tone: 'neutral' },
+  notification: { mark: null, label: 'Notification', tone: 'neutral' },
 } as const satisfies Record<AttentionKind, { readonly mark: string | null; readonly label: string; readonly tone: string }>
 
 const iconMask = {

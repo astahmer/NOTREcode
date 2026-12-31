@@ -12,12 +12,12 @@ const encodeHandle = Schema.encodeSync(Handle)
 const decodeHandle = Schema.decodeUnknownOption(Handle)
 
 const configHint =
-  'Turn on compute-ssh with { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box" }] } as its config (notre plugins configure compute-ssh), then retry.'
+  'Turn on compute-ssh with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box" }] } as its config (notre plugins configure compute-ssh), then retry.'
 
 const describeInfo = (options: SshComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'ssh',
   description:
-    'An existing host over ssh: the worker is started there in its own directory and joins this coordinator; destroy stops it and removes the directory.',
+    'An existing machine over ssh: the worker is started there in its own folder and joins this coordinator; destroy stops it and removes the folder.',
   configured,
   hint,
   costMicrosPerHour: Math.max(0, ...(options.hosts ?? []).map(host => host.costMicrosPerHour ?? 0)),
@@ -76,7 +76,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
       const sshPath = options.sshPath
       if (sshPath === undefined || !sshPath.startsWith('/'))
         return registerAdapter(notConfigured(describeInfo(options, false, `sshPath must be an absolute path (got ${sshPath ?? 'nothing'}). ${configHint}`)))
-      if (hosts.length === 0) return registerAdapter(notConfigured(describeInfo(options, false, `no hosts are configured. ${configHint}`)))
+      if (hosts.length === 0) return registerAdapter(notConfigured(describeInfo(options, false, `no machines are configured. ${configHint}`)))
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()
       const timeoutSeconds = options.connectTimeoutSeconds ?? 10
       const tools = options.tools ?? ['node']
@@ -90,7 +90,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
           what,
           stdin,
           timeoutMs,
-          failureHint: `Run it by hand on ${host.target} to see the failure; worker.log in the machine directory has the worker's output.`,
+          failureHint: `Run it by hand on ${host.target} to see the failure; worker.log in the machine folder has the worker's output.`,
         }).pipe(Effect.provideContext(services))
 
       const hostOf = (name: string) =>
@@ -98,8 +98,8 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
           onNone: () =>
             Effect.fail(
               new ComputeFailure({
-                message: `ssh host ${name} is no longer configured`,
-                hint: `Add ${name} back to compute-ssh hosts, or remove the machine by hand.`,
+                message: `ssh machine ${name} is no longer configured`,
+                hint: `Add ${name} back to compute-ssh machines, or remove the machine by hand.`,
               }),
             ),
           onSome: Effect.succeed,
@@ -119,8 +119,8 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
             const host = candidates[0]
             if (host === undefined)
               return yield* new ComputeFailure({
-                message: `no ssh host in region ${input.spec.region ?? ''}`,
-                hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
+                message: `no ssh machine in region ${input.spec.region ?? ''}`,
+                hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a machine with that region.`,
               })
 
             // The handle is the whole of `create`: the host is reached in `start`, so a failure there has a handle the
@@ -138,14 +138,14 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
               flags: Shell.workerFlags({ machineId: input.machineId, home: '.', slots: input.spec.cpu ?? 1, tools, labels: input.spec.labels }),
             }
             const script = SshScripts.start(host.installCommand === undefined ? prepared : { ...prepared, install: host.installCommand })
-            yield* ssh(host, script, 'prepare the machine directory and start the worker', input.token)
+            yield* ssh(host, script, 'prepare the machine folder and start the worker', input.token)
           }),
         destroy: input =>
           Effect.gen(function* () {
             if (input.handle === null) return
             const handle = yield* handleOf(input.handle)
             const host = yield* hostOf(handle.host)
-            yield* ssh(host, SshScripts.stop(handle.home), 'stop the worker and remove the machine directory')
+            yield* ssh(host, SshScripts.stop(handle.home), 'stop the worker and remove the machine folder')
           }),
         probe: input =>
           Effect.gen(function* () {

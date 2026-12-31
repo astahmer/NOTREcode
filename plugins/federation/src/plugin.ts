@@ -276,7 +276,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           new HostUnreachable({
             url: options.url,
             reason: `the target did not answer hosting.probe: ${reason}`,
-            hint: 'reach the target (check it is running and its URL), and upgrade it if it lacks hosting.probe, then retry the move',
+            hint: 'reach the target (check it is running and its URL), and update it if it lacks hosting.probe, then retry the move',
           })
         return options.settings.length === 0
           ? Effect.succeed(new Set<string>())
@@ -371,12 +371,12 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         store.hostRecord(resource).pipe(Effect.mapError(asThreadsFailure))
 
       /** Local work, a peer call on this host, or a forward to the installation named by the newest owner-signed record. */
-      const routeOf = (resource: string): Effect.Effect<'local' | 'remote' | 'peer-only', ThreadsStorageFailure> =>
+      const routeOf = (resource: string): Effect.Effect<'local' | 'remote' | 'other installation-only', ThreadsStorageFailure> =>
         Effect.gen(function* () {
           const parsed = ResourceIds.parse(resource)
           if (parsed === undefined) return 'local' as const
           const peer = Option.isSome(yield* Effect.serviceOption(FederatedRequest))
-          if (peer) return 'peer-only' as const
+          if (peer) return 'other installation-only' as const
           const known = yield* hostRecordOf(resource)
 
           if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
@@ -838,7 +838,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           select: operation => operation.id === 'secrets.machines',
           build: () => ({
             phase: 'finalize',
-            name: 'federation-peers',
+            name: 'federation-other installations',
             map: (machines: ReadonlyArray<unknown>) =>
               Effect.gen(function* () {
                 const held = yield* store.heldCapabilities()
@@ -1159,7 +1159,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                     ? ' Redaction is off for this move: messages and thread settings leave as stored.'
                     : redactedValues === 0
                       ? ''
-                      : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (--unredacted) only if the user asked to move them as stored.`
+                      : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (--unredacted) only if the person asked to move them as stored.`
                 if (host === undefined)
                   return {
                     _tag: 'Preview',
@@ -1215,7 +1215,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (owner === undefined || !(yield* identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
                 return yield* new InvalidRecord({
                   reason: 'the bundle is not signed by the resource owner',
-                  hint: 'discard it and export again from the current host, which holds the owner-signed bundle',
+                  hint: 'remove it and export again from the current host, which holds the owner-signed bundle',
                 })
               }
               if (record.installation !== self.did) {
@@ -1228,7 +1228,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (parsed === undefined || parsed.thread !== signed.bundle.thread.id) {
                 return yield* new InvalidRecord({
                   reason: 'the bundle thread does not match the resource id it claims',
-                  hint: 'the bundle is inconsistent; discard it and export again from the current host',
+                  hint: 'the bundle is inconsistent; remove it and export again from the current host',
                 })
               }
               const knownOwner = owner === self.did || (yield* store.heldCapabilities()).some(held => held.capability.issuer === owner)
@@ -1291,8 +1291,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next({ thread }),
                 })
-              if (route === 'peer-only' && (yield* peerRoute(input.thread)) === 'refused') {
-                return yield* new ThreadNotFound({ thread: input.thread, hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself' })
+              if (route === 'other installation-only' && (yield* peerRoute(input.thread)) === 'refused') {
+                return yield* new ThreadNotFound({ thread: input.thread, hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself' })
               }
               if (route !== 'remote') {
                 const thread = yield* local(parsed === undefined ? input.thread : parsed.thread)
@@ -1468,12 +1468,12 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             Effect.gen(function* () {
               const parsed = ResourceIds.parse(input.thread)
               const route = yield* routeOf(input.thread)
-              if (route === 'peer-only') {
+              if (route === 'other installation-only') {
                 const peer = yield* peerRoute(input.thread)
                 if (peer === 'refused') {
                   return yield* new ThreadNotFound({
                     thread: input.thread,
-                    hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                    hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself',
                   })
                 }
                 const message = yield* Option.match(previous, {
@@ -1501,12 +1501,12 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             Effect.gen(function* () {
               const parsed = ResourceIds.parse(input.thread)
               const route = yield* routeOf(input.thread)
-              if (route === 'peer-only') {
+              if (route === 'other installation-only') {
                 const peer = yield* peerRoute(input.thread)
                 if (peer === 'refused') {
                   return yield* new ThreadNotFound({
                     thread: input.thread,
-                    hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                    hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself',
                   })
                 }
                 const page = yield* Option.match(previous, {
@@ -1534,10 +1534,10 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             Effect.gen(function* () {
               const parsed = ResourceIds.parse(input.thread)
               const route = yield* routeOf(input.thread)
-              if (route === 'peer-only' && (yield* peerRoute(input.thread)) === 'refused') {
+              if (route === 'other installation-only' && (yield* peerRoute(input.thread)) === 'refused') {
                 return yield* new ThreadNotFound({
                   thread: input.thread,
-                  hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                  hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself',
                 })
               }
               if (route !== 'remote') {
@@ -1564,13 +1564,13 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               Effect.gen(function* () {
                 const parsed = ResourceIds.parse(input.thread)
                 const route = yield* routeOf(input.thread)
-                if (route === 'peer-only') {
+                if (route === 'other installation-only') {
                   const peer = yield* peerRoute(input.thread)
                   if (peer === 'refused') {
                     return Stream.fail(
                       new ThreadNotFound({
                         thread: input.thread,
-                        hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                        hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself',
                       }),
                     )
                   }

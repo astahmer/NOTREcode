@@ -168,7 +168,7 @@ describe('DeviceSetup story', () => {
           tool: 'hub',
           code: 'no-network',
           message: 'No network: the device hub could not be downloaded.',
-          hint: 'Check this computer’s network connection, then press Install again. Nothing was installed.',
+          hint: 'Check this machine’s network connection, then press Install again. Nothing was installed.',
         }),
       )
       expect(s.model.actionFailure).toMatchObject({ tool: 'hub', code: 'no-network' })
@@ -194,7 +194,7 @@ describe('DeviceSetup story', () => {
         DeviceSetupMessage.ToolInstallFailed({
           tool: 'hub',
           code: 'cancelled',
-          message: 'Installing the device hub was cancelled.',
+          message: 'Installing the device hub was stopped.',
           hint: 'Press Install again when you are ready.',
         }),
       )

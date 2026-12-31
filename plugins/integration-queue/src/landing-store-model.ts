@@ -60,12 +60,12 @@ const SettledRow = Schema.Struct({
     description: 'What the row says: `pushed` (needs the current fence) and `refused` end the line, `host-failed` queues it again.',
   }),
   detail: Schema.String.annotate({
-    description: 'One line the ledger keeps: the gate time, the first failing test, or why this host failed.',
+    description: 'One line the ledger keeps: the gate time, the first failing test, or why this machine failed.',
   }),
 })
 
 export const EnqueueInput = Schema.Struct({ branch: Schema.NonEmptyString, by: Schema.String })
-const leaseHostDescription = 'The host taking (or holding) the lease: its fleet name, as `landing.landers` lists it and the ledger records it.'
+const leaseHostDescription = 'The machine taking (or holding) the lease: its fleet name, as `landing.landers` lists it and the ledger records it.'
 
 /**
  * `claim` refuses a host with no name: the lease it opens and the ledger line it writes both record who holds the batch,

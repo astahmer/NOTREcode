@@ -18,7 +18,7 @@ Recorded output, against the test app: [look](../../plugins/fabric/artifacts/fab
 | -------------- | -------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `fabric.look`  | query    | tool, MCP, `notre`, palette | `address` → `app`, `version`, `offers`, `files` (how many), `licence`, `fork`                                                                                                                                                              |
 | `fabric.files` | query    | tool, MCP, `notre`, palette | `address`, `version?` → each file's path and SHA-256                                                                                                                                                                                       |
-| `fabric.copy`  | mutation | tool, MCP, `notre`, palette | `address`, `version?`, `to?`, `sourceOnly?`, `acceptNoLicence?` → `folder`, `files`, `bytes`, `data`, `licence`, `renamed`. Runs only when the user asked for the copy. An agent asks first, like for a file edit: once for the whole copy |
+| `fabric.copy`  | mutation | tool, MCP, `notre`, palette | `address`, `version?`, `to?`, `sourceOnly?`, `acceptNoLicence?` → `folder`, `files`, `bytes`, `data`, `licence`, `renamed`. Runs only when the person asked for the copy. An agent asks first, like for a file edit: once for the whole copy |
 
 Every result carries `untrusted: true`; every failure is a `FabricFailed` with a `reason` and what to do next. "Not offered" is the app's own answer; `could-not-check` means nothing is known.
 

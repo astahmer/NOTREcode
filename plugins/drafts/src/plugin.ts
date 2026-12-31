@@ -283,7 +283,7 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: draftsWatch.id,
-      reason: 'subscription: the co-editing views and `notre drafts watch` follow it; drafts.get returns the same state once',
+      reason: 'subscription: the co-editing editors and `notre drafts watch` follow it; drafts.get returns the same state once',
     },
   ],
 })

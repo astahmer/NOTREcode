@@ -36,13 +36,13 @@ export class Records {
       if (owner === undefined) {
         return yield* new InvalidRecord({
           reason: `host record ${signed.record.resource} does not name an owner key`,
-          hint: 'discard the record; only a record signed by the resource owner can redirect a resource',
+          hint: 'ignore the record; only a record signed by the resource owner can redirect a resource',
         })
       }
       if (!(yield* identities.verify({ did: owner, payload: signed.record, signature: signed.signature }))) {
         return yield* new InvalidRecord({
           reason: `host record for ${signed.record.resource} is not signed by its owner key`,
-          hint: 'discard the record and ask the owner for an invitation; an unsigned record cannot redirect a resource',
+          hint: 'ignore the record and ask the owner for an invitation; an unsigned record cannot redirect a resource',
         })
       }
 

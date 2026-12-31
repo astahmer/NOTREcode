@@ -13,7 +13,7 @@ import { type EmailConfig, InboxConfig } from './settings.ts'
  */
 export const inboxBuiltin = {
   id: 'inbox',
-  description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
+  description: 'Attention inbox: permission requests, failures, finished runs, mentions and notifications per participant.',
   enabledByDefault: true,
   config: InboxConfig,
   // The relay and everyone's address belong to this machine, not to the owner's profile: a profile travels and its

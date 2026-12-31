@@ -63,7 +63,7 @@ const activeComposition = 'active composition'
 const offReason = (section: SectionName) =>
   section === 'themes'
     ? 'User themes are not stored as data yet: the theme in use travels as the web.theme setting, and a plugin’s themes with that plugin.'
-    : `${owners[section].plugin} is off here, so nothing of it was read or written: \`notre plugins enable ${owners[section].plugin}\`, then try again.`
+    : `${owners[section].plugin} is off here, so nothing of it was read or written: \`notre plugins enable ${owners[section].plugin}\`, then retry.`
 
 const call = <S extends Schema.Top>(kernel: SectionKernel, operation: string, input: Schema.Json, schema: S) =>
   Effect.flatMap(kernel.invoke(operation, input), output =>
@@ -73,7 +73,7 @@ const call = <S extends Schema.Top>(kernel: SectionKernel, operation: string, in
           new SectionCallFailed({
             operation,
             message: `${operation} answered an unexpected shape: ${error.message}`,
-            hint: `Update NOTREcode so the config plugin and the plugin serving ${operation} are the same version (\`notre upgrade\`), then try again.`,
+            hint: `Update NOTREcode so the config plugin and the plugin serving ${operation} are the same version (\`notre upgrade\`), then retry.`,
           }),
       ),
     ),
@@ -239,7 +239,7 @@ const planCompositions = (kernel: SectionKernel, section: CompositionsSection) =
           hint: 'stored as a proposal; nothing runs differently until a person approves it: `notre compositions proposals`, then `notre compositions approve <id> --confirm`',
         },
         apply: Effect.flatMap(
-          kernel.invoke('compositions.propose', { reason: 'Imported with the configuration (config.import).', document }),
+          kernel.invoke('compositions.propose', { reason: 'Imported with the settings (config.import).', document }),
           Schema.decodeUnknownEffect(ProposalId),
         ).pipe(
           Effect.mapError(
@@ -247,7 +247,7 @@ const planCompositions = (kernel: SectionKernel, section: CompositionsSection) =
               new SectionCallFailed({
                 operation: 'compositions.propose',
                 message: error.message,
-                hint: 'Run `notre compositions proposals` to see what is pending, then try again.',
+                hint: 'Run `notre compositions proposals` to see what is pending, then retry.',
               }),
           ),
         ),
@@ -342,7 +342,7 @@ const fromKernel = <E extends { readonly message: string }>(current: Effect.Effe
     current.pipe(
       Effect.flatMap(kernel => kernel.invokeEncoded(operation, input)),
       Effect.mapError(
-        error => new SectionCallFailed({ operation, message: error.message, hint: `Run \`notre ops run ${operation}\` to see why it fails, then try again.` }),
+        error => new SectionCallFailed({ operation, message: error.message, hint: `Run \`notre ops run ${operation}\` to see why it fails, then retry.` }),
       ),
     ),
 })

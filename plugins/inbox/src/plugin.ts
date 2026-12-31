@@ -336,7 +336,7 @@ const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefine
   if (run.held?.needsYou === true)
     return `${run.held.why} ${run.held.untrusted ? 'Trust the project in the thread, or run it' : 'Run it'} from the project folder: \`${run.held.command}\``
   if (kind === 'needsApproval') {
-    const reason = run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for an approval.`
+    const reason = run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for a person’s permission.`
     return parent === undefined ? reason : `${reason}\nIn a thread started from “${parent.title}”.`
   }
   if (kind === 'failed') return run.reason ?? `Run ${run.runId} (${run.kind}) failed; retry it with runs.retry.`
@@ -350,7 +350,7 @@ const inboxCommand = {
   id: 'inbox.open',
   slash: 'inbox',
   title: 'Inbox',
-  description: 'What needs you: notices and questions that wait.',
+  description: 'What needs you: notifications and questions that wait.',
   icon: 'bell',
   section: 'commands',
   run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'notification-inbox' } },

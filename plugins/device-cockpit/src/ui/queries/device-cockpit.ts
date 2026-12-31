@@ -14,10 +14,10 @@ export class DeviceCockpitUnreadable extends Schema.TaggedError<DeviceCockpitUnr
 }) {}
 
 const unreadable = (error: unknown, fallback: string): DeviceCockpitUnreadable =>
-  new DeviceCockpitUnreadable({ message: failureMessage(error, fallback), hint: 'Check that the server is running, then try again.' })
+  new DeviceCockpitUnreadable({ message: failureMessage(error, fallback), hint: 'Check that the server is running, then retry.' })
 
 const failedStateStream = (message: string): Effect.Effect<EffectStream.Stream<DeviceCockpitState, DeviceCockpitUnreadable>, DeviceCockpitUnreadable> =>
-  Effect.fail(new DeviceCockpitUnreadable({ message, hint: 'Check that the server is running, then try again.' }))
+  Effect.fail(new DeviceCockpitUnreadable({ message, hint: 'Check that the server is running, then retry.' }))
 
 export const deviceStateChanges = Stream.unwrap(
   Effect.gen(function* () {

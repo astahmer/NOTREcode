@@ -329,7 +329,7 @@ export class TimeLimits {
         return { thread: posted.thread, text, results }
       })
       const posted = yield* tell.pipe(
-        // Nothing was posted, so the next pass may try again.
+        // Nothing was posted, so the next pass may retry.
         Effect.onError(() =>
           Effect.ignore(
             sql`UPDATE delegations SET time_limit_ends_at = ${row.time_limit_ends_at} WHERE child_thread = ${child} AND time_limit_hit_at = ${hitAt}`,

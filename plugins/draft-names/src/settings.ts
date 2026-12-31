@@ -14,7 +14,7 @@ const DraftNamesAsk = Schema.Union([
 export const DraftNamesOptions = Schema.Struct({
   ask: Schema.optionalKey(DraftNamesAsk).annotate({
     description:
-      'When the drawer above the message box asks about a name in the draft. `files` (default): files ask by themselves, threads appear as a quiet Check names button that asks on press. `all`: files and threads ask by themselves. `press`: nothing asks until Check names is pressed. The matching is done on this page without a model; Enter sends the message as written unless you confirm a name.',
+      'When the drawer above the composer asks about a name in the draft. `files` (default): files ask by themselves, threads appear as a quiet Check names button that asks on press. `all`: files and threads ask by themselves. `press`: nothing asks until Check names is pressed. The matching is done on this page without a model; Enter sends the message as written unless you confirm a name.',
     default: 'files',
   }),
 })

@@ -75,7 +75,7 @@ describe('LanderTriage', () => {
         strict: false,
         rerunWhere: 'm1,cascade (skip eve unreachable)',
       }),
-      { pass: true, notes: [`tests: HOST RED 1 fails alone on m1, passes on cascade (${known}): no flake, fix it for that host`] },
+      { pass: true, notes: [`tests: HOST RED 1 fails alone on m1, passes on cascade (${known}): no flake, fix it for that machine`] },
     )
   })
 
@@ -186,7 +186,7 @@ describe('LanderTriage', () => {
     )
     assert.strictEqual(
       LanderTriage.hostNote({ step: 'typecheck', why: 'cascade: 3 GiB available' }),
-      'the host ran out of memory: typecheck was killed twice (cascade: 3 GiB available), so the line was never gated; the queue requeues it\n',
+      'the machine ran out of memory: typecheck was killed twice (cascade: 3 GiB available), so the line was never gated; the queue requeues it\n',
     )
   })
 
@@ -309,7 +309,7 @@ describe('LanderTriage', () => {
       assert.deepStrictEqual(yield* lander(['host-verdict', 'typecheck', 'cascade', root]), { stdout: '', code: 1 })
       assert.strictEqual(
         yield* fs.readFileString(file('typecheck.host')),
-        'the host ran out of memory: typecheck was killed twice (cascade), so the line was never gated; the queue requeues it\n',
+        'the machine ran out of memory: typecheck was killed twice (cascade), so the line was never gated; the queue requeues it\n',
       )
       assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cascade', root]), { stdout: '', code: 1 })
       assert.isFalse(yield* fs.exists(file('lint.host')))

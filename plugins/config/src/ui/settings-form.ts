@@ -1652,7 +1652,7 @@ export const ConfigNoDeps = ConfigDef.make({
         // The target first, as VS Code's User / Workspace row sits under its search (council rounds 1 and 2).
         targetView(h, model),
         searching ? [] : generalView(h, model, byKey),
-        searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
+        searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and server'),
         noticeView(h, model),
         grouped.map(group => {
           // A plugin that is off (VS Code's disabled extension in a settings search): its name, Off and Enable, its

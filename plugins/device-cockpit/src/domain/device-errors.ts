@@ -13,27 +13,27 @@ export class DeviceCockpitPersonOnly extends Schema.TaggedError<DeviceCockpitPer
 
 class DevicesOff extends Schema.TaggedError<DevicesOff, { readonly brand: unique symbol }>()('DevicesOff', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Turn on Use devices in Device settings, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Enable Use devices in Device settings, then retry.'))),
 }) {}
 
 export class AgentAccessOff extends Schema.TaggedError<AgentAccessOff, { readonly brand: unique symbol }>()('AgentAccessOff', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Ask the person to turn on Agents can use devices in Device settings.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Ask the person to enable Agents can use devices in Device settings.'))),
 }) {}
 
 export class DeviceNotOpen extends Schema.TaggedError<DeviceNotOpen, { readonly brand: unique symbol }>()('DeviceNotOpen', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Open a device in the Device panel, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Open a device in the Device panel, then retry.'))),
 }) {}
 
 class DeviceChoiceNeeded extends Schema.TaggedError<DeviceChoiceNeeded, { readonly brand: unique symbol }>()('DeviceChoiceNeeded', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Choose iOS or Android, or pick a device id, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Choose iOS or Android, or pick a device id, then retry.'))),
 }) {}
 
 export class DeviceNotFound extends Schema.TaggedError<DeviceNotFound, { readonly brand: unique symbol }>()('DeviceNotFound', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Refresh the device list, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Refresh the device list, then retry.'))),
 }) {}
 
 export class DevicePlatformUnavailable extends Schema.TaggedError<DevicePlatformUnavailable, { readonly brand: unique symbol }>()('DevicePlatformUnavailable', {
@@ -53,13 +53,13 @@ export class DeviceActionUnavailable extends Schema.TaggedError<DeviceActionUnav
 
 export class DeviceOperationFailed extends Schema.TaggedError<DeviceOperationFailed, { readonly brand: unique symbol }>()('DeviceOperationFailed', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Check the device connection in the Device panel, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Check the device connection in the Device panel, then retry.'))),
   cause: Schema.optionalKey(Schema.String),
 }) {}
 
 export class DeviceInputInvalid extends Schema.TaggedError<DeviceInputInvalid, { readonly brand: unique symbol }>()('DeviceInputInvalid', {
   message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Send input that matches the operation’s input fields, then try again.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Send input that matches the operation’s input fields, then retry.'))),
 }) {}
 
 export class LiveTicketRefused extends Schema.TaggedError<LiveTicketRefused, { readonly brand: unique symbol }>()('LiveTicketRefused', {
@@ -120,12 +120,12 @@ export type DeviceCockpitOperationError = typeof DeviceCockpitOperationError.Typ
 export const personOnlyError = () =>
   new DeviceCockpitPersonOnly({ message: 'Only a person can use the Device panel. Agents use the device tools when agent access is on.' })
 
-export const devicesOffError = () => new DevicesOff({ message: 'Devices are off. Turn on Use devices in Device settings before using the device tools.' })
+export const devicesOffError = () => new DevicesOff({ message: 'Devices are off. Enable Use devices in Device settings before using the device tools.' })
 
 export const agentAccessOffError = () =>
   new AgentAccessOff({
     message:
-      'Agent access to devices is off. Ask the person to turn on Agents can use devices in Device settings. This stops normal agent use; an agent with a free shell can get around it.',
+      'Agent access to devices is off. Ask the person to enable Agents can use devices in Device settings. This stops normal agent use; an agent with a free shell can get around it.',
   })
 
 export const deviceNotOpenError = (deviceId?: string) =>

@@ -496,7 +496,7 @@ describe('DeviceWorkspace scene', () => {
             state: streamingState({
               phase: 'error',
               hasPicture: false,
-              error: 'No video received from the device. Reconnect to try again.',
+              error: 'No video received from the device. Reconnect to retry.',
               orientation: null,
               media: null,
             }),

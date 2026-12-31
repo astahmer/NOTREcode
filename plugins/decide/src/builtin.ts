@@ -15,7 +15,7 @@ const DecideConfig = Schema.Struct({
   /** Judges in front of operations, declared here instead of in a plugin: one `admit` guard per entry. */
   gates: Schema.optionalKey(Schema.Array(DecisionGate)).annotate({
     description:
-      'A judge in front of an operation: before each call, `decide.ask` reads the question and criteria against the call’s input, and a fail refuses the call with the reason. None by default; each gated call spends one judge call.',
+      'A judge in front of an operation: before each call, `decide.ask` reads the question and criteria against the call’s input, and a fail refuses the call with the reason. None by default; each judged call spends one judge call.',
   }),
   /** A deterministic layer before Jev and the judge turn: declared checks and their exit codes decide. Off by default. */
   rules: Schema.optionalKey(DecideRules).annotate({

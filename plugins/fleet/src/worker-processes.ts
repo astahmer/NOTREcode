@@ -65,8 +65,8 @@ export const makeWorkerProcesses = Effect.fn('worker processes make')(function* 
         return yield* new ProcessStartFailed({
           name: request.name,
           command: request.command,
-          message: `the working directory ${cwd} does not exist on this worker`,
-          hint: "Pass `cwd` as a directory on the worker (a checkout it holds), or omit it to start in the worker's home.",
+          message: `the working folder ${cwd} does not exist on this worker`,
+          hint: "Pass `cwd` as a folder on the worker (a checkout it holds), or omit it to start in the worker's home.",
         })
       return yield* client.call({
         op: 'start',
@@ -94,7 +94,7 @@ export const makeWorkerProcesses = Effect.fn('worker processes make')(function* 
             name: '',
             command: '',
             message: `malformed request: ${error.message}`,
-            hint: 'Upgrade the host and this worker together (notre upgrade).',
+            hint: 'Update the machine and this worker together (notre upgrade).',
           }),
       ),
     )

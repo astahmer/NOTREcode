@@ -176,7 +176,7 @@ describe('fleet lane decisions', () => {
         yield* gate(() => Effect.succeed(255))
         const trailer = yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }])
         assert.isTrue(Option.isNone(trailer))
-        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a machine failure'])
         assert.isFalse(yield* fs.exists(path.join(queue, 'probe', 'host-a')))
         assert.isTrue((yield* fs.readFileString(path.join(queue, 'down', 'host-a'))).endsWith(' ssh 255\n'))
       }),
@@ -190,8 +190,8 @@ describe('fleet lane decisions', () => {
         yield* gate(() => Effect.succeed(137))
         yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }])
         const [failed, queued] = yield* events(2)
-        assert.match(failed ?? '', /^host-failed the gate was killed on its host, most likely because memory was short there/u)
-        assert.strictEqual(queued, 'queued requeued after its host was short of memory')
+        assert.match(failed ?? '', /^host-failed the gate was killed on its machine, most likely because memory was short there/u)
+        assert.strictEqual(queued, 'queued requeued after its machine was short of memory')
         assert.isFalse(yield* fs.exists(path.join(queue, 'down', 'host-a')))
       }),
     ),

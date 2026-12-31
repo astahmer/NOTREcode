@@ -40,7 +40,7 @@ const adds =
 
 /**
  * Every `profiles.*` operation offered as a tool (agents, MCP, `notre profiles …`, the web palette) with how it prints.
- * Writes say they run only when the user asked; `remove` needs its explicit confirm.
+ * Writes say they run only when the person asked; `remove` needs its explicit confirm.
  */
 export const profileExposures: ReadonlyArray<Exposure> = [
   {
@@ -58,7 +58,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         { label: 'SOURCE', value: '{source}' },
         { label: 'ADDS', value: adds },
       ],
-      empty: 'no user profile is installed; `notre profiles create <name>` writes one',
+      empty: 'no profile is installed; `notre profiles create <name>` writes one',
       // What the table cannot hold: how the active profile was chosen, the layer under every profile, and the read that
       // spells out a row.
       after: [

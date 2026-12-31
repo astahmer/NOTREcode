@@ -98,7 +98,7 @@ const closingHint = 'Ask the sending machine to send the whole archive again, wi
 
 const headerHint = 'Ask the sending machine to pack the snapshot again: a header this receiver cannot read is not staged.'
 
-const writeHint = 'Remove whatever filled the temporary directory and run the test again: a received tree is staged in full or not at all.'
+const writeHint = 'Remove whatever filled the temporary folder and run the test again: a received tree is staged in full or not at all.'
 
 const decodeText = (bytes: Uint8Array) => {
   try {
@@ -232,7 +232,7 @@ const assess = Effect.fn('fleet received snapshot assess')(function* (archive: U
       return yield* refusal(
         stored,
         `${stored} is not a regular file: its header stores typeflag ${String.fromCharCode(typeflag)}`,
-        'A receiver stages regular files only: links, directories and long-name records are refused, never followed or created.',
+        'A receiver stages regular files only: links, folders and long-name records are refused, never followed or created.',
       )
     const checksum = readChecksum(head, stored)
     if ('refused' in checksum) return yield* checksum.refused
@@ -252,16 +252,16 @@ const assess = Effect.fn('fleet received snapshot assess')(function* (archive: U
     if (directories.has(path))
       return yield* refusal(
         path,
-        `the archive stores ${path} as a file and as a directory`,
-        'Ask the sending machine to pack the snapshot again: a path cannot be both an entry and a parent directory.',
+        `the archive stores ${path} as a file and as a folder`,
+        'Ask the sending machine to pack the snapshot again: a path cannot be both an entry and a parent folder.',
       )
     for (let cut = path.lastIndexOf('/'); cut > 0; cut = path.lastIndexOf('/', cut - 1)) {
       const ancestor = path.slice(0, cut)
       if (named.has(ancestor))
         return yield* refusal(
           path,
-          `the archive stores ${ancestor} as a file, so ${path} cannot also be a directory`,
-          'Ask the sending machine to pack the snapshot again: a path cannot be both an entry and a parent directory.',
+          `the archive stores ${ancestor} as a file, so ${path} cannot also be a folder`,
+          'Ask the sending machine to pack the snapshot again: a path cannot be both an entry and a parent folder.',
         )
       directories.add(ancestor)
     }
@@ -339,7 +339,7 @@ const refuseInstallationHome = Effect.fn('fleet received snapshot home guard')(f
   return yield* refusal(
     root,
     `the stage ${candidate} overlaps the NOTREcode home ${home}`,
-    'A received snapshot is staged outside the installation, never in or above it: point TMPDIR at a directory outside the home and run the test again.',
+    'A received snapshot is staged outside the installation, never in or above it: point TMPDIR at a folder outside the home and run the test again.',
   )
 })
 
@@ -354,7 +354,7 @@ const materialize = Effect.fn('fleet received snapshot materialize')(function* (
       if (made.has(ancestor)) continue
       yield* fs
         .makeDirectory(path.join(root, ancestor), { recursive: true, mode: stageDirectoryMode })
-        .pipe(Effect.mapError(() => refusal(file.path, `the stage could not hold the directory ${ancestor}`, writeHint)))
+        .pipe(Effect.mapError(() => refusal(file.path, `the stage could not hold the folder ${ancestor}`, writeHint)))
       made.add(ancestor)
     }
     yield* fs
@@ -374,7 +374,7 @@ export const stageReceivedSnapshot = Effect.fn('fleet received snapshot stage')(
   const files = yield* assess(input.archive, input.limits)
   const root = yield* fs
     .makeTempDirectoryScoped({ prefix: stagePrefix })
-    .pipe(Effect.mapError(() => refusal('', 'a private stage directory could not be created', writeHint)))
+    .pipe(Effect.mapError(() => refusal('', 'a private stage folder could not be created', writeHint)))
   yield* refuseInstallationHome(root, input.notrecodeHome)
   yield* fs.chmod(root, stageDirectoryMode).pipe(Effect.mapError(() => refusal(root, 'the stage could not be made private', writeHint)))
   yield* materialize(root, input.archive, files)

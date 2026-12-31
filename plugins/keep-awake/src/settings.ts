@@ -22,7 +22,7 @@ const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isB
 /** Detecting a host sleep from the gap between wall time and monotonic time, and telling running agent threads. */
 export const SleepWatchSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Watch for host sleeps and tell running agent threads in their next step. Default true.',
+    description: 'Watch for machine sleeps and tell running agent threads in their next step. Default true.',
   }),
   intervalMs: Schema.optionalKey(Millis(1_000, 3_600_000)).annotate({ description: 'How often both clocks are sampled, in milliseconds. Default 30 s.' }),
   thresholdMs: Schema.optionalKey(Millis(1_000, 86_400_000)).annotate({
@@ -63,7 +63,7 @@ export const KeepAwakeSettings = Schema.Struct({
   }),
   /** Detecting host sleeps and telling running agent threads. On by default. */
   sleepWatch: Schema.optionalKey(SleepWatchSettings).annotate({
-    description: 'Detect a host sleep (wall time running ahead of monotonic time) and remind running agent threads after it. On by default.',
+    description: 'Detect a machine sleep (wall time running ahead of monotonic time) and remind running agent threads after it. On by default.',
   }),
 })
 export type KeepAwakeSettings = typeof KeepAwakeSettings.Type

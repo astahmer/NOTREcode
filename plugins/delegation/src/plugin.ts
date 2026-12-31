@@ -1161,7 +1161,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }).length
           if (working.size + input.tasks.length > maxChildren)
             return yield* new DelegationRefused({
-              message: `${TextKit.plural({ count: working.size, one: 'subagent' })} working or queued (of ${maxChildren} allowed) and ${input.tasks.length} more would exceed maxChildren`,
+              message: `${TextKit.plural({ count: working.size, one: 'subagent' })} working or in line (of ${maxChildren} allowed) and ${input.tasks.length} more would exceed maxChildren`,
               hint: 'Wait for them to finish, or raise plugins.builtin.delegation.config.maxChildren.',
             })
           if (uncollected + input.tasks.length > maxUncollected)
@@ -1176,8 +1176,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const load = Option.flatMap(metrics, hostLoadOf)
             if (Option.isSome(load) && load.value >= loadBelow)
               return yield* new DelegationRefused({
-                message: `host load ${load.value} is at or above ${loadBelow}: no subagent was started`,
-                hint: 'Wait for running children to finish, or raise plugins.builtin.delegation.config.loadBelow.',
+                message: `machine load ${load.value} is at or above ${loadBelow}: no subagent was started`,
+                hint: 'Wait for running subagents to finish, or raise plugins.builtin.delegation.config.loadBelow.',
               })
           }
           const turn = Option.flatMap(caller, detail => decodeTurnInput(detail.input))
@@ -1222,7 +1222,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const named = runtimeOf(task.model)
             if (task.agent !== undefined && named !== undefined && named !== task.agent && named !== harnessOf(task.agent))
               return yield* new DelegationRefused({
-                message: `task ${index + 1} names agent ${task.agent} and model ${task.model ?? ''}, which the ${named} runtime runs: no subagent was started`,
+                message: `task ${index + 1} names agent ${task.agent} and model ${task.model ?? ''}, which the ${named} agent CLI runs: no subagent was started`,
                 hint: `Leave out agent (the model picks ${named}), or name agent: "${named}", then delegate again.`,
               })
             // An account is chosen for one model: with none known, the child would start on another account or not at all.
@@ -1397,7 +1397,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return {
             children,
             triggerId: trigger.id,
-            note: `${TextKit.plural({ count: children.length, one: 'subagent' })} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
+            note: `${TextKit.plural({ count: children.length, one: 'subagent' })} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every subagent finished'}.`,
           }
         }).pipe(
           Effect.onError(cause => undoBatch({ made, keepStarted: Cause.hasInterruptsOnly(cause) })),
@@ -1523,7 +1523,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.gen(function* () {
               const above = yield* byChild(input.thread)
               if (Option.isNone(above)) return yield* error
-              const text = `Could not wake "${above.value.title}" (${error.message}); the notice it was given:\n\n${input.text}`
+              const text = `Could not wake "${above.value.title}" (${error.message}); the notification it was given:\n\n${input.text}`
               const posted = yield* deliver({ thread: above.value.parent_thread, text, results: input.results })
               return yield* wakeReader({
                 thread: posted.thread,
@@ -1614,8 +1614,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const found = (yield* byRuns(input.runIds)).filter(row => row.parent_thread === input.parentThreadId)
           if (found.length === 0)
             return yield* new DelegationRefused({
-              message: `no child of ${input.parentThreadId} has run ${input.runIds.join(', ')}`,
-              hint: 'List children with agent.children.',
+              message: `no subagent of ${input.parentThreadId} has run ${input.runIds.join(', ')}`,
+              hint: 'List subagents with agent.children.',
             })
           // A child reports once: a trigger delivery replayed after a crash, or a retry of a failed wake, reports no
           // message and wakes nobody for a child whose results the coordinator already read.
@@ -1716,8 +1716,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     Effect.mapError(
                       error =>
                         new DelegationFailure({
-                          message: `agent.run on the resumed child failed: ${error._tag}`,
-                          hint: 'The child did not finish its task; run it again with agent.run, or disable delegation.handbackAdvice.',
+                          message: `agent.run on the resumed subagent failed: ${error._tag}`,
+                          hint: 'The subagent did not finish its task; run it again with agent.run, or disable delegation.handbackAdvice.',
                         }),
                     ),
                     // The row already names the new run: a resume that could not start is the child's last answer.
@@ -3200,7 +3200,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
               if (claimed.length === 0) return
               const posted = yield* deliver({ thread: row.parent_thread, text, results }).pipe(
-                // Nothing was posted, so the next sweep may try again.
+                // Nothing was posted, so the next sweep may retry.
                 Effect.onError(() =>
                   Effect.ignore(sql`UPDATE delegations SET stalled_at = NULL WHERE child_thread = ${row.child_thread} AND stalled_at = ${now}`),
                 ),
@@ -3432,7 +3432,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const armed = yield* kernel.invoke(triggersCreate, reportTrigger({ parentId: row.parent_thread, watched: [runId], each: false })).pipe(
                 Effect.mapError(failure('triggers.create')),
                 actingForTurn([row.parent_run, row.run_id]),
-                // Nothing started, so the next sweep may try again.
+                // Nothing started, so the next sweep may retry.
                 Effect.onError(() => Effect.ignore(release)),
               )
               const recorded = yield* sql`UPDATE delegations SET run_id = ${runId}, trigger_id = ${armed.id}, limit_resumed_run = ${latest.runId},
@@ -3916,9 +3916,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         ).pipe(
           keepFollowing({
-            stopped: 'delegation: following child runs stopped',
-            resumed: 'delegation: following child runs resumed',
-            silent: "a child's late failure is not reported",
+            stopped: 'delegation: following subagent runs stopped',
+            resumed: 'delegation: following subagent runs resumed',
+            silent: "a subagent's late failure is not reported",
             every: Duration.seconds(5),
             handle,
           }),
@@ -3937,7 +3937,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             keepFollowing({
               stopped: 'delegation: the stalled sweep stopped',
               resumed: 'delegation: the stalled sweep resumed',
-              silent: 'a child that sat idle is not reported',
+              silent: 'a subagent that sat idle is not reported',
               every: Duration.millis(Math.min(stalledMillis, 60_000)),
               handle,
             }),

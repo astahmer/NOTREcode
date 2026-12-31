@@ -68,14 +68,14 @@ export const MicrovmComputeOptions = Schema.Struct({
   }),
   /** Seconds ssh waits to connect. Default 10. */
   connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
-    description: 'Seconds ssh waits to connect to a microVM host. Default 10.',
+    description: 'Seconds ssh waits to connect to a microVM machine. Default 10.',
   }),
   /**
    * The engines to consider, in order of preference; the first one the host fully supports wins. Default
    * `firecracker, smolvm, microsandbox, gvisor, docker` (strongest isolation first).
    */
   engines: Schema.optionalKey(Schema.Array(EngineId)).annotate({
-    description: 'The isolation engines to consider, in order of preference; the first one the host supports wins. Default strongest first.',
+    description: 'The isolation engines to consider, in order of preference; the first one the machine supports wins. Default strongest first.',
   }),
   /** `auto` (default): any engine in `engines`. `microvm`: refuse rather than fall back to a container. `container`: containers only. */
   isolation: Schema.optionalKey(Schema.Literals(['auto', 'microvm', 'container'])).annotate({
@@ -113,7 +113,7 @@ export const MicrovmComputeOptions = Schema.Struct({
   }),
   /** Run Firecracker under its `jailer` (chroot, own uid, cgroups) when the host has it. Default true. */
   jailer: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Run Firecracker under its jailer (chroot, own uid, cgroups) when the host has it. Default true.',
+    description: 'Run Firecracker under its jailer (chroot, own uid, cgroups) when the machine has it. Default true.',
     default: true,
   }),
   /** The KVM device the probe checks. Default `/dev/kvm`. */
@@ -127,7 +127,7 @@ export const MicrovmComputeOptions = Schema.Struct({
     description: 'The worker command inside an OCI-image machine as words; `{url}` becomes the coordinator URL. Default `notre worker join {url}`.',
   }),
   /** The worker's directory inside the machine. Default `/tmp/notrecode-worker`. */
-  workerHome: Schema.optionalKey(Schema.String).annotate({ description: "The worker's directory inside a microVM machine. Default `/tmp/notrecode-worker`." }),
+  workerHome: Schema.optionalKey(Schema.String).annotate({ description: "The worker's folder inside a microVM machine. Default `/tmp/notrecode-worker`." }),
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Tools the worker in a microVM machine advertises. Default `node`.' }),
   /**

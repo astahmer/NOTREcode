@@ -269,11 +269,11 @@ const progressView = (
     h.div.class(styles.actions).children(
       h.button
         .attr('type', 'button')
-        .attr('aria-label', `Cancel installing ${options.label}`)
+        .attr('aria-label', `Stop installing ${options.label}`)
         .attr('disabled', options.cancelling ? '' : undefined)
         .class(buttonClasses.secondarySm)
         .on('click', options.onCancel)
-        .children(options.cancelling ? 'Cancelling…' : 'Cancel'),
+        .children(options.cancelling ? 'Stopping…' : 'Stop'),
     ),
   )
 
@@ -365,10 +365,10 @@ const toolConsent = (h: Html.H<DeviceSetupMessage>, input: ToolConsentInput) => 
                       h.div.class(styles.actions).children(
                         h.button
                           .attr('type', 'button')
-                          .attr('aria-label', `Try again installing ${input.label}`)
+                          .attr('aria-label', `Retry installing ${input.label}`)
                           .class(buttonClasses.primarySm)
                           .on('click', DeviceSetupMessage.PressedInstallTool({ tool: input.tool }))
-                          .children('Try again'),
+                          .children('Retry'),
                       ),
                     )
                 : null,
@@ -537,7 +537,7 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
           .class(styles.switchText)
           .children(
             h.h3.class(styles.heading).children('Enable the device hub'),
-            h.p.class(styles.text).children('Enable this environment to open simulators and emulators, whether they run here or on a remote device host.'),
+            h.p.class(styles.text).children('Enable this environment to open simulators and emulators, whether they run here or on a remote machine.'),
           ),
         switchControl(h, {
           id: 'device-setup-hub',

@@ -392,7 +392,7 @@ const openDrop = (options: { readonly id: string; readonly save: string | undefi
         )
       yield* fs
         .writeFile(file, Base64.decode(stored.base64).pipe(Result.getOrThrow))
-        .pipe(Effect.mapError(() => failure(`cannot write ${file}`, 'Check the directory exists and is writable, or pass `--save <dir>`.')))
+        .pipe(Effect.mapError(() => failure(`cannot write ${file}`, 'Check the folder exists and is writable, or pass `--save <dir>`.')))
       yield* render(opened, out.line(`${file}\t${opened.payload.size} bytes${opened.payload.risky ? '\trisky: do not open it by itself' : ''}`))
     }),
   )
@@ -497,7 +497,7 @@ export const list = defineCliCommand({
 export const open = defineCliCommand({
   args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id from `notre drop list`.' }) }),
   flags: Schema.Struct({
-    save: text('Directory a file drop is written to (default: this one).'),
+    save: text('Folder a file drop is written to (default: this one).'),
     force: toggle('Overwrite an existing file.'),
   }),
   run: ({ args, flags }) => openDrop({ id: args.id, save: flags.save, force: flags.force === true }),

@@ -156,7 +156,7 @@ const tipOf = Effect.fn('thread landing tip')(function* (input: {
 const unreadable = (path: string) => (error: { readonly message: string }) =>
   new LandingQueueUnavailable({
     message: `the ledger ${path} could not be read: ${error.message}`,
-    hint: 'Check that this host can read the ledger; the entry stays queued and is handed over on the next settle.',
+    hint: 'Check that this machine can read the ledger; the entry stays queued and is handed over on the next settle.',
   })
 
 /** The seq of the ledger row that queued this entry, if any: written by a hand-over, even one whose store write was lost. */
@@ -206,7 +206,7 @@ const handOver = Effect.fn('thread landing hand over')(function* (
   if (pushed.exitCode !== 0)
     return yield* new LandingWriteFailed({
       message: `pushing ${input.commit.slice(0, 12)} to ${input.bookmark} failed: ${pushed.stderr.trim().split('\n').at(-1) ?? ''}`,
-      hint: 'Check that this host can push to origin; the entry stays queued and is handed over on the next settle.',
+      hint: 'Check that this machine can push to origin; the entry stays queued and is handed over on the next settle.',
     })
   const queued = yield* ledger.enqueue(input.bookmark, `thread-${input.thread} entry=${input.entryId}`)
   if (queued._tag === 'Already') return { _tag: 'Busy', seq: queued.seq } satisfies HandOver

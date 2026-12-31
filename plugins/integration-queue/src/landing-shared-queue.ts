@@ -21,7 +21,7 @@ type QueuePlace = Pick<QueueConfig, 'conf' | 'directory' | 'landers' | 'sharedSt
 
 const no = (message: string, hint: string) => new LandingQueueUnavailable({ message, hint })
 const unreadable = (error: { readonly message: string }) =>
-  no(`the queue folder could not be used: ${error.message}`, 'Check that this host can read and write it.')
+  no(`the queue folder could not be used: ${error.message}`, 'Check that this machine can read and write it.')
 
 /** The folder a `file://` store is: two workers on one machine, or on one mount, need no server between them. */
 const folderOf = (url: string) => (url.startsWith('file://') ? Option.some(decodeURIComponent(url.slice('file://'.length))) : Option.none<string>())
@@ -181,7 +181,7 @@ export const shareQueue = Effect.fn('landing queue share')(function* (config: Qu
             ? `the store has ${String(answer.leases)} batch(es) gating now`
             : `the store already gave out numbers up to ${String(answer.nextSeq - 1)}, this ledger only up to ${String(nextSeq - 1)}`,
           answer.leases > 0
-            ? 'Stop the other hosts’ consumers and let their gates end, then retry.'
+            ? 'Stop the other machines’ consumers and let their gates end, then retry.'
             : 'This ledger is the older one: move ledger.tsv aside and share again to join the store’s queue.',
         )
       yield* mark(cursor)
@@ -219,7 +219,7 @@ export const unshareQueue = Effect.fn('landing queue unshare')(function* (config
   if (leases.length > 0)
     return yield* no(
       `the store has ${String(leases.length)} batch(es) gating: ${leases.map(lease => `${lease.id} on ${lease.host}`).join(', ')}`,
-      `Stop every host's consumer and wait for the last lease to end (at ${LedgerFormat.time(Math.max(...leases.map(lease => lease.expiresAt)))} at the latest), then retry; \`--offline\` leaves without asking the store.`,
+      `Stop every machine's consumer and wait for the last lease to end (at ${LedgerFormat.time(Math.max(...leases.map(lease => lease.expiresAt)))} at the latest), then retry; \`--offline\` leaves without asking the store.`,
     )
   yield* (yield* makeSharedLandingLedger({ directory: config.directory, store, landers: config.landers }).pipe(Effect.mapError(unreadable))).sync
   yield* leave

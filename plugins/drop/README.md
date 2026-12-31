@@ -2,10 +2,10 @@
 
 Send one thing — a text, a file, or a sealed secret — to one recipient: the owner's paired device, a person in a
 thread, or another installation. Every target kind is authorized by an existing policy, and the same code serves a phone
-over the relay, a laptop on a LAN address, a federation peer and a browser on the served UI.
+over the relay, a laptop on a LAN address, a federation other installation and a browser on the served UI.
 
 Chunks D1 and D3–D6 of the retired share-drop plan: the core, runtime wiring and exposure groups (D3), the CLI (D4), the
-outbox and the peer-facing hand-over (D5) and the Drops panel (D6). The plugin ships **off by default** until the
+outbox and the for other installations hand-over (D5) and the Drops panel (D6). The plugin ships **off by default** until the
 two-installation proof with a phone (D8) passes.
 
 ## From the CLI
@@ -28,29 +28,29 @@ notre drop list                               # what arrived; `notre drop open <
 2. Check the payload: text is at most 64 KiB of UTF-8, a file at most `maxBytes`, and a client-chosen `id`/`expiresAt`
    is honoured so a locally sealed secret's header covers the row it lands in.
 3. Store the row and, for a file, the bytes through `artifacts.put` (holder `drop:<id>`, TTL = the drop's TTL).
-4. Deliver it: a local recipient is already there, and a peer row is handed to the outbox (`outbox.ts`), which delivers
+4. Deliver it: a local recipient is already there, and another installation row is handed to the outbox (`outbox.ts`), which delivers
    it inline and answers what actually happened to the row.
 5. Announce one notification through `notify.ts` — the single call site a future neutral `notifications.publish` replaces.
    The body is the sender's note (or an 80-character preview of a text drop when `preview` is on), never the payload and
    never a secret.
 
-## Peer delivery and the outbox (`outbox.ts`)
+## Other installation delivery and the outbox (`outbox.ts`)
 
-A peer target names another installation by its did. Nothing about it needs a new transport: the row is stored `queued`
+Another installation target names another installation by its did. Nothing about it needs a new transport: the row is stored `queued`
 and then delivered over the federation seam, which is a signed, resource-free `peers.ask` call.
 
-1. **Address.** The sender reads `capabilities.list`: a capability it holds names a resource that peer owns and the host
+1. **Address.** The sender reads `capabilities.list`: a capability it holds names a resource that other installation owns and the machine
    that serves it, so a grant is also the address book. No capability for that did, no address — the row stays `queued`
    with the command that fixes it (`notre agents share … --with <did>`, or `notre peers discover <url> --accept`).
 2. **Hand-over.** The payload rides inline (text, a file's bytes, or a sealed envelope, never a decrypted secret) to
-   `drop.peer.deliver`, an operation the recipient serves to peers only: it is one resource-free entry in
+   `drop.peer.deliver`, an operation the recipient serves to other installations only: it is one resource-free entry in
    `peers.operations`, added by a `finalize` contribution selected by id, so drop loads without the federation plugin.
 3. **Acceptance.** The recipient stores the drop as `delivered` for the participant it names (or for its own
-   installation did), audits the delivery, announces it on `drop.arrived` and publishes the same notice a local drop
-   does. The sender is the authenticated peer, never a field of the input, so a peer cannot post as somebody else. A
+   installation did), audits the delivery, announces it on `drop.arrived` and publishes the same notification a local drop
+   does. The sender is the authenticated other installation, never a field of the input, so another installation cannot post as somebody else. A
    replay of the same drop id answers the row that is already there.
-4. **Policy (`receiveFrom`).** `off` refuses every peer drop; `known` (default) accepts only an installation this one
-   already works with, meaning a live, unrevoked share it granted that did (`shares.list`); `ask` accepts any peer and
+4. **Policy (`receiveFrom`).** `off` refuses every other installation drop; `known` (default) accepts only an installation this one
+   already works with, meaning a live, unrevoked share it granted that did (`shares.list`); `ask` accepts any other installation and
    leaves the decision to the recipient. A refusal is audited as `refused` and stores nothing.
 5. **Retry.** `drop.outbox.drain` re-attempts what the caller still has queued, oldest first, and reports
    `{ delivered, expired, failed }`; a failed row stays `queued` with the reason and the recovery command. Delivery is
@@ -95,14 +95,14 @@ never from input.
 | `maxBytes`     | 20 MiB  | Largest file; never above `artifacts.maxBytes`, which refuses first.                            |
 | `ttlSeconds`   | 86400   | Default lifetime, clamped to 60 s – 7 days.                                                     |
 | `preview`      | `false` | Put an 80-character preview of a **text** drop in the notification body. Secrets never get one. |
-| `receiveFrom`  | `known` | `known` / `ask` / `off`; enforced on every inbound peer drop by the outbox's hand-over.         |
+| `receiveFrom`  | `known` | `known` / `ask` / `off`; enforced on every inbound other installation drop by the outbox's hand-over.         |
 | `agentSecrets` | `false` | Let an agent open or accept a secret.                                                           |
 
 ## Operations
 
 `drop.targets` (query), `drop.send`, `drop.list`, `drop.watch` (subscription), `drop.open`, `drop.accept`,
 `drop.decline`, `drop.revoke`, `drop.keys.register`, `drop.keys.get`, `drop.audit` (owner only), `drop.outbox.drain`.
-`drop.peer.deliver` is the peer-facing half: served to other installations only, never to people. `drop.channel.deliver`
+`drop.peer.deliver` is the for other installations half: served to other installations only, never to people. `drop.channel.deliver`
 is the internal seam a channel plugin implements. Each operation names,
 in its description, who may call it and when; the refusals are `DropFailure` with a `reason` and the command that
 recovers. Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `revoked`, `expired`, `refused`) land in
@@ -112,7 +112,7 @@ recovers. Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `
 
 Created by the first drop call, never at boot: `drops` (payload columns in the row, so a one-time open is one
 `DELETE … RETURNING`), `drop_keys` (one public key per participant), `drop_events`. Expired rows are swept on every drop
-call, at most 100 at a time; a file's bytes expire with the artifact's own TTL. A queued peer row is one `SELECT` over
+call, at most 100 at a time; a file's bytes expire with the artifact's own TTL. A queued other installation row is one `SELECT` over
 `(sender, status, target_kind)`, bounded by the drain's limit.
 
 ## Tests

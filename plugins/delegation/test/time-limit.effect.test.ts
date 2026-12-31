@@ -31,7 +31,7 @@ const TurnInput = Schema.Struct({ threadId: Schema.String, agent: Schema.String 
 const turn = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
-  description: 'Starts a turn in a thread. Runs only when the user asked.',
+  description: 'Starts a turn in a thread. Runs only when the person asked.',
   input: Schema.Struct({ threadId: Schema.String, runId: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String }),
 })

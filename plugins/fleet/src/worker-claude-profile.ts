@@ -105,7 +105,7 @@ export class WorkerClaudeProfile {
         const flag = rejected.startsWith('--') ? (rejected.split('=')[0] ?? rejected) : rejected
         return yield* refuse(
           `the claude launch refused ${flag}: a bound launch takes its profile, its settings and its credential from this worker, never from the caller`,
-          `Drop ${flag} from the run arguments: the profile directory and the token are already fixed for this account.`,
+          `Drop ${flag} from the run arguments: the profile folder and the token are already fixed for this account.`,
         )
       }
 
@@ -156,28 +156,28 @@ export class WorkerClaudeProfile {
 
       if (!path.isAbsolute(binding.profileDir) || path.resolve(binding.profileDir) !== binding.profileDir)
         return yield* refuse(
-          `the profile directory for ${input.selector} is not an absolute, normalized path`,
-          `Write an absolute path (like <home>/.claude-accounts/work) in ${registryFile}: a relative one would resolve against whatever directory the run happens to use.`,
+          `the profile folder for ${input.selector} is not an absolute, normalized path`,
+          `Write an absolute path (like <home>/.claude-accounts/work) in ${registryFile}: a relative one would resolve against whatever folder the run happens to use.`,
         )
       const profileInfo = yield* Effect.option(fs.lstat(binding.profileDir))
       if (Option.isNone(profileInfo))
         return yield* refuse(
-          `the profile directory ${binding.profileDir} for ${input.selector} is missing`,
+          `the profile folder ${binding.profileDir} for ${input.selector} is missing`,
           `Create ${binding.profileDir} on this worker, sign the account in there (CLAUDE_CONFIG_DIR=${binding.profileDir} claude auth login), then retry.`,
         )
       if (profileInfo.value.type === 'SymbolicLink')
         return yield* refuse(
-          `the profile directory ${binding.profileDir} for ${input.selector} is a symbolic link`,
-          `Point the binding at the real directory instead (${registryFile}), so the approval names the home the CLI actually reads.`,
+          `the profile folder ${binding.profileDir} for ${input.selector} is a symbolic link`,
+          `Point the binding at the real folder instead (${registryFile}), so the approval names the home the CLI actually reads.`,
         )
       if (profileInfo.value.type !== 'Directory')
         return yield* refuse(
-          `the profile directory ${binding.profileDir} for ${input.selector} is not a directory`,
+          `the profile folder ${binding.profileDir} for ${input.selector} is not a folder`,
           `Fix the path in ${registryFile} and restart the worker.`,
         )
       if (yield* readableByOtherAccounts(profileInfo.value.mode))
         return yield* refuse(
-          `the profile directory ${binding.profileDir} for ${input.selector} is not owner-only`,
+          `the profile folder ${binding.profileDir} for ${input.selector} is not owner-only`,
           `Run chmod 700 ${binding.profileDir}: it holds this account's CLI login.`,
         )
 
@@ -192,7 +192,7 @@ export class WorkerClaudeProfile {
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: {} })),
         Effect.mapError(() =>
           refuse(
-            `the token for ${input.selector} is not in this worker's secrets directory`,
+            `the token for ${input.selector} is not in this worker's secrets folder`,
             `Run \`notre secrets set ${binding.alias}\` on this worker, or write the value to ${secretsDirectory}/${binding.alias} (mode 0600), then retry the turn.`,
           ),
         ),

@@ -45,7 +45,7 @@ export const hostOpen = defineOperation({
   id: 'host.open',
   kind: 'mutation',
   description:
-    "Opens a thread's workspace folder in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the server's screen, so only the installation's own user may run it. Runs only when the user asked.",
+    "Opens a thread's workspace folder in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the machine's screen, so only a person on the installation may open it. Runs only when the person asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
     editor: Schema.optionalKey(
@@ -68,7 +68,7 @@ export const hostOpenUrl = defineOperation({
   id: 'host.openUrl',
   kind: 'mutation',
   description:
-    "Opens one http(s) address in the default browser of the machine notrecode runs on, as a link pressed in the installed web app does. Only the installation's own user may run it, never an agent: the address opens in the browser the person is signed in with, on the server's screen. Runs only when that person pressed a link.",
+    "Opens one http(s) address in the default browser of the machine notrecode runs on, as a link pressed in the installed web app does. Only a person on this installation may run it, never an agent: the address opens in the browser the person is signed in with, on the machine's screen. Runs only when that person pressed a link.",
   input: Schema.Struct({
     url: Schema.String.check(Schema.isMaxLength(8_192)).annotate({ description: 'The http or https address to open.' }),
   }),

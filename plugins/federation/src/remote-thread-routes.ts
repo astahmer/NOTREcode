@@ -332,14 +332,14 @@ export const remoteThreadRoutes = (options: { readonly self: KeyIdentity; readon
         return yield* new UnknownResource({
           resource: call.thread,
           reason: 'the thread is hosted elsewhere',
-          hint: 'retry so the peer follows the redirect',
+          hint: 'retry so the other installation follows the redirect',
         })
       }
       const fields = decodeFields(call.input)
       if (Option.isNone(fields)) {
         return yield* new InvalidRecord({
           reason: `the input of ${call.operation} is not a JSON object`,
-          hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
+          hint: `call ${call.operation} with an object input; the app other installations call sends the caller's encoded input`,
         })
       }
       // This installation's own agents (M54): who they are, a message written to one, where one works in the thread.

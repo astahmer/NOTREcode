@@ -82,7 +82,7 @@ describe('sqlDecisionRing', () => {
 const ping = defineOperation({
   id: 'fixture.ping',
   kind: 'mutation',
-  description: 'Answers pong. Runs only when the user asked.',
+  description: 'Answers pong. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.String,
 })

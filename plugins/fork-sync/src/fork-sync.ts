@@ -20,7 +20,7 @@ const record = '\u001e'
 /** The changelog lists this many upstream revisions; `behind` still counts every one. */
 const listed = 200
 const restart = 'notre serve   # the new build takes the port over; turns in progress finish first'
-const hint = 'Check that git (and jj for a jj checkout) is installed and that the checkout is a repository, then try again.'
+const hint = 'Check that git (and jj for a jj checkout) is installed and that the checkout is a repository, then retry.'
 
 const failed = (message: string, next = hint) => new ForkSyncFailed({ message, hint: next })
 

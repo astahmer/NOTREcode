@@ -9,7 +9,7 @@ export const hostPanel = {
   _tag: 'PanelKind',
   plugin: 'host-monitor',
   id: 'host',
-  title: 'Host',
+  title: 'Machine',
   category: 'system',
   description: 'This machine’s CPU, memory, disk and network, and what notrecode runs on it.',
   icon: 'activity',

@@ -77,16 +77,16 @@ describe('DeviceSetup scene', () => {
         }),
       )
       s.expect(HtmlLocator.role('progressbar', { name: 'Installing the device hub' })).toHaveAttribute('aria-valuenow', '65')
-      s.expect(HtmlLocator.role('button', { name: 'Cancel installing the device hub' })).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Stop installing the device hub' })).toExist()
 
-      s.click(HtmlLocator.role('button', { name: 'Cancel installing the device hub' }))
+      s.click(HtmlLocator.role('button', { name: 'Stop installing the device hub' }))
       s.resolve(CancelSetupTool, DeviceSetupMessage.ToolCancelFinished({ tool: 'hub', cancelled: true }))
       s.resolve(
         InstallSetupTool,
         DeviceSetupMessage.ToolInstallFailed({
           tool: 'hub',
           code: 'cancelled',
-          message: 'Installing the device hub was cancelled.',
+          message: 'Installing the device hub was stopped.',
           hint: 'Press Install again when you are ready.',
         }),
       )
@@ -96,14 +96,14 @@ describe('DeviceSetup scene', () => {
           state: setupStateWithTool('hub', {
             _tag: 'failed',
             code: 'cancelled',
-            message: 'Installing the device hub was cancelled.',
+            message: 'Installing the device hub was stopped.',
             hint: 'Press Install again when you are ready.',
           }),
         }),
       )
-      s.expect(HtmlLocator.role('alert')).toHaveText(/Installing the device hub was cancelled.*Press Install again when you are ready/)
+      s.expect(HtmlLocator.role('alert')).toHaveText(/Installing the device hub was stopped.*Press Install again when you are ready/)
 
-      s.click(HtmlLocator.role('button', { name: 'Try again installing the device hub' })).expectExact(InstallSetupTool.make({ tool: 'hub' }))
+      s.click(HtmlLocator.role('button', { name: 'Retry installing the device hub' })).expectExact(InstallSetupTool.make({ tool: 'hub' }))
       s.resolve(InstallSetupTool, DeviceSetupMessage.ToolInstalled({ tool: 'hub', alreadyInstalled: false }))
       s.expectExact(SaveSetupSettings.make({ patch: { useDevices: true }, intent: 'useDevices' }))
       s.resolve(
@@ -259,7 +259,7 @@ describe('DeviceSetup scene', () => {
             _tag: 'failed',
             code: 'wrong-checksum',
             message: 'The download for the device hub did not match its checksum, so nothing was installed.',
-            hint: 'Check this computer’s network connection and try again.',
+            hint: 'Check this machine’s network connection and retry.',
           }),
         }),
       )
@@ -269,12 +269,12 @@ describe('DeviceSetup scene', () => {
           tool: 'hub',
           code: 'wrong-checksum',
           message: 'The download for the device hub did not match its checksum, so nothing was installed.',
-          hint: 'Check this computer’s network connection and try again.',
+          hint: 'Check this machine’s network connection and retry.',
         }),
       )
-      s.expect(HtmlLocator.role('alert')).toHaveText(/did not match its checksum.*Check this computer’s network connection and try again/)
+      s.expect(HtmlLocator.role('alert')).toHaveText(/did not match its checksum.*Check this machine’s network connection and retry/)
       s.expect(HtmlLocator.role('button', { name: 'Download and install the device hub' })).toBeAbsent()
-      s.click(HtmlLocator.role('button', { name: 'Try again installing the device hub' })).expectExact(InstallSetupTool.make({ tool: 'hub' }))
+      s.click(HtmlLocator.role('button', { name: 'Retry installing the device hub' })).expectExact(InstallSetupTool.make({ tool: 'hub' }))
       s.resolve(InstallSetupTool, DeviceSetupMessage.ToolInstalled({ tool: 'hub', alreadyInstalled: false }))
       s.resolve(
         SaveSetupSettings,
@@ -304,7 +304,7 @@ describe('DeviceSetup scene', () => {
         DeviceSetupMessage.ToolInstallFailed({
           tool: 'hub',
           code: 'cancelled',
-          message: 'Installing the device hub was cancelled.',
+          message: 'Installing the device hub was stopped.',
           hint: 'Press Install again when you are ready.',
         }),
       )

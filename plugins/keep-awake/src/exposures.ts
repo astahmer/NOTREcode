@@ -66,6 +66,6 @@ export const keepAwakeExposureEntries = [
   {
     _tag: 'Internal',
     operation: 'keepAwake.watch',
-    reason: 'subscription: a live view follows the status while the work holding it changes; keepAwake.status is the exposed read',
+    reason: 'subscription: a live reader follows the status while the work holding it changes; keepAwake.status is the exposed read',
   },
 ] as const satisfies ReadonlyArray<KeepAwakeExposureEntry | Exposure>

@@ -50,7 +50,7 @@ const invalid = (error: Schema.SchemaError) =>
     operationId: 'federation',
     by: 'federation',
     message: error.message,
-    hint: 'Send a signed federation request envelope; peers on another notrecode version must upgrade to match.',
+    hint: 'Send a signed federation request envelope; other installations on another notrecode version must update to match.',
   })
 
 const deny = (reason: string, by = 'federation') =>
@@ -138,7 +138,7 @@ export const makeFederationApp = (
       const forged = ParticipantWire.forgedHop(payload.participant, options.installation.did)
       if (forged !== undefined) {
         return yield* deny(
-          `${forged}; a peer may only act on behalf of participants of its own installation (a chain across installations is not supported yet: call as the signed participant instead)`,
+          `${forged}; another installation may only act on behalf of participants of its own installation (a chain across installations is not supported yet: call as the signed participant instead)`,
         )
       }
       if (payload.audience !== options.installation.did) {

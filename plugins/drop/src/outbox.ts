@@ -310,7 +310,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return yield* Effect.flatMap(
           refuse(
             `${sender} sent a drop, but this installation accepts none (drop.receiveFrom is off)`,
-            'Its owner can accept peer drops again with `notre config set drop.receiveFrom known` (or `ask`), then ask the sender to retry.',
+            'Its owner can accept drops from other installations again with `notre config set drop.receiveFrom known` (or `ask`), then ask the sender to retry.',
           ),
           Effect.fail,
         )
@@ -318,7 +318,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return yield* Effect.flatMap(
           refuse(
             `${sender} is not an installation this one works with, so its drop was not accepted`,
-            'Share something with it here (`notre agents share <agent> --with <did>`), or accept peer drops from strangers with `notre config set drop.receiveFrom ask`, then ask the sender to retry.',
+            'Share something with it here (`notre agents share <agent> --with <did>`), or accept drops from installations it does not know with `notre config set drop.receiveFrom ask`, then ask the sender to retry.',
           ),
           Effect.fail,
         )
@@ -422,7 +422,7 @@ export const dropOutboxDrain = defineOperation({
   id: 'drop.outbox.drain',
   kind: 'mutation',
   description:
-    'Retries the peer drops this caller still has queued: each one is addressed from the capabilities held here and delivered over the signed federation channel, then marked delivered (or expired). A row that still cannot go stays queued and comes back with the reason and the command that fixes it. Runs only when the user asked.',
+    'Retries the drops to other installations still waiting in this caller’s outbox: each one is addressed from the capabilities held here and delivered over the signed federation channel, then marked delivered (or expired). A row that still cannot go stays in the outbox and comes back with the reason and the command that fixes it. Runs only when the person asked.',
   input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))) }),
   output: OutboxDrainReport,
   error: DropFailure,

@@ -335,14 +335,14 @@ export const makeRunner = (services: RunnerServices) => {
       })
     const root = place === 'project' ? at.project : at.home
     if (root === null)
-      return yield* new EvalRefused({ message: 'this installation has no home directory', hint: 'Set NOTRECODE_HOME, or write it to the project.' })
+      return yield* new EvalRefused({ message: 'this installation has no home folder', hint: 'Set NOTRECODE_HOME, or write it to the project.' })
     const directory = place === 'project' ? path.join(root, '.notrecode', 'evals') : path.join(root, 'evals')
     const file = path.join(directory, `${input.name}.eval.json`)
     if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
       return yield* new EvalRefused({ message: `${file} exists already`, hint: 'Edit that file, or pick another name.' })
     yield* fs.makeDirectory(directory, { recursive: true }).pipe(
       Effect.andThen(fs.writeFileString(file, scaffoldOf(input.name))),
-      Effect.mapError(error => new EvalFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check the directory is writable, then retry.' })),
+      Effect.mapError(error => new EvalFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check the folder is writable, then retry.' })),
     )
 
     return { id: input.name, file }
@@ -1087,7 +1087,7 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.catchTag('PlatformError', error =>
         Effect.fail(
           new EvalFailure({
-            message: `a scratch directory failed: ${error.message}`,
+            message: `a scratch folder failed: ${error.message}`,
             hint: 'Check the scratch root is writable (`notre config set evals.scratchRoot <dir>`), then retry.',
           }),
         ),

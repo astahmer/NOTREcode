@@ -29,7 +29,7 @@ export class HostRedRules {
     const told = input.log.split('\n')
 
     return input.reds
-      .map(red => ({ test: `MAIN-RED (host ${red.redOn}) ${red.id} passes on `, passesOn: red.passesOn }))
+      .map(red => ({ test: `MAIN-RED (machine ${red.redOn}) ${red.id} passes on `, passesOn: red.passesOn }))
       .filter(({ test }) => !told.some(row => row.includes(test) && row.endsWith(`, ${input.day}`)))
       .map(({ test, passesOn }) => `${input.time} ${test}${passesOn}, ${input.day}\n`)
   }

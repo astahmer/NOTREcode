@@ -119,7 +119,7 @@ export const invitesCreate = defineOperation({
   asksAs: 'invites someone to a thread',
   exposure: ['ui'],
   description:
-    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer, a commenter (the default) or a member who may also send and steer. Members wait for approval unless the creator chooses immediate access on a shared link. A named person’s link binds to the first browser that opens it, which waits for you to approve it (`notre invites pending`). Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.',
+    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer, a commenter (the default) or a member who may also send and steer. Members wait for you to approve them unless the creator chooses immediate access on a shared link. A named person’s link binds to the first browser that opens it, which waits for you to approve it (`notre invites pending`). Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the person asked.',
   input: Schema.Struct({
     thread: ThreadRef,
     role: Schema.optionalKey(
@@ -170,7 +170,7 @@ export const invitesList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The invitations of one thread, newest first, with their status and who signed in through each (its numbered guest and profile name). Never a code, a token or an address. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner; read-only. Without a thread: the live invitations of every thread, the installation owner’s view holding everyone’s and anyone else’s only their own (Settings › Multiplayer reads this).',
+    'The invitations of one thread, newest first, with their status and who signed in through each (its numbered guest and profile name). Never a code, a token or an address. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner; read-only. Without a thread: the live invitations of every thread, the installation owner sees everyone’s and anyone else only their own (Settings › Multiplayer reads this).',
   input: Schema.Struct({
     thread: Schema.optionalKey(ThreadRef).annotate({ description: 'The thread. Omitted: the live invitations of every thread you may see.' }),
   }),
@@ -200,7 +200,7 @@ export const invitesRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Stop new joins only with stopOnly, or revoke one invitation completely: revoking removes the guest grant from the thread first (so a guest loses the thread even before its session ends), then ends its browser sessions and unused links, then marks it revoked. If removing the grant fails, nothing else changes. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Stop new joins only with stopOnly, or revoke one invitation completely: revoking removes the guest grant from the thread first (so a guest loses the thread even before its session ends), then ends its browser sessions and unused links, then marks it revoked. If removing the grant fails, nothing else changes. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
     stopOnly: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Stop new joins on a shared link. Existing guests keep access.' })),
@@ -215,7 +215,7 @@ export const invitesRemoveGuest = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Remove one guest of an invitation and keep the link live for the others (D86): that guest is refused on its next call, its open views end, and its browser cannot sign in with the same link again. The other guests keep the thread. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Remove one guest of an invitation and keep the link live for the others (D86): that guest is refused on its next call, its open browser pages end, and its browser cannot sign in with the same link again. The other guests keep the thread. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
     guest: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)).annotate({
@@ -254,7 +254,7 @@ export const invitesReset = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Reset one invitation’s link: revoke it (its guest grant first, then every browser session opened through it and its unused code) and create a new invitation with the same thread, role, target, name and sign-in cap, whose new link is returned. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Reset one invitation’s link: revoke it (its guest grant first, then every browser session opened through it and its unused code) and create a new invitation with the same thread, role, target, name and sign-in cap, whose new link is returned. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
     confirm: Schema.Literal(true).annotate({ description: 'Required: everyone signed in through the old link loses access. Re-run with --yes.' }),
@@ -304,7 +304,7 @@ export const invitesApprove = defineOperation({
   asksAs: 'lets a guest in',
   exposure: ['ui'],
   description:
-    'Only a person may let in a waiting browser, after comparing the two words it shows: it signs in with the invitation’s role, on that thread only. For personal invitations only: a browser is refused while a relay phone holds it, and a phone while a browser was let in or an in-person code is live. Two words several requests show are refused; give the request id instead. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Only a person may let in a waiting browser, after comparing the two words it shows: it signs in with the invitation’s role, on that thread only. For personal invitations only: a browser is refused while a relay phone holds it, and a phone while a browser was let in or an in-person code is live. Two words several requests show are refused; give the request id instead. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({ code: MatchCodeRef }),
   output: Decided,
   error: InviteFailure,
@@ -315,7 +315,7 @@ export const invitesDeny = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Only a person may turn away a waiting browser. Its page says so and that use stays spent. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Only a person may turn away a waiting browser. Its page says so and that use stays spent. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({ code: MatchCodeRef }),
   output: Decided,
   error: InviteFailure,
@@ -327,7 +327,7 @@ export const invitesCode = defineOperation({
   asksAs: 'makes an invitation code',
   exposure: ['ui'],
   description:
-    'A six-character code for one unused personal invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'A six-character code for one unused personal invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate step for you. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({
     id: Schema.String,
@@ -351,7 +351,7 @@ export const invitesPhoneLink = defineOperation({
   asksAs: 'makes an invitation link',
   exposure: ['ui'],
   description:
-    'The one-time pairing link (and its QR) a named person’s phone opens to join their invitation through the relay, as `notre devices pair --invite <id> --confirm` makes: the phone then shows a match code the sharer compares and approves in Share or the inbox. Needs the relay with relay.url and relay.appUrl, a live invitation for one person nobody joined yet, and the right to share the thread (`threads.share`) or the installation owner. Runs only when the user asked.',
+    'The one-time pairing link (and its QR) a named person’s phone opens to join their invitation through the relay, as `notre devices pair --invite <id> --confirm` makes: the phone then shows a match code the sharer compares and approves in Share or the inbox. Needs the relay with relay.url and relay.appUrl, a live invitation for one person nobody joined yet, and the right to share the thread (`threads.share`) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({
     id: Schema.String,
@@ -435,7 +435,7 @@ export const invitesRelayGuest = defineOperation({
     confirming: Schema.optionalKey(
       PlainOptIn.annotate({
         description:
-          'A phone paired from this invitation waits for its match code: whether it may still be let in. One holder per guest id (PR #82 review): asked again when the phone is confirmed, so confirming it is no way round the check pairing made.',
+          'A phone paired from this invitation waits for its match code: whether it may still be let in. One holder per guest id (pull request #82 review): asked again when the phone is confirmed, so confirming it is no way round the check pairing made.',
       }),
     ),
   }),
@@ -455,7 +455,7 @@ export const invitesAskLink = defineOperation({
   asksAs: 'opens a thread to phones that ask',
   exposure: ['ui'],
   description:
-    'Open one thread to phones asking for View or Comment through the relay and return its link (`<relay.appUrl>#…`, no secret in it), or close it with `close`. A phone that opens the link shows two words; each request waits five minutes in the inbox and in `notre invites pending <thread>` for Approve or Deny. Needs the relay with relay.url and relay.appUrl, and the right to share the thread (`threads.share`) or the installation owner. Runs only when the user asked.',
+    'Open one thread to phones asking for View or Comment through the relay and return its link (`<relay.appUrl>#…`, no secret in it), or close it with `close`. A phone that opens the link shows two words; each request waits five minutes in the inbox and in `notre invites pending <thread>` for Approve or Deny. Needs the relay with relay.url and relay.appUrl, and the right to share the thread (`threads.share`) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     thread: ThreadRef,
     close: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Stop taking requests: the next phone on the link is refused.' })),

@@ -11,7 +11,7 @@ const EvalFile = Schema.Struct({
   ...EvalTask.fields,
   id: Schema.optionalKey(EvalTask.fields.id),
   fixture: Schema.optionalKey(
-    Schema.NonEmptyString.annotate({ description: 'A directory beside the file, inside the evals directory, whose files start the workspace.' }),
+    Schema.NonEmptyString.annotate({ description: 'A folder beside the file, inside the evals folder, whose files start the workspace.' }),
   ),
 })
 const decodeFile = Schema.decodeUnknownEffect(Schema.fromJsonString(EvalFile))
@@ -64,7 +64,7 @@ export const loadTaskFiles = (input: {
           return { _tag: 'Skipped' as const, file, reason: `its fixture ${read.fixture} is outside ${directory}: keep fixtures beside the task files` }
         const fixture = fixtureRoot === undefined ? Option.some({}) : yield* Effect.option(fixtureFiles(fixtureRoot))
 
-        if (Option.isNone(fixture)) return { _tag: 'Skipped' as const, file, reason: `its fixture ${read.fixture} cannot be read: create the directory` }
+        if (Option.isNone(fixture)) return { _tag: 'Skipped' as const, file, reason: `its fixture ${read.fixture} cannot be read: create the folder` }
         const task: EvalTask = { ...Struct.omit(read, ['fixture']), id, files: { ...fixture.value, ...read.files } }
         return { _tag: 'Task' as const, entry: yield* entryOf(task, file) }
       })

@@ -442,7 +442,7 @@ describe('web: multiplayer approval receipt', () => {
           yield* Effect.promise(() => owner.locator('[data-rail-foot] #open-notifications').click())
           yield* Effect.promise(() => owner.locator('[data-inbox-popover] [data-inbox-filter="needs-action"]').click())
           yield* Effect.promise(() =>
-            owner.locator('[data-inbox-popover] [data-inbox-row]', { hasText: 'Approval needed' }).waitFor({ state: 'visible', timeout: 30_000 }),
+            owner.locator('[data-inbox-popover] [data-inbox-row]', { hasText: 'Needs you' }).waitFor({ state: 'visible', timeout: 30_000 }),
           )
           yield* session.shoot(owner, 'multiplayer-inbox-desktop-01-needs-action.png')
           yield* Effect.promise(() => owner.keyboard.press('Escape'))
@@ -458,7 +458,7 @@ describe('web: multiplayer approval receipt', () => {
           yield* Effect.promise(() => needsAction.click())
           const tab = yield* Effect.promise(() => needsAction.boundingBox())
           assert.isAtLeast(tab?.height ?? 0, 44, 'a tab is a 44 px target on a phone')
-          yield* Effect.promise(() => lee.locator('#notification-inbox').getByText('Approval needed').first().waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => lee.locator('#notification-inbox').getByText('Needs you').first().waitFor({ state: 'visible', timeout: 30_000 }))
           yield* session.shoot(lee, 'multiplayer-inbox-phone-01-needs-action.png')
           // Carol only reads the thread: she is never asked.
           assert.deepStrictEqual(yield* session.needsActionOf('carol'), [])

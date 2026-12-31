@@ -33,7 +33,7 @@ export const openInEditorCommand = {
   id: 'page.hostopen.open',
   title: 'Open in editor',
   description:
-    "Open the focused thread's workspace folder in an editor installed on the machine notrecode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the user asked.",
+    "Open the focused thread's workspace folder in an editor installed on the machine notrecode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the person asked.",
   input: PageCommands.input(
     Schema.Struct({
       editor: Schema.optionalKey(EditorId),
@@ -64,7 +64,7 @@ export const openPathCommand = {
   id: 'page.hostopen.path',
   title: 'Open file in editor',
   description:
-    "Open one file of a thread's workspace in the preferred editor on the machine notrecode runs on (`host.open`), on a line when given. Only on that machine; runs only when the user asked.",
+    "Open one file of a thread's workspace in the preferred editor on the machine notrecode runs on (`host.open`), on a line when given. Only on that machine; runs only when the person asked.",
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.NonEmptyString,
@@ -147,5 +147,5 @@ export const copyFolderCommand = {
   readOnly: true,
   needsThread: true,
   run: { _tag: 'Copy', operation: 'host.where', input: { thread: '{threadId}' }, field: 'folder' },
-  palette: [{ label: "Copy the thread's folder path", icon: 'copy', keywords: 'path folder workspace directory copy', input: {} }],
+  palette: [{ label: "Copy the thread's folder path", icon: 'copy', keywords: 'path folder workspace folder copy', input: {} }],
 } satisfies UiContribution

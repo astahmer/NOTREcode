@@ -68,7 +68,7 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
         })
       const host = (yield* hostList).find(candidate => candidate.id === input.host)
       if (host === undefined)
-        return yield* new FleetFailure({ message: `the fleet knows no host ${input.host}`, hint: '`notre fleet hosts` lists the hosts it knows, by id.' })
+        return yield* new FleetFailure({ message: `the fleet knows no machine ${input.host}`, hint: '`notre fleet hosts` lists the machines it knows, by id.' })
       const closed = closedTo(host, true)
       if (closed !== undefined) return yield* closed
       const label = labelOf(host)
@@ -93,12 +93,12 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
       const paired = listed.servers.find(server => names(host, server.name))
       const origin = yield* coordinator
         .notrecodeOrigin(host.id)
-        .pipe(Effect.mapError(error => new FleetFailure({ message: `no local address could be opened for ${label}: ${error.message}`, hint: 'Try again.' })))
+        .pipe(Effect.mapError(error => new FleetFailure({ message: `no local address could be opened for ${label}: ${error.message}`, hint: 'Retry.' })))
       // A pairing a person made at another address is theirs: it is never replaced on a click.
       if (paired !== undefined && paired.url !== origin)
         return yield* new FleetFailure({
           message: `${label} is already paired at ${paired.url}, and does not answer there`,
-          hint: `Run \`notre serve\` on ${label}, then try again.`,
+          hint: `Run \`notre serve\` on ${label}, then retry.`,
         })
 
       yield* step('starting')
@@ -107,7 +107,7 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
           error =>
             new FleetFailure({
               message: `${label}: ${error._tag === 'LeaseExpired' ? 'the connection to it was lost' : error.message}`,
-              hint: error._tag === 'LeaseExpired' ? 'Check that it is on and connected, then try again.' : error.hint,
+              hint: error._tag === 'LeaseExpired' ? 'Check that it is on and connected, then retry.' : error.hint,
             }),
         ),
       )
@@ -120,11 +120,11 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
           .pipe(Effect.timeout('10 seconds'), Effect.option, Effect.map(Option.isSome)))
       const pair = kernel.invokeEncoded('servers.add', { name, url: running.origin, code: Redacted.value(running.code), replace: paired !== undefined }).pipe(
         Effect.timeout('30 seconds'),
-        Effect.mapError(() => new FleetFailure({ message: `NOTREcode started on ${label}, but could not be paired`, hint: 'Try again.' })),
+        Effect.mapError(() => new FleetFailure({ message: `NOTREcode started on ${label}, but could not be paired`, hint: 'Retry.' })),
       )
       const keep = running.keep.pipe(
         Effect.mapError(
-          () => new FleetFailure({ message: `the connection to ${label} was lost while it was pairing`, hint: 'Check that it is on, then try again.' }),
+          () => new FleetFailure({ message: `the connection to ${label} was lost while it was pairing`, hint: 'Check that it is on, then retry.' }),
         ),
       )
       const forget = Effect.ignore(kernel.invokeEncoded('servers.remove', { name, confirm: true }))

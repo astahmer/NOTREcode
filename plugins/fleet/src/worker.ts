@@ -325,7 +325,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       writer.write(new Socket.CloseEvent(unreadableFrameCloseCode, `unreadable ${unread.frame}`)).pipe(Effect.ignore),
       new WorkerError({
         message: `${unread.message} from the coordinator at ${options.url}`,
-        hint: 'This worker and the coordinator disagree on a fleet frame: upgrade NOTREcode on both (notre upgrade) to the same build, then run notre worker join again.',
+        hint: 'This worker and the coordinator disagree on a fleet frame: update NOTREcode on both (notre upgrade) to the same build, then run notre worker join again.',
       }),
     )
   /**
@@ -421,7 +421,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
        * or already spent token, an id a live worker holds — needs the fresh one `fleet.enroll` issues.
        */
       hint: welcome.reason.startsWith(noCommonWireVersionPrefix)
-        ? `Upgrade NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common fleet protocol version, then run notre worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
+        ? `Update NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common fleet protocol version, then run notre worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
         : `Ask the coordinator for a fresh token (notre fleet enroll --worker-id ${options.workerId}), then run notre worker join ${options.url} --token <token> --id ${options.workerId}.`,
     })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
@@ -434,7 +434,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   if (!speaksFleetWireVersion(wireVersion))
     return yield* new WorkerError({
       message: `the coordinator chose fleet protocol version ${wireVersion}, which this worker does not speak (it speaks ${fleetWireVersions.join(', ')})`,
-      hint: 'Upgrade NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common version, then run notre worker join again.',
+      hint: 'Update NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common version, then run notre worker join again.',
     })
   if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
   /**
@@ -455,7 +455,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   if (report.state !== 'drained') {
     const unresolved = report.receipts.filter(receipt => receipt.state === 'pending' || receipt.state === 'refused')
     return yield* new WorkerError({
-      message: `the cleanup pass that opens epoch ${report.epoch} on ${options.homeDirectory} is ${report.state}, so this worker serves nothing until what the last epoch left is proven gone: ${unresolved.map(receipt => `${receipt.id} (${receipt.message})`).join(' ')}`,
+      message: `the clean-up pass that opens epoch ${report.epoch} on ${options.homeDirectory} is ${report.state}, so this worker serves nothing until what the last epoch left is proven gone: ${unresolved.map(receipt => `${receipt.id} (${receipt.message})`).join(' ')}`,
       hint: `Clear what the report names in ${options.homeDirectory}/cleanup/ledger.json (stop the pid it names, or move the path it could not prove aside), then run notre worker join again: a worker only serves a home it proved drained.`,
     })
   }
@@ -483,7 +483,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     // directory the caller asked to keep is not recorded, because keeping it is the point.
     if (options.keepRunDirectories !== true)
       yield* cleanup
-        .acquire({ kind: 'root', key: `runs/${name}`, title: `the run directory ${name}`, path: input.directory })
+        .acquire({ kind: 'root', key: `runs/${name}`, title: `the run folder ${name}`, path: input.directory })
         .pipe(Effect.mapError(toWorkerError))
     // No run started in it yet, so a cache pass would see an unheld directory and delete it under the coming run.
     materialized.add(name)
@@ -491,7 +491,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       input.manifest,
       entry => {
         const target = resolveInside(input.directory, entry.path)
-        if (target === undefined) return Effect.fail(new WorkerError({ message: `manifest path ${entry.path} escapes the run directory` }))
+        if (target === undefined) return Effect.fail(new WorkerError({ message: `manifest path ${entry.path} escapes the run folder` }))
         return fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(
           // Copied, not linked: a program that writes a file in place would otherwise rewrite the content-addressed blob
           // it was materialized from, and every later run of that hash would start from a workspace that was edited here.
@@ -589,15 +589,15 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       const directory = resolveInside(runDirectory, snapshotId)
       if (directory === undefined)
         return yield* new WorkerError({
-          message: `snapshot id ${snapshotId} escapes the worker's run directory`,
+          message: `snapshot id ${snapshotId} escapes the worker's run folder`,
           hint: 'Re-sync the snapshot and retry; a snapshot id is the content hash of its manifest.',
         })
       yield* fs.remove(directory, { recursive: true, force: true }).pipe(
         Effect.mapError(
           error =>
             new WorkerError({
-              message: `the run directory for ${snapshotId} could not be deleted: ${error.message}`,
-              hint: 'Check that the worker home is writable, or start the worker with --keep-run-directories to keep it on purpose.',
+              message: `the run folder for ${snapshotId} could not be deleted: ${error.message}`,
+              hint: 'Check that the worker home is writable, or start the worker with --keep-run-folders to keep it on purpose.',
             }),
         ),
       )
@@ -1071,7 +1071,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             const ownDirectory = resolveInside(runDirectory, own)
             if (ownDirectory === undefined)
               return yield* new WorkerError({
-                message: `the run directory ${own} escapes the worker's run directory`,
+                message: `the run folder ${own} escapes the worker's run folder`,
                 hint: 'Re-sync the snapshot and retry; a request id carries no path of its own.',
               })
             const manifest = manifests.get(message.snapshotId)

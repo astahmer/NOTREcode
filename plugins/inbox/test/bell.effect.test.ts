@@ -254,7 +254,7 @@ describe('the inbox bell', () => {
         // Nobody declared a look for this one: a bell, a plain word, no colour and no button.
         s.expect(mark('plain')).toHaveAttribute('data-tone', 'neutral')
         s.expect(inRow('plain', Locator.attr('data-icon', 'bell'))).toExist()
-        s.expect(Locator.attr('data-inbox-row', 'plain')).toHaveText(/Notice/u)
+        s.expect(Locator.attr('data-inbox-row', 'plain')).toHaveText(/Notification/u)
         s.expect(Locator.attr('data-inbox-step', 'plain')).toBeAbsent()
         // The button is the row's step itself, and stands beside the row's press.
         s.expect(inRow('soon', Locator.attr('data-inbox-step', 'soon'))).toBeAbsent()

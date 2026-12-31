@@ -25,13 +25,13 @@ export const SshComputeOptions = Schema.Struct({
     description: 'Absolute path of the ssh client (`/usr/bin/ssh`). A bare name is refused: PATH lookups are not trusted here.',
   }),
   hosts: Schema.optionalKey(Schema.Array(SshHost)).annotate({
-    description: 'The ssh hosts machines run on: target, region, worker and install commands, home directory and hourly cost.',
+    description: 'The ssh machines machines run on: target, region, worker and install commands, home folder and hourly cost.',
   }),
   /** Seconds ssh waits to connect. Default 10. */
   connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
-    description: 'Seconds ssh waits to connect to a host. Default 10.',
+    description: 'Seconds ssh waits to connect to a machine. Default 10.',
   }),
   /** Tools the worker advertises. Default `node`. */
-  tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Tools the worker on an ssh host advertises. Default `node`.' }),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Tools the worker on an ssh machine advertises. Default `node`.' }),
 })
 export type SshComputeOptions = typeof SshComputeOptions.Type

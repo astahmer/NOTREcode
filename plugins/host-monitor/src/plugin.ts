@@ -147,7 +147,7 @@ const servedItsReads = Effect.gen(function* () {
 const servedForReading = Effect.fnUntraced(function* (session: CallerSessionShape | undefined) {
   if (session === undefined) return
   const ended = (message: string) =>
-    new HostMonitorFailure({ message, accessChanged: true, hint: 'Pair this client with `@tools` as well as `@admin`, then open the Host panel again.' })
+    new HostMonitorFailure({ message, accessChanged: true, hint: 'Pair this client with `@tools` as well as `@admin`, then open the Machine panel again.' })
   const { grant } = yield* session.check(hostWatch.id).pipe(Effect.mapError(() => ended('this client is no longer served host.watch')))
   const missing = readsNotServed(grant)
   if (missing.length > 0) return yield* ended(`this client is no longer served ${missing.join(', ')}, which host.watch carries`)
@@ -202,7 +202,7 @@ const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInpu
 
 const invalidHost = (host: string) =>
   new HostMonitorFailure({
-    message: `${host} is not a paired host`,
+    message: `${host} is not a paired installation`,
     hint: 'Name a paired installation as `notre://<its key>/host/<name>`; `notre peers list` shows the ones this installation knows.',
   })
 
@@ -310,7 +310,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               error =>
                 new HostMonitorFailure({
                   message: `${target} did not answer: ${error._tag}`,
-                  hint: 'Check that the host is paired and online (`notre peers list`) and that it shares its host readings with this installation.',
+                  hint: 'Check that the installation is paired and online (`notre peers list`) and that it shares its machine readings with this installation.',
                 }),
             ),
           )
@@ -346,7 +346,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             Effect.mapError(
               () =>
                 new HostMonitorFailure({
-                  message: `${worker} answered its host reading in a shape this version cannot read`,
+                  message: `${worker} answered its machine reading in a shape this version cannot read`,
                   hint: 'Update NOTREcode on both machines to the same version.',
                 }),
             ),
@@ -368,7 +368,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })),
             )
             if (Number(code) !== 0)
-              yield* Effect.fail({ message: `${row.name} (${row.pid}) could not be signalled`, hint: 'It may have ended already, or it runs as another user.' })
+              yield* Effect.fail({ message: `${row.name} (${row.pid}) could not be signalled`, hint: 'It may have stopped already, or it runs as another account.' })
           }),
         )
 
@@ -486,15 +486,15 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 return yield* refuse(
                   input.pid,
                   'not-a-person',
-                  `${caller.kind} ${caller.id} may not end processes`,
-                  'Ask the person at this machine to end it from the Host panel or `notre host kill`.',
+                  `${caller.kind} ${caller.id} may not stop processes`,
+                  'Ask the person at this machine to stop it from the Machine panel or `notre host kill`.',
                 )
               if (input.host !== undefined)
                 return yield* refuse(
                   input.pid,
                   'remote',
-                  'ending a process on a paired host is not offered',
-                  'End it on that machine, from its own Host panel or `notre host kill`.',
+                  'stopping a process on a paired installation is not offered',
+                  'Stop it on that machine, from its own Machine panel or `notre host kill`.',
                 )
               const reading = yield* sampler.fresh
               if (reading.unread !== undefined)
@@ -505,7 +505,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'not-found',
                   `no process ${input.pid} runs on this machine`,
-                  'It may have ended already; `notre host processes` lists the ones that run.',
+                  'It may have stopped already; `notre host processes` lists the ones that run.',
                 )
               if (row.owner === null)
                 return yield* refuse(
@@ -581,8 +581,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               if (!Participants.actsAsPerson(caller))
                 return yield* surplusRefuse(
                   'not-a-person',
-                  `${caller.kind} ${caller.id} may not end processes`,
-                  'Ask the person at this machine to end them from the Host panel or `notre host end-surplus --yes`.',
+                  `${caller.kind} ${caller.id} may not stop processes`,
+                  'Ask the person at this machine to stop them from the Machine panel or `notre host end-surplus --yes`.',
                 )
               // Ownership is re-read from the process table alone: ending a process needs no disk, memory or network probe.
               const reading = yield* sampler.processes

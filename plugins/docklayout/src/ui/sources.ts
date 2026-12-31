@@ -548,7 +548,7 @@ const frameBody = (options: {
               id,
               ok: false,
               error: {
-                message: `${operation} is not granted to this view`,
+                message: `${operation} is not granted to this panel`,
                 hint: 'Grant the operation to the plugin in its settings, or ask the plugin author to request it.',
               },
             })
@@ -821,7 +821,7 @@ const loadInputs = (input: { readonly entry: UiContribution; readonly version: s
 /**
  * Brings `registry` to what `ui.contributions` lists now, keyed by each entry as listed and what its body loads with
  * (`loadInputs`). An entry a generation left as it was keeps its registration, so its drawn island stays mounted: registering
- * every entry again gave each a new body and remounted the rail's bell and the composer's tool chip on every live
+ * every enretry gave each a new body and remounted the rail's bell and the composer's tool chip on every live
  * setting (owner round 13). A changed entry registers its replacement before the old one goes (make-before-break), so
  * a drawn panel keeps its body until the next one loaded. The page hears of the whole generation once (`Registry.batch`).
  */

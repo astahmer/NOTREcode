@@ -430,7 +430,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             Effect.mapError(
               error =>
                 new InvalidRecord({
-                  reason: `the temp directory for the shipped workspace could not be made: ${error.message}`,
+                  reason: `the temp folder for the shipped workspace could not be made: ${error.message}`,
                   hint: 'Check the owner installation home (free space, permissions: `notre doctor`), then retry the call.',
                 }),
             ),
@@ -659,7 +659,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
     }),
 
     contribute(capabilitiesGrant).prepare({
-      name: 'peer-operations',
+      name: 'other installation-operations',
       map: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel

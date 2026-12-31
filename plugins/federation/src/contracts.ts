@@ -122,7 +122,7 @@ export const identitiesEnsure = defineOperation({
   id: 'identities.ensure',
   kind: 'mutation',
   description:
-    'Create or load the Ed25519 key of a participant of this installation, and return its did:key. The seed never leaves the database. Runs only when the user asked.',
+    'Create or load the Ed25519 key of a participant of this installation, and return its did:key. The seed never leaves the database. Runs only when the person asked.',
   input: Schema.Struct({ name: Name }),
   output: Schema.Struct({ did: Did }),
   error: FederationError,
@@ -134,7 +134,7 @@ export const capabilitiesGrant = defineOperation({
   asksAs: 'gives someone on another installation access',
   exposure: ['admin'],
   description:
-    'Sign a capability letting one participant of another installation use peer operations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
+    'Sign a capability letting one participant of another installation use the operations exposed to other installations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the person asked.',
   input: Schema.Struct({
     resource: ResourceId,
     grantee: Did,
@@ -149,7 +149,7 @@ export const capabilitiesRevoke = defineOperation({
   id: 'capabilities.revoke',
   kind: 'mutation',
   description:
-    'Revoke a capability; the current host denies it from its next call, and an owner that is not the host pushes the revocation to the host. Grant a new capability to reverse. Runs only when the user asked.',
+    'Revoke a capability; the current host denies it from its next call, and an owner that is not the host pushes the revocation to the host. Grant a new capability to reverse. Runs only when the person asked.',
   input: Schema.Struct({ resource: ResourceId, capabilityId: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Void,
   error: FederationError,
@@ -161,7 +161,7 @@ export const capabilitiesAccept = defineOperation({
   exposure: ['admin'],
   approval: true,
   description:
-    'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the user asked.',
+    'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the person asked.',
   input: Invitation,
   output: Schema.Void,
   error: FederationError,
@@ -171,7 +171,7 @@ export const resourcesAnnounce = defineOperation({
   id: 'resources.announce',
   kind: 'mutation',
   description:
-    'Record an owner-signed host record; an older or conflicting record is rejected and a newer one replaces it. Runs only when the user asked or the owner pushes the record.',
+    'Record an owner-signed host record; an older or conflicting record is rejected and a newer one replaces it. Runs only when the person asked or the owner pushes the record.',
   input: SignedHostRecord,
   output: Schema.Void,
   error: FederationError,
@@ -225,14 +225,14 @@ export const hostingExport = defineOperation({
   kind: 'mutation',
   asksAs: { does: 'moves a thread to another installation', onlyWith: ['confirm'] },
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Message parts and thread-setting values pass the redaction rules of this installation (plugins.builtin.federation.config.redaction) and the preview counts what they change; `unredacted: true` ships them as stored and runs only when the user asked for it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Message parts and thread-setting values pass the redaction rules of this installation (plugins.builtin.federation.config.redaction) and the preview counts what they change; `unredacted: true` ships them as stored and runs only when the person asked for it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the person asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),
     confirm: Schema.optionalKey(Schema.Literal(true)),
     /** Its own flag (`--unredacted`), never set by `--yes`: that one confirms the move, not what it ships (M72, D171). */
     unredacted: Schema.optionalKey(PlainOptIn).annotate({
-      description: 'Ship messages and thread settings as stored, skipping the redaction rules. Only when the user asked for an unredacted move.',
+      description: 'Ship messages and thread settings as stored, skipping the redaction rules. Only when the person asked for an unredacted move.',
     }),
   }),
   output: Schema.Union([ExportPreview, ExportDone]),
@@ -243,7 +243,7 @@ export const hostingImport = defineOperation({
   id: 'hosting.import',
   kind: 'mutation',
   description:
-    'Become the host of a thread from an owner-signed bundle: verifies the owner and the target, refuses an owner this installation never accepted an invitation from and a thread it already stores, then adopts the rows as that owner. Runs only when the user asked.',
+    'Become the host of a thread from an owner-signed bundle: verifies the owner and the target, refuses an owner this installation never accepted an invitation from and a thread it already stores, then adopts the rows as that owner. Runs only when the person asked.',
   input: SignedBundle,
   output: Schema.Void,
   error: FederationError,
@@ -254,7 +254,7 @@ export const installationInfo = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `notre federation id`.",
+    "This installation's Ed25519 identity (a did:key other installations can verify) and the URL it publishes in host records. Show it with `notre federation id`.",
   input: Schema.Struct({}),
   output: Schema.Struct({ did: Did, url: HostUrl }),
 })
@@ -284,7 +284,7 @@ export const revocationsAccept = defineOperation({
   id: 'revocations.accept',
   kind: 'mutation',
   description:
-    'Apply an owner-signed revocation on this host; the owner pushes it here when it no longer hosts the thread. Runs only when the user asked or the owner pushes the revocation.',
+    'Apply an owner-signed revocation on this host; the owner pushes it here when it no longer hosts the thread. Runs only when the person asked or the owner pushes the revocation.',
   input: SignedRevocation,
   output: Schema.Void,
   error: FederationError,

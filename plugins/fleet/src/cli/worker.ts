@@ -212,7 +212,7 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
     )
   const missingHome = failure(
     'notre worker cache clear needs --id <id> or --home <dir>',
-    '`notre fleet workers` lists the worker ids that joined; a worker started with --home names a directory of its own.',
+    '`notre fleet workers` lists the worker ids that joined; a worker started with --home names a folder of its own.',
   )
   if (options.id === undefined && options.home === undefined) return yield* missingHome
   // A home this machine served by hand (`--home`) wins: a worker home is not always under the installation home.

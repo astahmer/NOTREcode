@@ -29,10 +29,10 @@ const EmailConfig = Schema.Struct({
     }),
     security: Schema.optionalKey(Schema.Literals(['starttls', 'tls', 'none'])).annotate({
       description:
-        '`starttls` (default): upgrade after the greeting, port 587. `tls`: TLS from the first byte, port 465. `none`: a relay on this machine only; a password is never sent in the clear to another host.',
+        '`starttls` (default): update after the greeting, port 587. `tls`: TLS from the first byte, port 465. `none`: a relay on this machine only; a password is never sent in the clear to another server.',
       default: 'starttls',
     }),
-    username: Schema.optionalKey(Schema.String).annotate({ description: 'The AUTH PLAIN user; absent, nothing logs in.' }),
+    username: Schema.optionalKey(Schema.String).annotate({ description: 'The SMTP username (AUTH PLAIN); absent, nothing authenticates.' }),
     password: Schema.optionalKey(SecretReference).annotate({ description: '`secret:ALIAS` holding the SMTP password, resolved per send.' }),
   }),
   from: Schema.NonEmptyString.annotate({ description: 'The `From:` of every mail, e.g. `notrecode <bot@example.com>`.' }),
@@ -91,7 +91,7 @@ export const InboxConfig = Schema.Struct({
     }),
   ).annotate({
     description:
-      'An hourly pass archives what nobody needs to see again. Nothing is deleted: archived rows stay listable, and a material new event brings a row back. Open approvals, snoozed rows and unread failures are never archived.',
+      'An hourly pass archives what nobody needs to see again. Nothing is deleted: archived rows stay listable, and a material new event brings a row back. Open permission requests, snoozed rows and unread failures are never archived.',
   }),
   webPush: Schema.optionalKey(WebPushConfig).annotate({
     description:

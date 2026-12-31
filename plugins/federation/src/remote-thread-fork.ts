@@ -33,7 +33,7 @@ export const peersThreadFork = defineOperation({
   id: 'peers.thread.fork',
   kind: 'mutation',
   description:
-    'Forks a shared thread on the installation hosting it (threads.fork), for the calling participant only, and returns the owner-signed invitation to the child it created — read and watch on the child, nothing on the parent. The same requestId is answered with the same child and the same grant. Internal: a peer calls it, and it needs its own grant (peers.thread.fork) on the exact source thread, which sharing a thread does not include. Runs only when a peer participant asked.',
+    'Forks a shared thread on the installation hosting it (threads.fork), for the calling participant only, and returns the owner-signed invitation to the fork it created — read and watch on the fork, nothing on the parent. The same requestId is answered with the same fork and the same grant. Internal: another installation calls it, and it needs its own grant (peers.thread.fork) on the exact source thread, which sharing a thread does not include. Runs only when a participant of another installation asked.',
   input: ForwardedForkCall,
   output: Schema.Json,
   error: PeerError,
@@ -152,7 +152,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
         return yield* new UnknownResource({
           resource,
           reason: 'the thread is hosted elsewhere',
-          hint: 'retry so the peer follows the owner-signed redirect',
+          hint: 'retry so the other installation follows the owner-signed redirect',
         })
       }
 
@@ -214,14 +214,14 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
     if (Option.isNone(fields)) {
       return yield* new InvalidRecord({
         reason: `the input of ${call.operation} is not a JSON object`,
-        hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
+        hint: `call ${call.operation} with an object input; the app other installations call sends the caller's encoded input`,
       })
     }
     const requestId = fields.value.requestId
     if (typeof requestId !== 'string' || !requestIdPattern.test(requestId)) {
       return yield* new InvalidRecord({
-        reason: `${call.operation} names no requestId this host can bind the child to`,
-        hint: 'retry the fork with the requestId of your request; the host answers the same requestId with the same child and never issues a second grant for it',
+        reason: `${call.operation} names no requestId this host can bind the fork to`,
+        hint: 'retry the fork with the requestId of your request; the host answers the same requestId with the same fork and never issues a second grant for it',
       })
     }
     const rawAtSeq = fields.value.atSeq
@@ -315,7 +315,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
           const kernel = yield* Kernel
           const invocation: Invocation = yield* CurrentInvocation
-          // The request is named here, once: retrying the same call is answered with the same child instead of a copy.
+          // The request is named here, once: retrying the same call is answered with the same fork instead of a copy.
           const requestId = input.requestId ?? (yield* deps.random.uuidV4())
           const answer = yield* PeerClient.call(deps, {
             resource: input.threadId,

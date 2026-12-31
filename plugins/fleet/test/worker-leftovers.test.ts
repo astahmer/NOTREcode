@@ -137,13 +137,13 @@ describe('leftovers kind worker-run', () => {
           )
           assert.deepStrictEqual(
             listed.items.map(item => [item.id, item.kind, item.title, item.removable, item.blocker]),
-            [[id, 'worker-run', `run directory ${snapshot.id} on worker-1`, true, null]],
+            [[id, 'worker-run', `run folder ${snapshot.id} on worker-1`, true, null]],
           )
 
           const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], olderThanDays: 0, confirm: true })
           // Removal asks the worker; only its next report is proof, so the send itself never claims the directory is gone.
           assert.deepStrictEqual(removed.outcomes, [
-            { id, removed: false, message: `Cleanup requested on worker-1 for run directory ${snapshot.id}: the worker has not confirmed deletion.` },
+            { id, removed: false, message: `Clean-up requested on worker-1 for run folder ${snapshot.id}: the worker has not confirmed deletion.` },
           ])
 
           // Removal asks the worker; its next report is the proof that the directory is gone.
@@ -231,7 +231,7 @@ describe('leftovers kind worker-run', () => {
           const requested = yield* kernel.invoke(leftoversRemove, { ids: [id], olderThanDays: 0, confirm: true })
           // The worker was asked; it has said nothing about having deleted the directory, so nothing says it did.
           assert.deepStrictEqual(requested.outcomes, [
-            { id, removed: false, message: `Cleanup requested on worker-1 for run directory ${snapshot.id}: the worker has not confirmed deletion.` },
+            { id, removed: false, message: `Clean-up requested on worker-1 for run folder ${snapshot.id}: the worker has not confirmed deletion.` },
           ])
 
           // The report that follows is the worker's own word: the request arrived, and it kept what it was asked to drop.

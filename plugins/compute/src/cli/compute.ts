@@ -9,7 +9,7 @@ import { computeRender } from '../exposures.ts'
  * one command to change that. The adapter switches it does not name are in `notre help compute`, so the hint stays inside
  * the 80 cells a terminal has.
  */
-const disabled = () => failure('no compute on this installation', '`notre config set fleet.enabled true` — then `notre serve` hosts the coordinator.')
+const disabled = () => failure('no compute on this installation', '`notre config set fleet.enabled true` — then `notre serve` machines the coordinator.')
 
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": compute rides on the fleet
@@ -87,7 +87,7 @@ const release = (options: { readonly machineId: string; readonly confirm: boolea
       })
     : Effect.fail(
         failure(
-          `releasing ${options.machineId} destroys the machine and its worker directory`,
+          `releasing ${options.machineId} destroys the machine and its worker folder`,
           `Run \`notre compute release ${options.machineId} --confirm\`; its record and cost stay in \`notre compute list\`.`,
         ),
       )
@@ -138,7 +138,7 @@ export const computeProvisionCommand = defineCliCommand({
     cpu: Schema.optionalKey(Schema.Int.annotate({ description: 'vCPUs (the local adapter: worker slots).' })),
     memoryMb: Schema.optionalKey(Schema.Int.annotate({ description: 'Memory in MiB.' })),
     image: Schema.optionalKey(Schema.String.annotate({ description: 'Image or template the machine boots.' })),
-    region: Schema.optionalKey(Schema.String.annotate({ description: 'Region or host group.' })),
+    region: Schema.optionalKey(Schema.String.annotate({ description: 'Region or machine group.' })),
     idleTtlMs: Schema.optionalKey(Schema.Int.annotate({ description: 'Released after this long without work.' })),
     labels: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated worker labels (`gpu,region=eu`).' })),
   }),
@@ -171,7 +171,7 @@ export const computeShowCommand = defineCliCommand({
 export const computeReleaseCommand = defineCliCommand({
   args: Schema.Struct({ id: machineId }),
   flags: Schema.Struct({
-    confirm: toggle('Required: the machine and its worker directory are destroyed.'),
+    confirm: toggle('Required: the machine and its worker folder are destroyed.'),
   }),
   run: ({ args, flags }) => release({ machineId: args.id, confirm: flags.confirm === true }),
 })

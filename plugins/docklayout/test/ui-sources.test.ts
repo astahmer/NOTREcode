@@ -700,7 +700,7 @@ describe('a plugin frame on the Effect UI registry', () => {
         id: 'r1',
         ok: false,
         error: {
-          message: 'threads.create is not granted to this view',
+          message: 'threads.create is not granted to this panel',
           hint: 'Grant the operation to the plugin in its settings, or ask the plugin author to request it.',
         },
       })

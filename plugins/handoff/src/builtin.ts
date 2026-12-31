@@ -22,7 +22,7 @@ type HandoffConfig = typeof HandoffConfig.Type
  */
 export const handoffBuiltin = {
   id: 'handoff',
-  description: 'Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief.',
+  description: 'Hand a thread to another agent, agent CLI or model: continue it in place, or start a linked thread from a compact brief.',
   enabledByDefault: true,
   config: HandoffConfig,
   manifest: {

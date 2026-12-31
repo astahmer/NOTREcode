@@ -59,7 +59,7 @@ const sortedThreads = (threads: ReadonlyArray<DiskThread>, sort: string): Readon
   return [...threads].toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)
 }
 
-const staleWords = (count: number): string => (count === 1 ? '1 stale record' : `${String(count)} stale records`)
+const staleWords = (count: number): string => (count === 1 ? '1 old record' : `${String(count)} old records`)
 
 const namedTitles = 3
 const someTitles = (titles: ReadonlyArray<string>, separator: string): string =>
@@ -366,7 +366,7 @@ export class ForgetGone extends Command.Service<ForgetGone>()('disk-island/Forge
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(
-              DiskMessage.Failed({ message: `Forgetting needs the Leftovers plugin (\`notre plugins enable leftovers\`): ${describeError(error)}` }),
+              DiskMessage.Failed({ message: `Removing needs the Leftovers plugin (\`notre plugins enable leftovers\`): ${describeError(error)}` }),
             ),
           ),
         )
@@ -612,7 +612,7 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
               ),
             ),
       h.div.class(styles.facts).children(
-        receipt.stale ? h.span.class(styles.never).children('These numbers are stale: rescan before you reclaim.') : h.span,
+        receipt.stale ? h.span.class(styles.never).children('These numbers are out of date: rescan before you reclaim.') : h.span,
         receipt.items.length === 0
           ? h.span
           : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedReclaim() })
@@ -716,7 +716,7 @@ export const DiskNoDeps = DiskDef.make({
     LoadedSafe: ($, { copies, holds }) => $.evolve({ safe: copies, holds }),
     PreviewedAll: ($, { receipt, copies }) => {
       if ((receipt?.items.length ?? 0) === 0 && willOf(copies) === 0)
-        return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing is safe to reclaim right now.' })
+        return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing can be reclaimed right now.' })
       return $.evolve({ receipt, copies, busy: true, error: '' }).run(askReclaimAll(receipt, copies))
     },
     RemovedCopies: ($, { removed, refused, freedBytes }) => {
@@ -740,12 +740,12 @@ export const DiskNoDeps = DiskDef.make({
       if (gone.length === 0) return $.evolve({})
       return $.evolve({ busy: true, error: '' }).run(
         AskReclaim.make({
-          title: `Forget ${staleWords(gone.length)}?`,
-          body: `Their folders are already gone: forgetting drops the records and loses no work. ${someTitles(
+          title: `Remove ${staleWords(gone.length)}?`,
+          body: `Their folders are already gone: removing them drops the records and loses no work. ${someTitles(
             gone.map(row => row.title),
             ', ',
           )}.`,
-          confirmLabel: 'Forget',
+          confirmLabel: 'Remove',
           intent: 'forget',
         }),
       )
@@ -754,7 +754,7 @@ export const DiskNoDeps = DiskDef.make({
     Forgot: ($, { forgotten, refused }) =>
       $.evolve({
         busy: false,
-        notice: `Forgot ${staleWords(forgotten)}.`,
+        notice: `Removed ${staleWords(forgotten)}.`,
         error: refused[0] ?? '',
       }).run(LoadUsage.make()),
     ToggledEmpty: $ => $.evolve({ showEmpty: !$.model.showEmpty }),
@@ -912,7 +912,7 @@ export const DiskNoDeps = DiskDef.make({
                         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedForget() })
                           .attr('data-disk-action', 'forget')
                           .class(buttonClasses.secondarySm)
-                          .children('Forget…'),
+                          .children('Remove…'),
                       ),
                 usage.scan.errors.length === 0
                   ? []

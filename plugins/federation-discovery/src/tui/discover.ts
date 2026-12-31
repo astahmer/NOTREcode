@@ -163,10 +163,10 @@ const revokeInput = (row: ScreenRow): Schema.Json => {
   if (row.key === 'nothing-published') throw new Error(NOTHING_PUBLISHED)
   const key = keyOf(row)
   if (key.id === '')
-    throw new Error('this row is a peer that could not answer, not a publication: pick one of the entries above, or press esc to leave the filter')
+    throw new Error('this row is another installation that could not answer, not a publication: pick one of the entries above, or press esc to leave the filter')
   if (key.revokedAt !== null)
     throw new Error(
-      `that ${key.kind} is revoked already: publish it again with \`notre tool discovery.publish kind=${key.kind} name=… ref=…\`; peers drop this one on their next search`,
+      `that ${key.kind} is revoked already: publish it again with \`notre tool discovery.publish kind=${key.kind} name=… ref=…\`; other installations drop this one on their next search`,
     )
   return { id: key.id, confirm: true }
 }
@@ -176,7 +176,7 @@ const revokedText = (output: Schema.Json): string => {
   const revoked = ScreenSpecs.decode(Revoked, output)
   return [
     `${revoked.revocation.entry} withdrawn at ${moment(revoked.revocation.revokedAt)}${revoked.revocation.reason === null ? '' : ` · ${revoked.revocation.reason}`}`,
-    'peers drop it on their next search; publishing again creates a new entry.',
+    'other installations drop it on their next search; publishing again creates a new entry.',
   ].join('\n')
 }
 

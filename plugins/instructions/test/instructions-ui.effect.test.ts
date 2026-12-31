@@ -34,7 +34,7 @@ describe('Instructions on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(InstructionsNoDeps, {})
       s.resolve(LoadInfo, InstructionsMessage.Loaded({ project: null, workspaceRoot: '', documents: [] }))
-        .expect(Locator.text('No project open: instruction files belong to a directory.'))
+        .expect(Locator.text('No project open: instruction files belong to a folder.'))
         .toExist()
         .expect(Locator.attr('data-instruction-list'))
         .toBeAbsent()

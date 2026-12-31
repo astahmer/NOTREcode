@@ -112,7 +112,7 @@ export default defineScenes({
     },
     {
       id: 'drop-populated',
-      label: 'A screenshot, a file, a sealed secret and a peer build log arrived',
+      label: 'A screenshot, a file, a sealed secret and a build log from another installation arrived',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [listed(inbox), key, targets, stored],

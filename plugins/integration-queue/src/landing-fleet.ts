@@ -303,7 +303,7 @@ const queuedSeqs = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, numb
   return byBookmark
 }
 
-/** A ledger time (`YYYY-MM-DD HH:MM:SS`, `date '+%F %T'` on the queue host) as local epoch milliseconds. */
+/** A ledger time (`YYYY-MM-DD HH:MM:SS`, `date '+%F %T'` on the queue machine) as local epoch milliseconds. */
 const ledgerMillis = (at: string) => {
   const millis = new Date(at.replace(' ', 'T')).getTime()
   return Number.isFinite(millis) ? millis : null

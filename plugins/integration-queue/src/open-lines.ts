@@ -278,7 +278,7 @@ export const makeOpenLines = (input: OpenLinesInput) => {
       timeout: '2 minutes',
       maxBytes: 64 * 1024 * 1024,
     }).pipe(
-      Effect.mapError(cause => new OpenLinesFailed({ message: `git ${args[0] ?? ''}: ${cause.message}`, hint: 'Check that git runs on the queue host.' })),
+      Effect.mapError(cause => new OpenLinesFailed({ message: `git ${args[0] ?? ''}: ${cause.message}`, hint: 'Check that git runs on the queue machine.' })),
     )
     // Half an answer would read as commits that are gone: nothing is written then, and the next run asks again.
     if (ran.exitCode !== 0 || ran.truncated)

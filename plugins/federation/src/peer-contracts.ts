@@ -40,7 +40,7 @@ export const peersCall = defineOperation({
   kind: 'mutation',
   asksAs: 'calls another installation',
   description:
-    'Calls a peer operation on the installation hosting `resource`, signed as the calling participant with the capability it holds there. Input and output are the JSON forms; outgoing input passes the redaction rules. Runs only when the user asked or a plugin acts for them.',
+    'Calls an operation of another installation on the installation hosting `resource`, signed as the calling participant with the capability it holds there. Input and output are the JSON forms; outgoing input passes the redaction rules. Runs only when the person asked or a plugin acts for them.',
   input: Schema.Struct({ resource: ResourceId, operation: Schema.NonEmptyString, input: Schema.Json }),
   output: Schema.Json,
   error: PeerError,
@@ -49,7 +49,7 @@ export const peersCall = defineOperation({
 export const peersWatch = defineOperation({
   id: 'peers.watch',
   kind: 'subscription',
-  description: 'Streams a peer subscription on the installation hosting `resource`, signed as the calling participant; elements are JSON.',
+  description: 'Streams a subscription from another installation on the installation hosting `resource`, signed as the calling participant; elements are JSON.',
   input: Schema.Struct({ resource: ResourceId, operation: Schema.NonEmptyString, input: Schema.Json }),
   output: Schema.Json,
   error: PeerError,
@@ -74,7 +74,7 @@ export const peersOffers = defineOperation({
   id: 'peers.offers',
   kind: 'query',
   description:
-    'What this installation shares with the calling peer participant: agents, workers and threads it holds an unrevoked, unexpired grant for. Peers reach it through `peers.discover`.',
+    'What this installation shares with the calling participant of another installation: agents, workers and threads it holds an unrevoked, unexpired grant for. Other installations reach it through `peers.discover`.',
   input: Schema.Struct({}),
   output: Schema.Array(Offer),
 })
@@ -115,7 +115,7 @@ export const remoteThreadsCached = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages. With `probeTargets` it answers instead the threads the calling participant holds an unexpired, unrevoked grant on — one row per thread, the ones no cache names included — which is what a check may dial; a feed row nobody granted is never one of them.",
+    "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the other installation unreachable, and it holds titles only, never messages. With `probeTargets` it answers instead the threads the calling participant holds an unexpired, unrevoked grant on — one row per thread, the ones no cache names included — which is what a check may dial; a feed row nobody granted is never one of them.",
   input: Schema.Struct({
     team: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Only the rows one team’s feed listed; every cached row when omitted.' }),
     probeTargets: Schema.optionalKey(Schema.Boolean).annotate({
@@ -149,7 +149,7 @@ export const peersDiscover = defineOperation({
   id: 'peers.discover',
   kind: 'mutation',
   description:
-    'Asks the installation at `url` what it shares with the calling participant (agents, workers, threads), optionally filtered by kind. `accept: true` stores every offered invitation here so it can be used at once. Runs only when the user asked.',
+    'Asks the installation at `url` what it shares with the calling participant (agents, workers, threads), optionally filtered by kind. `accept: true` stores every offered invitation here so it can be used at once. Runs only when the person asked.',
   input: Schema.Struct({
     url: HostUrl,
     kind: Schema.optionalKey(OfferKind),
@@ -168,7 +168,7 @@ export const peersAsk = defineOperation({
   id: 'peers.ask',
   kind: 'mutation',
   description:
-    'Calls a resource-free peer operation on the installation at `url`, signed as this installation (no capability). The host must list the operation in peers.operations; the answer is untrusted JSON the caller verifies. Internal: discovery and pre-move probes use it. Runs only when the user asked.',
+    'Calls a resource-free operation of another installation on the installation at `url`, signed as this installation (no capability). The host must list the operation in peers.operations; the answer is untrusted JSON the caller verifies. Internal: discovery and pre-move probes use it. Runs only when the person asked.',
   input: Schema.Struct({ url: HostUrl, operation: Schema.NonEmptyString, input: Schema.Json }),
   output: Schema.Json,
   error: PeerError,
@@ -184,7 +184,7 @@ export const hostingProbe = defineOperation({
   id: 'hosting.probe',
   kind: 'query',
   description:
-    'Which of the given thread-setting keys this installation knows, so a move can leave the rest behind instead of refusing. A peer calls it before a move; without the config plugin every key is unknown.',
+    'Which of the given thread-setting keys this installation knows, so a move can leave the rest behind instead of refusing. A calls to other installations it before a move; without the config plugin every key is unknown.',
   input: Schema.Struct({ settings: Schema.Array(Schema.NonEmptyString) }),
   output: Schema.Struct({ known: Schema.Array(Schema.String), unknown: Schema.Array(Schema.String) }),
 })
@@ -197,7 +197,7 @@ export const peersAuthorize = defineOperation({
   id: 'peers.authorize',
   kind: 'mutation',
   description:
-    'Authorizes one signed peer request against the allowlist, its capability and the revocation list, and audits the outcome. Runs only when the peer app received a signed request; never on its own.',
+    'Authorizes one signed request from another installation against the allowlist, its capability and the revocation list, and audits the outcome. Runs only when this installation received a signed request; never on its own.',
   input: Schema.Struct({
     operation: Schema.String,
     input: Schema.Json,

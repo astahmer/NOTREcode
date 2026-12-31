@@ -53,7 +53,7 @@ export const integrationExposureEntries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: integrationsWatch.id,
-    reason: 'subscription: the queue views follow the line as it changes; integrations.list is the exposed read',
+    reason: 'subscription: the queue panels follow the line as it changes; integrations.list is the exposed read',
   },
   ...landingExposureEntries,
 ]

@@ -27,7 +27,7 @@ const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } |
       ? { problem: `notification routing cannot decide the ${outcome.audience} audience`, hint: outcome.hint, detail: outcome.message }
       : {
           problem: 'notification routing could not read preferences for an event',
-          hint: 'The row is in each recipient’s inbox (inbox.list) and desktop and web push stay quiet; run `notre doctor` for the plugin that stores notification preferences.',
+          hint: 'The row is in each recipient’s inbox (inbox.list) and desktop and web push stay quiet; run `notre doctor` for the plugin that stores notification settings.',
           detail: outcome.message,
         }
 

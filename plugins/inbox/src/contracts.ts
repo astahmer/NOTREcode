@@ -123,7 +123,7 @@ export type NotificationCategory = typeof NotificationCategory.Type
 export const NotificationRoute = Schema.Struct({
   category: Schema.String.annotate({ description: 'The notification category this route belongs to, as `notifications.route` names it.' }),
   channels: Schema.Array(NotificationChannel),
-  sound: Schema.NullOr(Schema.String).annotate({ description: 'The sound the notice plays, or null for none.' }),
+  sound: Schema.NullOr(Schema.String).annotate({ description: 'The sound the notification plays, or null for none.' }),
 })
 export type NotificationRoute = typeof NotificationRoute.Type
 
@@ -341,7 +341,7 @@ export const inboxAct = defineOperation({
   id: 'inbox.act',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.',
+  description: 'Run an offered action on your current inbox item. Runs only when the person asked; refresh the item to get its eventId.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)), ...NotificationClick.fields }),
   output: Schema.Void,
   error: Schema.Union([InboxItemNotFound, InboxStorageFailure, ActionNotAllowed, NotificationClosed, NotificationActionFailed]),
@@ -379,15 +379,15 @@ export const inboxGet = defineOperation({
   output: InboxItem,
   error: InboxError,
 })
-export const inboxMarkSeen = stateMutation('inbox.markSeen', 'Mark your inbox items seen without marking them read. Runs only when the user asked.')
-export const inboxMarkUnread = stateMutation('inbox.markUnread', 'Mark your inbox items unread. Runs only when the user asked.')
-export const inboxArchive = stateMutation('inbox.archive', 'Archive selected items in your inbox. Runs only when the user asked.')
-export const inboxUnarchive = stateMutation('inbox.unarchive', 'Unarchive selected items in your inbox. Runs only when the user asked.')
+export const inboxMarkSeen = stateMutation('inbox.markSeen', 'Mark your inbox items seen without marking them read. Runs only when the person asked.')
+export const inboxMarkUnread = stateMutation('inbox.markUnread', 'Mark your inbox items unread. Runs only when the person asked.')
+export const inboxArchive = stateMutation('inbox.archive', 'Archive selected items in your inbox. Runs only when the person asked.')
+export const inboxUnarchive = stateMutation('inbox.unarchive', 'Unarchive selected items in your inbox. Runs only when the person asked.')
 export const inboxSnooze = defineOperation({
   id: 'inbox.snooze',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Snooze or unsnooze selected items in your inbox. Runs only when the user asked.',
+  description: 'Snooze or unsnooze selected items in your inbox. Runs only when the person asked.',
   input: Schema.Struct({ ids: SeenIds, snooze: Schema.NullOr(InboxSnooze) }),
   output: Schema.Struct({ marked: Schema.Int }),
   error: InboxError,
@@ -398,7 +398,7 @@ export const inboxList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Your inbox, needs-you first (approvals, questions, decide asks), then newest. Unread unless status="all". Instead choose a view: for-you (mentions, replies in your discussions, direct mail), needs-action (approvals, questions and decide asks awaiting you), agents (finished/failed runs, agent/system notices), needs-you, unread, snoozed, archived or answered (requests with who answered). Filter by thread.',
+    'Your inbox, needs-you first (permission requests, questions and decisions awaiting you), then newest. Unread unless status="all". Instead choose a tab: for-you (mentions, replies in your discussions, direct mail), needs-action (permission requests, questions and decisions awaiting you), agents (finished/failed runs, agent/system notifications), needs-you, unread, snoozed, archived or answered (requests with who answered). Filter by thread.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     items: Schema.Array(InboxItem),
@@ -424,7 +424,7 @@ export const inboxWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default'],
   description:
-    'Live view of the calling participant’s inbox: a snapshot of the current rows, then one event per change. Reconnect with the last `cursor` you saw to resume without gaps or duplicates.',
+    'Live feed of the calling participant’s inbox: a snapshot of the current rows, then one event per change. Reconnect with the last `cursor` you saw to resume without gaps or duplicates.',
   input: Schema.Struct({ after: Schema.optionalKey(Millis), ...filters }),
   output: InboxEvent,
   error: InboxStorageFailure,
@@ -445,7 +445,7 @@ export const inboxChanges = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'One event per change to the calling participant’s inbox, with the `kind` of the changed row when it is known: a signal to read counts again. Internal to the web views.',
+    'One event per change to the calling participant’s inbox, with the `kind` of the changed row when it is known: a signal to read counts again. Internal to the web UI.',
   input: Schema.Struct({}),
   output: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
   error: InboxStorageFailure,
@@ -513,7 +513,7 @@ export const inboxMarkRead = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Mark inbox rows read. Unknown ids, or ids of another participant, fail with `InboxItemNotFound` and nothing changes. Runs only when the user asked.',
+    'Mark inbox rows read. Unknown ids, or ids of another participant, fail with `InboxItemNotFound` and nothing changes. Runs only when the person asked.',
   // A non-empty array, spelled so the JSON Schema keeps `items` and no `prefixItems`: the CLI reads that as
   // `notre inbox read <id…>` (a variadic argument, repeatable as `--ids`), while a tuple-narrowed array would make the ids
   // one `--ids` JSON flag. The rule is the same one `SeenIds` needs to move to when its write verbs get their spelling.
@@ -527,11 +527,11 @@ export const inboxMarkAllRead = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Mark every unread inbox row read, or only the rows of one `thread` or one `view` (the same views as `inbox.list`). Runs only when the user asked.',
+    'Mark every unread inbox row read, or only the rows of one `thread` or one `view` (the same tabs as `inbox.list`). Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String),
     view: Schema.optionalKey(InboxView).annotate({
-      description: 'Mark only this `inbox.list` view read: a tab (`for-you`, `needs-action`, `agents`) or another view; omitted marks every unread row.',
+      description: 'Mark only one tab of `inbox.list` read (`for-you`, `needs-action`, `agents` or another); omitted marks every unread row.',
     }),
   }),
   output: Schema.Struct({ marked: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
@@ -580,7 +580,7 @@ export const inboxReadCommitted = defineOperation({
   id: 'inbox.readCommitted',
   kind: 'mutation',
   description:
-    'Internal to the inbox plugin: the read transitions the inbox just committed, one receipt per changed row with its full recipient key and its notice’s provenance. Contribute a finalize tap to settle what a read means for a source. Runs only when the recipient marks items read.',
+    'Internal to the inbox plugin: the read transitions the inbox just committed, one receipt per changed row with its full recipient key and its notification’s provenance. Contribute a finalize tap to settle what a read means for a source. Runs only when the recipient marks items read.',
   input: Schema.Struct({ receipts: Schema.Array(InboxReadReceipt) }),
   output: Schema.Struct({ receipts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
 })
@@ -589,7 +589,7 @@ export const notificationsSend = defineOperation({
   id: 'notifications.send',
   kind: 'mutation',
   description:
-    'Record a notification in a participant’s inbox and hand it to the delivery plugins. Delivery is best effort and never fails the call. Runs only when the user asked to notify.',
+    'Record a notification in a participant’s inbox and hand it to the delivery plugins. Delivery is best effort and never fails the call. Runs only when the person asked to notify.',
   input: Schema.Struct({
     participant: ParticipantRef,
     title: Title,
@@ -622,7 +622,7 @@ export const notificationsTerminal = defineOperation({
   id: 'notifications.terminal',
   kind: 'mutation',
   description:
-    'Records the notifications a program asked for with terminal escapes (OSC 9, OSC 99, OSC 777) in the inbox of the human behind the call (or `participant`), with their source. Called by plugins that read program output (processes, shell, external agent CLIs); returns nothing recorded when `terminalNotifications` is off. Runs only when a program the user started asked to notify.',
+    'Records the notifications a program asked for with terminal escapes (OSC 9, OSC 99, OSC 777) in the inbox of the human behind the call (or `participant`), with their source. Called by plugins that read program output (processes, shell, external agent CLIs); returns nothing recorded when `terminalNotifications` is off. Runs only when a program the person started asked to notify.',
   input: Schema.Struct({
     source: NotificationSource,
     thread: Schema.optionalKey(Schema.String),
@@ -655,7 +655,7 @@ export const notificationsDeliver = defineOperation({
   id: 'notifications.deliver',
   kind: 'mutation',
   description:
-    'Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the user asked.',
+    'Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the person asked.',
   input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute, event: Schema.optionalKey(DeliveredEvent) }),
   output: AttentionItem,
   error: InboxStorageFailure,

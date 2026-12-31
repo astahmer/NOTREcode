@@ -41,7 +41,7 @@ const pushed = (state: ReturnType<typeof readyState>) => DevicePanelMessage.Stat
 const openCommand = (platform: 'ios' | 'android', deviceId: DeviceId, threadId = 'thread-1') => OpenPanelDevice.make({ threadId, platform, deviceId })
 
 describe('DevicePanel scene', () => {
-  it.effect('shows the finding state, then the grouped list with running devices first and physical devices never offered Stop', () =>
+  it.effect('shows the finding state, then the grouped list with running devices first and physical devices never offered Power off', () =>
     Effect.gen(function* () {
       const s = yield* scene({ threadId: 'thread-1' })
       s.expect(HtmlLocator.role('status'))
@@ -66,12 +66,12 @@ describe('DevicePanel scene', () => {
       s.expect(Locator.attr('data-device-group', 'android')).toHaveText(
         /Fake Android Phone.*Device host · Fake Android 1\.0 · Physical · Running.*Fake Pixel AVD.*Stopped/,
       )
-      s.expect(HtmlLocator.role('button', { name: 'Stop Fake iPhone 17' })).toExist()
-      s.expect(HtmlLocator.role('button', { name: 'Stop Fake Android Phone' })).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Power off Fake iPhone 17' })).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Power off Fake Android Phone' })).toBeAbsent()
       s.expect(HtmlLocator.role('button', { name: 'Open Fake iPhone 17' })).toExist()
       s.expect(HtmlLocator.role('button', { name: 'Start Fake iPad mini' })).toExist()
       s.expect(HtmlLocator.role('button', { name: 'Refresh devices' })).toExist()
-      s.expect(HtmlLocator.role('button', { name: 'Stop all devices' })).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Power off all devices' })).toExist()
     }),
   )
 
@@ -100,7 +100,7 @@ describe('DevicePanel scene', () => {
         .expect(Locator.attr('data-device-android-hint'))
         .toHaveText(/No Android virtual devices found\. Create one in Android Studio's Device Manager, then refresh\./)
       empty.expect(HtmlLocator.role('button', { name: 'Refresh devices' })).toExist()
-      empty.expect(HtmlLocator.role('button', { name: 'Stop all devices' })).toBeAbsent()
+      empty.expect(HtmlLocator.role('button', { name: 'Power off all devices' })).toBeAbsent()
 
       const failed = yield* scene()
       failed.subscription(
@@ -161,7 +161,7 @@ describe('DevicePanel scene', () => {
       s.subscription('device-panel-state', pushed(readyState()))
       s.click(HtmlLocator.role('button', { name: 'Open Fake iPhone 17' })).expectExact(openCommand('ios', iosPhone))
       s.expect(HtmlLocator.role('button', { name: 'Open Fake iPhone 17' })).toBeDisabled()
-      s.expect(HtmlLocator.role('button', { name: 'Stop Fake iPhone 17' })).toBeDisabled()
+      s.expect(HtmlLocator.role('button', { name: 'Power off Fake iPhone 17' })).toBeDisabled()
       s.expect(HtmlLocator.role('button', { name: 'Start Fake iPad mini' })).toBeDisabled()
       s.expect(Locator.attr('data-device-spinner')).toExist()
       s.resolve(
@@ -188,18 +188,18 @@ describe('DevicePanel scene', () => {
     Effect.gen(function* () {
       const s = yield* scene()
       s.subscription('device-panel-state', pushed(readyState()))
-      s.click(HtmlLocator.role('button', { name: 'Stop Fake iPhone 17' })).expectExact(ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }))
-      s.expect(HtmlLocator.role('button', { name: 'Stop Fake iPhone 17' })).toBeDisabled()
+      s.click(HtmlLocator.role('button', { name: 'Power off Fake iPhone 17' })).expectExact(ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }))
+      s.expect(HtmlLocator.role('button', { name: 'Power off Fake iPhone 17' })).toBeDisabled()
       s.resolve(
         ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }),
         DevicePanelMessage.FailedStop({ platform: 'ios', deviceId: iosPhone, message: 'Device shutdown failed: busy.' }),
       )
       s.expect(Locator.attr('data-device-notice', 'stop')).toHaveText(/Device shutdown failed: busy\./)
       s.click(Locator.attr('aria-label', 'Dismiss device error')).expect(Locator.attr('data-device-notice', 'stop')).toBeAbsent()
-      s.click(HtmlLocator.role('button', { name: 'Stop all devices' })).expectExact(ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }))
-      s.expect(HtmlLocator.role('button', { name: 'Stop all devices' })).toBeDisabled()
+      s.click(HtmlLocator.role('button', { name: 'Power off all devices' })).expectExact(ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }))
+      s.expect(HtmlLocator.role('button', { name: 'Power off all devices' })).toBeDisabled()
       s.resolve(ShutdownPanelDevice.make({ platform: 'ios', deviceId: iosPhone }), DevicePanelMessage.Stopped({ platform: 'ios', deviceId: iosPhone }))
-      s.expect(HtmlLocator.role('button', { name: 'Stop all devices' })).toBeDisabled(false)
+      s.expect(HtmlLocator.role('button', { name: 'Power off all devices' })).toBeDisabled(false)
     }),
   )
 

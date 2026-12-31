@@ -1314,7 +1314,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.p
           .class(styles.placeholder)
           .attr('role', 'alert')
-          .children(`This view could not load (${failure}). If Retry does not help, disable the plugin that provides it. `, retryButton(h))
+          .children(`This panel could not load (${failure}). If Retry does not help, disable the plugin that provides it. `, retryButton(h))
       // A slot item (a chip in a bar) draws nothing while its code loads: a "Loading…" line would stretch its one-line bar.
       if (body === undefined && options.key.startsWith('slot:') && options.loading === undefined)
         return h.span.attr('data-wb-body-loading', options.key).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
@@ -1361,7 +1361,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .class(styles.placeholder)
               .attr('role', 'status')
               .attr('data-wb-reload-failed', options.key)
-              .children(`The updated view could not load (${failure}); the previous version stays. `, retryButton(h))
+              .children(`The updated panel could not load (${failure}); the previous version stays. `, retryButton(h))
           : // The swap a `--hot` build makes kept the body but not its Model (`model-carry.ts`): say it started over.
             import.meta.env.NOTRECODE_HOT && registry.carry?.restarted(options.key, options.instance) === true
             ? h.p
@@ -1655,7 +1655,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return [
           h.form
             .class(styles.presetForm, options.separated && styles.menuSeparated)
-            .attr('aria-label', renaming ? `Rename “${shown ?? ''}”` : 'Save this arrangement as a new layout')
+            .attr('aria-label', renaming ? `Rename “${shown ?? ''}”` : 'Save this layout as a new layout')
             .on('submit', wrap(LayoutMessage.SavedPreset()))
             .children(
               h.p
@@ -2214,7 +2214,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const tones = counts.map(badge => badge.tone).toSorted((a, b) => toneRank[a] - toneRank[b])
       return pill
         .attr('data-mixed', '')
-        .attr('aria-label', `${count} in ${counts.length} views`)
+        .attr('aria-label', `${count} in ${counts.length} panels`)
         .children(
           ...tones.slice(0, CountBadge.dotsShown).map(tone => h.span.class(CountBadge.dot).attr('data-wb-badge-dot', tone).attr('aria-hidden', 'true')),
           CountBadge.text(count),

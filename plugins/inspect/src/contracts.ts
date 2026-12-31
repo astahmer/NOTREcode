@@ -80,7 +80,7 @@ export const inspectHide = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Hide one item of a page region, or show it again with `hidden: false`, by writing `web.regions` in the installation config: every open page follows. Runs only when the user asked.',
+    'Hide one item of a page region, or show it again with `hidden: false`, by writing `web.regions` in the installation config: every open page follows. Runs only when the person asked.',
   input: Schema.Struct({
     regionId: SlotName.annotate({ description: 'The region (slot) name: `thread.composer.dock`.' }),
     itemId: Schema.NonEmptyString.annotate({ description: 'The item id in that region: `goals.row`.' }),

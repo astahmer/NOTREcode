@@ -166,7 +166,7 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
           message: `the queue’s ${what} could not be read at ${file}`,
           hint:
             deps.name === undefined
-              ? `Check that this host can read ${file}, or set both fleet paths together: \`${setFleetCommand}\`.`
+              ? `Check that this machine can read ${file}, or set both fleet paths together: \`${setFleetCommand}\`.`
               : `The file appears with the first line queued (\`landq.sh enqueue <branch>\`, or land a thread of that repository). If it lives elsewhere, correct \`ledger\` under \`integration-queue.queues.${deps.name}\`.`,
         }),
     ),
@@ -255,7 +255,7 @@ const editQueue = Effect.fn('fleet queue write')(function* (
 const ioFailure = (file: string) => (error: { readonly message: string }) =>
   new LandingWriteFailed({
     message: `the queue file ${file} could not be written: ${error.message}`,
-    hint: 'Check that this host can write the queue’s folder, then retry; nothing was changed.',
+    hint: 'Check that this machine can write the queue’s folder, then retry; nothing was changed.',
   })
 
 const missing = (want: string, queue?: string) =>
@@ -320,7 +320,7 @@ export const ledgerOf = Effect.fn('fleet ledger open')(function* (
     if (deps.mirror === undefined)
       return yield* new LandingQueueUnavailable({
         message: 'the fleet ledger is set to plugin storage, and this process has none',
-        hint: 'Run the landing operations on a `notre serve` host, or set `integration-queue.fleet.state` back to `files`.',
+        hint: 'Run the landing operations on a `notre serve` machine, or set `integration-queue.fleet.state` back to `files`.',
       })
     return yield* makeStoredLandingLedger({ directory: deps.path.dirname(fleet.ledger), mirror: deps.mirror }).pipe(
       Effect.provideService(FileSystem.FileSystem, deps.fs),
@@ -338,7 +338,7 @@ export const ledgerOf = Effect.fn('fleet ledger open')(function* (
 const ledgerFailure = (file: string) => (error: { readonly message: string }) =>
   new LandingWriteFailed({
     message: `the ledger ${file} could not be written: ${error.message}`,
-    hint: 'Check that this host can write the ledger’s folder, then retry; nothing was changed.',
+    hint: 'Check that this machine can write the ledger’s folder, then retry; nothing was changed.',
   })
 
 /**
@@ -703,7 +703,7 @@ const httpStoreOf = Effect.fn('fleet landing store http open')(function* (leases
   if (Option.isNone(secrets))
     return yield* new LandingQueueUnavailable({
       message: `the fleet’s landing store token ${leases.token} cannot be resolved: no Secrets service is loaded`,
-      hint: 'Run the landing operations on a `notre serve` host, which provides Secrets at boot.',
+      hint: 'Run the landing operations on a `notre serve` machine, which provides Secrets at boot.',
     })
   const token = yield* secrets.value
     .resolve(leases.token)
@@ -936,7 +936,7 @@ const namedConfigOf = Effect.fn('named queue config')(function* (input: { readon
     .readFileString(conf)
     .pipe(
       Effect.mapError(
-        () => new LandingQueueUnavailable({ message: `the landing queue ${name}’s ${conf} could not be read`, hint: 'Check that this host can read it.' }),
+        () => new LandingQueueUnavailable({ message: `the landing queue ${name}’s ${conf} could not be read`, hint: 'Check that this machine can read it.' }),
       ),
     )
   const decoded = QueueConfigRules.decode(conf, text, () => Option.none())
@@ -974,7 +974,7 @@ export const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: La
       () =>
         new LandingQueueUnavailable({
           message: `the fleet landing queue config ${conf} could not be read`,
-          hint: 'Check that this host can read it, or point LANDQ_CONFIG at the landq.conf to read.',
+          hint: 'Check that this machine can read it, or point LANDQ_CONFIG at the landq.conf to read.',
         }),
     ),
   )

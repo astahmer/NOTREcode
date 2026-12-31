@@ -1208,7 +1208,7 @@ export const DropsNoDeps = DropsDef.make({
         PanelParts.header(h, {
           title: 'Drops',
           count: model.received && model.error === '' ? model.rows.length : undefined,
-          subtitle: 'Files and secrets sent between people of this installation and its peers.',
+          subtitle: 'Files and secrets sent between people of this installation and other installations.',
         }),
         boxView(h, model),
         sendView(h, model),

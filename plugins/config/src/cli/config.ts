@@ -696,7 +696,7 @@ const scope = Schema.optionalKey(
 const writeScope = Schema.optionalKey(
   Schema.Literals(['installation', 'profile', 'project', 'thread']).annotate({
     description:
-      "installation | profile (the active user profile's own file) | project (this project's .notrecode/config.json) | thread (needs --thread). Default: where it wins, the layer that sets it, else your profile for what travels with you.",
+      "installation | profile (the active profile's own file) | project (this project's .notrecode/config.json) | thread (needs --thread). Default: where it wins, the layer that sets it, else your profile for what travels with you.",
   }),
 )
 const thread = Schema.optionalKey(

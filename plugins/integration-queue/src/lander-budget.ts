@@ -81,7 +81,7 @@ const fullNote = (input: {
     input.unknown === undefined
       ? ''
       : input.unknown === 'no-record'
-        ? "; no recorded seconds on this host: only the line's test files and the tree guards ran"
+        ? "; no recorded seconds on this machine: only the line's test files and the tree guards ran"
         : `; ${input.unknown} unrecorded, costed at ${input.unknownCost}s`
   if (input.deferred.length === 0) return unknown
   const total = input.deferred.reduce((sum, row) => sum + (Number.parseInt(row.split(' ')[1] ?? '', 10) || 0), 0)

@@ -17,12 +17,12 @@ const peopleOnly = Effect.gen(function* () {
   if (Participants.actsAsPerson(invocation.participant)) return
   return yield* new ForkSyncFailed({
     message: `only a person can sync the NOTREcode fork; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-    hint: 'Ask the user to run `notre fork sync --yes` or press Sync in Settings › Fork.',
+    hint: 'Ask the person to run `notre fork sync --yes` or press Sync in Settings › Fork.',
   })
 })
 
 const statusLines = [
-  { when: '{checkout|present:x}', lines: ['{checkout.directory} ({checkout.vcs}, {kind}) at {checkout.head}, following {upstream.remote}/{upstream.branch}'] },
+  { when: '{checkout|present:x}', lines: ['{checkout.folder} ({checkout.vcs}, {kind}) at {checkout.head}, following {upstream.remote}/{upstream.branch}'] },
   { when: '{next|present:x}', lines: ['{next}'] },
   { when: '{fetched|yes:x}', lines: ['{ahead} ahead, {behind} behind[[ · since {base}]]'] },
   { each: 'releases', lines: ['  release {.}'] },

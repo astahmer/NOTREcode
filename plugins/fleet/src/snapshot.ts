@@ -95,7 +95,7 @@ const failure = (path: string, message: string) =>
   new SnapshotFailed({
     path,
     message,
-    hint: 'Check that the workspace root exists and is readable, then retry; a file that changes mid-snapshot is refused rather than sent stale.',
+    hint: 'Check that the workspace root exists and is readable, then retry; a file that changes mid-snapshot is refused rather than sent out of date.',
   })
 
 /**
@@ -156,7 +156,7 @@ const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: strin
   return yield* new SnapshotFailed({
     path: root,
     message: `the snapshot root ${root} overlaps the NOTREcode home ${home}`,
-    hint: 'Fleet snapshots never include the installation home. Pass a project directory as `workspace`, or run the command with `placement: "local"`.',
+    hint: 'Fleet snapshots never include the installation home. Pass a project folder as `workspace`, or run the command with `placement: "local"`.',
   })
 })
 

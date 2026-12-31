@@ -63,19 +63,19 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'View',
     operation: 'delegation.pageTurnChildren',
-    reason: 'page-only: the subagents views read a whole page of turns at once; delegation.turnChildren is the tool',
+    reason: 'page-only: the Subagents panels read a whole page of turns at once; delegation.turnChildren is the tool',
   },
 
   {
     _tag: 'Internal',
     operation: 'delegation.subagentsWatch',
-    reason: 'subscription: the subagents views follow every listed thread live; delegation.threadSubagents is the exposed read',
+    reason: 'subscription: the Subagents panels follow every listed thread live; delegation.threadSubagents is the exposed read',
   },
 
   {
     _tag: 'Internal',
     operation: 'delegation.settled',
-    reason: 'stream: headless chat and the delegation views follow the subagent tree until quiet; delegation.activity is the exposed read',
+    reason: 'stream: headless chat and the Subagents panels follow the subagent tree until quiet; delegation.activity is the exposed read',
   },
 
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },

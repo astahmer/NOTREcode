@@ -84,13 +84,13 @@ const CommandRead = Schema.TaggedStruct('Command', {
   args: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
     .check(Schema.isMaxLength(40))
     .annotate({ description: 'The argv after the program, starting with a read-only verb (`pr view 12 --json state`, `log -1`).' }),
-  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute directory it runs in.' }),
+  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute folder it runs in.' }),
   output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode stdout as JSON, or as a list of lines.' }),
   complete: Schema.optionalKey(Completeness),
   maxAge: Schema.optionalKey(MaxAge),
   timeoutSeconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
-      description: 'Seconds before the run is killed and the read is unknown. Default 30.',
+      description: 'Seconds before the run is stopped and the read is unknown. Default 30.',
     }),
   ),
 })
@@ -209,7 +209,7 @@ export const guardsCreate = defineOperation({
   id: 'guards.create',
   kind: 'mutation',
   description:
-    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1. Runs only when the user asked.',
+    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1. Runs only when the person asked.',
   input: GuardSpec,
   output: Guard,
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
@@ -219,7 +219,7 @@ export const guardsRevise = defineOperation({
   id: 'guards.revise',
   kind: 'mutation',
   description:
-    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`. Runs only when the user asked.',
+    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`. Runs only when the person asked.',
   input: Schema.Struct({
     ...GuardSpec.fields,
     id: guardId,

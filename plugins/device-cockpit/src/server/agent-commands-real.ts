@@ -345,7 +345,7 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
     if (yield* verifiedDaemon()) yield* stopDaemonLocked
     yield* forgetDaemon
     if (yield* host.exists(daemonJsonPath))
-      return yield* new DeviceOperationFailed({ message: 'Cannot prepare device state. Check folder permissions and try again.' })
+      return yield* new DeviceOperationFailed({ message: 'Cannot prepare device state. Check folder permissions and retry.' })
     const startedAt = host.now()
     const result = yield* host.run({
       command: host.nodePath,

@@ -277,7 +277,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             caller: 'goals/stall',
             question: 'Has meaningful progress occurred on this goal while it ran?',
             criteria:
-              'The rounds produced new messages, tool calls, evidence or a diff that advances the objective. Repeating the same work, or reporting the same status again, is not progress.',
+              'The rounds produced new messages, tool calls, evidence or changes that advance the objective. Repeating the same work, or reporting the same status again, is not progress.',
             evidence: `${idleRounds} rounds in a row produced no new messages, tool calls, evidence or diff, of ${stored.goal.maxRounds} rounds this goal has. Objective: ${stored.goal.objective.slice(0, 500)}`,
           }).pipe(
             Effect.timeoutOption('30 seconds'),
@@ -344,7 +344,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 if (input.state === 'cancelled') {
                   yield* settle(
                     { ...stored, lastRunId: runId },
-                    { phase: 'paused', reason: { code: 'cancelled', message: `turn ${runId} was cancelled; a person interrupted the goal` }, by },
+                    { phase: 'paused', reason: { code: 'cancelled', message: `turn ${runId} was stopped; a person stopped the goal` }, by },
                   )
                   return outcome('paused', 'the turn was interrupted', runId)
                 }
@@ -581,7 +581,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if (!(yield* ConditionProbes.available(kernel, plansStart.id)))
             return yield* refused(
               'the goal waits for an approval or an event, and Plans is off: Plans is what waits',
-              'Turn on Plans with `notre plugins enable plans` or in Settings › Plugins, then try again; or keep doneWhen to Checks, Guard and Judge.',
+              'Turn on Plans with `notre plugins enable plans` or in Settings › Plugins, then retry; or keep doneWhen to Checks, Guard and Judge.',
             )
           const started = yield* kernel
             .invoke(plansStart, { threadId: input.threadId, plan })
@@ -725,7 +725,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if ((participant.kind === 'agent' || participant.kind === 'mcp') && invocation.scope.thread === stored.goal.threadId) return invocation
           return yield* refused(
             `only a person or the agent of goal ${stored.goal.id}'s thread may ${action} it (${participant.id} is ${participant.kind} on ${invocation.scope.thread === undefined ? 'no thread' : `thread ${invocation.scope.thread}`})`,
-            'Call it from an agent turn of the goal’s thread, or ask the user to do it.',
+            'Call it from an agent turn of the goal’s thread, or ask the person to do it.',
           )
         })
 
@@ -737,7 +737,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if (input.doneWhen !== undefined || input.selfHeal !== undefined)
             return yield* refused(
               `only a person may change goal ${stored.goal.id}'s doneWhen or selfHeal (${invocation.participant.id} is ${invocation.participant.kind})`,
-              'Ask the user to change the goal’s completion conditions.',
+              'Ask the person to change the goal’s completion conditions.',
             )
 
           return invocation
@@ -888,7 +888,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             if (!Participants.actsAsPerson(invocation.participant) && !GoalRules.agentMayComplete(stored.goal))
               return yield* refused(
                 `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
-                'Tell the user what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
+                'Tell the person what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
               )
             // No structured conditions, but the objective may still list them in prose: an agent then cites every one.
             if (!Participants.actsAsPerson(invocation.participant) && stored.goal.doneWhen === undefined) {
@@ -920,7 +920,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               `goal ${stored.goal.id} is not done: its done-when conditions are ${probed.verdict.status}: ${probed.verdict.residual.slice(0, 1_500)}`,
               probed.verdict.status === 'unmet'
                 ? 'Fix what is still failing; the goal completes on its own once its conditions pass, checked before every round.'
-                : 'The conditions could not be checked; tell the user what blocks them (goals_block) instead of claiming done.',
+                : 'The conditions could not be checked; tell the person what blocks them (goals_block) instead of claiming done.',
             )
           }),
         )
@@ -951,7 +951,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 blocked: true,
                 reports: report.reports,
                 needed: blockedAfter,
-                note: 'blocked: the user is notified',
+                note: 'blocked: the person is notified',
               } satisfies BlockOutcome
             }
             const next = yield* commit(reported, { kind: 'block-reported', by, detail: `${report.reports}/${blockedAfter}: ${input.reason.slice(0, 400)}` })
@@ -984,7 +984,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               if (!Participants.actsAsPerson(invocation.participant) && goal.idleRounds > 0)
                 return yield* refused(
                   `goal ${goal.id}'s last ${goal.idleRounds === 1 ? 'round' : `${goal.idleRounds} rounds`} produced nothing new: more rounds would re-poll unchanged work`,
-                  'Report what you are waiting for to the user; a person can extend the goal (notre goals extend) once something changed.',
+                  'Report what you are waiting for to the person; a person can extend the goal (notre goals extend) once something changed.',
                 )
               const maxRounds = goal.maxRounds + input.rounds
               if (maxRounds > maxRoundsCap)

@@ -32,7 +32,7 @@ const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
         .map(run => ({
           id: `${idPrefix}${worker.id}/${run.snapshotId}`,
           kind: 'worker-run',
-          title: `run directory ${run.snapshotId} on ${worker.id}`,
+          title: `run folder ${run.snapshotId} on ${worker.id}`,
           detail: 'no shard or command runs in it; removing asks the worker to delete it, and pictures the run made stay on the worker',
           since: run.mtimeMs,
           removable: true,
@@ -66,7 +66,7 @@ const reap = (coordinator: Coordinator) => (input: { readonly ids: ReadonlyArray
         return Effect.map(coordinator.releaseSnapshot(workerId, snapshotId, { keepPictures: true }), (): Outcome => ({
           id,
           removed: false,
-          message: `Cleanup requested on ${workerId} for run directory ${snapshotId}: the worker has not confirmed deletion.`,
+          message: `Clean-up requested on ${workerId} for run folder ${snapshotId}: the worker has not confirmed deletion.`,
         }))
       },
       { concurrency: 2 },

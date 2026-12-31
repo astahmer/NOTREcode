@@ -944,7 +944,7 @@ describe.concurrent('coordinator and subagents', () => {
             const delegate = () => kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: nothing 0', agent: 'worker' }] })
             const refused = yield* Effect.flip(delegate())
             assert.strictEqual(refused._tag, 'DelegationRefused')
-            assert.include(refused._tag === 'DelegationRefused' ? refused.message : '', 'host load 15 is at or above 14')
+            assert.include(refused._tag === 'DelegationRefused' ? refused.message : '', 'machine load 15 is at or above 14')
             assert.include(refused._tag === 'DelegationRefused' ? refused.hint : '', 'loadBelow')
             assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 0, 'no subagent was started')
             reading.load = 3
@@ -1981,7 +1981,7 @@ describe.concurrent('a delegated model picks its runtime', () => {
               })
               .pipe(Effect.provideService(CurrentInvocation, coordinator), Effect.flip)
             assert.strictEqual(refused._tag, 'DelegationRefused')
-            assert.include(refused.message, 'claude-code runtime')
+            assert.include(refused.message, 'claude-code agent CLI')
             assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), before, 'no child of the refused batch was created')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [claudeRuntime(asked)],

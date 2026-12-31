@@ -20,7 +20,7 @@ export const ComputeSpec = Schema.Struct({
   cpu: Schema.optionalKey(Positive.annotate({ description: 'vCPUs. The local adapter uses it as the worker slot count.' })),
   memoryMb: Schema.optionalKey(Positive.annotate({ description: 'Memory in MiB.' })),
   image: Schema.optionalKey(Schema.String.annotate({ description: 'Image or template the machine boots (docker image, VM template).' })),
-  region: Schema.optionalKey(Schema.String.annotate({ description: 'Region or host group; the ssh adapter picks a host by it.' })),
+  region: Schema.optionalKey(Schema.String.annotate({ description: 'Region or machine group; the ssh adapter picks a machine by it.' })),
   idleTtlMs: Schema.optionalKey(
     Positive.annotate({ description: 'Released after this long without work. Default: the plugin option idleTtlMs (15 minutes).' }),
   ),
@@ -141,7 +141,7 @@ export const computeProvision = defineOperation({
   asksAs: 'starts a machine',
   exposure: ['admin'],
   description:
-    'Provisions a machine with a provider, starts a fleet worker on it with a one-time enrollment token and waits until it joined. Durable: a crash mid-provision resumes or cleans up. The machine is released after its idle TTL. Spends money or machine time: runs only when the user asked.',
+    'Provisions a machine with a provider, starts a fleet worker on it with a one-time enrollment token and waits until it joined. Durable: a crash mid-provision resumes or cleans up. The machine is released after its idle TTL. Spends money or machine time: runs only when the person asked.',
   input: Schema.Struct({
     provider: Schema.String.annotate({ description: 'A provider from compute.providers.' }),
     spec: Schema.optionalKey(ComputeSpec),
@@ -181,10 +181,10 @@ export const computeRelease = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Drains the machine (its worker finishes what it holds), destroys it and records its cost. A machine still provisioning is cancelled and cleaned up. Destructive: needs confirm true; runs only when the user asked.',
+    'Drains the machine (its worker finishes what it holds), destroys it and records its cost. A machine still provisioning is stopped and cleaned up. Destructive: needs confirm true; runs only when the person asked.',
   input: Schema.Struct({
     machineId: Schema.String,
-    confirm: Schema.Literal(true).annotate({ description: 'Required: the machine and its worker directory are destroyed.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: the machine and its worker folder are destroyed.' }),
     reason: Schema.optionalKey(Schema.String.annotate({ description: 'Why, kept on the machine (compute.get). Default: released on request.' })),
   }),
   output: Machine,
@@ -203,7 +203,7 @@ export const computeAdapterCreate = defineOperation({
   id: 'compute.adapter.create',
   kind: 'mutation',
   description:
-    'Adapter seam: creates the machine for compute.provision. Idempotent on machineId. Called only by compute.provision; runs only when the user asked.',
+    'Adapter seam: creates the machine for compute.provision. Idempotent on machineId. Called only by compute.provision; runs only when the person asked.',
   input: Schema.Struct({ provider: Schema.String, machineId: Schema.String, spec: ComputeSpec }),
   output: Created,
   error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
@@ -218,7 +218,7 @@ export const computeAdapterStart = defineOperation({
   id: 'compute.adapter.start',
   kind: 'mutation',
   description:
-    'Adapter seam: starts the fleet worker on a created machine with a one-time enrollment token. Called only by compute.provision; runs only when the user asked.',
+    'Adapter seam: starts the fleet worker on a created machine with a one-time enrollment token. Called only by compute.provision; runs only when the person asked.',
   input: Schema.Struct({
     provider: Schema.String,
     machineId: Schema.String,
@@ -240,7 +240,7 @@ export const computeAdapterFork = defineOperation({
   id: 'compute.adapter.fork',
   kind: 'mutation',
   description:
-    'Adapter seam: creates a machine as a copy of a running one for compute.fork. Idempotent on machineId. Called only by compute.fork; runs only when the user asked.',
+    'Adapter seam: creates a machine as a copy of a running one for compute.fork. Idempotent on machineId. Called only by compute.fork; runs only when the person asked.',
   input: Schema.Struct({
     provider: Schema.String,
     machineId: Schema.String,
@@ -260,7 +260,7 @@ export const computeAdapterFork = defineOperation({
 export const computeAdapterForkBatch = defineOperation({
   id: 'compute.adapter.forkBatch',
   kind: 'mutation',
-  description: 'Adapter seam: creates every copy of one compute.fork in a single engine call. Called only by compute.fork; runs only when the user asked.',
+  description: 'Adapter seam: creates every copy of one compute.fork in a single engine call. Called only by compute.fork; runs only when the person asked.',
   input: Schema.Struct({
     provider: Schema.String,
     from: Schema.Struct({ machineId: Schema.String, handle: Schema.String }),
@@ -278,7 +278,7 @@ export const computeFork = defineOperation({
   asksAs: 'starts copies of a machine',
   exposure: ['admin'],
   description:
-    'Forks a ready machine into count copies (its prepared state: installed tools, caches, checkouts), each a new machine with its own fleet worker, enrolled like compute.provision and released like any machine. Only providers with the fork capability (compute.providers). Spends money or machine time: runs only when the user asked.',
+    'Forks a ready machine into count copies (its prepared state: installed tools, caches, checkouts), each a new machine with its own fleet worker, enrolled like compute.provision and released like any machine. Only providers with the fork capability (compute.providers). Spends money or machine time: runs only when the person asked.',
   input: Schema.Struct({
     machineId: Schema.String.annotate({ description: 'The ready machine to copy.' }),
     count: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })).annotate({ description: 'How many copies. Default 1.' })),
@@ -292,7 +292,7 @@ export const computeAdapterDestroy = defineOperation({
   id: 'compute.adapter.destroy',
   kind: 'mutation',
   description:
-    'Adapter seam: destroys a machine (stops its worker, removes its files). Idempotent. Called only by compute.release (confirm: true) or a failed provision; runs only when the user asked.',
+    'Adapter seam: destroys a machine (stops its worker, removes its files). Idempotent. Called only by compute.release (confirm: true) or a failed provision; runs only when the person asked.',
   input: Schema.Struct({ provider: Schema.String, machineId: Schema.String, handle: Schema.NullOr(Schema.String) }),
   output: Schema.Struct({}),
   error: Schema.Union([ComputeNotConfigured, ComputeFailure]),

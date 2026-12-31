@@ -13,7 +13,7 @@ class FederationAddressUnfixed extends Schema.TaggedError<FederationAddressUnfix
   hint: Schema.String,
 }) {}
 
-const publicUrlHint = 'Set federation.publicUrl to the URL peers reach this installation at'
+const publicUrlHint = 'Set federation.publicUrl to the URL other installations reach this installation at'
 
 /**
  * The URL peers reach this installation at: `publicUrl`, else the server's address. Peers reach a federated installation
@@ -23,7 +23,7 @@ export const federationPublicUrl = Effect.fn('federation public url')(function* 
   if (settings.publicUrl !== undefined) return settings.publicUrl
   const address = yield* Effect.serviceOption(RuntimeServerAddress)
   if (Option.isNone(address))
-    return yield* new FederationAddressUnfixed({ message: 'federation needs the URL peers reach this installation at', hint: `${publicUrlHint}.` })
+    return yield* new FederationAddressUnfixed({ message: 'federation needs the URL other installations reach this installation at', hint: `${publicUrlHint}.` })
   const server = address.value
   const everyAddress = server.host === '0.0.0.0' || server.host === '::'
   if (server.port === 0 || everyAddress)

@@ -26,7 +26,7 @@ import { shareButton } from '../src/ui-metadata.ts'
 /**
  * The thread header's Share (multiplayer M8; rebuilt for owner round 38, split as Google Docs for the round 40 council):
  * Invite by name on top, then General access (Restricted, or anyone with the link and its role), then everyone with
- * access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) and a Needs approval mark where
+ * access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) and a Needs permission mark where
  * the thread's policy asks, and at the foot who needs approval (D39) and a plain Copy link that only copies. Only a
  * manager sees it.
  */
@@ -220,10 +220,10 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D39)', () =>
+  it.effect('someone who may prompt agents wears Needs permission while the thread asks for them (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs approval')
+      s.expect(Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs permission')
       s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_lee'), Locator.attr('data-share', 'needs-approval'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-share-person', 'local'), Locator.attr('data-share', 'needs-approval'))).toBeAbsent()
       // Under Nobody, nobody's agent waits: no mark.
@@ -443,7 +443,7 @@ describe('Share', () => {
   it.effect('who needs approval is picked in the foot: a choice applies, Nobody asks first (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.attr('data-share', 'policy')).toHaveText('Needs approval')
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText('Needs permission')
       s.childEmit(SelectField, 'approvals', SelectFieldEvents.Changed({ value: 'by-role' }))
       const byRole = { _tag: 'Approvals', thread: 't1', policy: 'by-role' } as const
       s.expectHas(AskShareChange.make({ change: byRole }))
@@ -522,7 +522,7 @@ describe('Share', () => {
       const s = yield* openSheet
       const foot = Locator.attr('data-share', 'foot')
       s.expect(Locator.inside(foot, Locator.attr('data-share', 'copy-link'))).toHaveText(/Copy link/)
-      s.expect(Locator.inside(foot, Locator.attr('data-share', 'policy'))).toHaveText('Needs approval')
+      s.expect(Locator.inside(foot, Locator.attr('data-share', 'policy'))).toHaveText('Needs permission')
       s.expect(Locator.inside(Locator.attr('data-share', 'invite-row'), Locator.attr('data-share', 'invite'))).toHaveText('Invite')
     }),
   )
@@ -662,12 +662,12 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('a member row keeps Needs approval and its role together at the row’s end, so a wrap moves both (M61)', () =>
+  it.effect('a member row keeps Needs permission and its role together at the row’s end, so a wrap moves both (M61)', () =>
     Effect.gen(function* () {
       const pending = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })
       const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pending, ...shared.invites], phones: true }))
       const trail = Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'trail'))
-      s.expect(Locator.inside(trail, Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs approval')
+      s.expect(Locator.inside(trail, Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs permission')
       s.expect(Locator.inside(trail, Locator.attr('data-share', 'name'))).toBeAbsent()
       // A row's control is the trail's too: a pending person's Show code and Invite a phone move with their role.
       const pendingTrail = Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'trail'))
@@ -792,7 +792,7 @@ describe('Share', () => {
       s.childEmit(SelectField, 'draft-role', SelectFieldEvents.Changed({ value: 'member' }))
       for (const label of ['Who', 'Can', 'Starts', 'Limit', 'Ends']) s.expect(Locator.attr('data-share-row', label)).toExist()
       s.expect(Locator.attr('data-share', 'warning')).toBeAbsent()
-      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval/)
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs permission/)
       s.childEmit(SelectField, 'limit', SelectFieldEvents.Changed({ value: '3' }))
       s.childEmit(SelectField, 'expiry', SelectFieldEvents.Changed({ value: '3600' }))
       s.click(Locator.attr('data-share', 'create-link'))
@@ -800,7 +800,7 @@ describe('Share', () => {
       s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'Try again' }))
       s.childEmit(SelectField, 'admission', SelectFieldEvents.Changed({ value: 'now' }))
       s.expect(Locator.attr('data-share', 'warning')).toHaveText(/your machine and accounts/)
-      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval/)
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs permission/)
       s.click(Locator.attr('data-share', 'create-link'))
       s.expectHas(
         CreateShareInvite.make({

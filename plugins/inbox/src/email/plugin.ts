@@ -408,7 +408,7 @@ export const emailPlugin = (options: EmailOptions) =>
       const storageFailure = (error: unknown) =>
         new EmailStorageFailure({
           message: `the email outbox could not be read or written: ${refusalOf(error)}`,
-          hint: 'Check that the installation database is writable (`notre doctor`), then try again.',
+          hint: 'Check that the installation database is writable (`notre doctor`), then retry.',
         })
 
       return [
@@ -523,7 +523,7 @@ export const emailPlugin = (options: EmailOptions) =>
                   Effect.fail(
                     new EmailAddressRefused({
                       message: `your address was not saved: ${Option.getOrElse(Option.fromNullishOr(Cause.pretty(cause).split('\n')[0]), () => 'the settings store refused it').slice(0, 300)}`,
-                      hint: 'Try again; if it keeps failing, ask the owner to check `notre config get inbox.email`.',
+                      hint: 'Retry; if it keeps failing, ask the owner to check `notre config get inbox.email`.',
                     }),
                   ),
                 ),

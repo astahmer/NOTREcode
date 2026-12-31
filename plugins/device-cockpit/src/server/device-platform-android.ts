@@ -197,7 +197,7 @@ const requirePhoneHelper = Effect.fnUntraced(function* (
   if (helper === null || helper === '') {
     return yield* Effect.fail(
       new DeviceOperationFailed({
-        message: `Android phone ${feature} needs the Android phone helper (scrcpy-server 4.0), which is not installed yet. Ask the person to approve installing it in Device settings, then try again.`,
+        message: `Android phone ${feature} needs the Android phone helper (scrcpy-server 4.0), which is not installed yet. Ask the person to approve installing it in Device settings, then retry.`,
       }),
     )
   }

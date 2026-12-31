@@ -102,7 +102,7 @@ describe('microvm engine choice', () => {
       'the firecracker binary',
       'the kernel image /srv/vmlinux',
       'curl (to hand the token over through MMDS)',
-      'a network: iptables (NAT for the guest), passwordless sudo for the tap device and NAT (sudo -n); or rootless: unshare (util-linux), relayCommand (the bundled relay on the host)',
+      'a network: iptables (NAT for the guest), passwordless sudo for the tap device and NAT (sudo -n); or rootless: unshare (util-linux), relayCommand (the bundled relay on the machine)',
     ])
     assert.strictEqual(chosen(decide(complete, { isolation: 'container', allowPlainDocker: true })).engine, 'docker')
     assert.strictEqual(chosen(decide(complete, { engines: ['docker', 'firecracker'], allowPlainDocker: true })).engine, 'docker')

@@ -28,7 +28,7 @@ const peerRequeue = 'requeued after a conflict with its batch peer'
 /** land-git.sh's FAILLINE when a static step red only on main's record stopped the tests: main's red, never the line's or the host's. */
 const mainRed = 'main red: '
 /** Why a gate that its host killed for lack of memory has no verdict. It says nothing about the lines. */
-export const outOfMemory = 'the gate was killed on its host, most likely because memory was short there'
+export const outOfMemory = 'the gate was killed on its machine, most likely because memory was short there'
 
 export class TimeoutRules {
   /** The cap the last timeout left on a line: half the batch it timed out in, none when it never timed out in one. */
@@ -119,12 +119,12 @@ export const makeLandingVerdicts = (input: {
     if (why.startsWith(outOfMemory)) {
       const before = Array.some(rows, row => row.seq === seq && row.state === 'host-failed' && row.detail.startsWith(outOfMemory))
       yield* ledger.append(seq, branch, 'host-failed', why)
-      if (!before) return yield* ledger.append(seq, branch, 'queued', 'requeued after its host was short of memory')
+      if (!before) return yield* ledger.append(seq, branch, 'queued', 'requeued after its machine was short of memory')
       return yield* ledger.append(
         seq,
         branch,
         'refused',
-        `stopped, and not for a red: ${why}, for the second time. The line may be fine: enqueue it again when fewer runs use that host`,
+        `stopped, and not for a red: ${why}, for the second time. The line may be fine: enqueue it again when fewer runs use that machine`,
       )
     }
     const hostFailures = Array.filter(
@@ -139,14 +139,14 @@ export const makeLandingVerdicts = (input: {
     )
     if (hostFailures.length < 2) {
       yield* ledger.append(seq, branch, 'host-failed', why)
-      return yield* ledger.append(seq, branch, 'queued', 'requeued after a host failure')
+      return yield* ledger.append(seq, branch, 'queued', 'requeued after a machine failure')
     }
 
     return yield* ledger.append(
       seq,
       branch,
       'refused',
-      `host failed three times: ${why}. Check the lander connection and requeue when the host is ready. No code failure was confirmed.`,
+      `machine failed three times: ${why}. Check the lander connection and requeue when the host is ready. No code failure was confirmed.`,
     )
   })
 

@@ -30,7 +30,7 @@ export const makeHttpLandingStore = Effect.fnUntraced(function* (input: {
         error =>
           new LandingStoreUnavailable({
             message: `The landing store at ${input.url} did not answer ${what}: ${error.message}`,
-            hint: 'Check the store URL and that LANDING_STORE_TOKEN is that store’s token; a lease keeps running on the store while this host retries.',
+            hint: 'Check the store URL and that LANDING_STORE_TOKEN is that store’s token; a lease keeps running on the store while this machine retries.',
           }),
       ),
       Effect.withSpan('landing store http', { attributes: { command: what } }),

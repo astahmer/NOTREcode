@@ -368,7 +368,7 @@ export const makeRealDeviceTools = Effect.fn('real device tools make')(function*
             'androidPhoneHelper',
             'other',
             `The Android phone helper download was larger than the expected ${expectedSize} bytes, so nothing was installed.`,
-            'Check this computer’s network connection and try again.',
+            'Check this computer’s network connection and retry.',
           )
         }
         return yield* setFailed('androidPhoneHelper', 'no-network')

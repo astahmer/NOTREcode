@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 export const LocalComputeSettings = Schema.Struct({
   /** Where each machine gets its directory (blob cache, snapshots, worker.log). Default `$TMPDIR/notrecode-compute`. */
   homeRoot: Schema.optionalKey(Schema.String).annotate({
-    description: 'Where each local machine gets its directory (blob cache, snapshots, worker.log). Default `$TMPDIR/notrecode-compute`.',
+    description: 'Where each local machine gets its folder (blob cache, snapshots, worker.log). Default `$TMPDIR/notrecode-compute`.',
   }),
   /** Absolute Node executable that runs the worker. Default: the one running notrecode. */
   nodePath: Schema.optionalKey(Schema.String).annotate({ description: 'Absolute Node executable that runs the worker. Default: the one running notrecode.' }),

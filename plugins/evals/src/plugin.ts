@@ -64,7 +64,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
           name: 'person-only',
           guard: () =>
             Effect.map(callerIsPerson, person =>
-              person ? Verdict.allow : Verdict.deny('evals.ask spends an account or a paid model, so only a person may start it: ask the user to run it'),
+              person ? Verdict.allow : Verdict.deny('evals.ask spends an account or a paid model, so only a person may start it: ask the person to run it'),
             ),
         }),
         contribute(evalsAsk).impl({ name: 'judge', strength: 'default', run: runner.ask }),

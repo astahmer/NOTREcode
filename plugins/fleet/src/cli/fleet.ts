@@ -25,7 +25,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
  * one command to change that. Both lines fit 80 cells, and the switches the hint does not name are in `notre help fleet`.
  */
-const noCoordinator = () => failure('no fleet coordinator on this installation', '`notre config set fleet.enabled true` — then `notre serve` hosts it.')
+const noCoordinator = () => failure('no fleet coordinator on this installation', '`notre config set fleet.enabled true` — then `notre serve` machines it.')
 
 /**
  * The failure this CLI's own target resolution raises for a `--server` name nothing is paired under: it names the flag
@@ -223,7 +223,7 @@ const hoursLines = (hosts: ReadonlyArray<FleetHost>, now: number) => {
 }
 
 const hostTable = (hosts: ReadonlyArray<FleetHost>, now: number) => ({
-  columns: ['host', 'state', 'slots', 'busy', 'weight', 'note'],
+  columns: ['machine', 'state', 'slots', 'busy', 'weight', 'note'],
   rows: hosts.map(host => [
     host.name === '' ? host.id : `${host.name} (${host.id})`,
     hostState(host, now),
@@ -244,7 +244,7 @@ const hosts = Effect.fn('fleet hosts')(function* () {
     known.hosts.length === 0
       ? Effect.forEach(
           presentation.emptyState({
-            subject: 'no hosts known',
+            subject: 'no machines known',
             scope: 'to this coordinator',
             next: { command: 'notre fleet enroll', why: 'prints the join command for the other machine' },
           }),
@@ -261,7 +261,7 @@ const hosts = Effect.fn('fleet hosts')(function* () {
           )
           const paused = known.hosts.filter(host => host.paused).length
           yield* out.status(
-            `${TextKit.plural({ count: known.hosts.length, one: 'host' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,
+            `${TextKit.plural({ count: known.hosts.length, one: 'machine' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,
           )
         }),
   )
@@ -311,7 +311,7 @@ const hours = Effect.fn('fleet hours')(function* (options: { readonly host: stri
   )
 })
 
-const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists.' }) })
+const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists.' }) })
 
 export const fleetHostsCommand = defineCliCommand({
   args: noFields,
@@ -346,7 +346,7 @@ export const fleetHoursCommand = defineCliCommand({
     timeZone: Schema.optionalKey(
       Schema.String.annotate({ description: "The time zone both times are read in, for example `Europe/Paris`. Default: this machine's." }),
     ),
-    always: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Lift the hours, so the host takes work at any time.' })),
+    always: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Lift the hours, so the machine takes work at any time.' })),
   }),
   run: ({ args, flags }) =>
     Effect.gen(function* () {
@@ -403,27 +403,27 @@ const toolsUpdateStop = Effect.fn('fleet tools update stop')(function* (options:
 })
 
 export const fleetToolsCommand = defineCliCommand({
-  args: optionalHost('The host id `notre fleet hosts` lists; omitted reads every machine.'),
+  args: optionalHost('The machine id `notre fleet hosts` lists; omitted reads every machine.'),
   flags: Schema.Struct({
     check: Schema.optionalKey(
       Schema.Literals(['stale', 'now']).annotate({
         description: '`now` reads the tools again and waits for the answer; `stale` answers at once and reads when the last answer is over ten minutes old.',
       }),
     ),
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists; omitted reads every machine.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists; omitted reads every machine.' })),
   }),
   run: ({ args, flags }) => tools({ host: args.host ?? flags.host, check: flags.check }),
 })
 
 export const fleetToolsUpdateCommand = defineCliCommand({
-  args: optionalHost('The host id `notre fleet hosts` lists.'),
+  args: optionalHost('The machine id `notre fleet hosts` lists.'),
   flags: Schema.Struct({
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists.' })),
     approve: approveFlag,
   }),
   run: ({ args, flags }) => {
     const host = args.host ?? flags.host
-    if (host === undefined) return failure('no host is named', 'Pass --host <host>; `notre fleet hosts` lists the hosts it knows.')
+    if (host === undefined) return failure('no machine is named', 'Pass --host <machine>; `notre fleet hosts` lists the machines it knows.')
     return toolsUpdate({ host, approve: flags.approve })
   },
 })
@@ -437,7 +437,7 @@ export const fleetToolsUpdateAllCommand = defineCliCommand({
 export const fleetToolsUpdateStopCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists; omitted ends every update.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine id `notre fleet hosts` lists; omitted ends every update.' })),
   }),
   run: ({ flags }) => toolsUpdateStop({ host: flags.host }),
 })

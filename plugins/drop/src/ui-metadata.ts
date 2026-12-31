@@ -16,7 +16,7 @@ export const dropsPanel = {
   id: 'drop',
   title: 'Drops',
   category: 'people',
-  description: 'Files and secrets sent between people and peers.',
+  description: 'Files and secrets sent between people and other installations.',
   icon: 'send',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/drop/ui/drop' },

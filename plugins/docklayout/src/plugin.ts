@@ -243,7 +243,7 @@ export const layoutPlugin = () =>
               const row = rows[0]
               if (row === undefined)
                 return yield* new LayoutPresetMissing({
-                  message: `no layout preset is named ${input.name}`,
+                  message: `no layout is named ${input.name}`,
                   hint: 'List the saved presets with `notre docklayout presets list`, or save the current layout under this name first.',
                 })
               const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
@@ -277,7 +277,7 @@ export const layoutPlugin = () =>
               const row = preset[0]
               if (row === undefined)
                 return yield* new LayoutPresetMissing({
-                  message: `no layout preset is named ${input.name}`,
+                  message: `no layout is named ${input.name}`,
                   hint: 'List the saved presets with `notre docklayout presets list`, or save the current layout under this name first.',
                 })
               const device = input.device ?? (yield* savedLayout(undefined)).device

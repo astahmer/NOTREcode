@@ -152,7 +152,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               if (!(yield* callerRootedAtOwner))
                 return yield* new OpenRefused({
                   reason: 'remote-caller',
-                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no editor opens for it`,
+                  message: `${caller.kind} caller ${caller.id} is not a person of this installation, so no editor opens for it`,
                   hint: 'Open in editor works from the web page or the CLI of the machine notrecode runs on.',
                 })
               const found = yield* detect
@@ -202,7 +202,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               if (!(yield* callerRootedAtOwner))
                 return yield* new OpenRefused({
                   reason: 'remote-caller',
-                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no browser opens for it`,
+                  message: `${caller.kind} caller ${caller.id} is not a person of this installation, so no browser opens for it`,
                   hint: 'Open the address in the browser of the machine you are reading this on.',
                 })
               // An address can carry data out, and this browser holds the person's sessions: an agent has its own (`browser.*`).

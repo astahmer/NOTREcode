@@ -377,8 +377,8 @@ const DeviceRow = (
         canStop &&
           h.button
             .attr('type', 'button')
-            .attr('aria-label', `Stop ${device.name}`)
-            .attr('data-tip', 'Stop')
+            .attr('aria-label', `Power off ${device.name}`)
+            .attr('data-tip', 'Power off')
             .attr('data-device-stop', device.id)
             .attr('disabled', stopDisabled ? '' : undefined)
             .class(styles.stopButton)
@@ -422,7 +422,7 @@ const footerRow = (
           .attr('disabled', allStopping || options.refreshing ? '' : undefined)
           .class(buttonClasses.secondarySm)
           .on('click', DevicePanelMessage.ClickedStopAll())
-          .children('Stop all devices'),
+          .children('Power off all devices'),
     )
 }
 

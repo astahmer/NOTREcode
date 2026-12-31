@@ -15,7 +15,7 @@ export const hostToolsRender: RenderSpec = {
           lines: ['  {tool|pad:10} {version|default:-|pad:12} {finding|map:ok=ok,not-needed=not installed (not needed),*=}{sentence}[[ {next}]][[ {command}]]'],
         },
       ],
-      empty: 'no hosts yet; `notre fleet enroll` prints the join command for another machine',
+      empty: 'no machines yet; `notre fleet enroll` prints the join command for another machine',
     },
   ],
 }

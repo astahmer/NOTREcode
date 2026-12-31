@@ -14,7 +14,7 @@ export const deviceAgentAccessRefusal = (settings: DeviceCockpitSettings, projec
     case 'unknown-project':
       return new AgentAccessOff({
         message:
-          'Agent access to devices is off because this project is unknown. Ask the person to turn on Agents can use devices for this project in Device settings. This stops normal agent use; an agent with a free shell can get around it.',
+          'Agent access to devices is off because this project is unknown. Ask the person to enable Agents can use devices for this project in Device settings. This stops normal agent use; an agent with a free shell can get around it.',
       })
     case 'agent-access-off':
       return agentAccessOffError()

@@ -224,7 +224,7 @@ const triageRerun = Effect.fn('lander triage rerun split')(function* (input: {
   yield* writeLines({ file: newFile, lines: newIds.filter(id => stays.has(id)) })
 
   return LanderTriage.hostRedTexts({ gate: input.gate, reds: host.own }).map(
-    text => `${text}: the line changed this file, so the other host's pass does not clear it`,
+    text => `${text}: the line changed this file, so the other machine's pass does not clear it`,
   )
 })
 
@@ -958,7 +958,7 @@ export const program = Effect.gen(function* () {
   if (command === 'host-death') {
     if (LanderTriage.hostDeath(yield* stepState({ gates: second, step: first }))) return
 
-    return yield* new LanderOwnRed({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
+    return yield* new LanderOwnRed({ gate: first, hint: 'The step failed on its own: the machine did not stop it.' })
   }
   if (command === 'host-retry-steps')
     return yield* printLines(LanderTriage.hostRetrySteps(yield* Effect.forEach(hostSteps, step => stepState({ gates: first, step }))))

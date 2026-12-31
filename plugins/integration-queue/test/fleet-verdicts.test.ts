@@ -184,9 +184,9 @@ describe('fleet verdicts', () => {
         yield* tell('HOST_RED m1 cascade a.test.ts > holds\n')
         assert.deepStrictEqual((yield* fs.readFileString(file)).split('\n'), [
           '12:59 MAIN-RED a.test.ts > holds after 23722530f793',
-          '13:05 MAIN-RED (host m1) a.test.ts > holds passes on cascade, 2026-12-23',
-          '13:05 MAIN-RED (host m1) a.test.ts > holds twice passes on cascade, 2026-12-23',
-          '09:00 MAIN-RED (host m1) a.test.ts > holds passes on cascade, 2026-12-24',
+          '13:05 MAIN-RED (machine m1) a.test.ts > holds passes on cascade, 2026-12-23',
+          '13:05 MAIN-RED (machine m1) a.test.ts > holds twice passes on cascade, 2026-12-23',
+          '09:00 MAIN-RED (machine m1) a.test.ts > holds passes on cascade, 2026-12-24',
           '',
         ])
       }),
@@ -225,10 +225,10 @@ describe('fleet verdicts', () => {
         yield* failed
         assert.deepStrictEqual(yield* events(1), [
           'host-failed ssh 255',
-          'queued requeued after a host failure',
+          'queued requeued after a machine failure',
           'host-failed ssh 255',
-          'queued requeued after a host failure',
-          'refused host failed three times: ssh 255. Check the lander connection and requeue when the host is ready. No code failure was confirmed.',
+          'queued requeued after a machine failure',
+          'refused machine failed three times: ssh 255. Check the lander connection and requeue when the host is ready. No code failure was confirmed.',
         ])
       }),
     ),
@@ -240,10 +240,10 @@ describe('fleet verdicts', () => {
         const { verdicts, events } = yield* fixture(false)
         const killed = verdicts.hostFailed(1, 'l-a', outOfMemory, 1)
         yield* killed
-        assert.deepStrictEqual(yield* events(1), [`host-failed ${outOfMemory}`, 'queued requeued after its host was short of memory'])
+        assert.deepStrictEqual(yield* events(1), [`host-failed ${outOfMemory}`, 'queued requeued after its machine was short of memory'])
         yield* verdicts.hostFailed(1, 'l-a', 'ssh 255', 1)
         yield* verdicts.hostFailed(1, 'l-a', 'ssh 255', 1)
-        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a host failure')
+        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a machine failure')
         yield* killed
         assert.match((yield* events(1)).at(-1) ?? '', /^refused stopped, and not for a red: .* for the second time\. The line may be fine: enqueue it again/u)
       }),
@@ -264,7 +264,7 @@ describe('fleet verdicts', () => {
           Array.flatten(Array.makeBy(3, () => [`host-failed ${why}`, 'queued requeued while main is red: no retry used'])),
         )
         yield* verdicts.record({ output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n', lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })
-        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a host failure')
+        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a machine failure')
       }),
     ),
   )
@@ -279,7 +279,7 @@ describe('fleet verdicts', () => {
           assert.deepStrictEqual(yield* events(seq), [`host-failed ${over}`, 'queued requeued after a timeout in a batch of 4: the next batch takes at most 2'])
         }
         assert.deepStrictEqual(TimeoutRules.cap((yield* events(1)).map(event => event.slice(event.indexOf(' ') + 1))), Option.some(2))
-        assert.isTrue(Option.isNone(TimeoutRules.cap(['requeued after a host failure'])))
+        assert.isTrue(Option.isNone(TimeoutRules.cap(['requeued after a machine failure'])))
       }),
     ),
   )
@@ -321,7 +321,7 @@ describe('fleet verdicts', () => {
         assert.deepStrictEqual(yield* events(2), [`host-failed spare lander: ${over}`, 'queued requeued after a spare lander failed'])
         const { verdicts: main, events: after } = yield* fixture(false)
         yield* main.record({ output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n', lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })
-        assert.deepStrictEqual((yield* after(1)).at(-1), 'queued requeued after a host failure')
+        assert.deepStrictEqual((yield* after(1)).at(-1), 'queued requeued after a machine failure')
       }),
     ),
   )

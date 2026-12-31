@@ -66,7 +66,7 @@ export const notificationsPanel = {
   id: 'notification-inbox',
   title: 'Notifications',
   category: 'work',
-  description: 'Notices and questions that wait for you.',
+  description: 'Notifications and questions that wait for you.',
   icon: 'bell',
   multiple: false,
   // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one, and it
@@ -102,7 +102,7 @@ export const rowBadge = {
   plugin: 'inbox',
   slot: 'thread.row.badges',
   id: 'inbox.row-badge',
-  title: 'Unread notices',
+  title: 'Unread notifications',
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
 } satisfies UiContribution
 

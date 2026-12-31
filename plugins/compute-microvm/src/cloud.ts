@@ -265,7 +265,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
           error =>
             new ComputeFailure({
               message: `${apiKeyRef} does not resolve: ${error.message}`,
-              hint: `Store the cloud API key where the server can read it (a secret named ${apiKeyRef.slice('secret:'.length)}), then retry.`,
+              hint: `Store the cloud API token where the server can read it (a secret named ${apiKeyRef.slice('secret:'.length)}), then retry.`,
             }),
         ),
       )
@@ -278,7 +278,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
           : Effect.fail(
               new ComputeFailure({
                 message: `the msb at ${msb} is not the pinned 0.8.x release (${exitLine(outcome)})`,
-                hint: `Point compute-microvm.cloud.msb at an msb 0.8.x binary; this adapter never installs or upgrades one.`,
+                hint: `Point compute-microvm.cloud.msb at an msb 0.8.x binary; this adapter never installs or updates one.`,
               }),
             )
       const version = cli({ msb, args: MicrovmCloudCli.version(), env: env(undefined), timeoutMs: 30_000, what: 'read the msb version', hint }).pipe(
@@ -356,7 +356,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
                 error =>
                   new ComputeFailure({
                     message: `cannot create this adapter's msb home at ${home}: ${error.message}`,
-                    hint: `Point compute-microvm.cloud.homeRoot at a directory the server can write, then retry.`,
+                    hint: `Point compute-microvm.cloud.homeRoot at a folder the server can write, then retry.`,
                   }),
               ),
             )
@@ -371,7 +371,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
             if (existing.exitCode === 0 && !exactlyLabeled(existing.stdout, input.machineId))
               return yield* new ComputeFailure({
                 message: `a sandbox named ${handle.name} already exists on the managed backend and is not machine ${input.machineId}`,
-                hint: `Remove it by hand (\`msb rm --remote ${handle.name}\`) if it is stale, or provision a machine with another id; this adapter never replaces a sandbox it cannot prove it owns.`,
+                hint: `Remove it by hand (\`msb rm --remote ${handle.name}\`) if it is outdated, or provision a machine with another id; this adapter never replaces a sandbox it cannot prove it owns.`,
               })
             // Only an exactly labelled match is reused: a replay of this provisioning finds its own sandbox, and never
             // adopts a stranger's. No `--replace`, so a name collision is refused above instead of overwritten.
@@ -450,7 +450,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
             if (after.exitCode === 0)
               return yield* new ComputeFailure({
                 message: `${handle.name} is still on the managed backend after a stop and a remove`,
-                hint: `Look at it (\`msb inspect --remote ${handle.name}\`) and remove it by hand if it is stale, then release the machine again.`,
+                hint: `Look at it (\`msb inspect --remote ${handle.name}\`) and remove it by hand if it is outdated, then release the machine again.`,
               })
             if (ambiguousShape.test(after.stderr))
               return yield* new ComputeFailure({

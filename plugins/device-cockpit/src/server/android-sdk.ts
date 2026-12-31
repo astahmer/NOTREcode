@@ -33,7 +33,7 @@ const COMMAND_ENVIRONMENT_KEYS = [
 
 export const commandEnvironmentOf = (env: CommandEnvironment): CommandEnvironment => pickCommandEnvironment(env, COMMAND_ENVIRONMENT_KEYS)
 
-export const ANDROID_SDK_NOT_FOUND_MESSAGE = 'Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory.'
+export const ANDROID_SDK_NOT_FOUND_MESSAGE = 'Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK folder.'
 
 export const missingPlatformToolsMessage = (root: string): string =>
   `Android SDK Platform-Tools are missing from ${root}. Install them in Android Studio's SDK Manager.`

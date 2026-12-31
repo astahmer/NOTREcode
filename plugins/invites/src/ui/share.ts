@@ -545,7 +545,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
                   link: created.link,
                 },
               }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.`, intent: idempotencyKey }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.`, intent: idempotencyKey }),
           }),
         )
       }
@@ -575,7 +575,7 @@ export class DecideJoin extends Command.Service<DecideJoin>()('invites/DecideJoi
         client.invoke(args.decision === 'approve' ? invitesApprove : invitesDeny, { code: args.code }).pipe(
           Effect.match({
             onSuccess: () => ShareMessage.Changed({ notice: args.decision === 'approve' ? `${args.label} is in.` : `${args.label} was not let in.` }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -592,7 +592,7 @@ export class ShowJoinCode extends Command.Service<ShowJoinCode>()('invites/ShowJ
         client.invoke(invitesCode, { id }).pipe(
           Effect.match({
             onSuccess: shown => ShareMessage.CodeShown({ id, code: shown.code, joinUrl: shown.joinUrl, expiresAt: shown.expiresAt }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -615,7 +615,7 @@ export class ShowPhoneLink extends Command.Service<ShowPhoneLink>()('invites/Sho
         client.invoke(invitesPhoneLink, { id }).pipe(
           Effect.match({
             onSuccess: shown => ShareMessage.PhoneLinkShown({ id, label, link: shown.link, expiresAt: shown.expiresAt }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -638,7 +638,7 @@ export class SetPhoneRequests extends Command.Service<SetPhoneRequests>()('invit
         client.invoke(invitesAskLink, open ? { thread } : { thread, close: true }).pipe(
           Effect.match({
             onSuccess: answer => ShareMessage.PhoneRequestsSet({ link: answer.open ? answer.link : null }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -671,7 +671,7 @@ const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
     return {
       title: 'Let everyone’s agent run unasked?',
       body: 'Agents in other people’s turns will change files and run commands in this thread without waiting for you.',
-      confirmLabel: 'Nobody needs approval',
+      confirmLabel: 'Nobody needs permission',
     }
   if (change._tag === 'Reset')
     return {
@@ -729,7 +729,7 @@ const changed = (change: ShareChange): string =>
     RemoveGuest: remove => `Removed ${remove.label}. The link still works for everyone else.`,
     Revoke: revoke => (revoke.stopOnly === true ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
     Role: role => `${role.label}: ${[...roleOptions, editorOption].find(option => option.value === role.role)?.label ?? role.role}.`,
-    Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
+    Approvals: approvals => `Needs permission: ${policyLabel[approvals.policy]}.`,
     Org: org => `Shared with ${org.label}: every member can ${org.role === 'viewer' ? 'view' : 'comment'}.`,
   })
 
@@ -743,7 +743,7 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
         call.pipe(
           Effect.match({
             onSuccess: () => ShareMessage.Changed({ notice: changed(change) }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
       return ({ change }: { readonly change: ShareChange }) =>
@@ -1114,7 +1114,7 @@ const personRow = (
               .class(styles.badge)
               .attr('data-share', 'needs-approval')
               .attr('data-tip', 'Their agent’s changes wait for the owner')
-              .children('Needs approval'),
+              .children('Needs permission'),
           row.control,
         ),
     )
@@ -1844,10 +1844,10 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           .class(styles.footFacts)
           .attr('data-share', 'policy')
           .children(
-            h.span.class(styles.wrapFacts).children('Needs approval'),
+            h.span.class(styles.wrapFacts).children('Needs permission'),
             SelectField(h, {
               key: 'approvals',
-              props: { id: 'share-approvals', label: 'Who needs approval', value: access.approvals, disabled: model.busy, options: approvalOptions },
+              props: { id: 'share-approvals', label: 'Who needs permission', value: access.approvals, disabled: model.busy, options: approvalOptions },
               onEmit: ({ value }) => ShareMessage.PickedApprovals({ value }),
             }),
           ),

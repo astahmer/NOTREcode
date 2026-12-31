@@ -42,7 +42,7 @@ export const FleetSettings = Schema.Struct({
    * brings it back. Default five minutes; 0 sends none. A paused or drained host is away on purpose and sends none.
    */
   awayNoticeMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 604_800_000 }))).annotate({
-    description: 'How long a connected host may be away before its owner gets a notice, in milliseconds; 0 sends none.',
+    description: 'How long a connected machine may be away before its owner gets a notification, in milliseconds; 0 sends none.',
     default: 300_000,
   }),
   /** Whether a worker keeps each workspace's folder between `fleet.run` commands, so the next one sends only what changed. */

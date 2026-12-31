@@ -32,7 +32,7 @@ export class HostLockUnavailable extends Schema.TaggedError<HostLockUnavailable>
 
 /** The recovery a failed lock names: the setting, what it must be, and how to prove the binary works. */
 const hostLockHint =
-  'Set `integration-queue.hostLockPath` to an existing, writable absolute path on this host’s local filesystem — one same path for every installation that lands here — and make sure `flock` (util-linux) is installed (`flock --version`). Re-enqueue the thread once the path is free (`notre integrations enqueue <thread>`).'
+  'Set `integration-queue.hostLockPath` to an existing, writable absolute path on this machine’s local filesystem — one same path for every installation that lands here — and make sure `flock` (util-linux) is installed (`flock --version`). Re-enqueue the thread once the path is free (`notre integrations enqueue <thread>`).'
 
 /** The first non-empty line of what the child said: enough for a message, never a whole log. */
 const firstLine = (text: string) =>
@@ -61,7 +61,7 @@ export const withHostLock = <A, E, R>(
         Effect.fail(
           new HostLockUnavailable({
             path,
-            message: `the host lock ${path} could not be taken: ${firstLine(String(cause)) || 'flock could not be started'}`,
+            message: `the machine lock ${path} could not be taken: ${firstLine(String(cause)) || 'flock could not be started'}`,
             hint: hostLockHint,
           }),
         ),
@@ -79,7 +79,7 @@ export const withHostLock = <A, E, R>(
       const detail = firstLine(said) || `flock exited ${Number(code)}`
       return yield* new HostLockUnavailable({
         path,
-        message: `the host lock ${path} was not free within ${lockWaitSeconds}s (${detail})`,
+        message: `the machine lock ${path} was not free within ${lockWaitSeconds}s (${detail})`,
         hint: hostLockHint,
       })
     }
@@ -92,7 +92,7 @@ export const withHostLock = <A, E, R>(
         Effect.fail(
           new HostLockUnavailable({
             path,
-            message: `the host lock ${path} was released while the landing ran (the holder exited ${Number(code)})`,
+            message: `the machine lock ${path} was released while the landing ran (the holder exited ${Number(code)})`,
             hint: hostLockHint,
           }),
         ),

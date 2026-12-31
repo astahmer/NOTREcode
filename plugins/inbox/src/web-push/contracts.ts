@@ -70,7 +70,7 @@ export const pushSubscribe = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Store the calling participant’s browser push subscription (from `PushManager.subscribe`); re-subscribing to the same endpoint updates it. Only browser push services and configured origins are accepted. Runs only when the user asked to turn push on for this device.',
+    'Store the calling participant’s browser push subscription (from `PushManager.subscribe`); re-subscribing to the same endpoint updates it. Only browser push services and configured origins are accepted. Runs only when the person asked to turn push on for this device.',
   input: Schema.Struct({ endpoint: Schema.String.check(Schema.isMaxLength(2_000)), keys: SubscriptionKeys, label: Label }),
   output: PushSubscriptionView,
   error: Schema.Union([PushEndpointNotAllowed, InvalidSubscription, PushStorageFailure]),
@@ -91,7 +91,7 @@ export const pushUnsubscribe = defineOperation({
   id: 'push.unsubscribe',
   kind: 'mutation',
   exposure: ['ui', 'guest'],
-  description: 'Remove one of the calling participant’s push subscriptions (the browser’s `unsubscribe` already happened). Runs only when the user asked.',
+  description: 'Remove one of the calling participant’s push subscriptions (the browser’s `unsubscribe` already happened). Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: PushStorageFailure,
@@ -109,7 +109,7 @@ export const pushTest = defineOperation({
   id: 'push.test',
   kind: 'mutation',
   description:
-    'Send a "notrecode test" push to every subscription of the calling participant and report how many arrived, were gone (404/410, deleted) or failed. Runs only when the user asked to test push notifications.',
+    'Send a "notrecode test" push to every subscription of the calling participant and report how many arrived, were gone (404/410, deleted) or failed. Runs only when the person asked to test push notifications.',
   input: Schema.Struct({}),
   output: PushTestResult,
   error: Schema.Union([PushNotConfigured, PushStorageFailure]),

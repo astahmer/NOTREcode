@@ -80,7 +80,7 @@ export const makeDeviceSettingsStore = Effect.fn('device settings store make')(f
             Effect.gen(function* () {
               yield* fs.remove(tempPath, { force: true }).pipe(Effect.ignore)
               return yield* new DeviceOperationFailed({
-                message: 'Device settings could not be saved. Check that the plugin data folder is writable, then try again.',
+                message: 'Device settings could not be saved. Check that the plugin data folder is writable, then retry.',
               })
             }),
           ),

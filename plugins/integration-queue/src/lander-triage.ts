@@ -123,7 +123,7 @@ export const LanderTriage = {
     const notes = [
       ...(old === 0 ? [] : [`${input.gate}: ${old} already red on main`]),
       ...(input.flaky.length === 0 ? [] : [`${input.gate}: FLAKY ${input.flaky.length} ${where} (${first}), recorded in flakes.txt`]),
-      ...LanderTriage.hostRedTexts({ gate: input.gate, reds: input.hostRed }).map(text => `${text}: no flake, fix it for that host`),
+      ...LanderTriage.hostRedTexts({ gate: input.gate, reds: input.hostRed }).map(text => `${text}: no flake, fix it for that machine`),
     ]
 
     return { pass: true, notes }
@@ -164,5 +164,5 @@ export const LanderTriage = {
   hostRetrySteps: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean }>) =>
     steps.filter(hostDeath).map(step => step.step),
   hostNote: (input: { readonly step: string; readonly why: string }) =>
-    `the host ran out of memory: ${input.step} was killed twice (${input.why}), so the line was never gated; the queue requeues it\n`,
+    `the machine ran out of memory: ${input.step} was killed twice (${input.why}), so the line was never gated; the queue requeues it\n`,
 }

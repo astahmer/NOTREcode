@@ -33,7 +33,7 @@ const RevokedRow = Schema.Struct({ revoked_at: Schema.Number })
 const failure = (what: string) => (error: SqlError) =>
   new DiscoveryFailure({
     message: `${what} failed: ${error.message}`,
-    hint: 'Check that the NOTREcode data directory is writable and the SQLite file is intact, then retry.',
+    hint: 'Check that the NOTREcode data folder is writable and the SQLite file is intact, then retry.',
   })
 
 const decodeEntry = Schema.decodeUnknownEffect(Schema.fromJsonString(EntrySchema))

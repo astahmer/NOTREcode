@@ -12,7 +12,7 @@ import { makeStagedFile } from './staged-file.ts'
  */
 
 export const HostWeight = Schema.Literals([1, 2, 4]).annotate({
-  description: 'How much auto placement loads this host before another wins: 2 takes about twice the work of 1. Default 1.',
+  description: 'How much auto placement loads this machine before another wins: 2 takes about twice the work of 1. Default 1.',
 })
 export type HostWeight = typeof HostWeight.Type
 

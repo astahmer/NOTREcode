@@ -188,7 +188,7 @@ export type MoveDecision =
 const refused = (code: MoveRefusal, message: string, hint: string): MoveDecision => ({ _tag: 'Refused', code, message, hint })
 
 const asksFirst =
-  'Ask the user to confirm, then retry with `--confirm` (or set a standing policy in `notre config set fleet.move.confirm policy`); nothing was staged.'
+  'Ask the person to confirm, then retry with `--confirm` (or set a standing policy in `notre config set fleet.move.confirm policy`); nothing was staged.'
 
 /**
  * Whether one drain control may run for this actor, with the confirmation it carries. The rules are the plan's: only the
@@ -225,8 +225,8 @@ export const decideMove = (ask: MoveAsk): MoveDecision => {
   if (actor._tag === 'Agent' && !actor.userAsked) {
     return refused(
       'needs-user-request',
-      'an agent moves work only when the user asked for this instance',
-      'Ask the user to confirm the move; then call it again with the user request recorded.',
+      'an agent moves work only when the person asked for this instance',
+      'Ask the person to confirm the move; then call it again with the person request recorded.',
     )
   }
   const confirmed = ask.confirm === 'human' || (ask.confirm === 'policy' && (actor._tag === 'Owner' || (actor._tag === 'Agent' && actor.userAsked)))

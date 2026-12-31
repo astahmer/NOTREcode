@@ -184,7 +184,7 @@ export class PreviewPublish extends Command.Service<PreviewPublish>()('invites/P
         client.invoke(shareLinksPreview, selection).pipe(
           Effect.match({
             onSuccess: preview => PublishMessage.Previewed({ preview }),
-            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -204,7 +204,7 @@ export class GenerateSummary extends Command.Service<GenerateSummary>()('invites
         client.invoke(shareLinksSummarize, selection).pipe(
           Effect.match({
             onSuccess: answer => PublishMessage.Generated({ text: answer.text }),
-            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -239,7 +239,7 @@ export class PublishPage extends Command.Service<PublishPage>()('invites/Publish
                 return PublishMessage.Published({ url, copied, links, now })
               }),
             ),
-            Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }))),
+            Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }))),
           )
     }),
   )
@@ -284,7 +284,7 @@ export class DownloadPage extends Command.Service<DownloadPage>()('invites/Downl
           Effect.flatMap(file => saveFile(file.filename, file.html)),
           Effect.match({
             onSuccess: () => PublishMessage.Downloaded(),
-            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
     }),
@@ -305,7 +305,7 @@ export class RevokePage extends Command.Service<RevokePage>()('invites/RevokePag
         client.invoke(shareLinksRevoke, { id, confirm: true }).pipe(
           Effect.andThen(client.invoke(shareLinksList, { thread })),
           Effect.flatMap(links => Effect.map(Clock.currentTimeMillis, now => PublishMessage.Listed({ links, now }))),
-          Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }))),
+          Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }))),
         )
       return ({ thread, id }: { readonly thread: string; readonly id: string }) =>
         askPerson<PublishMessage>(dialogs, {
@@ -353,13 +353,13 @@ export class ResetPage extends Command.Service<ResetPage>()('invites/ResetPage',
                 return PublishMessage.Reissued({ url, copied, links, now })
               }),
             ),
-            Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }))),
+            Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Retry.` }))),
           )
       return ({ thread, id, expiry }: { readonly thread: string; readonly id: string; readonly expiry: Expiry }) =>
         askPerson<PublishMessage>(dialogs, {
           plugin: 'invites',
           title: 'Reset this public page’s link?',
-          body: `The current link stops working for everyone at once; the page gets a new link that ${expiry === 'never' ? 'never expires' : `expires after ${expiryLabels[expiry]}`}. Its views stay.`,
+          body: `The current link stops working for everyone at once; the page gets a new link that ${expiry === 'never' ? 'never expires' : `expires after ${expiryLabels[expiry]}`}. Its open pages stay.`,
           confirmLabel: 'Reset link',
           tone: 'danger',
           yes: PublishMessage.ResetConfirmed(),

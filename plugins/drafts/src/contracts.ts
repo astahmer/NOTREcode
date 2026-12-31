@@ -199,7 +199,7 @@ export const draftsOpen = defineOperation({
   invalidates: ['drafts.get'],
   exposure: ['default', 'guest'],
   description:
-    "Open a thread's shared composer draft: the get-or-create every editor of that thread binds to, so it exists once per thread however many people open it at the same time (a first open creates it, every later one returns the same draft). Runs only when the user asked. Returns the whole state, ready to open as a Yjs document with `drafts.get`'s shape; `drafts.list` leaves composer drafts out, they are not named drafts. Fails with reason `composer-off` when `plugins.builtin.drafts.config.composer` is `off`.",
+    "Open a thread's shared composer draft: the get-or-create every editor of that thread binds to, so it exists once per thread however many people open it at the same time (a first open creates it, every later one returns the same draft). Runs only when the person asked. Returns the whole state, ready to open as a Yjs document with `drafts.get`'s shape; `drafts.list` leaves composer drafts out, they are not named drafts. Fails with reason `composer-off` when `plugins.builtin.drafts.config.composer` is `off`.",
   input: Schema.Struct({ thread: DraftReference, purpose: DraftPurpose }),
   output: DraftDocument,
   error: Schema.Union([DraftComposerOff, DraftStorageFailure]),
@@ -210,7 +210,7 @@ export const draftsCreate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. The text can be of any size. Past the draft count nothing is created.',
+    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the person asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. The text can be of any size. Past the draft count nothing is created.',
   input: Schema.Struct({
     /** Omit to label the draft from the first line of `text`. */
     title: Schema.optionalKey(DraftTitle),
@@ -233,7 +233,7 @@ export const draftsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Apply one edit to a shared draft: a CRDT update as base64, the bytes of a Yjs `doc.on("update")` delta produced from the state `drafts.get` or `drafts.watch` returned. The body and the title are both in the document, so a rename travels the same way. Runs only when the user asked. Concurrent editors never conflict: the update merges with what is stored, in any arrival order. Returns the new log position.',
+    'Apply one edit to a shared draft: a CRDT update as base64, the bytes of a Yjs `doc.on("update")` delta produced from the state `drafts.get` or `drafts.watch` returned. The body and the title are both in the document, so a rename travels the same way. Runs only when the person asked. Concurrent editors never conflict: the update merges with what is stored, in any arrival order. Returns the new log position.',
   input: Schema.Struct({ draftId: DraftId, update: DraftBytes }),
   output: Schema.Struct({
     draft: DraftSummary,
@@ -248,7 +248,7 @@ export const draftsAppend = defineOperation({
   id: 'drafts.append',
   kind: 'mutation',
   description:
-    "Add to the end of a shared draft without reading its state: `text` joins the body (a blank line between them, nothing added to an empty body) and `items` join the JSON array kept under the meta key `metaKey` (a composer's pictures and files under `parts`). Both land as minimal CRDT edits, so a person typing in the draft keeps their position and their words. Runs only when the user asked (a message moved into a thread's composer). Returns the draft and its new log position.",
+    "Add to the end of a shared draft without reading its state: `text` joins the body (a blank line between them, nothing added to an empty body) and `items` join the JSON array kept under the meta key `metaKey` (a composer's pictures and files under `parts`). Both land as minimal CRDT edits, so a person typing in the draft keeps their position and their words. Runs only when the person asked (a message moved into a thread's composer). Returns the draft and its new log position.",
   input: Schema.Struct({
     draftId: DraftId.annotate({ description: 'The shared draft to add to.' }),
     text: Schema.optionalKey(Schema.String.annotate({ description: 'Text to join to the body after a blank line.' })),
@@ -269,7 +269,7 @@ export const draftsCursor = defineOperation({
   invalidates: [],
   exposure: ['default', 'guest'],
   description:
-    "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: repeats within 100 ms for the same draft and session are held, and only the latest is fanned out when the 100 ms end. Runs only when the user moves the caret in a shared draft.",
+    "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a watcher never renders a caret that outlived its editor. Rate-limited: repeats within 100 ms for the same draft and session are held, and only the latest is fanned out when the 100 ms end. Runs only when the person moves the caret in a shared draft.",
   input: Schema.Struct({ draftId: DraftId, session: CursorSession, anchor: CursorAnchor, head: CursorAnchor }),
   output: Schema.Void,
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),
@@ -281,7 +281,7 @@ export const draftsClaim = defineOperation({
   invalidates: [],
   exposure: ['default', 'guest'],
   description:
-    "Claim one revision of a shared draft for one send, so a shared composer sends it once however many people press Send: the revision is the draft's log position (`seq`, the last one the caller's editor saw) and the text it sends. The first claim wins (`claimed: true`); every later claim of the same revision, including the winner's own second press, answers `claimed: false` with who claimed it and when, and the caller sends nothing. Another text at the same position is another revision. Runs only when the user pressed Send.",
+    "Claim one revision of a shared draft for one send, so a shared composer sends it once however many people press Send: the revision is the draft's log position (`seq`, the last one the caller's editor saw) and the text it sends. The first claim wins (`claimed: true`); every later claim of the same revision, including the winner's own second press, answers `claimed: false` with who claimed it and when, and the caller sends nothing. Another text at the same position is another revision. Runs only when the person pressed Send.",
   input: Schema.Struct({
     draftId: DraftId.annotate({ description: 'The shared draft being sent: a thread composer draft from `drafts.open`.' }),
     seq: Count.annotate({ description: "The draft's log position the sender's editor last saw (`drafts.watch` `seq`)." }),
@@ -300,7 +300,7 @@ export const draftsSnapshot = defineOperation({
   id: 'drafts.snapshot',
   kind: 'mutation',
   description:
-    'Compact one shared draft now: fold the update log into a snapshot and drop the folded rows. Runs only when the user asked; the plugin also compacts on its own once the log passes its bound, so this is for a caller that knows nobody will reconnect in the meantime. Returns the compacted state, usable as a fresh base.',
+    'Compact one shared draft now: fold the update log into a snapshot and drop the folded rows. Runs only when the person asked; the plugin also compacts on its own once the log passes its bound, so this is for a caller that knows nobody will reconnect in the meantime. Returns the compacted state, usable as a fresh base.',
   input: Schema.Struct({ draftId: DraftId }),
   output: Schema.Struct({
     draft: DraftSummary,
@@ -317,7 +317,7 @@ export const draftsRemove = defineOperation({
   id: 'drafts.remove',
   kind: 'mutation',
   description:
-    'Delete one shared draft and its log. Runs only when the user asked. Irreversible: `confirm: true` is required. Watchers of that draft end with a `Removed` event.',
+    'Delete one shared draft and its log. Runs only when the person asked. Irreversible: `confirm: true` is required. Watchers of that draft end with a `Removed` event.',
   input: Schema.Struct({ draftId: DraftId, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: DraftSummary }),
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),

@@ -147,7 +147,7 @@ export const makeWorkerNotrecode = Effect.fn('worker notrecode make')(function* 
             ? failedStart(`the server there did not answer within ${Math.round(readyWithinMs / 1_000)} s`)
             : new NotrecodeRefusal({
                 message: 'NOTREcode already runs, but does not answer on its local address',
-                hint: 'On that machine, run `notre serve --restart`, then try again.',
+                hint: 'On that machine, run `notre serve --restart`, then retry.',
               }),
         )
       }),
@@ -177,7 +177,7 @@ export const makeWorkerNotrecode = Effect.fn('worker notrecode make')(function* 
         () =>
           new NotrecodeRefusal({
             message: 'NOTREcode runs, but gave no one-time code',
-            hint: 'Try again. If it fails again, update NOTREcode there with `notre upgrade`.',
+            hint: 'Retry. If it fails again, update NOTREcode there with `notre upgrade`.',
           }),
       ),
     )
@@ -241,7 +241,7 @@ export const makeWorkerNotrecode = Effect.fn('worker notrecode make')(function* 
     open = entry
     const cancelled = Effect.andThen(
       Deferred.await(entry.abort),
-      Effect.fail(new NotrecodeRefusal({ message: 'the start was cancelled', hint: 'Choose the machine again to start it.' })),
+      Effect.fail(new NotrecodeRefusal({ message: 'the start was stopped', hint: 'Choose the machine again to start it.' })),
     )
 
     return yield* Effect.raceFirst(begin(request, entry), cancelled).pipe(

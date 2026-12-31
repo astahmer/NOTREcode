@@ -15,7 +15,7 @@ const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: 
 const post = defineOperation({
   id: 'notes.post',
   kind: 'mutation',
-  description: 'Posts a note. Runs only when the user asked.',
+  description: 'Posts a note. Runs only when the person asked.',
   input: Schema.Struct({ text: Schema.String }),
   output: Schema.Struct({ posted: Schema.String }),
 })
