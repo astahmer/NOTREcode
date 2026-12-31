@@ -1,4 +1,4 @@
-import { Host } from '@notrecode/host'
+import { Host, testOwnerEnv } from '@notrecode/host'
 import { Effect, Option, Schedule, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 
@@ -43,28 +43,30 @@ export const stopGroup = Effect.fn('dev child group stop')(function* (pid: numbe
   )
 })
 
-/**
- * The dev entry as a child this test owns: spawned detached, its pid returned, and its group ended by the finalizer when
- * the scope closes, whether the test passed, failed, timed out or was interrupted.
- */
-export const startDevChild = Effect.fn('dev child start')(function* (options: {
+interface DevChildOptions {
   readonly dev: string
   readonly cwd: string
   readonly home: string
   readonly args: ReadonlyArray<string>
-  /** A variable set to `undefined` is removed from the child's environment, as `ChildProcess` does. */
+  /** A test may unset inherited settings, but cannot remove or redirect the run's owner. */
   readonly env: Readonly<Record<string, string | undefined>>
-}) {
-  const child = yield* ChildProcess.make(process.execPath, [options.dev, '--port', '0', '--home', options.home, ...options.args], {
+}
+
+export const devChildCommand = Effect.fnUntraced(function* (options: DevChildOptions) {
+  return ChildProcess.make(process.execPath, [options.dev, '--port', '0', '--home', options.home, ...options.args], {
     cwd: options.cwd,
-    env: options.env,
+    env: { ...options.env, ...(yield* testOwnerEnv) },
     extendEnv: true,
     // Its own process group: the finalizer reaches Vite and anything else the entry leaves in it, not just the entry.
     detached: true,
     stdin: 'ignore',
   })
-  const pid = Number(child.pid)
-  yield* Effect.addFinalizer(() => stopGroup(pid))
+})
 
-  return { child, pid }
+export const startDevChild = Effect.fn('dev child start')(function* (options: DevChildOptions) {
+  const command = yield* devChildCommand(options)
+  // An interruption between spawn and finalizer registration must not strand the detached group.
+  const child = yield* Effect.acquireRelease(command, handle => stopGroup(Number(handle.pid)))
+
+  return { child, pid: Number(child.pid) }
 })
