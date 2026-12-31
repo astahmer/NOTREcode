@@ -1114,7 +1114,7 @@ export const makePortableThreadsPlugin = (
               const facts = yield* Effect.forEach(threads, thread =>
                 Effect.gen(function* () {
                   const seen = places.get(thread) ?? { seq: 0 }
-                  const mark = marks.get(thread) ?? { pinned: false, doneSeq: null, snoozedUntil: null }
+                  const mark = marks.get(thread) ?? { pinned: false, doneSeq: null, snoozedUntil: null, orderAt: null }
                   // A fork's own rows say nothing of its newest message: it reads the pages it shares, three reads deep.
                   const messages = shared.value.has(thread)
                     ? yield* Effect.gen(function* () {
@@ -1146,6 +1146,7 @@ export const makePortableThreadsPlugin = (
                     pinned: mark.pinned,
                     done: mark.doneSeq !== null && !messages.sinceDoneByOther,
                     snoozedUntil: mark.snoozedUntil !== null && mark.snoozedUntil > now ? mark.snoozedUntil : null,
+                    ...(mark.orderAt === null ? {} : { orderAt: mark.orderAt }),
                     settled: !mark.pinned && settledAt !== null && settledAt <= now - settleMillis,
                   }
                 }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
@@ -1321,6 +1322,7 @@ export const makePortableThreadsPlugin = (
                 pinned: input.pinned ?? marks.pinned,
                 doneSeq,
                 snoozedUntil: input.snoozedUntil === undefined ? marks.snoozedUntil : input.snoozedUntil,
+                orderAt: input.orderAt === undefined ? marks.orderAt : input.orderAt,
               }
               yield* store.mark({ thread, participant, ...next })
               yield* live.bus.publish(marksTopic, participant)

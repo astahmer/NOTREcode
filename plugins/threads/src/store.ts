@@ -398,6 +398,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Where a reader dragged a thread in a flat list (`threads.mark { orderAt }`): it sorts as if last written then. NULL keeps its own time.
+    id: '038-thread-marks-order',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE thread_marks ADD COLUMN order_at REAL`)),
+  },
   // As in 021, cover concurrent writers before backfilling old messages in short batches.
   rewriteInBatches({
     id: '039-extension-marks',
@@ -424,6 +429,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
   }),
 ]
+
+/** One reader's marks on one thread, as `thread_marks` keeps them; `orderAt` is `null` until they drag it. */
+interface ThreadMarks {
+  readonly pinned: boolean
+  readonly doneSeq: number | null
+  readonly snoozedUntil: number | null
+  readonly orderAt: number | null
+}
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
 const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
@@ -1187,15 +1200,22 @@ const makeOwnStore = (options: StoreOptions) => {
     /** `participant`'s marks on each of `threads`, by thread id; a thread never marked is absent. */
     marksOfMany: (input: { readonly threads: ReadonlyArray<string>; readonly participant: string }) =>
       input.threads.length === 0
-        ? Effect.succeed(new Map<string, { readonly pinned: boolean; readonly doneSeq: number | null; readonly snoozedUntil: number | null }>())
+        ? Effect.succeed(new Map<string, ThreadMarks>())
         : sql<{
             readonly thread_id: string
             readonly pinned: number
             readonly done_seq: number | null
             readonly snoozed_until: number | null
-          }>`SELECT thread_id, pinned, done_seq, snoozed_until FROM thread_marks WHERE participant = ${input.participant} AND ${sql.in('thread_id', input.threads)}`.pipe(
+            readonly order_at: number | null
+          }>`SELECT thread_id, pinned, done_seq, snoozed_until, order_at FROM thread_marks WHERE participant = ${input.participant} AND ${sql.in('thread_id', input.threads)}`.pipe(
             Effect.map(
-              rows => new Map(rows.map(row => [row.thread_id, { pinned: row.pinned === 1, doneSeq: row.done_seq, snoozedUntil: row.snoozed_until }] as const)),
+              rows =>
+                new Map(
+                  rows.map(
+                    row =>
+                      [row.thread_id, { pinned: row.pinned === 1, doneSeq: row.done_seq, snoozedUntil: row.snoozed_until, orderAt: row.order_at }] as const,
+                  ),
+                ),
             ),
             Effect.mapError(storageFailure),
           ),
@@ -1407,8 +1427,14 @@ const makeOwnStore = (options: StoreOptions) => {
         readonly pinned: number
         readonly done_seq: number | null
         readonly snoozed_until: number | null
-      }>`SELECT pinned, done_seq, snoozed_until FROM thread_marks WHERE thread_id = ${input.thread} AND participant = ${input.participant}`.pipe(
-        Effect.map(rows => ({ pinned: (rows[0]?.pinned ?? 0) === 1, doneSeq: rows[0]?.done_seq ?? null, snoozedUntil: rows[0]?.snoozed_until ?? null })),
+        readonly order_at: number | null
+      }>`SELECT pinned, done_seq, snoozed_until, order_at FROM thread_marks WHERE thread_id = ${input.thread} AND participant = ${input.participant}`.pipe(
+        Effect.map((rows): ThreadMarks => ({
+          pinned: (rows[0]?.pinned ?? 0) === 1,
+          doneSeq: rows[0]?.done_seq ?? null,
+          snoozedUntil: rows[0]?.snoozed_until ?? null,
+          orderAt: rows[0]?.order_at ?? null,
+        })),
         Effect.mapError(storageFailure),
       ),
 
@@ -1419,9 +1445,10 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly pinned: boolean
       readonly doneSeq: number | null
       readonly snoozedUntil: number | null
+      readonly orderAt: number | null
     }) =>
-      sql`INSERT INTO thread_marks (thread_id, participant, pinned, done_seq, snoozed_until) VALUES (${input.thread}, ${input.participant}, ${input.pinned ? 1 : 0}, ${input.doneSeq}, ${input.snoozedUntil})
-        ON CONFLICT (thread_id, participant) DO UPDATE SET pinned = excluded.pinned, done_seq = excluded.done_seq, snoozed_until = excluded.snoozed_until`.pipe(
+      sql`INSERT INTO thread_marks (thread_id, participant, pinned, done_seq, snoozed_until, order_at) VALUES (${input.thread}, ${input.participant}, ${input.pinned ? 1 : 0}, ${input.doneSeq}, ${input.snoozedUntil}, ${input.orderAt})
+        ON CONFLICT (thread_id, participant) DO UPDATE SET pinned = excluded.pinned, done_seq = excluded.done_seq, snoozed_until = excluded.snoozed_until, order_at = excluded.order_at`.pipe(
         Effect.asVoid,
         Effect.mapError(storageFailure),
       ),

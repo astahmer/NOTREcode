@@ -6,7 +6,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { type ListedThread, type RowFacts, SidebarRows } from '../src/rows.ts'
 import { sidebarPanel } from '../src/ui-metadata.ts'
-import SidebarIsland, { LoadSidebar, Sidebar, SidebarMessage, SidebarNoDeps } from '../src/ui/sidebar.ts'
+import SidebarIsland, { LoadSidebar, PlaceThread, Sidebar, SidebarMessage, SidebarNoDeps } from '../src/ui/sidebar.ts'
 
 /** t3code's sidebar: two-line rows, a search and filter row, Snoozed and Settled folds at the foot. */
 
@@ -125,6 +125,62 @@ describe('the NOTREt3 sidebar', () => {
       s.emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't-old' } }))
       s.click(Locator.attr('data-sidebar-new', ''))
       s.emitted(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
+    }),
+  )
+
+  it('sorts a dragged thread by its orderAt, and places a drop halfway between its new neighbours', () => {
+    const dragged = SidebarRows.of({ threads, facts: allFacts.map(fact => (fact.thread === 't-working' ? { ...fact, orderAt: now } : fact)), now })
+    assert.deepStrictEqual(
+      dragged.filter(row => row.shelf === 'list').map(row => row.id),
+      ['t-working', 't-done', 't-old'],
+    )
+    const rows = SidebarRows.of({ threads, facts: allFacts, now }).filter(row => row.shelf === 'list')
+    const [done, old, working] = rows
+    assert.ok(done !== undefined && old !== undefined && working !== undefined)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [old, done, working], dragged: 't-done' }), (old.rank + working.rank) / 2)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [working, done, old], dragged: 't-working' }), done.rank + 1)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [old, working, done], dragged: 't-done' }), working.rank - 1)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [done], dragged: 't-done' }), null)
+  })
+
+  it.effect('scene: a row dropped on the top half of another lands in front of it and writes its place', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.drop(Locator.attr('data-sidebar-item', 't-done'), { data: { 'application/x-notrecode-sidebar-thread': 't-working' }, y: 5, height: 48 })
+        .expectExact(PlaceThread.make({ thread: 't-working', orderAt: now - hour + 1 }))
+        .expect(Locator.attr('data-sidebar-item', 't-done'))
+        .toHaveAttribute('data-drop-edge', false)
+        .resolve(PlaceThread, SidebarMessage.Changed())
+        .expectExact(LoadSidebar.make({}))
+        .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
+    }),
+  )
+
+  it.effect('scene: a drop where the row already is writes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.drop(Locator.attr('data-sidebar-item', 't-old'), { data: { 'application/x-notrecode-sidebar-thread': 't-done' }, y: 5, height: 48 }).expectNone()
+    }),
+  )
+
+  it.effect('scene: Alt+ArrowUp moves a row up, and on a phone Arrange shows 44 px Move buttons', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.keydown(row('t-old'), 'ArrowUp', { alt: true })
+        .expectExact(PlaceThread.make({ thread: 't-old', orderAt: now - hour + 1 }))
+        .resolve(PlaceThread, SidebarMessage.Changed())
+        .expectExact(LoadSidebar.make({}))
+        .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
+        .expect(Locator.attr('data-sidebar-move', 'down'))
+        .toBeAbsent()
+        .click(Locator.attr('data-sidebar-arrange', ''))
+        .expect(Locator.inside(Locator.attr('data-sidebar-item', 't-done'), Locator.attr('data-sidebar-move', 'up')))
+        .toBeDisabled()
+        .click(Locator.inside(Locator.attr('data-sidebar-item', 't-done'), Locator.attr('data-sidebar-move', 'down')))
+        .expectExact(PlaceThread.make({ thread: 't-done', orderAt: now - 3.5 * hour }))
+        .resolve(PlaceThread, SidebarMessage.Changed())
+        .expectExact(LoadSidebar.make({}))
+        .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
     }),
   )
 })

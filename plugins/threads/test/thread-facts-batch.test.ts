@@ -138,6 +138,29 @@ describe('a row of the thread list, read with the others', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect("a dragged thread keeps its place as data: orderAt is the caller's, kept by later marks, cleared by null", () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel, { title: 'Dragged' })
+      yield* send(kernel, thread.id, 'hello')
+      const orderOf = (as: typeof alice) =>
+        Effect.map(kernel.invoke(threadsFacts, { threads: [thread.id] }).pipe(withInvocation(as)), found => found.facts[0]?.orderAt)
+      const mark = (input: Omit<typeof threadsMark.input.Type, 'thread'>) =>
+        kernel.invoke(threadsMark, { thread: thread.id, ...input }).pipe(withInvocation(alice))
+
+      assert.strictEqual(yield* orderOf(alice), undefined)
+      yield* mark({ orderAt: 1_500.5 })
+      assert.strictEqual(yield* orderOf(alice), 1_500.5)
+      // Another reader's list is untouched.
+      assert.strictEqual(yield* orderOf(agent), undefined)
+      // A later mark that says nothing of the order keeps it.
+      yield* mark({ pinned: true })
+      assert.strictEqual(yield* orderOf(alice), 1_500.5)
+      yield* mark({ orderAt: null })
+      assert.strictEqual(yield* orderOf(alice), undefined)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('a page of 100 rows is a fixed few statements, not one set per thread', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
