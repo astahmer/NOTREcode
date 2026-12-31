@@ -1360,7 +1360,7 @@ const styles = {
     $raw: { fontSize: '26px' },
   }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
-  stage: css.class({ display: 'flex', flex: 1, minHeight: 0 }),
+  stage: css.class({ display: 'flex', flex: 1, minHeight: 0, '[data-context-placement="card"] &': { position: 'relative' } }),
   /** The conversation and its composer: the box the turn rail and the column handle sit against. */
   conversation: css.class({
     position: 'relative',
@@ -1383,6 +1383,14 @@ const styles = {
       // Its jump-clearance margin (`underJumps`, -32 px) goes too: the list is 0 px tall here, so the margin only lifted the
       // composer column 32 px over the header (run 31 probe: column offsetTop -32, height 358).
       '&:has([data-question-batch]) [data-part="thread-scroll"]': { flex: '0 1 0px', marginBottom: 0 },
+    },
+    // `web.contextPlacement: card`: while the card shows, the reading column and the composer keep clear of it (its 320 px
+    // and the 16 px around it), as t3code's thread sits left of its details card; a scrolled message no longer runs under it.
+    '[data-context-placement="card"] &': {
+      '&:has(~ [data-context-slot="column"] [data-ui-item] > *)': {
+        paddingInlineEnd: '336px',
+        '@container (inline-size < 56rem)': { paddingInlineEnd: 0 },
+      },
     },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
@@ -1415,6 +1423,23 @@ const styles = {
     '&[data-context-slot="folded"] [data-ui-item]:not([data-ui-item="core:context"])': { display: 'none' },
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
+    // `web.contextPlacement: card`: the same box floats over the conversation's top right and takes none of its width;
+    // folded, it is gone, and the header's thread details toggle brings it back (t3code's thread details card).
+    '[data-context-placement="card"] &': {
+      position: 'absolute',
+      top: '8px',
+      right: '8px',
+      zIndex: 2,
+      maxHeight: 'calc(100% - 16px)',
+      overflowY: 'auto',
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg-raised',
+      boxShadow: 'popover',
+      '&[data-context-slot="folded"]': { display: 'none' },
+    },
   }),
   /**
    * The strip shows only where the column does not. It stays whole at the dock's foot, right above the card, while the
@@ -3026,7 +3051,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 inputs.region(ThreadRegions.start, {
                                   // Always in sight here: an open thread's chip is the one a tight pane or a phone folds into the composer's ⋯.
                                   'core:project': () =>
-                                    folderChip(h, model, { panel: inputs.panel, place: 'start', seat: styles.startFolderSeat, toThreadView, newPage: newPageChoosers }),
+                                    folderChip(h, model, {
+                                      panel: inputs.panel,
+                                      place: 'start',
+                                      seat: styles.startFolderSeat,
+                                      toThreadView,
+                                      newPage: newPageChoosers,
+                                    }),
                                   'core:where': () => startBar(h, model, inputs.panel, toThreadView, newPageChoosers),
                                 }),
                               ),
@@ -3066,7 +3097,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   inputs.region(
                                     ThreadRegions.composerMeter,
                                     {
-                                      'core:folder': () => folderChip(h, model, { panel: inputs.panel, place: 'meter', seat: styles.meterFolderSeat, toThreadView }),
+                                      'core:folder': () =>
+                                        folderChip(h, model, { panel: inputs.panel, place: 'meter', seat: styles.meterFolderSeat, toThreadView }),
                                       'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', onMeter: true, wrap: inputs.wrap }),
                                     },
                                     itemEvent,

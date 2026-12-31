@@ -131,6 +131,27 @@ const WebConfig = Schema.Struct({
       default: 10,
     }),
   ),
+  contextPlacement: Schema.optionalKey(
+    Schema.Literals(['column', 'card']).annotate({
+      description:
+        "Where an open thread's details show: `column` docks them beside the conversation, `card` floats them as a card over the thread's top right, which takes no width from it. The thread details toggle opens and closes either. Every open page follows a change.",
+      default: 'column',
+    }),
+  ),
+  replyMeta: Schema.optionalKey(
+    Schema.Literals(['shown', 'hidden']).annotate({
+      description:
+        'The quiet lines under a finished reply: where and with which model it was answered, and what its tools did and how long they took. `hidden` leaves the reply and its buttons alone. Every open page follows a change.',
+      default: 'shown',
+    }),
+  ),
+  workSummary: Schema.optionalKey(
+    Schema.Literals(['counts', 'actions']).annotate({
+      description:
+        "How a folded turn's work is summed up: `counts` says how long it worked and how many tool calls ran (Worked for 1.1s · 1 tool call), `actions` says how long it worked, then what it did in words (Read 1 file and ran 1 command). Every open page follows a change.",
+      default: 'counts',
+    }),
+  ),
   settingsOpensIn: Schema.optionalKey(
     Schema.Literals(['tab', 'overlay']).annotate({
       description: 'Where Settings opens: as a tab in the layout, or as a dialog over the page. Every open page follows a change.',
@@ -342,6 +363,9 @@ export const webBuiltin = {
     'afterSend',
     'forceStopAfter',
     'settingsOpensIn',
+    'contextPlacement',
+    'replyMeta',
+    'workSummary',
     'pageFreezeRecorder',
     'reloadOnUpdate',
     'maxTabs',

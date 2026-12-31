@@ -373,7 +373,7 @@ describe('the message chrome DSH draws around the rows', () => {
         items: [
           { _tag: 'Divider', key: 'divider:m1', at },
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, refused: 0, ms: 72_000, open: false },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, refused: 0, tools: ['shell', 'read'], ms: 72_000, open: false },
           {
             _tag: 'Prose',
             key: 'm2:0',
@@ -438,7 +438,7 @@ describe('an expanded turn', () => {
       const s = yield* opened('t-fold-open', {
         items: [
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, refused: 0, ms: 72_000, open: true },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, refused: 0, tools: [], ms: 72_000, open: true },
           { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false },
           {
             _tag: 'Prose',
@@ -721,6 +721,31 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
     }).pipe(Effect.scoped),
   )
 
+  // t3code's closed turn reads "Worked for 0s ⌄" over "Read 1 file and ran 1 command"; `web.workSummary` picks it in CSS.
+  it.effect('a closed fold names what its turn did in one sentence under its head, and an open one does not', () =>
+    Effect.gen(function* () {
+      const dispose = views()
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const fold = (open: boolean): Item => ({
+        _tag: 'Fold',
+        key: 'fold:r1',
+        runId: 'r1',
+        count: 2,
+        failed: 0,
+        refused: 0,
+        tools: ['fs.read', 'shell.run'],
+        ms: 1000,
+        open,
+      })
+      const s = yield* opened('t-fold-actions', { items: [fold(false)] })
+      s.expect(Locator.attr('data-part', 'fold')).toHaveText('Worked for 1s · 2 tool calls')
+      s.expect(Locator.attr('data-part', 'fold-calls')).toHaveText(/· 2 tool calls/u)
+      s.expect(Locator.attr('data-part', 'fold-actions')).toHaveText('Read 1 file and ran 1 command')
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: [fold(true)] }) }))
+      s.expect(Locator.attr('data-part', 'fold-actions')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   // Owner 2026-12-16: opening a turn whose only child is one group showed another closed "Ran 3 commands" line to
   // open before anything was readable. The sole group now draws its lines straight under the turn's header.
   it.effect('the only group under an open turn draws its lines straight away, with no second disclosure', () =>
@@ -728,7 +753,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       const dispose = views()
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
       const turn = (rows: ReadonlyArray<Item>): ReadonlyArray<Item> => [
-        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, refused: 0, ms: 72_000, open: true },
+        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, refused: 0, tools: ['shell', 'shell', 'shell'], ms: 72_000, open: true },
         ...rows,
       ]
       const s = yield* opened('t-sole', { items: turn([group(false)]) })
