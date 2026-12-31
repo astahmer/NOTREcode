@@ -57,3 +57,8 @@ The first look after a start costs about three times what it did, once, and a si
 - The first call after a restart reads all the events of its run once.
 - The tool itself does nothing here, so this is the journal's share of a call, not what a person waits for.
 - Events are small. Larger bodies made the old read slower still.
+
+A quiet run was still compared by the newest time among all its events, read again at every look. The journal now
+remembers that time with the keys. 2026-12-31, this repository's orchestrating Linux host (8 cores), two rounds of each
+version, 10 runs × 1,000 calls, `stalledRuns` on quiet runs, median of five looks: 5.96–6.44 → 0.68–0.75 ms (the first
+look after the hung-call look, which already read the events: 6.3–6.5 → 0.87–0.98 ms).

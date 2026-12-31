@@ -677,6 +677,8 @@ interface EventKeys {
   /** How many progress reports the run has, and when the newest was written. */
   reports: number
   reportedAt: number | null
+  /** When the newest event was written, by its time and not its number: a later event may carry an older time. */
+  latestAt: number | null
   /** The `started` reports of each call with no `succeeded` or `failed` report after them. */
   readonly open: Map<string, Array<number>>
   readonly seqs: Map<string, Array<number>>
@@ -850,6 +852,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         last: null,
         reports: 0,
         reportedAt: null,
+        latestAt: null,
         open: new Map<string, Array<number>>(),
         seqs: new Map<string, Array<number>>(),
       }
@@ -870,6 +873,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         // Two calls of one run read side by side: the first to answer has already added these.
         if (known.last !== null && row.seq <= known.last.seq) continue
         known.last = row
+        known.latestAt = Math.max(known.latestAt ?? row.at, row.at)
         if (row.key === null) continue
         const [, phase, call] = /^progress:([a-z]+):(.*)$/su.exec(row.key) ?? []
         if (phase !== undefined && call !== undefined) {
@@ -1445,17 +1449,33 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /**
      * Running runs nothing heard of for `before` millis or more: no run update and no progress event at or after `before`.
      * A run still driven by a hung process keeps its lease alive, so the stall watchdog settles these past the lease.
-     * A run whose last event is newer is told apart by that one event; only the others have all their events compared.
+     * A run whose last event is newer is told apart by that one event. The others are compared by the newest time among
+     * their events, which the journal remembers (`keysOf`): a look reads only the events written since the last one, where
+     * it read every event of each quiet run again (`verification/bench/run-events`).
      */
     stalledRuns: (options: { readonly before: number; readonly limit: number; readonly among: Among }) =>
       query('stalledRuns')(
-        Effect.flatMap(
-          sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND ${amongRuns(options.among)} AND r.updated_at <= ${options.before}
-              AND CASE WHEN (SELECT e.at FROM run_events e WHERE e.run_id = r.run_id ORDER BY e.seq DESC LIMIT 1) > ${options.before} THEN 0
-                ELSE COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before} END
-              ORDER BY r.updated_at LIMIT ${options.limit}`,
-          decodeRunIds,
-        ),
+        Effect.gen(function* () {
+          const quiet = yield* decodeRunIds(
+            yield* sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND ${amongRuns(options.among)} AND r.updated_at <= ${options.before}
+                AND COALESCE((SELECT e.at FROM run_events e WHERE e.run_id = r.run_id ORDER BY e.seq DESC LIMIT 1), 0) <= ${options.before}
+                ORDER BY r.updated_at`,
+          )
+          const stalled: Array<(typeof quiet)[number]> = []
+          // One run after the other, and none once there are enough.
+          yield* Effect.forEach(
+            quiet,
+            run =>
+              stalled.length >= options.limit
+                ? Effect.void
+                : Effect.map(keysOf(run.run_id), keys => {
+                    if ((keys.latestAt ?? 0) <= options.before) stalled.push(run)
+                  }),
+            { discard: true },
+          )
+
+          return stalled
+        }),
       ),
 
     /**

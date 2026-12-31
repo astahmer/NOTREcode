@@ -85,6 +85,24 @@ describe('what the watchdog reads of a running turn', () => {
     ),
   )
 
+  it.effect('reads an event once, however often it looks for stalled runs', () =>
+    withJournal((journal, sql) =>
+      Effect.gen(function* () {
+        const epoch = yield* driven(journal, sql, 'run-1')
+        yield* journal.appendProgress('run-1', epoch, report('call-1', 'started'))
+        yield* journal.appendProgress('run-1', epoch, report('call-1', 'succeeded'))
+        yield* TestClock.adjust('1 hour')
+        const look = Effect.map(journal.stalledRuns({ before: yield* Clock.currentTimeMillis, limit: 100, among: undefined }), runs =>
+          runs.map(run => run.run_id),
+        )
+        assert.deepStrictEqual(yield* look, ['run-1'])
+        // Reading the first event again would see the run as moved: its time is now after the look.
+        yield* sql`UPDATE run_events SET at = ${Number.MAX_SAFE_INTEGER} WHERE seq = (SELECT MIN(seq) FROM run_events)`
+        assert.deepStrictEqual(yield* look, ['run-1'])
+      }),
+    ),
+  )
+
   it.effect('counts a recovery without reading all the events of the run', () =>
     withJournal((journal, sql) =>
       Effect.gen(function* () {
