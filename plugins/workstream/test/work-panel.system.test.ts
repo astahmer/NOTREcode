@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
 import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -7,6 +7,7 @@ import {
   builtCli,
   fill,
   openSession,
+  openStatus,
   platform,
   pressKey,
   seeAttached,
@@ -1028,10 +1029,25 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* waitStep({ page, step: 'the thread in the palette', locator: threadRow })
             yield* Effect.promise(() => threadRow.click())
             yield* seeText(page, '#thread-title', 'Highlighting pass')
-            if (viewport.width >= 768) {
-              yield* waitStep({ page, step: 'the Work card', locator: page.locator('[data-context-card="workstream.work"]').first() })
-              yield* workShot(page, `work-${viewport.name}-06-card.png`)
-            } else yield* workShot(page, `work-${viewport.name}-06-thread.png`)
+            const panel = `[data-thread-panel="${highlight}"]`
+            const phone = viewport.width < 768
+            if (phone) {
+              yield* workShot(page, `work-${viewport.name}-06-thread.png`)
+              yield* openStatus(page, panel)
+              yield* pick(page, `${panel} [data-part="context-strip"] button`)
+            }
+            const context = phone ? '[data-part="context-sheet"]' : `${panel} [data-part="context-column"]`
+            const card = page.locator(`${context} [data-context-card="workstream.work"]`)
+            yield* waitStep({ page, step: 'the Work card', locator: card, state: 'visible' })
+            yield* Effect.promise(async () => {
+              const head = card.locator('[data-part="context-card-head"]')
+              if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
+              const row = card.locator('[data-part="context-row"]', { hasText: 'Sticky scroll headers' })
+              await expect(row).toBeVisible()
+              await row.scrollIntoViewIfNeeded()
+              await expect(row).toBeInViewport({ ratio: 0.95 })
+            })
+            yield* workShot(page, `work-${viewport.name}-06-card.png`)
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
