@@ -62,6 +62,8 @@ const project = (name: string, threads: number): KnownProject => ({
   position: null,
   image: null,
   imageSource: null,
+  pinnedAt: null,
+  archivedAt: null,
 })
 
 const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => {

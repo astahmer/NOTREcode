@@ -86,6 +86,7 @@ import { keepRowFocus } from './row-focus.ts'
 import { clearGeneratingTitle, generateThreadTitle, generatingTitleChanges, generatingTitleIds, titleOutcomeToast } from './title-generation.ts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { type BandStep, DragBand } from './drag-select.ts'
+import { DEFAULT_SNOOZE_PRESETS, resolveSnoozePresets, SnoozePresetSettings } from '../snooze.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
@@ -235,12 +236,14 @@ const readKnownProjects = (_version: number) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       const contracts = yield* pageCode(() => import('../projects-contracts.ts'))
-      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}, { maxAge: 5_000 }))
+      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, { includeArchived: true }, { maxAge: 5_000 }))
 
       return ThreadListMessage.ReceivedKnownProjects({
         paths: result.projects.map(project => project.path),
         icons: Object.fromEntries(result.projects.map(project => [project.path, project.image])),
         usedAt: Object.fromEntries(result.projects.map(project => [project.path, project.lastUsedAt])),
+        pinned: result.projects.filter(project => project.pinnedAt !== null).map(project => project.path),
+        archived: result.projects.filter(project => project.archivedAt !== null).map(project => project.path),
       })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
@@ -267,6 +270,21 @@ const readListDisplayConfig = Stream.fromEffect(
 
     return ThreadListMessage.LoadedListDisplay({ display })
   }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedListDisplay({ display: {} })))),
+)
+
+/** `threads.snoozePresets` (`config.get`, read-only, one key): the row menu's Snooze presets. A server that cannot say leaves today's two. */
+const snoozePresetsKey = 'threads.snoozePresets'
+const readSnoozePresetsConfig = Stream.fromEffect(
+  Effect.gen(function* () {
+    const answer = yield* KernelClient.use(client => client.invokeById('config.get', { keys: [snoozePresetsKey] }, { readOnly: true }))
+    const { settings } = yield* Schema.decodeUnknownEffect(ConfiguredSettings)(answer)
+    const presets = Option.getOrElse(
+      Option.flatMap(Option.fromNullishOr(settings[0]?.value), Schema.decodeUnknownOption(SnoozePresetSettings)),
+      () => DEFAULT_SNOOZE_PRESETS,
+    )
+
+    return ThreadListMessage.LoadedSnoozePresets({ presets })
+  }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedSnoozePresets({ presets: DEFAULT_SNOOZE_PRESETS })))),
 )
 
 /** A row whose turn moved since its facts were asked for: the answer of a read already running does not cover it. */
@@ -1092,10 +1110,10 @@ const searchAgain = (model: { readonly query: string; readonly by: string; reado
     ? { fields: {}, search: [] }
     : { fields: { hits: [], searching: true }, search: [searchOf(model.query, by, model.feed)] }
 
-const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread'])
+const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'snooze-preset', 'wake', 'unread'])
 type RowMark = typeof RowMark.Type
 
-const pendingMark = (mark: RowMark, before: Facts, now: number): PendingMark => ({ mark, before, ...DoneCheck.input(mark, now) })
+const pendingMark = (mark: RowMark, before: Facts, now: number, until?: number): PendingMark => ({ mark, before, ...DoneCheck.input(mark, now, until) })
 
 /** A read while a mark is in flight shows the mark's patch, so the row does not jump back until the server answers. */
 const withPendingMark = (fact: Facts, pending: PendingMark | undefined): Facts =>
@@ -1373,11 +1391,11 @@ const adjustCounts = (counts: Counts | null, from: ThreadSection, to: ThreadSect
  */
 const markDrawn = (
   model: SectionInput & { readonly pendingMarks: Readonly<Record<string, PendingMark>> },
-  input: { readonly threadId: string; readonly mark: RowMark },
+  input: { readonly threadId: string; readonly mark: RowMark; readonly until?: number },
 ): { readonly facts: Readonly<Record<string, Facts>>; readonly pendingMarks: Readonly<Record<string, PendingMark>>; readonly counts: Counts | null } | null => {
   const current = model.facts[input.threadId]
   if (current === undefined) return null
-  const pending = pendingMark(input.mark, current, model.now)
+  const pending = pendingMark(input.mark, current, model.now, input.until)
   const facts = { ...model.facts, [input.threadId]: withPendingMark(current, pending) }
   return {
     facts,
@@ -1387,17 +1405,22 @@ const markDrawn = (
 }
 
 export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
-  args: { threadId: Schema.String, mark: Schema.String, selection: Schema.optionalKey(Schema.Array(Schema.String)) },
+  args: {
+    threadId: Schema.String,
+    mark: Schema.String,
+    selection: Schema.optionalKey(Schema.Array(Schema.String)),
+    until: Schema.optionalKey(Schema.Number),
+  },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, mark, selection }) =>
+      return ({ threadId, mark, selection, until }) =>
         Effect.gen(function* () {
           const threads = selection ?? [threadId]
-          const applied = yield* DoneCheck.mark(client, threads, mark)
+          const applied = yield* DoneCheck.mark(client, threads, mark, until)
           if (!applied) return ThreadListMessage.RemoteMarked()
 
           return selection === undefined ? ThreadListMessage.Marked({ threadId, mark }) : ThreadListMessage.FinishedSelection({ threads })
@@ -1672,6 +1695,42 @@ export class RemoveProject extends Command.Service<RemoveProject>()('thread-list
           Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
           Effect.map(() => ThreadListMessage.ProjectRemoved({ project, error: '' })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectRemoved({ project, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+export class PinProject extends Command.Service<PinProject>()('thread-list-island/PinProject', {
+  args: { project: Schema.String, pinned: Schema.Boolean },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ project, pinned }) =>
+        pageCode(() => import('../projects-contracts.ts')).pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.projectsPin, { path: project, pinned })),
+          Effect.map(() => ThreadListMessage.ProjectPinned({ project, pinned, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectPinned({ project, pinned, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+export class ArchiveProject extends Command.Service<ArchiveProject>()('thread-list-island/ArchiveProject', {
+  args: { project: Schema.String, archived: Schema.Boolean },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ project, archived }) =>
+        pageCode(() => import('../projects-contracts.ts')).pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.projectsArchive, { path: project, archived })),
+          Effect.map(() => ThreadListMessage.ProjectArchived({ project, archived, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectArchived({ project, archived, error: describeError(error) }))),
         )
     }),
   )
@@ -4018,7 +4077,7 @@ type RowMenuParts = MenuParts
  * thread link, then More › (Mark unread U, Fork, Archive or Restore, Purge on an archived row). An archived row has no
  * marks: its way back is Restore.
  */
-const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
+const rowMenuPlan = (thread: Thread, facts: Facts | undefined, presets: SnoozePresetSettings, now: number) => {
   const archived = thread.archivedAt !== null
   const generateTitle = !archived && pageOperations.serves(['threads.generateTitle'])
   const marks: ReadonlyArray<RowMenuEntry> = archived
@@ -4032,6 +4091,18 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
           : { value: 'done', label: 'Done', icon: 'circleCheck', key: 'E' },
       ]
   const snoozed = (facts?.snoozedUntil ?? null) !== null
+  const presetEntries = resolveSnoozePresets(presets, now).map(
+    (preset, index) =>
+      ({
+        value: `snooze:${index}`,
+        label: preset.whenLabel === '' ? preset.label : `${preset.label} ${preset.whenLabel}`,
+        icon: 'clock',
+      }) satisfies RowMenuEntry,
+  )
+  const snoozeEntries = [
+    ...(snoozed ? [{ value: 'wake', label: 'Wake now', icon: 'bell' } satisfies RowMenuEntry] : []),
+    ...presetEntries,
+  ] satisfies ReadonlyArray<RowMenuEntry>
   return {
     main: [
       // An archived row's way back comes first: it has no marks to offer.
@@ -4048,12 +4119,11 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
       { value: 'side', label: 'Show in thread panel', icon: 'sidebar' },
       { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
     ] satisfies ReadonlyArray<RowMenuEntry>,
-    snooze: archived ? null : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
-    snoozeEntries: [
-      ...(snoozed ? [{ value: 'wake', label: 'Wake now', icon: 'bell' } satisfies RowMenuEntry] : []),
-      { value: 'snooze-hour', label: 'For an hour', icon: 'clock' },
-      { value: 'snooze-tomorrow', label: 'Until tomorrow 9:00', icon: 'clock' },
-    ] satisfies ReadonlyArray<RowMenuEntry>,
+    snooze:
+      archived || snoozeEntries.length === 0
+        ? null
+        : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
+    snoozeEntries,
     more: { value: 'more', label: 'More', icon: 'dots' } satisfies RowMenuEntry,
     moreEntries: [
       ...(archived ? [] : [{ value: 'unread', label: 'Mark unread', icon: 'mail', key: 'U' } satisfies RowMenuEntry]),
@@ -4064,7 +4134,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
 }
 
 const rowMarks: ReadonlyArray<string> = ['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']
-const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
+const isRowMark = (value: string): value is Exclude<RowMark, 'snooze-preset'> => rowMarks.includes(value)
 
 /**
  * What a row-menu entry (or its key) sends: the same message each of these always sent. `rowKey` names the row copy
@@ -4072,6 +4142,10 @@ const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
  * the thread id.
  */
 const rowAction = (thread: Thread, value: string, rowKey = thread.id): ThreadListMessage | undefined => {
+  if (value.startsWith('snooze:')) {
+    const preset = Number(value.slice('snooze:'.length))
+    return Number.isInteger(preset) && preset >= 0 ? ThreadListMessage.SnoozeThread({ threadId: thread.id, preset }) : undefined
+  }
   if (isRowMark(value)) return ThreadListMessage.MarkThread({ threadId: thread.id, mark: value })
   if (value.startsWith('folder:')) return ThreadListMessage.MovedThreadTo({ threadId: thread.id, folder: value.slice('folder:'.length) || null })
   switch (value) {
@@ -4268,6 +4342,12 @@ const ThreadListDef = Html.component({
     known: Schema.Array(Schema.String),
     /** When each of them was last used (`lastUsedAt`), by path: what orders the projects whose rows are not all loaded. */
     projectsUsedAt: Schema.Record(Schema.String, Schema.Finite),
+    /** The known projects a person pinned (`projects.pin`): their headers lead the project groups. */
+    knownPinned: Schema.Array(Schema.String),
+    /** The known projects a person archived (`projects.archive`): their headers follow the active ones. */
+    knownArchived: Schema.Array(Schema.String),
+    /** The Snooze submenu's presets (`threads.snoozePresets`), as resolved at `now`. */
+    snoozePresets: SnoozePresetSettings,
     /** Bumped when a project is added or removed: `projects.list` is read again. */
     knownVersion: Schema.Number,
     /** The person's folders in tree order and what is in them (`threads.folders.list`): read once something draws or offers them. */
@@ -4494,6 +4574,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         projects: pinnedMode ? [] : [...ListScope.projects(opening.project)].sort(),
         known: [],
         projectsUsedAt: {},
+        knownPinned: [],
+        knownArchived: [],
+        snoozePresets: DEFAULT_SNOOZE_PRESETS,
         knownVersion: 0,
         folders: [],
         placements: [],
@@ -4621,6 +4704,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         : []),
       Subscription.make('list-sort', readListSort),
       Subscription.make('list-display', readListDisplayConfig),
+      Subscription.make('snooze-presets', readSnoozePresetsConfig),
       ...($.model.quietHead && !$.model.compact && phoneScreen()
         ? [
             HtmlSubscription.onDocument('keydown', ({ key, editable, ctrl, meta, alt }) =>
@@ -4842,9 +4926,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         $.evolve({ held: null, query: '', searchOpen: false, opened: '', menu: '', renaming: null }).emit(
           IslandEvents.RunCommand({ command: 'thread.new', input: { project } }),
         ),
-      ReceivedKnownProjects: ($, { paths, icons, usedAt }) =>
+      ReceivedKnownProjects: ($, { paths, icons, usedAt, pinned, archived }) =>
         $.evolve({
           known: paths,
+          knownPinned: pinned ?? [],
+          knownArchived: archived ?? [],
           projects: [...new Set([...$.model.projects, ...paths])].sort(),
           ...(icons === undefined ? {} : { icons }),
           ...(usedAt === undefined ? {} : { projectsUsedAt: usedAt }),
@@ -4856,8 +4942,24 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         error === ''
           ? $.evolve({
               known: $.model.known.filter(path => path !== project),
+              knownPinned: $.model.knownPinned.filter(path => path !== project),
+              knownArchived: $.model.knownArchived.filter(path => path !== project),
               projects: $.model.projects.filter(path => path !== project),
               knownVersion: $.model.knownVersion + 1,
+            })
+          : $.evolve({ error }),
+      AskPinProject: ($, { project, pinned }) => $.run(PinProject.make({ project, pinned })),
+      ProjectPinned: ($, { project, pinned, error }) =>
+        error === ''
+          ? $.evolve({
+              knownPinned: pinned ? [...new Set([...$.model.knownPinned, project])] : $.model.knownPinned.filter(path => path !== project),
+            })
+          : $.evolve({ error }),
+      AskArchiveProject: ($, { project, archived }) => $.run(ArchiveProject.make({ project, archived })),
+      ProjectArchived: ($, { project, archived, error }) =>
+        error === ''
+          ? $.evolve({
+              knownArchived: archived ? [...new Set([...$.model.knownArchived, project])] : $.model.knownArchived.filter(path => path !== project),
             })
           : $.evolve({ error }),
       ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
@@ -5544,6 +5646,15 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const drawn = markDrawn($.model, { threadId, mark })
         return (drawn === null ? $.evolve({ menu: '' }) : $.evolve({ held: null, menu: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
       },
+      SnoozeThread: ($, { threadId, preset }) => {
+        const chosen = resolveSnoozePresets($.model.snoozePresets, $.model.now)[preset]
+        if (chosen === undefined) return $.evolve({ menu: '' })
+        const mark: RowMark = 'snooze-preset'
+        const until = chosen.snoozedUntil
+        const drawn = markDrawn($.model, { threadId, mark, until })
+        const run = MarkThread.make({ threadId, mark, until })
+        return (drawn === null ? $.evolve({ menu: '' }) : $.evolve({ held: null, menu: '', ...drawn })).run(run)
+      },
       // The marks moved a row between sections: read the facts again to reconcile the server's answer.
       Marked: ($, { threadId, mark }) => {
         const pending = $.model.pendingMarks[threadId]
@@ -5794,6 +5905,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // The configured order only fills the address's `''`: a named order, picked before or after this arrives, stays.
       LoadedListSort: ($, { sort }) => $.evolve({ listSort: sort, listSortLoaded: true }),
       LoadedListDisplay: ($, { display }) => $.evolve({ ...resolveListDisplay(display, $.model.displayChoice, phoneScreen()), listDisplayLoaded: true }),
+      LoadedSnoozePresets: ($, { presets }) => $.evolve({ snoozePresets: presets }),
       ChoseFilter: ($, { filter }) => {
         if (!pinnedMode) {
           ListUrl.pick({ filter })
@@ -7502,7 +7614,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const menuThread = threadIdOfRowKey(model.menu)
         const thread = knownThreads(model).find(each => each.id === menuThread) ?? model.hits.find(hit => hit.thread.id === menuThread)?.thread
         const onItem = itemDraws(model, model.menu)
-        const full = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+        const full = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id], model.snoozePresets, model.now)
         // A name is edited in the list's own row: a line another plugin draws has no field for it.
         const plan = full === null || !onItem ? full : { ...full, main: full.main.filter(item => item.value !== 'rename') }
         // A finger opens no hover card: its long press shows the card's words over the actions (iOS' context-menu preview).
@@ -8615,9 +8727,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * t3code's project header: the folder, its count, then a new thread in it and (for a folder) Remove from the list.
        * The actions sit beside the toggle, never inside it, and show on hover or focus; a touch screen always shows them.
        */
-      const projectActions = (group: ThreadProjectGroup) =>
-        h.span.class(styles.projectActions).children(
+      const projectActions = (group: ThreadProjectGroup) => {
+        const known = !(group.key === '' || !model.known.includes(group.key))
+        const pinned = model.knownPinned.includes(group.key)
+        const archived = model.knownArchived.includes(group.key)
+        return h.span.class(styles.projectActions).children(
           !!model.startsThreads &&
+            !archived &&
             h.button
               .attr('type', 'button')
               .class(styles.rowIcon)
@@ -8626,7 +8742,27 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
               .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
               .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
-          !(group.key === '' || !model.known.includes(group.key)) &&
+          known &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-project-pin', group.key)
+              .attr('data-pinned', pinned ? 'true' : undefined)
+              .attr('aria-pressed', pinned ? 'true' : 'false')
+              .attr('aria-label', pinned ? `Unpin ${group.label}` : `Pin ${group.label}`)
+              .attr('data-tip', pinned ? 'Unpin project' : 'Pin project')
+              .on('click', ThreadListMessage.AskPinProject({ project: group.key, pinned: !pinned }))
+              .children(h.span.class(iconMasks.pin).attr('aria-hidden', 'true')),
+          known &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-project-archive', group.key)
+              .attr('aria-label', archived ? `Restore ${group.label}` : `Archive ${group.label}`)
+              .attr('data-tip', archived ? 'Restore project' : 'Archive project')
+              .on('click', ThreadListMessage.AskArchiveProject({ project: group.key, archived: !archived }))
+              .children(h.span.class(iconMasks[archived ? 'undo' : 'archive']).attr('aria-hidden', 'true')),
+          known &&
             h.button
               .attr('type', 'button')
               .class(styles.rowIcon)
@@ -8636,6 +8772,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .on('click', ThreadListMessage.RemovedProject({ project: group.key }))
               .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         )
+      }
 
       const projectSection = (group: ThreadProjectGroup) => {
         const key = group.key === '' ? 'none' : group.key
@@ -8656,10 +8793,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .children(group.label),
             h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
           )
+        const known = !(group.key === '' || !model.known.includes(group.key))
         return h.li
           .key(`project:${group.key}`)
           .class(styles.group)
           .attr('data-project', key)
+          .attr('data-project-pinned', known ? String(model.knownPinned.includes(group.key)) : undefined)
+          .attr('data-project-archived', known ? String(model.knownArchived.includes(group.key)) : undefined)
           .children(
             h.div
               .class(classes(rowClass, styles.projectHead))
@@ -9042,6 +9182,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             works: thread => sectionOf(thread) === 'active',
             needsYou: thread => sectionOf(thread) === 'needs-you' || sectionOf(thread) === 'failed',
           },
+          model.knownPinned,
+          model.knownArchived,
         )
       }
 
@@ -9718,6 +9860,8 @@ export const threadListCommandLayers = [
   FolderCommands.rename.layer,
   FolderCommands.move.layer,
   FolderCommands.remove.layer.pipe(Layer.provide(PageDialog.layer)),
+  PinProject.layer,
+  ArchiveProject.layer,
   ForkThread.layer,
   ReadClock.layer,
   WaitSlowMore.layer,
