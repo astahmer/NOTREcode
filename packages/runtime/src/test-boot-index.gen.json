@@ -586,6 +586,7 @@
     "installation.recentBackup": "backup",
     "installation.restore": "backup",
     "installation.restorePreview": "backup",
+    "instructions.init": "instructions",
     "instructions.list": "instructions",
     "instructions.resolve": "instructions",
     "integrations.cancel": "integration-queue",
@@ -2199,6 +2200,7 @@
     "installation.recentBackup": ["mcp","policies","relay","self-improve","tracing"],
     "installation.restore": ["mcp","members","policies","relay","self-improve","tracing"],
     "installation.restorePreview": ["policies","relay","tracing"],
+    "instructions.init": ["mcp","members","policies","relay","self-improve","tools","tracing"],
     "instructions.list": ["policies","relay","tracing"],
     "instructions.resolve": ["device-cockpit","notreui","policies","references","relay","side-chat","spaces","tracing","workstream"],
     "integrations.cancel": ["mcp","members","policies","relay","self-improve","tracing"],
@@ -3266,6 +3268,7 @@
   },
   "calls": {
     "approvals.allowed": ["threads.titles"],
+    "instructions.init": ["agent.run","threads.get","workspace.root"],
     "leftovers.declare": ["tools.describe"],
     "multiplayer.exposure": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
     "multiplayer.status": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
