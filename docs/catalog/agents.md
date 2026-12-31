@@ -9,5 +9,5 @@ Saved agents as `@handles`: a name, a glyph and a colour people recognise, a sta
 
 1. **A reviewer you call by name**: create `@reviewer` with a brief ("rank what breaks"), a strong model and high effort, then start a thread from the Agents panel or mention it where a thread starts.
 2. **Edit from the terminal**: `notre agents save --agent.handle reviewer --agent.reasoning-effort high` changes the effort alone; every other field keeps its value.
-3. **Quiet an agent**: turn it off and the `@` menu and mentions leave it out; a turn that names it still runs.
+3. **Quiet an agent**: disable it and the `@` menu and mentions leave it out; a turn that names it still runs.
 4. **See what it did**: the Threads tab and `notre agents threads reviewer` list the threads it ran in; `notre agents events reviewer` its history.

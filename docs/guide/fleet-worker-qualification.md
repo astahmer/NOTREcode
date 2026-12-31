@@ -16,7 +16,7 @@ pnpm exec vitest run plugins/agent-runtimes/test/fleet-official-clis.system.test
 
 ## What the scripted journey runs
 
-Each case boots a scratch installation (`NOTRECODE_HOME` in a temp directory), hosts the fleet coordinator on
+Each case boots a scratch installation (`NOTRECODE_HOME` in a temp folder), hosts the fleet coordinator on
 `127.0.0.1:0`, joins one real worker over a real loopback WebSocket, and points the lane's binary at a scripted CLI
 instead of the provider's. The scripted CLI answers with recorded protocol lines — `thread.started` and `turn.completed`
 for `codex exec`, the history entries and `export.json` report for Vibe — so the adapter code under test is the shipped
@@ -27,7 +27,7 @@ one and no account is touched.
 | the codex lane runs in the worker snapshot        | the CLI's `cwd` is the worker's run directory and never the coordinator workspace; `CODEX_HOME` is the profile the lease named; the setup program left its receipt in that same snapshot before the CLI started; the run records `ranOn: w1` and the account alias |
 | the codex lane hands edits back                   | one file the lane wrote and one it deleted arrive here, a path it did not touch keeps its bytes, and the coordinator's digest of what it received equals the digest the lane computed on the worker                                                                |
 | the worker's identity cannot publish              | the lane builds a commit and pushes with the worker's committer identity; the origin's role policy refuses it and no ref moves; only the queue's separate lander pushes, and only then does the origin carry `main`                                                |
-| a codex app-server profile cannot run on a worker | a profile naming `codex-app-server` is refused with the protocol id, the host it lives on and the `codex exec` runtime named as the way out, and no app-server process starts — so no local server run is ever reported as remote                                  |
+| a codex app-server profile cannot run on a worker | a profile naming `codex-app-server` is refused with the protocol id, the machine it lives on and the `codex exec` runtime named as the way out, and no app-server process starts — so no local server run is ever reported as remote                                  |
 | the vibe lane runs on the worker                  | the profile and the model the protocol asked for (`deepseek-v4-1-flash-1017`) are the ones the CLI saw, the session marker the report named comes back through `Collected`, and the tokens that report counts are recorded here                                    |
 
 The scripted CLI is a fixture written at test time, not a mock: it is a real `node` process the runtime spawns through
@@ -36,7 +36,7 @@ it reads builtins with `process.getBuiltinModule`.
 
 ## The record a qualification keeps
 
-The test asserts each field, so a green run is the record. On a real host, take the same six values by hand from the run
+The test asserts each field, so a green run is the record. On a real machine, take the same six values by hand from the run
 detail (`runs.get`, or `notre runs get <runId>`) and keep them next to the worker's entry:
 
 | field         | where it comes from                                                                                     | what a green run shows                                      |
@@ -48,7 +48,7 @@ detail (`runs.get`, or `notre runs get <runId>`) and keep them next to the worke
 | setup receipt | the file `remoteSetup` writes in the run directory, read back by the CLI                                | `setup:w1:<worker run dir>`, a path under the worker's home |
 | diff SHA-256  | `sha256` over the sorted `path:sha256(content)` lines of the changed paths, deletions as `path:deleted` | the digest the CLI computed on the worker, byte for byte    |
 
-A lane that ran on the wrong host, in another profile, or in the coordinator's own workspace fails these fields instead
+A lane that ran on the wrong machine, in another profile, or in the coordinator's own workspace fails these fields instead
 of passing quietly: the markers name the `cwd`, the profile and the receipt path, and the digest covers the content that
 actually arrived. Breaking the worker binding (leasing the account as `host: 'local'`) turns four of the five scripted
 cases red on unchanged production code.
@@ -65,8 +65,8 @@ stays empty until the separate lander pushes. Keep the cascade worker's deploy k
 
 Two canaries are in the same file and are **skipped by default**:
 
-- the installed Codex CLI answers on this host
-- the installed Vibe CLI answers on this host
+- the installed Codex CLI answers on this machine
+- the installed Vibe CLI answers on this machine
 
 They run the provider's own binary (`<cli> --version`), which is why they need explicit consent: set
 `NOTRECODE_FLEET_LIVE_CANARY=1` on a machine that already holds the target-local grant (Codex device grant) or the keyed

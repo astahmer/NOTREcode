@@ -8,7 +8,7 @@ iOS Simulators, Android emulators and connected Android phones beside a thread, 
 ## Use cases
 
 1. **Watch and touch a simulator beside its thread**: open Device in a thread header, press Start or Open, then tap, type, rotate, change appearance or take a screenshot on the live picture.
-2. **Keep a device over the conversation**: choose Float device over chat to drag and resize a live preview that remembers its place for the tab.
+2. **Keep a device over the thread**: choose Float device over chat to drag and resize a live preview that remembers its place for the tab.
 3. **Let an agent check a mobile app**: turn on Allow agent control in setup (and the project's switch in Settings › Devices), then the agent lists, opens, screenshots and drives the device through its bound command.
 
 ## Key settings

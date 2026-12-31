@@ -2,7 +2,7 @@
 readme: plugins/branch-map/README.md
 ---
 
-See every agent's branch in the repository on one map: main runs along time, each bookmark or workspace leaves it at the revision it forked from, and the tip says whether the branch waits on you, has a conflict, is landing, is being worked on, is idle or has landed. Press N for the next branch waiting on you, Enter for its details and O to open its conversation; ⌘K finds a branch or a revision by name, thread or change id.
+See every agent's branch in the repository on one map: main runs along time, each bookmark or workspace leaves it at the revision it forked from, and the tip says whether the branch waits on you, has a conflict, is landing, is being worked on, is idle or has landed. Press N for the next branch waiting on you, Enter for its details and O to open its thread; ⌘K finds a branch or a revision by name, thread or change id.
 
 ## Use cases
 
@@ -12,4 +12,4 @@ See every agent's branch in the repository on one map: main runs along time, eac
 
 ## Key settings
 
-1. `branch-map.windowDays`: how many days of parked branches the map keeps (default 14).
+1. `branch-map.windowDays`: how many days of idle branches the map keeps (default 14).

@@ -1,6 +1,6 @@
 # Windows
 
-Windows is not a host `notre` runs on: it is a host it reaches through WSL, with the OpenSSH server so this machine can also
+Windows is not a machine `notre` runs on: it is one it reaches through WSL, with the OpenSSH server so this machine can also
 be driven from a Mac or another machine on the same network. One short line does that setup, in an elevated PowerShell:
 
 <!-- doc-skip: needs Windows, WSL and an elevated PowerShell, run on the target machine -->

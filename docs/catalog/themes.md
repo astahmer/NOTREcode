@@ -2,7 +2,7 @@
 readme: plugins/themes/README.md
 ---
 
-Every theme of the owner's DSH plugins for the web UI: Neutral, Slate blue, Moss, Warm contrast, Dracula with Alucard, and the gallery themes with a picture behind the conversation (Koi Pond, Koi Mosaic, Night Reef, Aurora…). Each is a `Theme` UI contribution whose text holds WCAG AA; Settings › Appearance offers them as cards with a light | dark preview. On by default; it adds no operation, and a theme's picture loads only while that theme shows.
+Every theme of the owner's DSH plugins for the web UI: Neutral, Slate blue, Moss, Warm contrast, Dracula with Alucard, and the gallery themes with a picture behind the thread (Koi Pond, Koi Mosaic, Night Reef, Aurora…). Each is a `Theme` UI contribution whose text holds WCAG AA; Settings › Appearance offers them as cards with a light | dark preview. On by default; it adds no operation, and a theme's picture loads only while that theme shows.
 
 ## Use cases
 

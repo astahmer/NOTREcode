@@ -17,14 +17,14 @@ For the thread's recorded workspace, in this order:
       an agent's `.tmp` notes, a copied `.env`. Folders an install or build makes again (`node_modules`, `dist`…) do not
       count.
    4. the checkout folder is gone (`WorkspaceMissingDirectory`).
-2. **Forgets the checkout** in each member repository: `jj workspace forget <name>` for a jj repository (and
+2. **Removes the checkout** in each member repository: `jj workspace forget <name>` for a jj repository (and
    `git worktree prune` when the folder was already gone), or `git worktree remove` plus deleting the workspace's branch
    for a plain git repository. Submodules go with their superproject.
 3. **Deletes the folder** recursively.
 4. **Drops the record** and its recipe slot, so the next workspace of the project can reuse the slot and its ports.
 
 It prints the thread, workspace name and path it removed. It asks before acting; `--yes` confirms without asking (needed
-under a pipe or `--json`). `--force` also discards unlanded work and ignored files, removes a workspace still in use, and forgets a record whose folder is gone.
+under a pipe or `--json`). `--force` also deletes unlanded work and ignored files, removes a workspace still in use, and removes a record whose folder is gone.
 
 It does **not** delete bookmarks or abandon revisions. `jj workspace forget` leaves the repository's history alone, so a
 `keep/` bookmark still points at its revisions after the folder is gone.
@@ -68,12 +68,12 @@ It does **not** delete bookmarks or abandon revisions. `jj workspace forget` lea
    ```
 
    For a stale workspace whose work you have checked and do not want, add `--force`. For a record whose folder is already
-   gone, `--force` is the only way to forget it.
+   gone, `--force` is the only way to remove it.
 
 ## Sweeping many at once
 
 `notre leftovers list --kinds workspace` finds thread workspaces whose thread is archived past the grace period
 (`--older-than-days`, default 7), whose thread is gone, or whose checkout is gone. `notre leftovers preview remove <ids…>`
 shows what removing them would free, and `notre leftovers remove <ids…>` runs `workspaces.remove` on each one without
-`--force`, so a workspace that still holds unlanded work is refused, never discarded. Only a record whose checkout is
-already gone is forgotten with `force`.
+`--force`, so a workspace that still holds unlanded work is refused, never deleted. Only a record whose checkout is
+already gone is removed with `force`.

@@ -19,11 +19,11 @@ screenshots: plugins/goals/artifacts/desktop-01-paused.png, plugins/goals/artifa
 recordings: plugins/goals/artifacts/goals-session.txt
 ---
 
-One paragraph: what the plugin is for, in the user's words. The catalog front page and the profile builder show it.
+One paragraph: what the plugin is for, in a person's words. The catalog front page and the profile builder show it.
 
 ## Use cases
 
-1. **A real situation**: what the user does and what happens.
+1. **A real situation**: what a person does and what happens.
 
 ## Key settings
 

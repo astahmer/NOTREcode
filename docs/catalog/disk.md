@@ -19,6 +19,6 @@ an agent gets the headroom check before it starts a heavy install or build.
 
 1. `disk.floorBytes`: the free-space floor the warning and the headroom check hold the volume to (15 GiB by default).
 2. `disk.percentFloor`: the same floor as a share of the volume, so a bigger disk deserves a bigger margin (5 % by default).
-3. `disk.warn`: publish one notice when free space crosses the floor, resolved when the volume recovers (on by default).
+3. `disk.warn`: publish one notification when free space crosses the floor, resolved when the volume recovers (on by default).
 4. `disk.staleAfterMs`: how old the numbers may get before a read schedules a new walk (10 minutes by default).
 5. `disk.liveWriteMs`: a workspace written within this window is blocked from reclaim, because a thread may still be running there (10 minutes by default).

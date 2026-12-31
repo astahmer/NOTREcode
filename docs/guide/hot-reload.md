@@ -16,7 +16,7 @@ does not change it (its content, grant and settings).
    sessions and panels. A production feature on every surface.
 2. **Code reload**: NOTREcode's own source of a surface changes and the running process swaps the module. A development
    feature (`notre tui --hot`), never in the bundle.
-3. **Process swap**: a new build replaces a process (a shared-daemon slot, a `notre serve` rebind, `notre server reload`),
+3. **Process swap**: a new build replaces a process (a shared-server slot, a `notre serve` rebind, `notre server reload`),
    blue/green with a drain.
 
 ## What each surface does
@@ -30,7 +30,7 @@ does not change it (its content, grant and settings).
 | MCP server                | the catalog follows generations; an added, changed or removed tool sends `notifications/tools/list_changed`, a removed resource `notifications/resources/list_changed`; HTTP sessions survive (same `Mcp-Session-Id`, no re-initialize)                      |
 | `notre tui`, `notre repl` | boot in process with `pluginLoad: 'config'`, so plugin files and config edits from another shell apply live                                                                                                                                                  |
 | `notre serve`             | the `@tools` grant and the command manifest follow generations; a config change rebinds make-before-break                                                                                                                                                    |
-| Shared daemon             | a new build gets a new slot and the old one drains; `notre server reload <project>` swaps a project runtime make-before-break                                                                                                                                |
+| Shared server             | a new build gets a new slot and the old one drains; `notre server reload <project>` swaps a project runtime make-before-break                                                                                                                                |
 | Generated CLI commands    | the manifest is rewritten per generation; every `notre …` is a new process                                                                                                                                                                                   |
 
 A client that ignores `list_changed` still reaches a new tool through the progressive surface's `tools.search` and

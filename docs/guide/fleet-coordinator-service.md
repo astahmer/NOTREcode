@@ -2,7 +2,7 @@
 
 A fleet is two kinds of machine, and each runs one long-lived process:
 
-| Host                             | Process                                | Keeps                                                         |
+| Machine                          | Process                                | Keeps                                                         |
 | -------------------------------- | -------------------------------------- | ------------------------------------------------------------- |
 | the coordinator (cascade)        | `notre serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
 | every worker (cascade, m1-prime) | `notre worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
@@ -29,7 +29,7 @@ Two files are why a restart costs nothing:
 - `<worker home>/workers/<id>/join-credential.json` — the credential itself, mode 0600, bound to that coordinator's
   origin and that worker id (owner-only: a record another account can read is refused).
 
-So the home a unit names is the machine's memory of the fleet. A unit whose home is a temporary directory, or a fresh
+So the home a unit names is the machine's memory of the fleet. A unit whose home is a temporary folder, or a fresh
 home per start, loses the join on every restart and needs `notre fleet enroll` again — that is the failure the test at the
 end of this page reproduces on purpose.
 
@@ -42,7 +42,7 @@ Restarting on a clean exit would undo a decision a person made, so both units be
 ## Name the units yourself
 
 `notre serve install` writes one fixed name, `notrecode-serve.service` on Linux, because it installs _the_
-server of _this_ home. A fleet host names its units for the machine and the role instead, so two installations cannot
+server of _this_ home. A fleet machine names its units for the machine and the role instead, so two installations cannot
 fight over one name and a worker is never confused with a coordinator:
 
 | Role        | Unit                               | launchd label                    |
@@ -64,7 +64,7 @@ second default `notrecode-serve` unit: the first one wins the name, and the seco
 
 ## cascade: Nix-managed user units
 
-On an Arch-derived host whose user services come from Nix (home-manager's `systemd.user.services`), declare one unit per
+On an Arch-derived machine whose user services come from Nix (home-manager's `systemd.user.services`), declare one unit per
 role with the settings `notre serve install` would write, and keep the generated file as the reference for their values.
 
 Coordinator, `notrecode-serve-cascade`:
@@ -209,10 +209,10 @@ rule, and a `launchctl kickstart -k` on a drained agent fights the person who dr
 - `--profile fleet` in the coordinator's `ExecStart` names the profile that turns on what the fleet needs (`fleet.enabled`,
   the integration queue, the agent accounts). A profile nothing declares fails the boot, which is why the generator
   refuses an unknown `--profile` instead of writing it.
-- `--project` is the directory the server treats as its project. Pass it in the unit: the default is the installation
-  home, and a home directory is a poor project (it reads every `~/.notrecode` below it).
+- `--project` is the folder the server treats as its project. Pass it in the unit: the default is the installation
+  home, and a home folder is a poor project (it reads every `~/.notrecode` below it).
 - `--host` is the address the coordinator binds. `127.0.0.1` keeps it on the machine; a tailnet address is what a worker
-  on another host dials. A bind that is neither loopback nor a tailnet refuses to mint the owner token, and then nothing
+  on another machine dials. A bind that is neither loopback nor a tailnet refuses to mint the owner token, and then nothing
   else can reach it either.
 
 ## Pinning, promotion and rollback
@@ -228,7 +228,7 @@ a mixed pair is the one combination nobody has tested.
   again — so prefer a plain restart (`systemctl --user restart`) and keep draining for taking a machine out.
 - Roll back: point `ExecStart` back at the previous version and restart the same way. The home, the queue and the rejoin
   tokens are untouched by either direction, which is what makes the rollback one edit and one restart.
-- Record the pin next to the units (the version directory plus the commit the release was cut from), so a machine read
+- Record the pin next to the units (the version folder plus the commit the release was cut from), so a machine read
   months later says which pair it runs.
 
 ## What proves it
@@ -242,5 +242,5 @@ scoped child processes — never an existing unit:
 2. a worker killed by a signal comes back with that credential, and a worker **drained** exits 0, spends the credential
    and stays out: a relaunch finds nothing to join with and is refused with the command that mints a new token.
 
-Before promoting a live host, prove the same two claims through the real service manager on a spare user account
+Before promoting a live machine, prove the same two claims through the real service manager on a spare user account
 (`systemctl --user restart` / `launchctl kickstart`), so the units themselves — not just the processes — are covered.

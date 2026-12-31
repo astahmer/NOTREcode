@@ -12,7 +12,7 @@ disagree about what was spent.
 | `ciThrottle.tick`       | One decision: hold the state lock, read this period's credits, start at most one pipeline, answer the receipt or a hold.      |
 | the timer trigger       | The durable clock: one `timer` source firing every 15 minutes, whose whole action is `Invoke ciThrottle.tick`.                |
 | the state file          | The ledger: `~/.cache/notrecode/ci-throttle.json` unless you point `stateFile` elsewhere. It is the same file `--once` wrote. |
-| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets directory or a backend.     |
+| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets folder or a backend.     |
 | the policy              | At most one dispatch an hour, a 15-minute debounce on a young `main`, and the day's run count against the month's credits.    |
 
 The tick refuses a caller that is not the owner, before the credential is resolved or the network is touched: an agent, a
@@ -34,7 +34,7 @@ command line. A tick without it holds:
 
 ## 2. Load the plugin for this project
 
-The plugin lives in this checkout, so the project's own plugin directory is where it loads from, in-process, with the
+The plugin lives in this checkout, so the project's own plugin folder is where it loads from, in-process, with the
 config below. With the project's `.notrecode/` trusted (`notre trust`), add `.notrecode/plugins/ci-throttle.plugin.ts`:
 
 ```ts
@@ -78,7 +78,7 @@ project:
      --action '{"_tag":"Invoke","operation":"ciThrottle.tick","input":{}}'
    ```
 
-5. **Watch one fire** in `notre triggers history <id>`: `fired` with the tick's receipt is the migration done. The receipt
+5. **Watch one run** in `notre triggers history <id>`: `fired` with the tick's receipt is the migration done. The receipt
    records the decision, the observed `origin/main` tip and the accepted pipeline id; the revision CircleCI actually
    checked out is a later read of that pipeline, not the observed tip.
 

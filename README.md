@@ -22,7 +22,7 @@ Windows: [docs/start/windows.md](docs/start/windows.md).
 ## First run
 
 ```sh
-notre setup      # guided: trust the project, connect an account, pick a model
+notre setup      # guided: trust the project, add an account, pick a model
 notre serve      # the web UI and the server your other devices connect to
 notre --help     # everyday commands; `notre --help --all` lists every one
 ```
@@ -48,7 +48,7 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
 2. **See where every thread sits.** The VCS graph draws the repository's changes in lanes, with each thread's
    workspace and bookmark inline.
 3. **Land in batches.** An optional integration queue stacks queued workspaces, runs the project's checks once and
-   bisects a red batch. It is off until you turn it on.
+   bisects a red batch. It is off until you enable it.
 
 ![The VCS graph: the thread's workspace commit selected on top of main with its three changed files, then main and a side bookmark in its own lane](docs/assets/readme-vcs-graph.png)
 
@@ -83,21 +83,21 @@ hosted public plugin directory.
 
 1. **Dock layout.** Split, tab, float and maximize any panel; layouts and presets are saved per device. Every thread
    tab is a live thread with its own run, timeline and composer.
-2. **Panels from plugins.** Workstreams (plans and asks as a list, a board and a phone feed), the Host panel (CPU,
+2. **Panels from plugins.** Workstreams (plans and asks as a list, a board and a phone feed), the Machine panel (CPU,
    memory and every process with the NOTREcode owner that started it, for this machine and paired ones), Usage,
    Traces, Files, Review, Terminal and more.
 3. **Themes.** Light, dark, high contrast and animated themes, which move only while your system allows motion.
-4. **WebMCP** (off until you turn it on: `notre plugins enable webmcp`). An agent drives an open page through the same
+4. **WebMCP** (off until you enable it: `notre plugins enable webmcp`). An agent drives an open page through the same
    typed commands a click sends (`notre page call`, the agent tool or the MCP tool), and can ask the person to point
    at an element. A tab pairs after a person presses Pair WebMCP; only the owner's own loopback tab pairs itself.
-   Reading the page is off unless you turn it on.
+   Reading the page is off unless you enable it.
 
 ![The dock: a thread, and a column split into Workstreams above the VCS graph](docs/assets/readme-dock.png)
 
 <table>
   <tr>
     <td><img src="docs/assets/readme-workstreams.png" alt="The Workstreams board: items and asks in Queued, In progress and Built columns"></td>
-    <td><img src="docs/assets/readme-hosts.png" alt="The Host panel: CPU, memory, load, disk and network, usage by thread, and processes with their notrecode owner"></td>
+    <td><img src="docs/assets/readme-hosts.png" alt="The Machine panel: CPU, memory, load, disk and network, usage by thread, and processes with their notrecode owner"></td>
   </tr>
 </table>
 
@@ -153,9 +153,9 @@ team profile on, and `notre sharing stop` goes back to solo while nothing is sha
 6. **Notifications that reach you.** Per-device push (phones that installed the web app too), quiet hours and rules
    per device, and an opt-in email channel set up in Settings, with a test send.
 7. **Chat bridges.** A Discord thread can talk to a notrecode thread, its posters admitted as guests when the owner
-   turns it on from the thread or Settings, under their names and pictures, and several servers can share one bot.
+   enables it from the thread or Settings, under their names and pictures, and several servers can share one bot.
    Slack works the same way.
-8. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
+8. **Every action is attributed.** Agents, subagents and triggers keep the person who started them at the root of
    every call.
 
 Partial: the Discord and Slack bridges are proven against fakes only, and co-editing is proven with an emulated phone

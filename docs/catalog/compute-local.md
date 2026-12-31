@@ -2,7 +2,7 @@
 readme: plugins/compute-local/README.md
 ---
 
-Lets the harness start temporary workers on this computer, so jobs and tests can run here without a remote machine or a cloud account. Off by default.
+Lets the harness start temporary workers on this machine, so runs and tests can run here without a remote machine or a cloud account. Off by default.
 
 ## Use cases
 
@@ -12,5 +12,5 @@ Lets the harness start temporary workers on this computer, so jobs and tests can
 
 ## Key settings
 
-1. `compute-local.homeRoot`: where each machine's directory goes.
+1. `compute-local.homeRoot`: where each machine's folder goes.
 2. `compute-local.nodePath`: the Node that runs the worker (default this one).

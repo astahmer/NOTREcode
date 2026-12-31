@@ -12,7 +12,7 @@ tunnelled request as remote, never as the owner's page.
 
 1. **Sharing a thread with a friend tonight**: start the public URL, then Copy link in Share copies the invitation on it.
 2. **Finding out why it cannot start**: a tailnet that has not allowed Funnel answers Tailscale's own one-click link; no tunnel program answers how to install one.
-3. **Every copied link at once**: while it runs, `web.publicOrigin` answers its URL, so invitations, login links and thread links all follow it.
+3. **Every copied link at once**: while it runs, `web.publicOrigin` answers its URL, so invitations, sign-in links and thread links all follow it.
 
 ## Key settings
 

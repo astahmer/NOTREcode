@@ -28,7 +28,7 @@ notre plugins list
 
 ## Thread
 
-A durable conversation in a project: messages from people, agents and tools, in order. The REPL, `notre -p` and the web UI
+A durable record of work in a project: messages from people, agents and tools, in order. The REPL, `notre -p` and the web UI
 read and write the same threads, so a turn started in one channel continues in another.
 
 <!-- doc-run -->
@@ -39,7 +39,7 @@ notre threads list
 
 ## Run
 
-Durable work with a journal: an agent turn is a run of kind `agent.turn`. It parks when a tool call needs approval and
+Durable work with a journal: an agent turn is a run of kind `agent.turn`. It parks on a permission request and
 resumes when someone answers, from any process, so closing the terminal loses nothing.
 
 <!-- doc-run -->
@@ -51,7 +51,7 @@ notre runs list
 ## Agent, model, account
 
 An **agent** is a configured role: system prompt, model, tool allowlist, approval mode. A **model** is a provider and a
-model id. An **account** is who pays: an official CLI login (Claude Code, Codex, OpenCode, Copilot) or an API key stored
+model id. An **account** is who pays: an official CLI sign-in (Claude Code, Codex, OpenCode, Copilot) or an API key stored
 as `secret:ALIAS` and resolved server-side.
 
 <!-- doc-run -->

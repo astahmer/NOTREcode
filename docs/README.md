@@ -54,7 +54,7 @@ empty environment) and read files.
    `.notrecode/profiles/<name>.json` file or plain `notre config set` lines. The choice lives in the URL fragment, so a setup
    is a link.
 3. **`notre setup --web`** applies nothing from this site: it opens the web UI's own setup page (`<server>/?setup`) on
-   this installation's `notre serve`, starting one when none runs, with a one-use login link
+   this installation's `notre serve`, starting one when none runs, with a one-use sign-in link
    ([apps/cli/README.md](../apps/cli/README.md)). The builder's strings are how a choice made here reaches an
    installation.
 

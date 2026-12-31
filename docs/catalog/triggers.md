@@ -14,4 +14,4 @@ The one wake primitive: a source (timer, run state, message, process, test, webh
 
 ## Key settings
 
-1. `triggers.maxDepth`: how many triggers may fire in a chain before the loop guard stops it.
+1. `triggers.maxDepth`: how many triggers may run in a chain before the loop guard stops it.
