@@ -107,6 +107,9 @@ const expectedAliases = {
 const webSettings = [
   'web.theme',
   'web.tintOwnMessages',
+  'web.composerPlaceholder',
+  'threads.newPageHeading',
+  'threads.newPageQuestion',
   'web.railKinds',
   'web.panelNames',
   'web.regions',
@@ -168,6 +171,10 @@ describe('the NOTREcodex pack', () => {
         // The Codex desktop app's layout as web settings: the Codex palette, the rail it draws and no meters around the composer.
         'web.theme': { mode: 'system', name: 'codex' },
         'web.tintOwnMessages': false,
+        // The app's empty thread: its heading over the project and its message box's words.
+        'web.composerPlaceholder': 'Ask NOTREcodex anything, @ to use plugins or use files',
+        'threads.newPageHeading': true,
+        'threads.newPageQuestion': 'What should we build in {project}?',
         'web.railKinds': ['discover', 'triggers', 'skills'],
         'web.panelNames': { discover: 'Plugins', triggers: 'Automations' },
         'web.regions': {

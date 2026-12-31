@@ -139,7 +139,10 @@ logo splash and the name Codex stay out (decision X3 of the NOTREcodex plan).
 
 It lays out the web shell like the Codex desktop app, as `web.*` settings: the
 `codex` theme (see Themes) following the system's
-light or dark, your messages untinted, a left rail of Threads, Plugins,
+light or dark, your messages untinted, a new thread headed "What should we build
+in <project>?" (`threads.newPageHeading`, `threads.newPageQuestion`) over a
+message box that reads "Ask NOTREcodex anything, @ to use plugins or use
+files" (`web.composerPlaceholder`), a left rail of Threads, Plugins,
 Automations and Skills only (`web.railKinds`, with `discover` named Plugins
 and `triggers` named Automations through `web.panelNames`), no usage meter,
 context ring, context column or status row (`web.regions`), no line under a
