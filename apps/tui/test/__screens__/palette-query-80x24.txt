@@ -7,15 +7,15 @@
 │ │   Search threads                 ctrl+f                                  │ │
 │ │   Find in this thread            /                                       │ │
 │ │   Open Holds                     /holds · threads.archiveHolds           │ │
-│ │   Open Purge                     /purge · threads.purgeable              │ │
 │ │   Open Changes                   /review · reviews.threadDiff            │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   team.feed                      The threads of every teammate this ins… │ │
+│ │   Open Agent CLIs                /harnesses · harness.updatePlan         │ │
 │ │   Open Rights and changes        /rights · approvals.allowed             │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
+│ │   Open Delete                    /purge · threads.purgeable              │ │
 │ │   Open Side chat                 /side · threads.side.open               │ │
-│ │   Open Subscriptions             /subscriptions · threads.subscriptions  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
