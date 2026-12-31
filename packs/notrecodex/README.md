@@ -145,7 +145,7 @@ and `triggers` named Automations through `web.panelNames`), no usage meter,
 context ring, context column or status row (`web.regions`), no line under a
 turn and no time beside a tool row (`agent-loop.turnSummary`), no tabs, view
 header, row marks, model chip, share button, turn rail, date dividers, answer
-receipts, composer extras or status bar (`web.hiddenParts`), the context
+and approval receipts, composer extras or status bar (`web.hiddenParts`), the context
 column folded to its toggle like the app's side panel
 (`web.contextColumnStartsFolded`),
 and a phone bar of Threads, New, Search and More (`web.phoneBar`; the app has

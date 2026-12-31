@@ -188,6 +188,7 @@ describe('the NOTREcodex pack', () => {
           'turn-rail',
           'date-dividers',
           'answer-receipts',
+          'approval-receipts',
           'composer-extras',
           'status-bar',
         ],

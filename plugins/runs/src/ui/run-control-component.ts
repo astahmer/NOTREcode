@@ -892,6 +892,7 @@ export const RunControl = RunControlDef.make({
           : [
               h.p
                 .attr('id', id('run-decided'))
+                .attr('data-part', 'approval-receipt')
                 .class(styles.decided)
                 .attr('role', 'status')
                 .children(

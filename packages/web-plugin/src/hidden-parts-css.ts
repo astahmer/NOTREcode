@@ -20,6 +20,7 @@ export const hiddenPartElements = {
   'context-column': ["[data-part='context-host']"],
   'date-dividers': ["[data-part='divider']"],
   'answer-receipts': ["[data-part='answer-receipt']"],
+  'approval-receipts': ["[data-part='approval-receipt']"],
   'composer-extras': ['[data-thread-agent]', '#status-button', '#quota-toggle', "[data-part='thread-meter']"],
   'status-bar': ['#page-statusbar'],
 } as const satisfies Readonly<Record<PagePartName, ReadonlyArray<string>>>

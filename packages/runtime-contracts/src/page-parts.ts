@@ -21,6 +21,7 @@ export const pagePartNames = [
   'context-column',
   'date-dividers',
   'answer-receipts',
+  'approval-receipts',
   'composer-extras',
   'status-bar',
 ] as const
