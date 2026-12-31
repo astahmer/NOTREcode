@@ -24,7 +24,7 @@ export const contextReportDomain: ContributionDomain = {
             const { settings } = sources
             const kernel = yield* Kernel
             // The prompt this thread's next turn would send: its own agent, model, mode and compaction settings.
-            const overrides = yield* ThreadSettings.overrides(input.threadId)
+            const overrides = yield* ThreadSettings.overrides(input.threadId, ['agent', 'model', 'route', 'deferred', 'compaction', 'mode'])
             const named = ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides)
             const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
             const agent = AgentPresets.withPreset(named, preset)

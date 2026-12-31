@@ -531,7 +531,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const scope = yield* RunScope
     const runId = scope.runId
     // Read once per turn: a thread setting changed mid-turn applies from the next turn.
-    const overrides = yield* ThreadSettings.overrides(input.threadId)
+    const overrides = yield* ThreadSettings.overrides(input.threadId, ['deferred', 'compaction', 'mode'])
     const agent: ResolvedAgent = AgentPresets.withPreset(ThreadSettings.agentFor(yield* deps.settings.agent(input.agent), overrides), input.preset)
     const user: Participant = input.user
     const project = input.project ?? undefined

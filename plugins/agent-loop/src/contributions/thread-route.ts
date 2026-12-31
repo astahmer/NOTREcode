@@ -54,7 +54,7 @@ export const threadRouteDomain: ContributionDomain = {
             yield* keep(input.route)
             return { source: 'call' as const, route: input.route }
           }
-          const overrides = yield* ThreadSettings.overrides(input.threadId)
+          const overrides = yield* ThreadSettings.overrides(input.threadId, ['agent', 'model', 'route'])
           const saved = Option.getOrUndefined(overrides.route)
           if (saved !== undefined) return { source: 'thread' as const, route: saved }
           if (Option.isSome(overrides.model)) return { source: 'thread' as const, route: { model: overrides.model.value, account: null, effort: null } }
@@ -85,7 +85,7 @@ export const threadRouteDomain: ContributionDomain = {
             Effect.gen(function* () {
               if (input.target._tag !== 'Thread') return yield* next(input)
               const { thread } = input.target
-              const overrides = yield* ThreadSettings.overrides(thread)
+              const overrides = yield* ThreadSettings.overrides(thread, ['agent', 'model', 'route'])
               const named = RanRoute.named(sources.settings, overrides)
               if (named !== undefined) return named
               const last = RanRoute.namesNoModel(sources.settings, overrides) ? yield* RanRoute.of(thread) : undefined

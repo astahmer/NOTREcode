@@ -188,7 +188,7 @@ const turnChoice = Effect.fnUntraced(function* (
     readonly start?: string | undefined
   },
 ) {
-  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const overrides = yield* ThreadSettings.overrides(input.threadId, ['model'])
   const preset = yield* AgentPresets.presetFor(input.threadId, input.agent.presetId)
   const model = yield* sources.modelFor(
     input.agent,
@@ -378,7 +378,7 @@ const listingIn = Effect.fnUntraced(function* (model: string, readModels: boolea
  * the runtime through its model, and its brief was dropped.
  */
 const threadRole = (sources: AgentLoopSources, threadId: string) =>
-  Effect.map(ThreadSettings.overrides(threadId), overrides => {
+  Effect.map(ThreadSettings.overrides(threadId, ['agent']), overrides => {
     const id = Option.getOrUndefined(overrides.agent)
     return sources.settings.agents.some(agent => agent.id === id) ? id : undefined
   })
@@ -394,7 +394,7 @@ const cliMove = (turn: { readonly threadId: string; readonly agent: ResolvedAgen
 
 /** `agent.cliFallback`: `cliMove` for the turn a bare `agent.run` would start on the thread now. */
 const nextCliMove = Effect.fn('agent cli fallback')(function* (sources: AgentLoopSources, input: typeof agentCliFallback.input.Type) {
-  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const overrides = yield* ThreadSettings.overrides(input.threadId, ['agent', 'route'])
   const named = input.agent ?? Option.getOrUndefined(overrides.agent)
   // An agent a CLI already runs has no API account to leave.
   if (sources.settings.agents.find(entry => entry.id === named)?.harness !== undefined) return null
@@ -439,7 +439,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     // the model picker chose apart.
     // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
     // comes after both, before the agent's own.
-    const overrides = yield* ThreadSettings.overrides(call.threadId)
+    const overrides = yield* ThreadSettings.overrides(call.threadId, ['agent', 'model', 'route'])
     const savedRoute = Option.getOrUndefined(overrides.route)
     const input = call.route === undefined ? call : { ...call, route: RoutePick.stated({ route: call.route, kept: savedRoute, person: yield* callerIsPerson }) }
     const threadAgent = Option.getOrUndefined(overrides.agent)

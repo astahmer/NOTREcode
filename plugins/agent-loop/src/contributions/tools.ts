@@ -21,7 +21,7 @@ export const toolsDomain: ContributionDomain = {
             const { settings } = sources
             // On a thread, the agent its next turn runs: the thread's own agent and its preset's tool policy.
             const threadId = input.threadId
-            const overrides = threadId === undefined ? undefined : yield* ThreadSettings.overrides(threadId)
+            const overrides = threadId === undefined ? undefined : yield* ThreadSettings.overrides(threadId, ['agent', 'deferred'])
             const preset = threadId === undefined ? undefined : yield* AgentPresets.presetFor(threadId)
             const named = yield* settings.agent(input.agent ?? (overrides === undefined ? undefined : Option.getOrUndefined(overrides.agent)))
             const agent = overrides === undefined ? named : AgentPresets.withPreset(ThreadSettings.agentFor(named, overrides), preset)

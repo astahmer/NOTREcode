@@ -20,7 +20,7 @@ export const compactionDomain: ContributionDomain = {
         run: input =>
           Effect.gen(function* () {
             const { settings } = sources
-            const overrides = yield* ThreadSettings.overrides(input.threadId)
+            const overrides = yield* ThreadSettings.overrides(input.threadId, ['agent', 'model', 'route', 'compaction', 'mode'])
             const named = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
             const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
             const agent = AgentPresets.withPreset(named, preset)

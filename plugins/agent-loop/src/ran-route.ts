@@ -94,7 +94,7 @@ const picksNothing = (agent: ResolvedAgent | undefined): boolean =>
   agent !== undefined && agent.isDefault && agent.model === undefined && agent.presetId === undefined && agent.harness === undefined
 
 type Agents = { readonly agents: ReadonlyArray<ResolvedAgent> }
-type Overrides = Effect.Success<ReturnType<typeof ThreadSettings.overrides>>
+type Overrides = Effect.Success<ReturnType<typeof ThreadSettings.overrides<'agent' | 'model' | 'route'>>>
 
 /** The agent a turn that names none runs as: the thread's own, else the default one. */
 const agentOf = (settings: Agents, overrides: Overrides) => {

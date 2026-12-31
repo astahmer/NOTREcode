@@ -23,25 +23,34 @@ interface ThreadOverrides {
   readonly mode: Option.Option<AgentMode>
 }
 
-const overridesOf = (threadId: string) =>
-  Effect.all(
-    {
-      agent: resolveSetting({ key: 'agent-loop.agent', threadId, schema: Schema.String, threadOnly: true }),
-      model: resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true }),
-      route: resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
-      deferred: resolveSetting({ key: 'agent-loop.deferred', threadId, schema: DeferredMode, threadOnly: true }),
-      compaction: resolveSetting({ key: 'agent-loop.compaction', threadId, schema: CompactionSettings, threadOnly: true }),
-      mode: resolveSetting({ key: 'agent-loop.mode', threadId, schema: AgentMode, threadOnly: true }),
-    },
-    { concurrency: 'unbounded' },
-  ).pipe(Effect.withSpan('agent thread settings', { attributes: { threadId } }))
+type OverrideField = keyof ThreadOverrides
+
+const overrideReads = {
+  agent: threadId => resolveSetting({ key: 'agent-loop.agent', threadId, schema: Schema.String, threadOnly: true }),
+  model: threadId => resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true }),
+  route: threadId => resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
+  deferred: threadId => resolveSetting({ key: 'agent-loop.deferred', threadId, schema: DeferredMode, threadOnly: true }),
+  compaction: threadId => resolveSetting({ key: 'agent-loop.compaction', threadId, schema: CompactionSettings, threadOnly: true }),
+  mode: threadId => resolveSetting({ key: 'agent-loop.mode', threadId, schema: AgentMode, threadOnly: true }),
+} satisfies { readonly [K in OverrideField]: (threadId: string) => Effect.Effect<ThreadOverrides[K], never, Kernel> }
+
+/**
+ * The thread's own values of the `fields` asked for, each one `config.resolve`. A caller names only what it reads: a turn
+ * asked all six four times though its readers use one to three (144 of about 2,040 calls in six bench turns, 2026-12-25).
+ */
+const overridesOf = <const K extends OverrideField>(threadId: string, fields: ReadonlyArray<K>): Effect.Effect<Pick<ThreadOverrides, K>, never, Kernel> =>
+  Effect.all(Object.fromEntries(fields.map(field => [field, overrideReads[field](threadId)])), { concurrency: 'unbounded' }).pipe(
+    // SAFETY: the record holds one read per name in `fields`, and `overrideReads` gives each its `ThreadOverrides` type.
+    Effect.map(read => read as Pick<ThreadOverrides, K>),
+    Effect.withSpan('agent thread settings', { attributes: { threadId, fields: fields.join(',') } }),
+  )
 
 /** The agent as this thread runs it: its deferred-tools mode replaced when the thread sets one. */
-const agentFor = (agent: ResolvedAgent, overrides: ThreadOverrides): ResolvedAgent =>
+const agentFor = (agent: ResolvedAgent, overrides: Pick<ThreadOverrides, 'deferred'>): ResolvedAgent =>
   Option.match(overrides.deferred, { onNone: () => agent, onSome: mode => ({ ...agent, deferral: { ...agent.deferral, mode } }) })
 
 /** A thread's `compaction` replaces the plugin's whole (like a project's built-in config does). */
-const compactionFor = (settings: Settings, overrides: ThreadOverrides): ResolvedCompaction =>
+const compactionFor = (settings: Settings, overrides: Pick<ThreadOverrides, 'compaction'>): ResolvedCompaction =>
   Option.match(overrides.compaction, { onNone: () => settings.compaction, onSome: settings.compactionOf })
 
 /**
@@ -60,7 +69,7 @@ const reasoningEffortFor = (threadId: string) =>
 const startRoute = Effect.map(resolveSetting({ key: 'agent-loop.modelRoute', schema: ThreadModelRoute }), Option.getOrUndefined)
 
 /** The thread's mode: its own `agent-loop.mode`, else the plugin's. */
-const modeFor = (settings: Settings, overrides: ThreadOverrides): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
+const modeFor = (settings: Settings, overrides: Pick<ThreadOverrides, 'mode'>): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
 
 interface SavedAgent {
   readonly profile: string

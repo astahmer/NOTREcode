@@ -40,7 +40,7 @@ const plannerOf = Effect.fn('planner of')(function* (
   sources: AgentLoopSources,
   input: { readonly threadId: string; readonly agent?: string | undefined; readonly model?: string | undefined },
 ) {
-  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const overrides = yield* ThreadSettings.overrides(input.threadId, ['agent', 'model', 'route'])
   const last = Option.getOrUndefined(yield* LastTurn.of(input.threadId))
   const running = last !== undefined && activeStates.some(state => state === last.state) ? last.runId : undefined
   const isRuntime = input.agent !== undefined && (yield* LastTurn.kinds).includes(`agent.external.${input.agent}`)
@@ -73,7 +73,7 @@ export const settingsDomain: ContributionDomain = {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* kernel.invoke(threadsGet, { thread: input.threadId })
-            const previous = ThreadSettings.modeFor(sources.settings, yield* ThreadSettings.overrides(input.threadId))
+            const previous = ThreadSettings.modeFor(sources.settings, yield* ThreadSettings.overrides(input.threadId, ['mode']))
             const mode = input.mode === 'toggle' ? (previous === 'plan' ? 'build' : 'plan') : input.mode
             if (mode === undefined || mode === previous) return { threadId: input.threadId, mode: previous, previous }
             yield* setThreadMode(input.threadId, mode)
@@ -88,7 +88,7 @@ export const settingsDomain: ContributionDomain = {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* kernel.invoke(threadsGet, { thread: input.threadId })
-            const overrides = yield* ThreadSettings.overrides(input.threadId)
+            const overrides = yield* ThreadSettings.overrides(input.threadId, ['mode'])
             const agent = yield* plannerOf(sources, input)
             const native = Option.getOrUndefined(yield* Turns.runningTurn(sources, input.threadId))
             const running = native?.runId ?? agent.running

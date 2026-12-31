@@ -111,7 +111,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const switched = savedProfile !== undefined && savedProfile !== turn.value.profile
         let chosen = switched ? savedModel : turn.value.model
         if (switched && savedModel === undefined) {
-          const overrides = yield* ThreadSettings.overrides(threadId)
+          const overrides = yield* ThreadSettings.overrides(threadId, ['model', 'route'])
           const route = Option.getOrUndefined(Option.map(overrides.route, entry => entry.model))
           const threadModel = Option.getOrUndefined(overrides.model)
           const routeTaken = route !== undefined && cliTakesModel(sources.definition.id, route)
