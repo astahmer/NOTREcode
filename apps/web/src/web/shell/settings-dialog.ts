@@ -41,6 +41,8 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     '&[data-expanded="true"]': { maxWidth: 'calc(100vw - 2rem)', height: 'calc(100dvh - 2rem)' },
+    // `web.settingsFrame: wide`: the window's size but a 32 px margin, whatever Expand says.
+    '[data-settings-frame="wide"] &': { maxWidth: 'calc(100vw - 4rem)', height: 'calc(100dvh - 4rem)', maxHeight: 'calc(100dvh - 4rem)' },
     // A phone's dialog is the sheet itself: the box a person and an assistive tool read as the dialog has to be the one
     // that covers the screen, which it did not while the sheet alone was the fixed layer and the popup stayed a 50 px
     // card in the middle. Expand has nothing left to grow into on a phone, so the expanded rule does not shrink it.
@@ -75,9 +77,9 @@ const styles = {
     },
   }),
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
+  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', '[data-settings-frame="wide"] &': { fontSize: 'sm', fontWeight: 'medium' } }),
   /** Expand and Open as tab: a phone's sheet already fills the screen, and it has one tab at a time. */
-  wider: css.class({ display: 'contents', phone: { display: 'none' } }),
+  wider: css.class({ display: 'contents', phone: { display: 'none' }, '[data-settings-frame="wide"] &': { display: 'none' } }),
 }
 
 const settingsTitleId = 'settings-title'

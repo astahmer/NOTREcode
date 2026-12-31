@@ -12,7 +12,8 @@ describe('the composer’s plus on a phone', () => {
       const start = source.indexOf('  composerPlus: css.class({')
       assert.isAtLeast(start, 0, 'the plus recipe exists')
       const plus = source.slice(start, source.indexOf('\n  }),', start))
-      assert.include(plus, ':is([data-phone-header="project"], [data-new-page-choosers]) &')
+      // `web.composerStart: clip` wears the same bare look (t3code's paperclip).
+      assert.include(plus, ':is([data-phone-header="project"], [data-new-page-choosers], [data-composer-start="clip"]) &')
       assert.match(plus, /backgroundColor: 'transparent'/u)
       assert.match(plus, /width: '20px'/u)
       assert.match(plus, /height: '20px'/u)

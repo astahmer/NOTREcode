@@ -5,14 +5,16 @@ import { lookValue, pageLooks, wearPageLooks } from '../src/page-looks.ts'
 
 const attribute = (name: string) => document.documentElement.getAttribute(name)
 
-describe('the page looks (web.contextPlacement, web.replyMeta, web.workSummary)', () => {
+describe('the page looks (web.contextPlacement, web.replyMeta, web.workSummary, web.composerStart, web.settingsFrame)', () => {
   it.effect('wears each setting as its root attribute, in the order of the list', () =>
     Effect.gen(function* () {
-      yield* wearPageLooks(['card', 'hidden', 'actions'])
+      yield* wearPageLooks(['card', 'hidden', 'actions', 'clip', 'wide'])
       assert.strictEqual(attribute('data-context-placement'), 'card')
       assert.strictEqual(attribute('data-reply-meta'), 'hidden')
       assert.strictEqual(attribute('data-work-summary'), 'actions')
-      yield* wearPageLooks(['column', 'shown', 'counts'])
+      assert.strictEqual(attribute('data-composer-start'), 'clip')
+      assert.strictEqual(attribute('data-settings-frame'), 'wide')
+      yield* wearPageLooks(['column', 'shown', 'counts', 'plus'])
       assert.strictEqual(attribute('data-context-placement'), 'column')
       assert.strictEqual(attribute('data-work-summary'), 'counts')
     }),
@@ -24,7 +26,8 @@ describe('the page looks (web.contextPlacement, web.replyMeta, web.workSummary)'
       assert.strictEqual(attribute('data-context-placement'), 'column')
       assert.strictEqual(attribute('data-reply-meta'), 'shown')
       assert.strictEqual(attribute('data-work-summary'), 'counts')
-      for (const look of pageLooks) assert.strictEqual(lookValue(look, null), look.values[0])
+      assert.strictEqual(attribute('data-composer-start'), 'plus')
+      for (const look of pageLooks) assert.strictEqual(lookValue(look, undefined), look.values[0])
     }),
   )
 })

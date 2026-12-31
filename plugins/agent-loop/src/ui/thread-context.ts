@@ -307,6 +307,9 @@ const swatches = {
 
 const styles = {
   part: css.class({ display: 'contents' }),
+  // `web.composerStart`: one glyph shows, the plus unless the page wears the paperclip.
+  startPlus: css.class({ '[data-composer-start="clip"] &': { display: 'none' } }),
+  startClip: css.class({ display: 'none', '[data-composer-start="clip"] &': { display: 'inline-flex' } }),
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),
   // While planning: a quiet accent chip in the row, its × leaving plan mode.
   planChip: css.class({
@@ -576,7 +579,10 @@ const plusButton = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) 
     .attr('data-tip', 'Commands, skills and files')
     .class(classes(buttonClasses.composerPlus, phoneTargets))
     .on('click', ThreadContextMessage.PressedPlus())
-    .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
+    .children(
+      h.span.class(classes(iconMasks.plus, styles.startPlus)).attr('data-part', 'start-plus').attr('aria-hidden', 'true'),
+      h.span.class(classes(iconMasks.attach, styles.startClip)).attr('data-part', 'start-clip').attr('aria-hidden', 'true'),
+    )
 
 const loadFor = (threadId: string) => (threadId === '' ? [] : [LoadContext.make({ threadId })])
 
