@@ -3,7 +3,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { PackDocument, packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, pluginsDisable, pluginsInfo } from '../src/contracts.ts'
+import {
+  PackDocument,
+  packsInstall,
+  packsList,
+  packsPreview,
+  packsRemove,
+  pluginsConfigure,
+  pluginsDisable,
+  pluginsInfo,
+  pluginsList,
+} from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
 
 /** The shipped NOTREt3 pack folder: a configuration of built-in plugins, never a fork. */
@@ -18,6 +28,14 @@ const decodePack = Effect.fn('decode notret3 pack')(function* (folder: string) {
 
   return { document, readme }
 })
+
+/** The README's matching table: one `| \`plugin\` | t3code feature | source |` row per plugin the pack leaves on. */
+const matchingRows = (readme: string) =>
+  readme
+    .split('\n')
+    .map(line => /^\| `([a-z0-9-]+)` \| (.*) \| (.*) \|$/u.exec(line))
+    .filter(match => match !== null)
+    .map(([, id = '', feature = '', source = '']) => ({ id, feature: feature.trim(), source: source.trim() }))
 
 describe('the NOTREt3 pack', () => {
   it.live('decodes as a schema 2 pack document whose readme is its README.md, with its list of built-in plugins', () =>
@@ -44,49 +62,24 @@ describe('the NOTREt3 pack', () => {
 
       const ids = (document.plugins ?? []).map(plugin => plugin.id)
       assert.deepStrictEqual(ids, [...new Set(ids)], 'no plugin is named twice')
-      assert.includeMembers(ids, [
-        'threads',
-        'projects',
-        'inbox',
-        'agent-loop',
-        'agent-runtimes',
-        'workspace',
-        'checkpoints',
-        'reviews',
-        'code-viewer',
-        'terminal',
-        'delegation',
-        'goals',
-        'usage',
-        'mcp',
-        'skills',
-        'project-scripts',
-        'notret3-themes',
-        'notret3-prompt-links',
-        'notret3-stash',
-      ])
       for (const plugin of document.plugins ?? []) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
+      const enabled = (document.plugins ?? []).filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
       const disabled = (document.plugins ?? []).filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
-      // The NOTREcode-only plugins of the gap audit are off; the core and the t3code counterparts stay on.
-      assert.includeMembers(disabled, ['acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
-      for (const core of [
-        'config',
-        'storage-libsql',
-        'threads',
-        'runs',
-        'models',
-        'agent-loop',
-        'plugin-manager',
-        'web-app',
-        'web-auth',
-        'docklayout',
-        'members',
-        'code-intel',
-      ]) {
-        assert.notInclude(disabled, core, `${core} stays on`)
+      const rows = matchingRows(readme)
+      assert.deepStrictEqual(
+        [...enabled].sort(),
+        rows.map(row => row.id).sort(),
+        'every plugin the pack leaves on has exactly one row naming the t3code feature it matches, and every row is on',
+      )
+      for (const row of rows) {
+        assert.isAbove(row.feature.length, 0, `${row.id} names a t3code feature`)
+        assert.isAbove(row.source.length, 0, `${row.id} names where t3code documents it`)
       }
+      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash'])
+      // NOTREcode-only plugins with no t3code counterpart are off.
+      assert.includeMembers(disabled, ['inbox', 'workflows', 'members', 'code-intel', 'themes', 'acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
       assert.deepStrictEqual(
         (document.plugins ?? []).find(plugin => plugin.id === 'project-scripts')?.config,
         { sources: ['notrecode', 't3json'] },
@@ -127,6 +120,8 @@ describe('the NOTREt3 pack', () => {
 
         yield* session({
           home: dirs.home,
+          // ai-accounts, which the pack turns on, reads HOME for its CLI profiles: the scratch home, never the real one.
+          env: { HOME: dirs.home },
           // The pack sets settings, which the config plugin's registry checks.
           profile: { builtins: () => withConfigBuiltin(managerBuiltins) },
           use: Effect.gen(function* () {
@@ -135,6 +130,9 @@ describe('the NOTREt3 pack', () => {
             yield* kernel.invoke(pluginsDisable, { id: 'project-scripts' })
             yield* kernel.invoke(pluginsConfigure, { id: 'checkpoints', config: { eachTurn: true } })
             const before: unknown = JSON.parse(yield* fs.readFileString(configFile))
+
+            const builtins = (yield* kernel.invoke(pluginsList, { onboarding: false })).filter(plugin => plugin.source === 'builtin').map(plugin => plugin.id)
+            assert.includeMembers(ids, builtins, 'the pack names every built-in plugin, on or off, so nothing is left at its default')
 
             const plan = yield* kernel.invoke(packsPreview, { source: folder })
             assert.isFalse(plan.installed)
