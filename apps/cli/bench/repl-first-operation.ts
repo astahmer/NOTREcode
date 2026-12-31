@@ -33,8 +33,8 @@
  *       --notre /tmp/rfo/notre.mjs --project /tmp/rfo/project --runs 5
  *
  * A run seeds one marker thread, then each sample starts its daemon when its mode needs one, times the queued
- * `/threads` read and kills what it started. No wall-clock assertion lives here or in the test: the numbers are written
- * down, and the test checks that the three milestones arrive in order and that the marker was read in both modes.
+ * `/threads` read and kills what it started. No wall-clock assertion lives here or in the tests: the numbers are written
+ * down, and the tests check that the three milestones arrive in order and that the marker was read in both modes.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
