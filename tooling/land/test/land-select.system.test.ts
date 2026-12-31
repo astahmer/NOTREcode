@@ -162,9 +162,10 @@ const stack = (input: { readonly commits: ReadonlyArray<Commit>; readonly cold?:
 /** The unit half only: the fixture has no system project, and this order touches nothing else. */
 const selection: LandSelection = { projects: ['unit'], alwaysRun: [], heavy: 'ci', notice: '' }
 
-const tests = (repository: Stack, files: ReadonlyArray<string>) =>
+const tests = (repository: Stack, files: ReadonlyArray<string>, env?: Record<string, string>) =>
   Gates.runTests({
     cwd: repository.repo,
+    env,
     files,
     changedFiles: repository.changed,
     acceptFlaky: false,
@@ -185,7 +186,11 @@ describe('land unit selection', () => {
               message: 'feat: app reads two',
               files: {
                 'src/app.ts': 'export const app = 2\n',
-                'src/app.test.ts': unitFile('app', 2),
+                'src/app.test.ts': [
+                  unitFile('app', 2),
+                  "test('receives the supplied timeout scale', () => expect(process.env.NOTRECODE_TIMEOUT_SCALE).toBe('3'))",
+                  '',
+                ].join('\n'),
               },
             },
             {
@@ -197,7 +202,7 @@ describe('land unit selection', () => {
             },
           ],
         })
-        const outcome = yield* tests(repository, [])
+        const outcome = yield* tests(repository, [], { NOTRECODE_TIMEOUT_SCALE: '3' })
         const affected = outcomeNamed(outcome.outcomes, 'affected')
         assert.isDefined(affected)
         assert.isTrue(affected.ok, affected.detail)
