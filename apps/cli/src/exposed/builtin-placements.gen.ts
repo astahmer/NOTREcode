@@ -145,6 +145,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"starters","enabled":true,"conditional":false,"people":false,"operations":["starters.list"],"requires":[]},
   {"id":"notret3-header","enabled":false,"conditional":false,"people":false,"operations":[],"requires":["threads"]},
   {"id":"notret3-prompt-links","enabled":false,"conditional":false,"people":false,"operations":["promptLinks.*"],"requires":["threads"]},
+  {"id":"notret3-sidebar","enabled":false,"conditional":false,"people":false,"operations":[],"requires":["threads"]},
   {"id":"notret3-stash","enabled":false,"conditional":false,"people":false,"operations":["composerStash.*"],"requires":["threads"]},
   {"id":"side-chat","enabled":true,"conditional":false,"people":false,"operations":["threads.side.*"],"requires":["threads","runs","agent-loop"]},
   {"id":"leftovers","enabled":true,"conditional":false,"people":false,"operations":["leftovers.list","leftovers.preview","leftovers.inspect","leftovers.land","leftovers.abandon","leftovers.keepCopy","leftovers.openSaved","leftovers.lastCleanup","leftovers.remove"],"requires":[]},

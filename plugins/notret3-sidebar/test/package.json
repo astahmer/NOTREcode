@@ -1,0 +1,15 @@
+{
+  "name": "@notrecode/notret3-sidebar-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/notret3-sidebar": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

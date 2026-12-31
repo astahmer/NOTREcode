@@ -422,6 +422,10 @@
           "source": "notrecode:standard",
           "enabled": false
         },
+        "notret3-sidebar": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "notret3-stash": {
           "source": "notrecode:standard",
           "enabled": false
