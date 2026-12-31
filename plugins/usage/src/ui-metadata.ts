@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail; a dashboard is
@@ -81,4 +83,25 @@ export const threadMeter = {
   // After the thread's settings the line holds on a wide page (its folder, approval mode and auto-retry).
   rank: 1000,
   source: { _tag: 'Island', module: '@notrecode/usage/ui/thread-meter' },
+} satisfies UiContribution
+
+/** The page event `page.usage.show` sends: the Usage page in the named panel hears it. */
+export const usageShowEvent = 'notre:usage.show'
+
+/**
+ * `page.usage.show { choice }`: the usage page's chords of the t3code keymap (c, t, l and the period chords) as one typed
+ * command. `cost` and `tokens` show the overview measuring that, `limits` the Quota tab, and `day`, `week`, `month` or
+ * `quarter` the window of the last 1, 7, 30 or 90 days. It acts on the Usage panel that has the focus; reads only.
+ */
+export const usageShowCommand = {
+  _tag: 'PageCommand',
+  plugin: 'usage',
+  id: 'page.usage.show',
+  title: 'Show a usage measure or window',
+  description:
+    'On the focused Usage panel: `cost` or `tokens` shows the overview measuring that, `limits` the Quota tab, `day`, `week`, `month` or `quarter` the last 1, 7, 30 or 90 days. Changes only what the page shows.',
+  input: PageCommands.input(Schema.Struct({ choice: Schema.Literals(['cost', 'tokens', 'limits', 'day', 'week', 'month', 'quarter']) })),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'PageEvent', event: usageShowEvent, input: { panel: '{panel}', choice: '{input.choice}' } },
 } satisfies UiContribution

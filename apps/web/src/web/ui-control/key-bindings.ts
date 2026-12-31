@@ -92,9 +92,11 @@ const punctuationKeys = new Map([
   ['Slash', '/'],
   ['Minus', '-'],
   ['Equal', '='],
+  ['Enter', 'Enter'],
+  ['NumpadEnter', 'Enter'],
 ])
 
-/** The key a physical code names in the shell's grammar: a letter, a digit or a punctuation mark a page binds. */
+/** The key a physical code names in the shell's grammar: a letter, a digit, Enter or a punctuation mark a page binds. */
 const keyNameOf = (code: string): string | undefined => {
   const letter = /^Key([A-Z])$/u.exec(code)?.[1]
   if (letter !== undefined) return letter
@@ -122,6 +124,21 @@ const chordOf = (event: {
   return [mod ? 'Mod' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(part => part !== '').join('+')
 }
 
+/**
+ * A press of a letter or a digit with no modifier held (`C`, `1`): what a keymap binding that names a bare key is matched
+ * against, outside a text field only (`webKeyChordProblem` takes a bare key only with `!editableFocus` in its `when`).
+ */
+const bareKeyOf = (event: {
+  readonly metaKey: boolean
+  readonly ctrlKey: boolean
+  readonly altKey: boolean
+  readonly shiftKey: boolean
+  readonly code: string
+}): string | undefined => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return undefined
+  return /^(?:Key[A-Z]|Digit[0-9])$/u.test(event.code) ? keyNameOf(event.code) : undefined
+}
+
 /** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */
 const keyLabel = (key: string, apple: boolean): string => {
   if (key === 'Mod') return apple ? '⌘' : 'Ctrl'
@@ -147,6 +164,8 @@ export class WebKeys {
   static readonly contributed = contributed
 
   static readonly chordOf = chordOf
+
+  static readonly bareKeyOf = bareKeyOf
 
   /** The keys that always run a command, for the palette row and the tip that print them (Linear's tooltips). */
   static readonly keysOf = (command: string): ReadonlyArray<string> => bindings.filter(binding => binding.command === command).map(binding => binding.keys)

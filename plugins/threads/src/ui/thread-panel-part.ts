@@ -3297,6 +3297,7 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
         key,
         props: {
           id: scopedId('thread-start'),
+          panel,
           project: model.threadView.project,
           host: start.host,
           mode: start.mode,

@@ -40,7 +40,7 @@ export const KeymapBinding = Schema.Struct({
 }).check(
   Schema.makeFilter(binding => {
     if (binding.surface === 'tui') return undefined
-    return webKeyChordProblem(binding.key)
+    return webKeyChordProblem(binding.key, binding.when)
   }),
 )
 export type KeymapBinding = typeof KeymapBinding.Type
@@ -133,11 +133,20 @@ export const normalizeWebKey = (keys: string): string => {
   return [...mods, key].join('+')
 }
 
-/** A web chord that names a key with Mod or Alt held (the page's own grammar), or why one is refused. */
-export const webKeyChordProblem = (keys: string): string | undefined => {
+/** Whether a `when` holds `!editableFocus` as one of its `&&` terms, so its key never fires while a person types. */
+const outsideFields = (when: string | undefined): boolean =>
+  when !== undefined && !when.includes('||') && when.split('&&').some(term => term.trim() === '!editableFocus')
+
+/**
+ * A web chord that names a key with Mod or Alt held (the page's own grammar), or a bare letter or digit whose `when`
+ * keeps it out of text fields (`!editableFocus`), or why one is refused.
+ */
+export const webKeyChordProblem = (keys: string, when?: string): string | undefined => {
   const { modifiers: mods, key } = parseChord(keys)
   if (key === '') return `"${keys}" names no key: write a chord like Mod+B or Mod+Shift+A`
-  if (!mods.includes('Mod') && !mods.includes('Alt')) return `"${keys}" holds neither Mod nor Alt: a web keymap chord needs one of them`
+  if (mods.length === 0 && /^[A-Z0-9]$/u.test(key) && outsideFields(when)) return undefined
+  if (!mods.includes('Mod') && !mods.includes('Alt'))
+    return `"${keys}" holds neither Mod nor Alt: a web keymap chord needs one of them, or a bare letter needs \`!editableFocus\` in its when`
   return undefined
 }
 
@@ -326,6 +335,32 @@ export const t3codeKeymapPreset: KeymapPreset = {
     { key: 'mod+w', command: 'page.tab.close', when: '!terminalFocus', surface: 'web' },
     { key: 'mod+shift+t', command: 'page.tab.reopen', surface: 'web' },
     { key: 'mod+s', command: 'page.notret3stash.stash', when: '!terminalFocus', surface: 'web' },
+    // The composer's chords: a key opens the same menu its chip does; nothing is chosen for the person.
+    { key: 'mod+shift+h', command: 'page.threads.startmenu', when: '!terminalFocus', surface: 'web', input: { menu: 'host' } },
+    { key: 'mod+shift+x', command: 'page.threads.startmenu', when: '!terminalFocus', surface: 'web', input: { menu: 'workspace' } },
+    { key: 'mod+shift+g', command: 'page.threads.startmenu', when: '!terminalFocus', surface: 'web', input: { menu: 'branch' } },
+    { key: 'mod+shift+e', command: 'page.palette.open', when: '!terminalFocus', surface: 'web', input: { query: 'Effort: ' } },
+    { key: 'mod+shift+a', command: 'page.panel.open', when: '!terminalFocus', surface: 'web', input: { kind: 'approval-mode', to: 'right' } },
+    { key: 'mod+enter', command: 'page.composer.sendnow', when: 'composerFocus && turnRunning', surface: 'web' },
+    { key: 'mod+shift+enter', command: 'page.thread.queue.sendall', when: '!terminalFocus', surface: 'web' },
+    // The terminal's chords, while a terminal has the focus: each terminal is a tab of the bottom panel.
+    { key: 'mod+n', command: 'page.panel.open', when: 'terminalFocus', surface: 'web', input: { kind: 'terminal', to: 'bottom' } },
+    { key: 'mod+d', command: 'page.panel.open', when: 'terminalFocus', surface: 'web', input: { kind: 'terminal', beside: true } },
+    { key: 'mod+w', command: 'page.tab.close', when: 'terminalFocus', surface: 'web' },
+    { key: 'ctrl+alt+[', command: 'page.tab.step', when: 'terminalFocus && !isMac', surface: 'web', input: { step: -1 } },
+    { key: 'ctrl+alt+]', command: 'page.tab.step', when: 'terminalFocus && !isMac', surface: 'web', input: { step: 1 } },
+    { key: 'cmd+shift+[', command: 'page.tab.step', when: 'terminalFocus && isMac', surface: 'web', input: { step: -1 } },
+    { key: 'cmd+shift+]', command: 'page.tab.step', when: 'terminalFocus && isMac', surface: 'web', input: { step: 1 } },
+    // The usage page's chords.
+    { key: 'c', command: 'page.usage.show', when: 'usagePageOpen && !editableFocus', surface: 'web', input: { choice: 'cost' } },
+    { key: 't', command: 'page.usage.show', when: 'usagePageOpen && !editableFocus', surface: 'web', input: { choice: 'tokens' } },
+    { key: 'l', command: 'page.usage.show', when: 'usagePageOpen && !editableFocus', surface: 'web', input: { choice: 'limits' } },
+    { key: 'mod+shift+1', command: 'page.usage.show', when: 'usagePageOpen', surface: 'web', input: { choice: 'day' } },
+    { key: 'mod+shift+2', command: 'page.usage.show', when: 'usagePageOpen', surface: 'web', input: { choice: 'week' } },
+    { key: 'mod+shift+3', command: 'page.usage.show', when: 'usagePageOpen && !isMac', surface: 'web', input: { choice: 'month' } },
+    { key: 'mod+shift+4', command: 'page.usage.show', when: 'usagePageOpen && !isMac', surface: 'web', input: { choice: 'quarter' } },
+    { key: 'mod+alt+3', command: 'page.usage.show', when: 'usagePageOpen && isMac', surface: 'web', input: { choice: 'month' } },
+    { key: 'mod+alt+4', command: 'page.usage.show', when: 'usagePageOpen && isMac', surface: 'web', input: { choice: 'quarter' } },
   ],
 }
 

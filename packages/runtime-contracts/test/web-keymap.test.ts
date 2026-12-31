@@ -29,6 +29,11 @@ describe('keymap presets', () => {
     assert.isUndefined(webKeyChordProblem('alt+arrowup'))
     assert.match(webKeyChordProblem('b') ?? '', /neither Mod nor Alt/u)
     assert.match(webKeyChordProblem('mod') ?? '', /names no key/u)
+    // A bare letter is a web binding only when its when keeps it out of text fields (t3code's usage-page C, T, L).
+    assert.isUndefined(webKeyChordProblem('c', 'usagePageOpen && !editableFocus'))
+    assert.match(webKeyChordProblem('c', 'usagePageOpen || !editableFocus') ?? '', /neither Mod nor Alt/u)
+    assert.match(webKeyChordProblem('shift+c', '!editableFocus') ?? '', /neither Mod nor Alt/u)
+    assert.isTrue(Schema.is(KeymapBinding)({ key: 'l', command: 'page.usage.show', when: 'usagePageOpen && !editableFocus', surface: 'web' }))
     const web = { key: 'mod+b', command: 'page.sidebar.collapse', surface: 'web' as const, input: { side: 'left' } }
     assert.isTrue(Schema.is(KeymapBinding)(web))
     assert.isFalse(Schema.is(KeymapBinding)({ key: 'b', command: 'page.sidebar.collapse', surface: 'web' }))
@@ -129,11 +134,16 @@ describe('keymap presets', () => {
       assert.isTrue(Schema.is(KeymapPreset)(preset), `${preset.id} decodes as a KeymapPreset`)
       assert.deepStrictEqual(decodeKeymapPreset(preset), preset)
       for (const binding of preset.bindings) {
-        assert.isUndefined(webKeyChordProblem(binding.key), `${preset.id} ${binding.key} is a valid web chord`)
+        assert.isUndefined(webKeyChordProblem(binding.key, binding.when), `${preset.id} ${binding.key} is a valid web chord`)
         assert.isTrue(binding.command.length > 0)
       }
     }
-    assert.strictEqual(new Set(first?.bindings.map(binding => normalizeWebKey(binding.key))).size, first?.bindings.length, 'no key is bound twice')
+    // One key may hold one command per context (t3code's mod+n is New thread, and New terminal while a terminal has the focus).
+    assert.strictEqual(
+      new Set(first?.bindings.map(binding => `${normalizeWebKey(binding.key)} ${binding.when ?? ''}`)).size,
+      first?.bindings.length,
+      'no key is bound twice in the same context',
+    )
     assert.deepStrictEqual(
       first?.bindings.find(binding => binding.key === 'mod+s'),
       {
