@@ -88,9 +88,9 @@
     {
       "id": "subscription-profiles",
       "title": "A subscription stays behind its official CLI",
-      "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; notrecode never reads, copies or prints the tokens inside. accounts.add, accounts.login and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile notrecode created.",
+      "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; notrecode never reads, copies or prints the tokens inside. accounts.add, accounts.signIn and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile notrecode created.",
       "surfaces": ["web", "agent", "mcp"],
-      "operations": ["accounts.add", "accounts.login", "accounts.remove"],
+      "operations": ["accounts.add", "accounts.signIn", "accounts.remove"],
       "settings": ["ai-accounts.cli", "ai-accounts.loginTimeoutMs", "ai-accounts.remoteTurns"],
       "proof": [
         {
@@ -690,7 +690,7 @@
       "title": "Add an account the way DSH does",
       "summary": "The AI accounts panel's Add account, its empty list and the status bar's + open one dialog: \"Add account · Choose a provider\" as a grid of provider cards (each subscription CLI, then each provider only an API key reaches), then \"Connect <provider> · Added only after verification\" with the account's name, the subscription or API-key mode, More options (an existing CLI profile), the official CLI's sign-in command to copy, and one Verify. The subscription mode adds a disabled account with its own private profile and enables it only once its CLI reports it signed in (accounts.enable with verify); Cancel removes it again. The API-key mode stores the pasted key through secrets.set and keeps only its secret: reference. A phone draws the dialog as a full-height sheet.",
       "surfaces": ["web", "agent", "mcp", "cli"],
-      "operations": ["accounts.add", "accounts.login", "accounts.enable", "accounts.remove", "secrets.set", "models.providers"],
+      "operations": ["accounts.add", "accounts.signIn", "accounts.enable", "accounts.remove", "secrets.set", "models.providers"],
       "proof": [
         {
           "kind": "unit",

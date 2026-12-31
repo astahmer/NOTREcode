@@ -116,7 +116,7 @@ const dshPreview = {
       kind: null,
       account: 'github-copilot_work',
       reason: 'DSH signs this Copilot account in through its own plugin OAuth',
-      hint: 'notre accounts add --id github-copilot_work --kind copilot, then notre accounts login github-copilot_work',
+      hint: 'notre accounts add --id github-copilot_work --kind copilot, then notre accounts sign-in github-copilot_work',
     }),
   ],
   counts: { rows: 3, home: 2, secret: 0, skipped: 1, conflict: 0, imported: 0 },

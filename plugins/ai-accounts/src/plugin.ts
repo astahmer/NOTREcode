@@ -67,7 +67,7 @@ import {
   accountAnnouncement,
   accountsList,
   accountsWatch,
-  accountsLogin,
+  accountsSignIn,
   accountsMarkRefused,
   accountsModels,
   accountsNext,
@@ -702,7 +702,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           if (signInHint !== undefined) return signInHint
           if (elsewhere.length > 0)
             return `Its profile lives on ${elsewhere.join(', ')}, and turns on workers are off: set this plugin's remoteTurns option, or add a local account with accounts.add.`
-          return `Add a ${kind} account (accounts.add), sign it in (accounts.login), enable it (accounts.enable), then read it once (accounts.quota) and retry.`
+          return `Add a ${kind} account (accounts.add), sign it in (accounts.signIn), enable it (accounts.enable), then read it once (accounts.quota) and retry.`
         }
         const refused = {
           agent,
@@ -1070,7 +1070,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             hint:
               skipped.length === 0
                 ? local.failure.hint
-                : 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.',
+                : 'Sign the skipped accounts in (accounts.signIn), enable one (accounts.enable), wait for a reset, or add another account.',
           })
           return yield* creditOr(refused)
         }).pipe(
@@ -1747,7 +1747,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           if (kind === undefined) return noCatalog(`${agent} runs no subscription CLI, so it has no model catalog.`)
           const views = (yield* accounts.list({ kind, host: localHost })).filter(view => view.account.enabled)
           if (views.length === 0)
-            return noCatalog(`No enabled ${kind} account: add one (accounts.add), sign it in (accounts.login), then enable it (accounts.enable).`)
+            return noCatalog(`No enabled ${kind} account: add one (accounts.add), sign it in (accounts.signIn), then enable it (accounts.enable).`)
           const now = yield* Clock.currentTimeMillis
           const read = yield* Effect.forEach(
             views,
@@ -2103,7 +2103,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input => importFromDsh(input).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)),
         }),
         contribute(accountsDeclare).impl({ name: 'sqlite', run: input => accounts.declare(input) }),
-        contribute(accountsLogin).impl({ name: 'cli', run: input => accounts.login(input) }),
+        contribute(accountsSignIn).impl({ name: 'cli', run: input => accounts.login(input) }),
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),

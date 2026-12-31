@@ -10,7 +10,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
-import { webLogin, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
+import { webSignIn, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
 
 const owner = human('owner')
 const start = 1_000_000
@@ -22,7 +22,7 @@ const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#
 
 const pair = (kernel: KernelShape) =>
   Effect.gen(function* () {
-    const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+    const minted = yield* kernel.invoke(webSignIn, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
     return yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser' })
   })
 
@@ -37,7 +37,7 @@ const arrivingOn = (login: string): CallerSessionShape => ({
 const carry = (kernel: KernelShape, from: string) =>
   Effect.gen(function* () {
     const minted = yield* kernel
-      .invoke(webLogin, { origin: 'http://100.101.102.103:7340', device: true })
+      .invoke(webSignIn, { origin: 'http://100.101.102.103:7340', device: true })
       .pipe(withInvocation(owner), Effect.provideService(CallerSession, arrivingOn(from)))
     return yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser' })
   })
@@ -100,7 +100,7 @@ describe('paired device', () => {
 
   scenario('a plain login link still makes an ordinary browser session with the idle window', (kernel, credentials) =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin }).pipe(withInvocation(owner))
+      const minted = yield* kernel.invoke(webSignIn, { origin: tailnetOrigin }).pipe(withInvocation(owner))
       const browser = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7' })
       yield* TestClock.adjust('9 hours')
       assert.isTrue(Option.isNone(yield* credentials(browser.token)))
@@ -123,7 +123,7 @@ describe('paired device', () => {
 
   scenario('a token signed in on one origin is refused on another', (kernel, credentials) =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const minted = yield* kernel.invoke(webSignIn, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
       const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
       assert.isTrue(Option.isSome(yield* credentials(phone.token, { host: 'MAC.tail0000.ts.net' })), 'the origin it signed in on')
       assert.isTrue(Option.isNone(yield* credentials(phone.token, { host: '192.168.1.44:7340' })), 'a token copied to another origin')
@@ -132,7 +132,7 @@ describe('paired device', () => {
 
   scenario('a code presented on a host it was not minted for matches nothing and stays usable on its own origin', kernel =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const minted = yield* kernel.invoke(webSignIn, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
       const rebound = yield* Effect.exit(kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.9', host: 'rebound.example:7340' }))
       assert.isTrue(rebound._tag === 'Failure', 'a page that rebinds its own name to this server cannot redeem')
       const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
@@ -153,7 +153,7 @@ describe('paired device', () => {
 
   scenario('a desktop browser that pairs a phone is not signed out with it', (kernel, credentials) =>
     Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin }).pipe(withInvocation(owner))
+      const minted = yield* kernel.invoke(webSignIn, { origin: tailnetOrigin }).pipe(withInvocation(owner))
       const desktop = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.2' })
       const phone = yield* carry(kernel, desktop.sessionId)
       yield* kernel.invoke(webRevoke, { id: phone.sessionId, confirm: true }).pipe(withInvocation(owner))
@@ -165,7 +165,7 @@ describe('paired device', () => {
     'a phone paired over plain-HTTP Wi-Fi gets an ordinary browser session and a warning, never a 90-day credential in the clear',
     (kernel, credentials) =>
       Effect.gen(function* () {
-        const minted = yield* kernel.invoke(webLogin, { origin: 'http://192.168.1.44:7340', device: true }).pipe(withInvocation(owner))
+        const minted = yield* kernel.invoke(webSignIn, { origin: 'http://192.168.1.44:7340', device: true }).pipe(withInvocation(owner))
         assert.isTrue(
           minted.warnings.some(warning => warning.includes('not paired')),
           'the pair screen says why this phone will still sign out',

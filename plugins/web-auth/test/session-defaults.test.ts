@@ -9,7 +9,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
-import { webExtend, webLogin, webRedeem } from '../src/contracts.ts'
+import { webExtend, webSignIn, webRedeem } from '../src/contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions } from '../src/settings.ts'
 
 describe('web app session defaults', () => {
@@ -29,7 +29,7 @@ describe('web app session defaults', () => {
         const sql = yield* SqlClient.SqlClient
         const credentials = yield* WebSessions.fromSql({ sql, idleHours: decoded.sessionIdleHours })
         const alice = human('alice')
-        const minted = yield* kernel.invoke(webLogin, { origin: 'http://localhost:3000' }).pipe(withInvocation(alice))
+        const minted = yield* kernel.invoke(webSignIn, { origin: 'http://localhost:3000' }).pipe(withInvocation(alice))
         const code = minted.link.split('#login=')[1] ?? ''
         const session = yield* kernel.invoke(webRedeem, { code, address: '203.0.113.9', userAgent: 'test-browser' })
         const held = yield* Effect.flip(kernel.invoke(webExtend, { id: session.sessionId, days: 8 }).pipe(withInvocation(alice)))

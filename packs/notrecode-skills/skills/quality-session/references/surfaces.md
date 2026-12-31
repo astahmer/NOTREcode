@@ -61,7 +61,7 @@ Build once (`pnpm install --frozen-lockfile` + `node apps/cli/build.ts --no-bina
 3. Sign-in without a browser, to pin down one step at a time — every pre-auth POST is same-origin, so send `Origin`:
 
    ```sh
-   link=$(notre web login --json | jq -r .link); code=${link##*#login=}
+   link=$(notre web sign-in --json | jq -r .link); code=${link##*#login=}
    curl -sS -X POST "$URL/web/login" -H "origin: $URL" -H 'content-type: application/json' \
      -d "{\"code\":\"$code\"}"                       # → session token, once
    curl -sS -X POST "$URL/web/request" -H "origin: $URL" -H 'content-type: application/json' \

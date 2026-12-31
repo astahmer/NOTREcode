@@ -14,7 +14,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * Settings › Session (tracker O13): when the browser sitting in front of this page signs out, and two ways to push that
- * out by a day or a week (`web.extend`). The page knows only its own session — the id and expiry `web.login` handed it
+ * out by a day or a week (`web.extend`). The page knows only its own session — the id and expiry `web.signIn` handed it
  * when it signed in — so this section never lists anyone else's. Past the server's
  * `plugins.builtin.web-auth.config.sessionMaxDays` the extension asks a person on the server, which is what the refusal
  * says, and an expired session cannot be extended at all: a session stored before the page recorded its id says so and
@@ -35,7 +35,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 /** `8 hours`, `1 hour`: the window as a person set it. */
 const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(count)} hours`)
 
-const staleSignInHint = 'Sign in again with a fresh link from `notre web login`, and this section can extend the new session.'
+const staleSignInHint = 'Sign in again with a fresh link from `notre web sign-in`, and this section can extend the new session.'
 
 /**
  * The idle window one session lives under (`plugins.builtin.web-auth.config.sessionIdleHours`, when this installation set

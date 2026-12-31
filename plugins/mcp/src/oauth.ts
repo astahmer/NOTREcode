@@ -42,7 +42,7 @@ const loginFailed = (name: string, message: string) =>
   new McpLoginFailed({
     name,
     message,
-    hint: `Check the server URL with \`notre mcp servers config --name ${name}\`; a provider that does not register clients itself needs \`notre mcp login ${name} --client-id <id>\`.`,
+    hint: `Check the server URL with \`notre mcp servers config --name ${name}\`; a provider that does not register clients itself needs \`notre mcp sign-in ${name} --client-id <id>\`.`,
   })
 
 const base64Url = (bytes: Uint8Array) =>

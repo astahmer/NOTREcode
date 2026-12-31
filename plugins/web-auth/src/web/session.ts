@@ -11,7 +11,7 @@ import type { SessionProblem } from './session-watch.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * The served page's credential: `POST /web/login` trades the one-time code a `notre web login` link carries for a browser
+ * The served page's credential: `POST /web/login` trades the one-time code a `notre web sign-in` link carries for a browser
  * session token, and the token is kept per origin in `localStorage` so a reload stays signed in. It is a credential, not
  * page state: nothing else writes it, and the service worker never caches it.
  *
@@ -180,7 +180,7 @@ const requestAccess = Effect.fn('access request')(function* (input: {
       failureOf({
         response,
         body,
-        hint: 'Run `notre web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
+        hint: 'Run `notre web sign-in` for a link instead, or wait for the owner to clear a pending request and ask again.',
       }),
     )
   const decoded = decodeCreated(body)
@@ -241,7 +241,7 @@ const adopt = (session: {
       : { token: session.token, sessionId: session.sessionId, participant: session.participant, expiresAt: session.expiresAt },
   )
 
-const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once, for ten minutes.'
+const freshLinkHint = 'Run `notre web sign-in` for a fresh link: a link works once, for ten minutes.'
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 

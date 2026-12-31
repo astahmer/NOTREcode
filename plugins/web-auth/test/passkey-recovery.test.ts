@@ -9,7 +9,7 @@ import { Effect, FileSystem, Logger, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
-  webLogin,
+  webSignIn,
   webPasskeyChallenge,
   webPasskeyRecover,
   webPasskeyRecoverChallenge,
@@ -39,7 +39,7 @@ const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#
 /** Pair a phone the usual way: the owner mints a device link, the phone opens it on the tailnet name. */
 const pair = (kernel: KernelShape) =>
   Effect.gen(function* () {
-    const minted = yield* kernel.invoke(webLogin, { origin, device: true }).pipe(withInvocation(owner))
+    const minted = yield* kernel.invoke(webSignIn, { origin, device: true }).pipe(withInvocation(owner))
     return yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser', host })
   })
 
@@ -346,7 +346,7 @@ describe('passkey recovery', () => {
   scenario('only a signed-in paired phone saves a passkey, on its own origin and its own challenge', kernel =>
     Effect.gen(function* () {
       const phone = yield* makePhone()
-      const browser = yield* kernel.invoke(webLogin, { origin }).pipe(withInvocation(owner))
+      const browser = yield* kernel.invoke(webSignIn, { origin }).pipe(withInvocation(owner))
       const signedIn = yield* kernel.invoke(webRedeem, { code: codeOf(browser.link), host })
       const notPaired = yield* Effect.flip(kernel.invoke(webPasskeyChallenge, { token: signedIn.token, host }))
       assert.match(notPaired.message, /only a paired phone/u)

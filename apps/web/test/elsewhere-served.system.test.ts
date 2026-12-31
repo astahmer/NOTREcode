@@ -5,7 +5,7 @@ import { mintOwnerLink, onCalls, platform, servedBundle, startServe, writeScreen
 
 /**
  * The "Running elsewhere" panel on the real served route (VISION 7.18): a built CLI bundle serving a scratch home, the
- * owner signing in from a `web.login` link, and the panel opened from the palette.
+ * owner signing in from a `web.signIn` link, and the panel opened from the palette.
  *
  * VISION 7.18 keeps "nothing runs here" meaning exactly here: an answer that covered this installation alone says so,
  * and the one check that asks the peers is a person's click, never a timer. This proof is that shape on the served UI —

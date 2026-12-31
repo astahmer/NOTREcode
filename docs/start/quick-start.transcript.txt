@@ -27,7 +27,7 @@ Getting started, five minutes, no account needed to look around: a first message
   notre                                the REPL: type a message, press Enter
   notre chat "<prompt>"                one turn on a new thread, streamed here
   notre -p "<prompt>"                 one headless turn, then exit
-  notre serve                          the web UI at its address, with a one-use login link (notre web login mints more)
+  notre serve                          the web UI at its address, with a one-use login link (notre web sign-in mints more)
   notre pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
   notre share <thread> --with <did>    another installation (needs federation enabled)
 
@@ -36,7 +36,7 @@ Full pages: docs/start/quick-start.md and docs/start/concepts.md in the checkout
 
 # docs/start/concepts.md
 $ notre ops list
-accounts.add	mutation	Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked.
+accounts.add	mutation	Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.signIn while the profile is signed out. Runs only when the user asked.
 accounts.adopt	mutation	Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.
 accounts.clearRefusal	mutation	Lifts the hold a provider's quota refusal put on an account (accounts.markRefused), for a plan topped up or reset early: routing may try it again now. A plan window the last quota read saw spent still holds until its reset. Reverse with accounts.markRefused. Runs only when the user asked.
 …

@@ -242,7 +242,7 @@ const pendingRows = {
   'accounts.declare': { shows: 'one row per declared account: created, adopted an existing login, or refused and why' },
   'accounts.disable': { shows: 'the account, and the routing that will no longer use it until `notre accounts enable`' },
   'accounts.enable': { shows: 'the account back in routing, and the next step if it still needs a sign-in' },
-  'accounts.login': { shows: 'whether the provider CLI signed in, and the profile directory it signed in to' },
+  'accounts.signIn': { shows: 'whether the provider CLI signed in, and the profile directory it signed in to' },
   'accounts.refresh': { shows: 'which accounts were re-read, and which provider CLI answered or failed and why' },
   'accounts.remove': { shows: 'the account forgotten, and whether its profile directory went with it' },
   'agent.children': { shows: 'one row per subagent: its run state, whether it reported back, and the thread it runs as' },

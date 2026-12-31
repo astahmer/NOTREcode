@@ -155,9 +155,9 @@
     {
       "id": "oauth-sign-in",
       "title": "Sign in to a remote MCP server once",
-      "summary": "`notre mcp login <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, notrecode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `notre mcp logout <name>` deletes both. Only a person signs in.",
+      "summary": "`notre mcp sign-in <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, notrecode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `notre mcp sign-out <name>` deletes both. Only a person signs in.",
       "surfaces": ["cli", "mcp", "server"],
-      "operations": ["mcp.servers.login", "mcp.servers.loginComplete", "mcp.servers.logout"],
+      "operations": ["mcp.servers.signIn", "mcp.servers.signInComplete", "mcp.servers.signOut"],
       "proof": [
         {
           "kind": "system",
@@ -167,7 +167,7 @@
         {
           "kind": "unit",
           "file": "plugins/mcp/test/mcp-cli.test.ts",
-          "test": "`notre mcp login` names the next step when a server has no provider to sign in to, and `notre mcp logout` says nothing was stored"
+          "test": "`notre mcp sign-in` names the next step when a server has no provider to sign in to, and `notre mcp sign-out` says nothing was stored"
         }
       ],
       "evidence": {

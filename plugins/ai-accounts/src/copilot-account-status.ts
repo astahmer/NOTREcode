@@ -30,7 +30,7 @@ const withoutComments = (text: string) =>
 const noUser = (profileDir: string): Reading => ({
   state: 'unknown',
   method: null,
-  detail: `${nobodyPrefix} in ${profileDir}: run accounts.login for this account (it opens \`copilot login\` in its profile), then check again.`,
+  detail: `${nobodyPrefix} in ${profileDir}: run accounts.signIn for this account (it opens \`copilot login\` in its profile), then check again.`,
 })
 
 const readingOf = (text: string, profileDir: string): Reading => {

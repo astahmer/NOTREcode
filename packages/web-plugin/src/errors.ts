@@ -58,7 +58,7 @@ const remedies: ReadonlyMap<string, string> = new Map(
     // transport lost
     Disconnected: 'the connection dropped; retry when the dot turns green',
     // the page has no token of its own to re-mint: the host command does
-    Unauthenticated: 'the session ended — open a fresh link from `notre web login` on the host',
+    Unauthenticated: 'the session ended — open a fresh link from `notre web sign-in` on the host',
     // an error the browser threw around a call, which is a lost socket in this page's words
     TransportError: 'the connection dropped; retry when the dot turns green',
     // run gone

@@ -17,7 +17,7 @@ The harness is `verification/src/plugin-off/` (data half `matrix.ts`, unit-teste
 2. `doctor` — `notre doctor --json`; broken only for a fatal finding (`home`, `database`, `config`, `plugins`) the defaults pass.
 3. `serve` — `notre serve --port 0` prints its address.
 4. `reads` — every query the running server lists is asked with an empty input. One the defaults answer must answer here, or name the plugin to turn on; an operation listed but not runnable is a break (since 2026-12-24).
-5. `web` — Chromium on that address (through an owner login link when `web.login` serves one): the shell connects and ⌘K opens the palette.
+5. `web` — Chromium on that address (through an owner login link when `web.signIn` serves one): the shell connects and ⌘K opens the palette.
 6. `mcp` — `notre mcp serve` over stdio: `initialize`, then `tools/list` lists a tool.
 7. `tui` — `notre tui` in a pty reaches `● idle`.
 8. `remote` — a separate scratch client calls `notre ops run operations.list --server row --json` against this server and decodes the list.

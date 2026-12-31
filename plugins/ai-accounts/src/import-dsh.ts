@@ -129,7 +129,7 @@ const keyedKinds: ReadonlySet<string> = new Set(['opencode-go', 'mistral', 'comm
 /** The alias a keyed row's key would live under in NOTREcode's own secret store, from the variable DSH named. */
 const aliasOf = (row: DshAccountRow) => (row.keyVariable ?? `${row.kind}_API_KEY`).replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
 
-const loginSteps = (account: string, kind: string) => `notre accounts add --id ${account} --kind ${kind}, then notre accounts login ${account}`
+const loginSteps = (account: string, kind: string) => `notre accounts add --id ${account} --kind ${kind}, then notre accounts sign-in ${account}`
 
 /**
  * A keyed row binds `secret:<the variable DSH names>` when this installation resolves that name (notrecode's own stores, or
@@ -143,7 +143,7 @@ const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: Reado
   if (knownSecrets.has(rowKey)) return { _tag: 'secret', kind: 'api', secret: `secret:${rowKey}`, provider: providerOf(row.kind) }
   const subscription =
     row.kind === 'opencode-go'
-      ? ` Or use the OpenCode Go subscription through its official CLI: notre accounts add --id ${account} --kind opencode, then notre accounts login ${account}.`
+      ? ` Or use the OpenCode Go subscription through its official CLI: notre accounts add --id ${account} --kind opencode, then notre accounts sign-in ${account}.`
       : ''
   return stayed(
     `the ${row.kind} key DSH names (${row.keyVariable === null ? 'none' : `$${row.keyVariable}`}) is neither in NOTREcode's secrets nor in the keys DSH saved`,
@@ -188,7 +188,7 @@ const placementFor = (row: DshAccountRow, account: string, knownSecrets: Readonl
         return { _tag: 'secret', kind: 'copilot', secret: `secret:${dshRowAlias(row.instanceId)}`, provider: null }
       return stayed(
         'DSH holds no Copilot sign-in for this row, and it names no Copilot CLI home to adopt',
-        `notre accounts add --id ${account} --kind copilot, then notre accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
+        `notre accounts add --id ${account} --kind copilot, then notre accounts sign-in ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
       )
     default:
       return stayed(
@@ -426,7 +426,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
       attachable === 0
         ? 'No DSH row names a home or an existing secret notrecode can attach. Each row above says what it needs and what to run; nothing was written.'
         : options.apply
-          ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`notre accounts list\` shows them, \`notre accounts login <id>\` signs one in through its official CLI.`
+          ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`notre accounts list\` shows them, \`notre accounts sign-in <id>\` signs one in through its official CLI.`
           : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`notre accounts import-from dsh --apply\` to create them.`,
   } satisfies ImportResult
 })

@@ -15,7 +15,7 @@ const closed = PopoverEvents.RequestedClose({ reason: 'outside-press' })
 
 /**
  * Pair a phone (owner round 9, DSH's sidebar QR): the rail foot's QR opens the panel, and only a person's press mints the
- * one-time sign-in link (`web.login`) it draws as a QR code.
+ * one-time sign-in link (`web.signIn`) it draws as a QR code.
  */
 
 const now = 1_764_800_000_000
@@ -256,8 +256,8 @@ describe('Pair a phone', () => {
       s.childEmit(Popover, 'pair-phone', closed)
       s.expect(Locator.attr('data-pair-phone', 'qr')).toBeAbsent()
       s.childEmit(Popover, 'pair-phone', opened).expectExact(Mint.make({ reach: null }))
-      s.resolve(Mint, PairPopoverMessage.Failed({ message: 'web.login is not exposed to this page.' }))
-      s.expect(Locator.attr('data-pair-phone', 'error')).toHaveText('web.login is not exposed to this page.')
+      s.resolve(Mint, PairPopoverMessage.Failed({ message: 'web.signIn is not exposed to this page.' }))
+      s.expect(Locator.attr('data-pair-phone', 'error')).toHaveText('web.signIn is not exposed to this page.')
       s.click(Locator.attr('data-pair-phone', 'retry'))
       s.resolve(
         Mint,
@@ -273,9 +273,9 @@ describe('Pair a phone', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Failed({ message: 'web.login is not exposed to this page: run `notre serve` as the owner.' }))
+        .resolve(MintPairing, PairPhoneMessage.Failed({ message: 'web.signIn is not exposed to this page: run `notre serve` as the owner.' }))
         .expect(Locator.attr('id', 'pair-phone-error'))
-        .toHaveText('web.login is not exposed to this page: run `notre serve` as the owner.')
+        .toHaveText('web.signIn is not exposed to this page: run `notre serve` as the owner.')
         .click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
         .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: pairing({ warnings: ['plain http over a tailnet is not a secure context'] }), now }))
         .expect(Locator.attr('id', 'pair-phone-error'))

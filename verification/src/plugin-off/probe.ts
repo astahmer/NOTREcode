@@ -203,7 +203,7 @@ const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binar
   }
   const token = (yield* fs.readFileString(path.join(options.install.home, 'secrets', 'SERVER_OWNER')).pipe(Effect.orElseSucceed(() => ''))).trim()
   const link = yield* HttpClient.execute(
-    HttpClientRequest.post(`${bound.value}/invoke/web.login`).pipe(HttpClientRequest.bearerToken(token), HttpClientRequest.bodyText('{}', 'application/json')),
+    HttpClientRequest.post(`${bound.value}/invoke/web.signIn`).pipe(HttpClientRequest.bearerToken(token), HttpClientRequest.bodyText('{}', 'application/json')),
   ).pipe(
     Effect.flatMap(response => (response.status === 200 ? response.text : Effect.succeed(''))),
     Effect.map(text => Option.map(Schema.decodeUnknownOption(Login)(text), value => value.link)),
@@ -521,7 +521,7 @@ export default definePlugin({
         const reading = yield* readPage({ browser: options.browser, target: Option.getOrElse(served.link, () => url.value) })
 
         const page = judgePage(reading)
-        const linkNote = Option.isNone(served.link) ? ' (no login link: web.login is not served)' : ''
+        const linkNote = Option.isNone(served.link) ? ' (no login link: web.signIn is not served)' : ''
         return {
           serve: changed,
           installed: (yield* fs.exists(marker))

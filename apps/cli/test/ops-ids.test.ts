@@ -25,7 +25,6 @@ accounts.detect
 accounts.disable
 accounts.enable
 accounts.list
-accounts.login
 accounts.modelSettings
 accounts.modelSettings.update
 accounts.models.allow
@@ -41,6 +40,7 @@ accounts.quota
 accounts.recovery
 accounts.refresh
 accounts.remove
+accounts.signIn
 accounts.status
 accounts.update
 activity.list
@@ -306,12 +306,12 @@ mcp.servers.config
 mcp.servers.disable
 mcp.servers.enable
 mcp.servers.list
-mcp.servers.login
-mcp.servers.loginComplete
-mcp.servers.logout
 mcp.servers.refresh
 mcp.servers.remove
 mcp.servers.restore
+mcp.servers.signIn
+mcp.servers.signInComplete
+mcp.servers.signOut
 memory.apply
 memory.archive
 memory.clean
@@ -744,10 +744,10 @@ const accountToolIds = [
   'accounts.disable',
   'accounts.enable',
   'accounts.list',
-  'accounts.login',
   'accounts.quota',
   'accounts.refresh',
   'accounts.remove',
+  'accounts.signIn',
   'accounts.status',
 ]
 

@@ -348,7 +348,7 @@ const program = Effect.gen(function* () {
   let turns = 0
   /** One reader in a browser of their own: opens the thread, scrolls to its first message and back, with a turn streaming before and after. */
   const reader = Effect.fnUntraced(function* (run: number) {
-    const { link } = Schema.decodeUnknownSync(Schema.Struct({ link: Schema.String }))(yield* invoke('web.login', {}))
+    const { link } = Schema.decodeUnknownSync(Schema.Struct({ link: Schema.String }))(yield* invoke('web.signIn', {}))
     const browser = yield* Effect.acquireRelease(
       Effect.promise(() => chromium.launch()),
       candidate => Effect.promise(() => candidate.close()),

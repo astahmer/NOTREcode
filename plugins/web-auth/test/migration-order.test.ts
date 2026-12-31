@@ -9,7 +9,7 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { migrationLedger, migrations } from '../src/store.ts'
-import { webLogin, webRedeem } from '../src/contracts.ts'
+import { webSignIn, webRedeem } from '../src/contracts.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
 
@@ -51,7 +51,7 @@ describe('web-auth migrations', () => {
         assert.includeMembers(yield* columnsOf('web_access_requests'), ['role', 'thread', 'ceiling'])
 
         // The added column carries a paired device: its session outlives the browser idle window.
-        const minted = yield* kernel.invoke(webLogin, { origin: 'https://mac.tail0000.ts.net', device: true }).pipe(withInvocation(owner))
+        const minted = yield* kernel.invoke(webSignIn, { origin: 'https://mac.tail0000.ts.net', device: true }).pipe(withInvocation(owner))
         const paired = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser' })
         const credentials = yield* WebSessions.fromSql({ sql: yield* SqlClient.SqlClient })
         yield* TestClock.adjust('20 hours')
@@ -86,7 +86,7 @@ describe('web-auth migrations', () => {
           'each migration recorded once, whatever order the two sides ran them in',
         )
 
-        const minted = yield* kernel.invoke(webLogin, { origin: 'https://mac.tail0000.ts.net' }).pipe(withInvocation(owner))
+        const minted = yield* kernel.invoke(webSignIn, { origin: 'https://mac.tail0000.ts.net' }).pipe(withInvocation(owner))
         const refused = yield* Effect.exit(kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'rebound.example' }))
         assert.strictEqual(refused._tag, 'Failure', 'a code is no code on another host')
         const signedIn = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })

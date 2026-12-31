@@ -297,7 +297,7 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .attr('id', 'phone-lock-none')
             .class(settingsNote)
             .children(
-              'This page is open on the server itself, without a sign-in of its own. Set the phone lock from your phone, or from a browser signed in with notre web login.',
+              'This page is open on the server itself, without a sign-in of its own. Set the phone lock from your phone, or from a browser signed in with notre web sign-in.',
             ),
         model.status !== null && !model.status.offered && h.p.attr('id', 'phone-lock-guest').class(settingsNote).children('A guest session has no phone lock.'),
         model.status !== null && model.status.offered && form(h, model, model.status),

@@ -128,7 +128,7 @@ $ notre (start chunk broken) ops --json
   {
     "id": "accounts.add",
     "kind": "mutation",
-    "description": "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked."
+    "description": "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.signIn while the profile is signed out. Runs only when the user asked."
   },
 … (3101 more lines)
 error: notre failed to start before running a command: Error: deliberately broken start

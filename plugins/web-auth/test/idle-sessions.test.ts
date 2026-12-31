@@ -10,7 +10,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
-import { webExtend, webLogin, webRedeem, webSessions } from '../src/contracts.ts'
+import { webExtend, webSignIn, webRedeem, webSessions } from '../src/contracts.ts'
 import { resolveWebAuthOptions } from '../src/settings.ts'
 
 /**
@@ -39,7 +39,7 @@ const codeOf = (link: string): string => {
 }
 
 const login = (kernel: KernelShape, sessionDays?: number) =>
-  kernel.invoke(webLogin, sessionDays === undefined ? { origin: localOrigin } : { origin: localOrigin, sessionDays }).pipe(withInvocation(alice))
+  kernel.invoke(webSignIn, sessionDays === undefined ? { origin: localOrigin } : { origin: localOrigin, sessionDays }).pipe(withInvocation(alice))
 
 const redeem = (kernel: KernelShape, code: string) => kernel.invoke(webRedeem, { code, address: '203.0.113.9', userAgent: 'test-browser' })
 
@@ -87,7 +87,7 @@ describe('web app idle sessions', () => {
         assert.strictEqual(refused._tag, 'Unauthenticated', 'the connection the session opened is refused on its next call')
         const reason = refused._tag === 'Unauthenticated' ? refused.reason : ''
         assert.include(reason, 'signed out after 8 hours idle')
-        assert.include(reason, 'notre web login')
+        assert.include(reason, 'notre web sign-in')
 
         const sessions = (yield* listed(kernel)).sessions
         assert.strictEqual(sessions.length, 1, 'an idle session stays listed until a sweep ends it')

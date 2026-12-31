@@ -41,7 +41,7 @@ $ notre threads list                 # the same list as rows: thread id, last up
 <id-1>	<time>	host marker beta
 <id-2>	<time>	host marker alpha
 
-$ notre web login --json             # the same host: a one-use sign-in link, never a listing
+$ notre web sign-in --json             # the same host: a one-use sign-in link, never a listing
 {
   "link": "http://127.0.0.1:<port>/#login=<one-time code>",
   "qr": …

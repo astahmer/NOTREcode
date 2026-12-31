@@ -321,7 +321,7 @@ const modelStopHint = (input: SpentTurn & { readonly account: string | null }) =
  */
 const signInHint = (input: SpentTurn & { readonly goesOn: boolean; readonly worked: boolean; readonly account: string }) => {
   const kept = input.worked ? ' The work so far is kept.' : ''
-  const again = `sign it in again with \`notre accounts login ${input.account}\``
+  const again = `sign it in again with \`notre accounts sign-in ${input.account}\``
   if (!input.goesOn) return `The sign-in of ${input.account} ended.${kept} To go on, ${again} and call agent.run again, or ${switchRoute(input)}`
   const next =
     input.only.length === 1
@@ -438,7 +438,7 @@ const signedOutIn = (message: string) => /signed[ -]?out|not signed in/iu.test(m
 
 /** Whether a refusal is about sign-in, the one case a parked turn can resume once an account is signed in. */
 const signInWaitable = (error: ExternalAccountUnavailable) =>
-  /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(`${error.message} ${error.hint}`)
+  /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.signIn/iu.test(`${error.message} ${error.hint}`)
 
 const signInWaitSpec = (error: { readonly message: string; readonly hint: string }, now: number) => ({
   kind: 'event' as const,
@@ -1448,7 +1448,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               binding === undefined
                 ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
                 : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
-            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts sign-in <account>`), then call agent.run again.',
           })
         if (input.accounts !== undefined)
           return yield* new ExternalAgentFailure({
@@ -3289,7 +3289,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (!local && deps.protocol.id === codexProtocolId && askPermission !== undefined)
               return yield* new ExternalAgentFailure({
                 message: `${input.agent} cannot ask you about a call from a worker, so this ${mode} turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its permission request card.',
+                hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts sign-in <account>`) or pin the turn to one that lives here: a local turn asks on its permission request card.',
               })
             if (!local && isolation !== undefined)
               return yield* new ExternalAgentFailure({
@@ -3551,7 +3551,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 _tag: 'refused' as const,
                 reason: 'no-plugin',
                 message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
-                hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+                hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts sign-in <account>`), then call agent.run again.',
               }
             const own = QuotaWait.followsUp(runId) ? yield* ownRefill : null
             if (own !== null) return { _tag: 'held' as const, ...own }
@@ -3608,7 +3608,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             (QuotaWait.followsUp(runId)
               ? signedOutIn(admission.message)
               : deps.waitForSignIn &&
-                /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(
+                /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.signIn/iu.test(
                   `${admission.message} ${admission.hint}`,
                 )) &&
             signInWaits < maxSignInWaits
@@ -3869,7 +3869,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' && /Missing MISTRAL_API_KEY/i.test(outcome.stderr))
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
-        hint: 'This Vibe sign-in has no browser sign-in, and `agent-runtimes.auth` oidc (the default) removes its API key from the turn. For the subscription, run `notre accounts login <account>` (or `VIBE_CLI_OIDC_ENABLED=1 vibe --setup`) and choose browser sign-in; to keep paying with the CLI’s own API key, run `notre config set agent-runtimes.auth cli`. Then call agent.run again.',
+        hint: 'This Vibe sign-in has no browser sign-in, and `agent-runtimes.auth` oidc (the default) removes its API key from the turn. For the subscription, run `notre accounts sign-in <account>` (or `VIBE_CLI_OIDC_ENABLED=1 vibe --setup`) and choose browser sign-in; to keep paying with the CLI’s own API key, run `notre config set agent-runtimes.auth cli`. Then call agent.run again.',
       })
     // A CLI that traps the signal that stopped it ends the turn itself: it says so on its stderr and exits non-zero
     // (Vibe's `Stopped: terminated`, exit 3), so its exit code alone is not a failure. The report it wrote named no

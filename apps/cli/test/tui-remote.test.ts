@@ -70,7 +70,7 @@ describe('notre tui drives a paired server without an exported token', () => {
         assert.include(result.failure?.message ?? '', 'is not a server this installation is paired with')
         assert.include(result.failure?.message ?? '', unpaired)
         assert.include(result.failure?.hint ?? '', 'notre servers add')
-        assert.include(result.failure?.hint ?? '', 'notre web login')
+        assert.include(result.failure?.hint ?? '', 'notre web sign-in')
         assert.strictEqual(result.failure?.code, 'invalid_value')
       }),
     // One in-process `notre` command that reads the pairing store (there is no pairing) before it calls anything.

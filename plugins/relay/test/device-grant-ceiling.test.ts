@@ -35,8 +35,8 @@ const secretsSet = defineOperation({
   output: Schema.Struct({ stored: Schema.Boolean }),
 })
 
-const webLogin = defineOperation({
-  id: 'web.login',
+const webSignIn = defineOperation({
+  id: 'web.signIn',
   kind: 'mutation',
   description: 'Mints a browser login: an @admin write, stood in for here so a device reaching for it is caught.',
   input: Schema.Struct({}),
@@ -60,18 +60,18 @@ const panelRead = defineOperation({
 })
 
 /** The tool catalog this kernel answers with: a read a device holding `@tools` keeps, and two `@admin` writes. */
-const toolIds = [threadsList.id, secretsSet.id, webLogin.id]
+const toolIds = [threadsList.id, secretsSet.id, webSignIn.id]
 
 const catalogOf = (ids: Effect.Effect<ReadonlyArray<string>>, version = '0.0.0') =>
   definePlugin({
     id: 'test-tool-catalog',
     version,
-    operations: [toolsIds, secretsSet, webLogin, panelRead],
+    operations: [toolsIds, secretsSet, webSignIn, panelRead],
     setup: Effect.succeed([
       contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.map(ids, operations => ({ operations, views: [panelRead.id] })) }),
       contribute(panelRead).impl({ name: 'test', strength: 'default', run: () => Effect.succeed(true) }),
       contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
-      contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
+      contribute(webSignIn).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
     ]),
   })
 
@@ -85,7 +85,7 @@ const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
     entry === '@default'
       ? ['devices.self']
       : entry === '@admin'
-        ? [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
+        ? [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webSignIn.id]
         : [entry],
   )
 
@@ -169,7 +169,7 @@ describe('what one paired device may call', () => {
           assert.deepStrictEqual((yield* client.invoke(threadsList, {})).threads, [])
           // The admin half does not: writing a secret and minting a browser login are the owner's own.
           refusedByExposure(yield* Effect.flip(client.invoke(secretsSet, { name: 'OPENAI_API_KEY', value: 'sk-test' })))
-          refusedByExposure(yield* Effect.flip(client.invoke(webLogin, {})))
+          refusedByExposure(yield* Effect.flip(client.invoke(webSignIn, {})))
           // A plugin's View exposure is discoverable through `tools.ids`, but `@tools` does not grant it.
           refusedByExposure(yield* Effect.flip(client.invoke(panelRead, {})))
         }),

@@ -90,7 +90,7 @@ describe("web: DSH's add-account flow", () => {
           yield* press(page, `${dialog} [data-add-mode="subscription"]`)
           yield* Effect.promise(() => page.locator(`${dialog} [data-add-verify]:not([disabled])`).waitFor({ timeout: 20_000 }))
           yield* press(page, `${dialog} [data-add-verify]`)
-          yield* seeText(page, `${dialog} [data-add-error]`, 'notre accounts login')
+          yield* seeText(page, `${dialog} [data-add-error]`, 'notre accounts sign-in')
           yield* press(page, `${dialog} [data-add-cancel]`)
           yield* seeGone(page, dialog)
           assert.deepStrictEqual(yield* storedAccounts(invoke), ['codex-mine'], 'Cancel removed the prepared accounts')

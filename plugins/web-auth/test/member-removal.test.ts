@@ -14,7 +14,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
   WebFailure,
-  webLogin,
+  webSignIn,
   webParticipantRevoke,
   webPasskeyChallenge,
   webPasskeyRecover,
@@ -45,7 +45,7 @@ const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#
 const pairWithPasskey = (kernel: KernelShape, who: Invocation) =>
   Effect.gen(function* () {
     const phone = yield* makeSoftwarePasskey({ rpId: host, origin, synced: false })
-    const minted = yield* kernel.invoke(webLogin, { origin, device: true }).pipe(withInvocation(who))
+    const minted = yield* kernel.invoke(webSignIn, { origin, device: true }).pipe(withInvocation(who))
     const paired = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser', host })
     const asked = yield* kernel.invoke(webPasskeyChallenge, { token: paired.token, host })
     const credential = yield* phone.create({ challenge: asked.challenge, userId: asked.userId })

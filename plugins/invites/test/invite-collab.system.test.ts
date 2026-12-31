@@ -337,7 +337,7 @@ describe('web: two browsers, one invitation', () => {
           )
           watching(owner, 'owner')
           const ownerLink = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
-            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.signIn', body: {} }),
           )
           yield* Effect.promise(() => owner.goto(ownerLink.link))
           yield* connected(owner)

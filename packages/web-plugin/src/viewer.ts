@@ -42,7 +42,7 @@ export const viewer = {
    */
   artifactBase: unknownArtifactBase(),
   /**
-   * Whether this page speaks for an invitation's guest (`guest:<invite>:<n>`, minted only by `web.guestLogin`): it acts
+   * Whether this page speaks for an invitation's guest (`guest:<invite>:<n>`, minted only by `web.guestSignIn`): it acts
    * on the one thread it was invited to, and its `@guest` ceiling never holds `threads.create`, so no surface offers to
    * start a thread or add a project. Unknown until the transport answers: an owner page until then.
    */

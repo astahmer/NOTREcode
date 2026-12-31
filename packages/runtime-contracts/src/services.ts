@@ -341,7 +341,7 @@ export type WebAppFactory = (kernel: KernelShape) => MountedApp
 /**
  * Where the `web-app` and `web-auth` built-ins hand the served UI to the server profile: the page factory (web-app), the
  * sign-in endpoints and the resolver the transport asks after `server.tokens` misses (web-auth), and the address the
- * server actually bound (which `web.login` turns into a link origin). Provided by the runtime unconditionally (empty refs
+ * server actually bound (which `web.signIn` turns into a link origin). Provided by the runtime unconditionally (empty refs
  * cost nothing), written by the built-ins' setup, read per request; a profile without them leaves them empty.
  */
 export interface WebAppMountShape {

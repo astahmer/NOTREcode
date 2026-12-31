@@ -1,15 +1,15 @@
-import { webLogin } from '@notrecode/web-auth/contracts'
+import { webSignIn } from '@notrecode/web-auth/contracts'
 import { Effect, Option } from 'effect'
 import { ServerCalls, thinServerTarget } from './remote.ts'
 import { served } from './served.ts'
 
-/** What `web.login` answers: the one-use link, its terminal QR code, and what the person must fix before it works. */
-export type LoginLink = typeof webLogin.output.Type
+/** What `web.signIn` answers: the one-use link, its terminal QR code, and what the person must fix before it works. */
+export type LoginLink = typeof webSignIn.output.Type
 
 /** `21:58` for a link's expiry: the local clock the person reads, not a timestamp. */
 export const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
-/** The line `notre web login` prints and `notre serve` prints after a restart or a takeover: `web UI: <link>  (one use, expires 21:58)`. */
+/** The line `notre web sign-in` prints and `notre serve` prints after a restart or a takeover: `web UI: <link>  (one use, expires 21:58)`. */
 export const loginLinkLine = (link: LoginLink) => `web UI: ${link.link}  (one use, expires ${clockOf(link.expiresAt)})`
 
 /**
@@ -26,7 +26,7 @@ export const loginLinkFor = Effect.fn('serve login link')(function* (home: strin
   if (Option.isNone(live)) return Option.none<LoginLink>()
   const target = yield* thinServerTarget({ url: live.value.url }).pipe(Effect.option, Effect.map(Option.flatten))
   if (Option.isNone(target) || target.value.caller !== undefined) return Option.none<LoginLink>()
-  return yield* ServerCalls.rendered(target.value, webLogin, {}).pipe(
+  return yield* ServerCalls.rendered(target.value, webSignIn, {}).pipe(
     Effect.map(link => Option.some(link)),
     Effect.catchCause(cause => Effect.logDebug('serve: the running server minted no sign-in link', cause).pipe(Effect.as(Option.none<LoginLink>()))),
   )

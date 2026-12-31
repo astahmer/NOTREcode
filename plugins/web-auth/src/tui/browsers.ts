@@ -10,7 +10,7 @@ import { WebSession, webExtend, webRevoke, webSessions } from '../contracts.ts'
  *
  * Two presses because both change something a person cannot take back by pressing another key: an extension past the
  * server's ceiling reaches the kernel as `ApprovalRequired`, and the result view shows that refusal with its hint; a
- * revoked session's next call is refused, so the way back in is a fresh `notre web login` link.
+ * revoked session's next call is refused, so the way back in is a fresh `notre web sign-in` link.
  *
  * A row carries what `web.sessions` answers and never a token: the schema has no field for one, and this screen reads
  * nothing the operation did not return.
@@ -43,7 +43,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const sessions = ScreenSpecs.decode(Listed, output).sessions
   // No session at all: one row names how a browser signs in, instead of an empty list whose keys do nothing.
   if (sessions.length === 0)
-    return [{ key: 'empty', label: 'No browsers signed in.', detail: 'Run notre web login on the server to get a new link.', data: {} }]
+    return [{ key: 'empty', label: 'No browsers signed in.', detail: 'Run notre web sign-in on the server to get a new link.', data: {} }]
   return sessions.map(session => ({
     key: `session:${session.id}`,
     label: `● ${deviceOf(session)}`,
@@ -54,7 +54,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The id of the session a row names, or the reason this row names none: the empty row is not a session. */
 const idOf = (row: ScreenRow): string => {
-  if (row.key === 'empty') throw new Error('No browsers signed in. Run notre web login on the server to get a new link.')
+  if (row.key === 'empty') throw new Error('No browsers signed in. Run notre web sign-in on the server to get a new link.')
   return ScreenSpecs.decode(RowKey, row.data).id
 }
 
@@ -66,7 +66,7 @@ const extendedText = (output: Schema.Json): string => {
 
 const revokedText = (output: Schema.Json): string => {
   const session = ScreenSpecs.decode(WebSession, output)
-  return `${deviceOf(session)} is signed out.\nIt will need a new link to sign in again: run notre web login on the server.`
+  return `${deviceOf(session)} is signed out.\nIt will need a new link to sign in again: run notre web sign-in on the server.`
 }
 
 /** The browsers signed in to this installation's served page: `/browsers` lists them, `e` extends one by a day, `x` ends one. */

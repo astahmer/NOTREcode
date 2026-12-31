@@ -105,14 +105,14 @@ const watchServer = (options: { readonly home: string; readonly url: string; rea
   })
 
 /**
- * A browser login's session token: `notre web login` mints the one-time code, `POST /web/login` trades it as the page
+ * A browser login's session token: `notre web sign-in` mints the one-time code, `POST /web/login` trades it as the page
  * does. The session is bound to `origin`: the server refuses its token on any other host.
  */
 const loginToken = (options: { readonly home: string; readonly origin: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* runIn({
       home: options.home,
-      args: ['web', 'login', '--origin', options.origin, '--json'],
+      args: ['web', 'sign-in', '--origin', options.origin, '--json'],
       env: options.env,
     })
     const [printed, errors] = yield* Effect.all(
@@ -123,7 +123,8 @@ const loginToken = (options: { readonly home: string; readonly origin: string; r
     )
     yield* child.exitCode
     const code = /#login=([A-Za-z0-9_-]+)/u.exec(printed)?.[1]
-    if (code === undefined) return yield* Effect.die(new Error(`notre web login printed no link: ${printed.replace(/[A-Za-z0-9_-]{20,}/gu, '<id>')} ${errors}`))
+    if (code === undefined)
+      return yield* Effect.die(new Error(`notre web sign-in printed no link: ${printed.replace(/[A-Za-z0-9_-]{20,}/gu, '<id>')} ${errors}`))
     // The route takes a login from the served page only: the same origin the page would send.
     const answer = yield* Effect.promise(() =>
       fetch(`${options.origin}/web/login`, {
@@ -371,7 +372,7 @@ describe('web: server clients', () => {
             yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
 
             // Owner-decided (2026-12-05): Revoke also ends a browser login. A client on a login's token (minted by
-            // `notre web login`, traded at POST /web/login) is that login's row; its Revoke… asks in an alert dialog.
+            // `notre web sign-in`, traded at POST /web/login) is that login's row; its Revoke… asks in an alert dialog.
             // It stays on loopback: a login is bound to the host it signed in on, and none is minted for a plain-HTTP LAN one.
             const loginOrigin = `http://127.0.0.1:${port}`
             const token = yield* loginToken({ home: serveHome, origin: loginOrigin, env: secrets })

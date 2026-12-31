@@ -49,7 +49,7 @@ const notre = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<
 const Servers = Schema.fromJsonString(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String })) }))
 const Status = Schema.fromJsonString(Schema.Struct({ mode: Schema.String, home: Schema.String, project: Schema.NullOr(Schema.String) }))
 
-/** The one-time code `notre web login` prints; the link itself stays out of the logs. */
+/** The one-time code `notre web sign-in` prints; the link itself stays out of the logs. */
 const codeIn = (output: string): string => {
   const match = /#login=([A-Za-z0-9_-]{20,})/u.exec(output)
   assert.isDefined(match, `a login link is printed: ${output}`)
@@ -70,7 +70,7 @@ describe('notre servers: pairing a remote serve instead of hand-building a home'
         yield* Effect.addFinalizer(() => remote.stop)
 
         // The server mints the one-use link itself, exactly as the trial's operator had to run by hand.
-        const login = yield* notre(server, ['web', 'login', '--json'])
+        const login = yield* notre(server, ['web', 'sign-in', '--json'])
         assert.isTrue(login.success, login.output)
         const code = codeIn(login.stdout)
         assert.include(login.stdout, '#login=')
@@ -150,7 +150,7 @@ describe('notre servers: pairing a remote serve instead of hand-building a home'
         const refused = yield* notre(client, ['servers', 'add', 'bad', url, '--code', 'not-a-real-code'])
         assert.isFalse(refused.success)
         assert.include(refused.failure?.message ?? '', 'refused the code')
-        assert.include(refused.failure?.hint ?? '', 'notre web login')
+        assert.include(refused.failure?.hint ?? '', 'notre web sign-in')
         const listed = yield* notre(client, ['servers', 'list', '--json'])
         assert.deepStrictEqual(Schema.decodeUnknownSync(Servers)(listed.stdout).servers, [])
 

@@ -49,7 +49,7 @@
     {
       "id": "add-machine",
       "title": "Add a machine from the Runs on menu",
-      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`; `notre servers remove <name>` shows what it would forget and `--yes` forgets it. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
+      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web sign-in` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`; `notre servers remove <name>` shows what it would forget and `--yes` forgets it. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["servers.check", "servers.add", "servers.remove", "servers.suggest"],
       "proof": [

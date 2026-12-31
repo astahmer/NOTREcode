@@ -169,7 +169,7 @@ export class AiAccountChecks {
       return {
         status: 'failed',
         detail: `the adopted default profile answered ${row.status}`,
-        hint: 'run `notre accounts login claude-default`, finish the sign-in in the window it opens, then `notre accounts status claude-default`: this check reads the CLI on that same profile, without moving its config home.',
+        hint: 'run `notre accounts sign-in claude-default`, finish the sign-in in the window it opens, then `notre accounts status claude-default`: this check reads the CLI on that same profile, without moving its config home.',
         evidence: quotaEvidence(row, row.status),
       }
     return { status: 'passed', detail: 'the adopted default profile is signed in, read without CLAUDE_CONFIG_DIR', evidence: quotaEvidence(row, row.status) }

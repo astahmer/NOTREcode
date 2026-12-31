@@ -7,7 +7,7 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import { WebServerFailure, type serversAdd, type serversCheck, type serversRemove } from './contracts.ts'
 
 /**
- * Pairing a remote `notre serve` (`servers.check`, `servers.add`, `servers.remove`): the one-time code minted on the server (`notre web login`,
+ * Pairing a remote `notre serve` (`servers.check`, `servers.add`, `servers.remove`): the one-time code minted on the server (`notre web sign-in`,
  * or the link `notre serve` prints) becomes a token stored through the secret store and recorded in `paired-servers.servers`,
  * the entries `web.servers` lists and `--server` reads. `notre servers add` and the web UI's Add a machine both call these.
  */
@@ -31,7 +31,7 @@ const malformed = (reason: string) =>
     `Fix ${serversConfigKey} with \`notre config set ${serversConfigKey} '[]'\`, then pair the server again with \`notre servers add <name> <url> --code <code>\`.`,
   )
 
-/** A login link carries its code after `#login=`; a bare address is accepted too, so both `notre web login` shapes work. */
+/** A login link carries its code after `#login=`; a bare address is accepted too, so both `notre web sign-in` shapes work. */
 const codeOf = (value: string) => {
   const marker = '#login='
   const at = value.indexOf(marker)
@@ -110,7 +110,7 @@ const redeem = Effect.fn('server redeem')(function* (options: { readonly url: UR
     return yield* failure(
       refusal === undefined ? `${origin} refused the code with HTTP ${String(response.status)}` : `${origin} refused the code: ${refusal.error}`,
       refusal?.hint ??
-        'Run `notre web login` on the server (or read the one-use link `notre serve` printed) and pass its `#login=` code again; a code works once and expires after ten minutes.',
+        'Run `notre web sign-in` on the server (or read the one-use link `notre serve` printed) and pass its `#login=` code again; a code works once and expires after ten minutes.',
     )
   }
   const redeemed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))(body).pipe(
@@ -207,7 +207,7 @@ export const addServer = (
     if (given === '' && (code === undefined || code.length === 0))
       return yield* failure(
         'no one-time code was given',
-        'Run `notre web login` on the server (or read the link `notre serve` printed), then pass its `#login=` code with --code <code>; a deployed Worker takes --token instead.',
+        'Run `notre web sign-in` on the server (or read the link `notre serve` printed), then pass its `#login=` code with --code <code>; a deployed Worker takes --token instead.',
       )
     const name = input.name.trim()
     const current = yield* configured

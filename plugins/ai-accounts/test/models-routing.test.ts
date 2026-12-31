@@ -303,7 +303,7 @@ describe('models.invoke through API-key accounts', () => {
       assert.match(disabled.hint, /notre accounts enable key-off/)
       const signedOut = yield* refusal('key-out')
       assert.strictEqual(signedOut.reason, 'auth')
-      assert.match(signedOut.hint, /notre accounts login key-out/)
+      assert.match(signedOut.hint, /notre accounts sign-in key-out/)
       // An id ai-accounts does not manage keeps the settings behaviour: no managed refusal, the provider's own message.
       const unmanaged = yield* refusal('settings-key')
       assert.strictEqual(unmanaged.reason, 'missing-account')

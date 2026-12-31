@@ -250,7 +250,7 @@ describe('notre serve with an empty server.tokens', () => {
   )
 
   live(
-    'under a service unit its stdout is serve.log, so a loopback bind prints the address and `notre web login`, never a code',
+    'under a service unit its stdout is serve.log, so a loopback bind prints the address and `notre web sign-in`, never a code',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -262,7 +262,7 @@ describe('notre serve with an empty server.tokens', () => {
           env: { NOTRECODE_SERVE_UNIT: 'notrecode-serve.service' },
         })
         const line = yield* untilLine(cli, 'web UI: ')
-        assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ — sign in with: notre web login$/u)
+        assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ — sign in with: notre web sign-in$/u)
         assert.notInclude(line + (yield* cli.stderr), '#login=', 'a code written into serve.log is a credential in a file')
         yield* cli.stop
       }),
@@ -376,9 +376,9 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
         assert.isTrue(Option.isSome(announced), 'the serve log names the way in')
         const stderr = Option.getOrElse(announced, () => '')
         assert.notInclude(stderr, '#login=', 'a machine stream never carries a one-use link')
-        assert.include(stderr, 'notre web login', 'it names the command that mints one instead')
+        assert.include(stderr, 'notre web sign-in', 'it names the command that mints one instead')
         yield* cli.stop
-        // Interrupting goes through the same finalizer Ctrl-C does: the recorded address is gone, so `notre web login`
+        // Interrupting goes through the same finalizer Ctrl-C does: the recorded address is gone, so `notre web sign-in`
         // cannot point at a dead port.
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'servers', 'served.json')), 'an interrupted serve forgets its address')
         yield* recordOutput({
@@ -461,21 +461,21 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
 
 const LoginLink = Schema.Struct({ link: Schema.String })
 
-const webLogin = (dirs: { readonly home: string; readonly project: string }) =>
-  runCliIn({ home: dirs.home, project: dirs.project, args: ['web', 'login', '--json'] }).pipe(
+const webSignIn = (dirs: { readonly home: string; readonly project: string }) =>
+  runCliIn({ home: dirs.home, project: dirs.project, args: ['web', 'sign-in', '--json'] }).pipe(
     Effect.map(result => ({
       result,
       link: result.success ? Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(LoginLink))(result.stdout.trim())) : undefined,
     })),
   )
 
-describe('notre web login', () => {
+describe('notre web sign-in', () => {
   live(
     'refuses when no `notre serve` runs, naming the command that serves the page, and prints no link',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const { result, link } = yield* webLogin(dirs)
+        const { result, link } = yield* webSignIn(dirs)
         assert.isFalse(result.success, 'a link nothing answers is a refusal')
         assert.isUndefined(link, 'no login link is printed')
         assert.notInclude(result.stdout, '#login=', 'stdout never holds a dead link')
@@ -484,7 +484,7 @@ describe('notre web login', () => {
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
           name: 'web-login-no-server',
-          command: 'notre web login (no server)',
+          command: 'notre web sign-in (no server)',
           text: `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}\n`,
           replace: [[dirs.home, '<home>']],
         })
@@ -503,7 +503,7 @@ describe('notre web login', () => {
         const served = line.slice('http    '.length)
         yield* untilLine(cli, 'web UI: ')
 
-        const { result, link } = yield* webLogin(dirs)
+        const { result, link } = yield* webSignIn(dirs)
         assert.isTrue(result.success, result.stderr)
         const minted = link?.link ?? ''
         assert.match(minted, /^http:\/\/127\.0\.0\.1:\d+\/#login=/u)

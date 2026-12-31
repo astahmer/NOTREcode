@@ -1,9 +1,9 @@
 $ notre mcp add offline --url http://127.0.0.1:9/mcp
-$ notre mcp login offline
+$ notre mcp sign-in offline
 error: http://127.0.0.1:9/mcp names no OAuth authorization server notrecode could read (tried http://127.0.0.1:9)
-hint: Check the server URL with `notre mcp servers config --name offline`; a provider that does not register clients itself needs `notre mcp login offline --client-id <id>`.
-$ notre mcp login local
+hint: Check the server URL with `notre mcp servers config --name offline`; a provider that does not register clients itself needs `notre mcp sign-in offline --client-id <id>`.
+$ notre mcp sign-in local
 error: local runs a local command, which has no sign-in
 hint: Pass its credentials as environment values: `notre mcp add local --replace --env NAME=secret:ALIAS -- <command>`.
-$ notre mcp logout offline --yes
-no sign-in stored for offline; sign in: notre mcp login offline
+$ notre mcp sign-out offline --yes
+no sign-in stored for offline; sign in: notre mcp sign-in offline

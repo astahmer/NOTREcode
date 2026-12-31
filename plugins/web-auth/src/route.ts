@@ -224,7 +224,7 @@ const resume = Effect.fn('web resume route')(function* (options: { readonly kern
   if (!sameOrigin(request)) return crossOriginRefusal()
   const token = request.cookies[sessionCookie]
   if (token === undefined || token === '') return HttpServerResponse.empty({ status: 204, headers: noStore })
-  if (token.length > 100) return forgetSession(json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' }))
+  if (token.length > 100) return forgetSession(json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web sign-in`.' }))
   const host = request.headers['host']
   return yield* options.kernel.invoke(webResume, host === undefined ? { token } : { token, host }).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),
@@ -241,7 +241,7 @@ const tailnet = Effect.fn('web tailnet route')(function* (options: { readonly ke
   const login = tailnetLogin({ address: Option.getOrNull(request.remoteAddress), headers: request.headers })
   const host = request.headers['host']
   if (Option.isNone(login) || host === undefined)
-    return json(403, { error: 'this request did not come through tailscale serve', hint: 'Sign in with a link from `notre web login`.' })
+    return json(403, { error: 'this request did not come through tailscale serve', hint: 'Sign in with a link from `notre web sign-in`.' })
   const userAgent = request.headers['user-agent']
   const address = request.headers['x-forwarded-for']?.split(',')[0]?.trim()
   return yield* options.kernel
@@ -358,7 +358,7 @@ const phonePin = Effect.fn('web phone pin route')(function* (options: { readonly
   const request = yield* HttpServerRequest.HttpServerRequest
   if (!sameOrigin(request)) return crossOriginRefusal()
   const token = presentedToken(request)
-  if (token === undefined) return json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' })
+  if (token === undefined) return json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web sign-in`.' })
   const text = yield* request.text
   if (new TextEncoder().encode(text).byteLength > maxLoginBodyBytes) return badPinBody()
   const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(pinBody))(text)

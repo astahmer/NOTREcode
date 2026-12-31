@@ -6,7 +6,7 @@ import { openSession, openSettings, platform, seeAttached, seeText, settingsTab,
 
 /**
  * Settings › Signed-in browsers on the real dev process, desktop 1280 and phone 390: two browsers sign in from the links
- * `web.login` mints, `web.sessions` lists both, and each page's own row says "This device".
+ * `web.signIn` mints, `web.sessions` lists both, and each page's own row says "This device".
  *
  * A login link is redeemed by the page that renders it — `POST /web/login`, same-origin, which is the route the served
  * page calls and the only caller `web.redeem` has (`plugins/web-app/src/route.ts`). The dev entry's Vite page is not
@@ -71,18 +71,18 @@ const meta = (page: Page, name: string) =>
 
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
-/** `web.login` over the process's own transport: the one-use link a person runs `notre web login` for, minted as its owner. */
+/** `web.signIn` over the process's own transport: the one-use link a person runs `notre web sign-in` for, minted as its owner. */
 const mintLink = (options: { readonly server: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.server}/invoke/web.login`, {
+      fetch(`${options.server}/invoke/web.signIn`, {
         method: 'POST',
         headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
         body: '{}',
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
 
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })

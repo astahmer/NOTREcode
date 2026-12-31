@@ -12,7 +12,7 @@ import { lastServe } from '../src/last-serve.ts'
 import { ServedAddress, served } from '../src/served.ts'
 
 /**
- * `<home>/servers/served.json` is how everything else finds the running `notre serve`: `notre web login` mints a link from it,
+ * `<home>/servers/served.json` is how everything else finds the running `notre serve`: `notre web sign-in` mints a link from it,
  * `notre serve --restart` waits for the successor to record itself in it, and a second `notre serve` reads it to tell a home it
  * already serves from one an older build holds. A record that is silently not written leaves those commands waiting on a
  * file that never appears (five minutes of `serve restart` on 2026-12-07), and a stop that removes a successor's record

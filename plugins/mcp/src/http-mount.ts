@@ -5,7 +5,7 @@ import type { Authenticate } from '@notrecode/transport'
 import type { HttpMount, HttpMountContext, MountedApp } from '@notrecode/transport/http-mount'
 import { Effect, type Layer, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { mcpServersLoginComplete, mcpSignInCallbackPath, mcpSignInChannel, type McpSignInAnswer } from './contracts/servers.ts'
+import { mcpServersSignInComplete, mcpSignInCallbackPath, mcpSignInChannel, type McpSignInAnswer } from './contracts/servers.ts'
 import { McpConfig } from './settings.ts'
 
 const escapeHtml = (text: string) =>
@@ -36,8 +36,8 @@ const failureOf = (error: unknown) => {
 
 /**
  * `GET <mount>/oauth/callback`: the provider's redirect after a person signed in from the web page. The browser carries
- * no bearer token here; the `state` mcp.servers.login answered is the proof, single-use and ten minutes long, and
- * mcp.servers.loginComplete runs as the installation's person, as the CLI's loopback listener runs it.
+ * no bearer token here; the `state` mcp.servers.signIn answered is the proof, single-use and ten minutes long, and
+ * mcp.servers.signInComplete runs as the installation's person, as the CLI's loopback listener runs it.
  */
 const signInCallback = Effect.fn('mcp sign-in callback')(function* (kernel: KernelShape, participant: Participant) {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -51,7 +51,7 @@ const signInCallback = Effect.fn('mcp sign-in callback')(function* (kernel: Kern
     )
   const finished = yield* Effect.result(
     kernel
-      .invoke(mcpServersLoginComplete, { state, code: url.searchParams.get('code') ?? '' })
+      .invoke(mcpServersSignInComplete, { state, code: url.searchParams.get('code') ?? '' })
       .pipe(withInvocation({ participant, scope: {}, correlationId: `mcp-sign-in-${state.slice(0, 8)}` })),
   )
 

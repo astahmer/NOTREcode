@@ -96,7 +96,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
         account: account.id,
         kind: account.kind,
         message: `${binary} listed no model identifier for ${account.id} (exit ${output.exitCode ?? 'signal'})`,
-        hint: `Sign the account in with \`notre accounts login ${account.id}\` (check it with \`notre accounts status ${account.id}\`), then list the models by hand in that profile: ${ShellCommands.line({ environment, command: [binary, ...args] })}`,
+        hint: `Sign the account in with \`notre accounts sign-in ${account.id}\` (check it with \`notre accounts status ${account.id}\`), then list the models by hand in that profile: ${ShellCommands.line({ environment, command: [binary, ...args] })}`,
       })
     yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'models.count': found.length })
 

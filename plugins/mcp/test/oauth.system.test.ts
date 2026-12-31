@@ -16,9 +16,9 @@ import {
   mcpServersAdd,
   mcpServersConfig,
   mcpServersList,
-  mcpServersLogin,
-  mcpServersLoginComplete,
-  mcpServersLogout,
+  mcpServersSignIn,
+  mcpServersSignInComplete,
+  mcpServersSignOut,
   mcpServersRefresh,
   mcpSignInCallbackPath,
 } from '../src/contracts/servers.ts'
@@ -137,10 +137,10 @@ const asOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) => withInvocation(owne
 
 const signIn = (kernel: KernelShape) =>
   Effect.gen(function* () {
-    const started = yield* asOwner(kernel.invoke(mcpServersLogin, { name: 'remote', redirectUri: 'http://127.0.0.1:1/callback' }))
+    const started = yield* asOwner(kernel.invoke(mcpServersSignIn, { name: 'remote', redirectUri: 'http://127.0.0.1:1/callback' }))
     const answer = yield* browse(started.authorizationUrl)
     assert.strictEqual(answer.state, started.state)
-    return yield* asOwner(kernel.invoke(mcpServersLoginComplete, answer))
+    return yield* asOwner(kernel.invoke(mcpServersSignInComplete, answer))
   })
 
 describe('remote MCP sign-in (OAuth)', () => {
@@ -156,7 +156,7 @@ describe('remote MCP sign-in (OAuth)', () => {
             const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), fileSecrets(directory)])
             const before = yield* kernel.invoke(mcpServersAdd, { server: { name: 'remote', transport: { _tag: 'Http', url: hosted.url } } })
             assert.strictEqual(before.state, 'failed')
-            assert.match(before.error ?? '', /sign in with `notre mcp login remote`/)
+            assert.match(before.error ?? '', /sign in with `notre mcp sign-in remote`/)
 
             const status = yield* signIn(kernel)
             assert.strictEqual(status.state, 'connected', status.error ?? '')
@@ -175,16 +175,16 @@ describe('remote MCP sign-in (OAuth)', () => {
             assert.deepStrictEqual(yield* stored(directory, 'MCP_REMOTE_TOKEN'), Option.some('Bearer access-2'))
             assert.deepStrictEqual(yield* stored(directory, 'MCP_REMOTE_REFRESH'), Option.some('refresh-2'))
 
-            const denied = yield* Effect.flip(withInvocation(agent)(kernel.invoke(mcpServersLogin, { name: 'remote', redirectUri: 'http://127.0.0.1:1/' })))
+            const denied = yield* Effect.flip(withInvocation(agent)(kernel.invoke(mcpServersSignIn, { name: 'remote', redirectUri: 'http://127.0.0.1:1/' })))
             assert.strictEqual(denied._tag, 'OperationDenied')
             const relayed = yield* Effect.flip(
               withInvocation({ participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } }, scope: {}, correlationId: 'relayed' })(
-                kernel.invoke(mcpServersLogin, { name: 'remote', redirectUri: 'http://127.0.0.1:1/' }),
+                kernel.invoke(mcpServersSignIn, { name: 'remote', redirectUri: 'http://127.0.0.1:1/' }),
               ),
             )
             assert.strictEqual(relayed._tag, 'OperationDenied')
 
-            const out = yield* asOwner(kernel.invoke(mcpServersLogout, { name: 'remote', confirm: true }))
+            const out = yield* asOwner(kernel.invoke(mcpServersSignOut, { name: 'remote', confirm: true }))
             assert.deepStrictEqual(out, { name: 'remote', signedOut: true })
             assert.isTrue(Option.isNone(yield* stored(directory, 'MCP_REMOTE_TOKEN')))
             const [after] = yield* kernel.invoke(mcpServersConfig, { name: 'remote' })
@@ -232,7 +232,7 @@ describe('remote MCP sign-in (OAuth)', () => {
             assert.include(stale.text, 'data-mcp-signin-result="failed"')
             assert.include(stale.text, 'no sign-in is waiting for this browser answer')
 
-            const started = yield* asOwner(kernel.invoke(mcpServersLogin, { name: 'remote', redirectUri }))
+            const started = yield* asOwner(kernel.invoke(mcpServersSignIn, { name: 'remote', redirectUri }))
             const back = yield* tab(started.authorizationUrl)
             const done = yield* tab(back.text)
             assert.strictEqual(done.status, 200, done.text)

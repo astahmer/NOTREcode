@@ -40,7 +40,7 @@ const shoot = (page: Page, name: string) =>
 const Link = Schema.Struct({ link: Schema.String })
 const mintLink = (url: string) =>
   Effect.promise(async () => {
-    const response = await fetch(`${url}/invoke/web.login`, {
+    const response = await fetch(`${url}/invoke/web.signIn`, {
       method: 'POST',
       headers: { authorization: `Bearer ${ownerToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ origin: url }),

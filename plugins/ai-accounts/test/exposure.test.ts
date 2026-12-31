@@ -13,7 +13,7 @@ const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operation
  * and credentials, so they stay with an owner token (@admin).
  */
 const reads = ['accounts.list', 'accounts.status', 'accounts.quota', 'accounts.refresh', 'accounts.models'] as const
-const writes = ['accounts.add', 'accounts.login'] as const
+const writes = ['accounts.add', 'accounts.signIn'] as const
 
 describe('accounts exposure', () => {
   it('serves harness inventory only through admin exposure and never serves runtime argv', () => {

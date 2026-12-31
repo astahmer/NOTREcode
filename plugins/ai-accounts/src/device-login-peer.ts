@@ -191,7 +191,7 @@ const whoCalled = (authority: ProvisionPeerAuthority): Effect.Effect<PeerCaller,
       return refused(
         'not-owner',
         words.message ?? 'a device login only arrives over a signed peer channel, and this call came from here',
-        words.hint ?? 'Call it through `peers.call` from the installation the target granted, or run `notre accounts login` here.',
+        words.hint ?? 'Call it through `peers.call` from the installation the target granted, or run `notre accounts sign-in` here.',
       )
     }),
   )
@@ -428,7 +428,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
         return yield* refused(
           'unsupported',
           `${input.provider} has no device-code sign-in in its official CLI, so notrecode does not synthesize one`,
-          `Run \`notre accounts login ${input.account}\` on that machine by hand: the device flow exists only for codex and copilot.`,
+          `Run \`notre accounts sign-in ${input.account}\` on that machine by hand: the device flow exists only for codex and copilot.`,
         )
       const now = yield* Clock.currentTimeMillis
       const bound = now + Duration.toMillis(maxDeadline)
@@ -470,7 +470,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           return yield* refused(
             'busy',
             `account ${input.account} already has a login waiting for its owner`,
-            `Allow or stop that one first (\`notre accounts login ${input.account}\` names it), then start this one.`,
+            `Allow or stop that one first (\`notre accounts sign-in ${input.account}\` names it), then start this one.`,
           )
       }
       const account = yield* accountOf(input.account, input.provider)

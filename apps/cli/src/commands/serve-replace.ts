@@ -186,7 +186,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
     yield* out.line(`version: ${previousVersion ?? 'unknown'} → ${nextVersion ?? 'unknown'}`)
     yield* out.line(`pid ${String(started.previousPid)} finishes the turns it drives, then exits; its log is ${started.log}`)
     if (Option.isSome(link)) yield* out.line(loginLinkLine(link.value))
-    else yield* out.status(`web UI: ${started.url} — sign in with: notre web login`)
+    else yield* out.status(`web UI: ${started.url} — sign in with: notre web sign-in`)
   }
   if (unit !== undefined && ready.build !== (yield* buildKey))
     yield* out.status(

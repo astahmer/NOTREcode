@@ -37,7 +37,7 @@ const reasonOf = (error: unknown) => {
   if (Option.isSome(decoded) && decoded.value._tag === 'Unauthenticated')
     return {
       message: 'refused the token this command sent',
-      hint: 'Pair it again with a fresh link: run `notre web login` on that server, then `notre servers add <name> <url> --code <code>` here.',
+      hint: 'Pair it again with a fresh link: run `notre web sign-in` on that server, then `notre servers add <name> <url> --code <code>` here.',
     }
   const detail = error instanceof Error ? error.message : String(error)
   return {

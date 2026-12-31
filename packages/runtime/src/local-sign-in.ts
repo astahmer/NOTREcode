@@ -151,7 +151,7 @@ export class LocalSignIn {
           }
         : {
             error: 'only a page opened at this server’s own loopback address gets its credential without signing in',
-            hint: `${open}, or sign this browser in with a link from \`notre web login\`.`,
+            hint: `${open}, or sign this browser in with a link from \`notre web sign-in\`.`,
           },
       { status: 403, headers: noStore },
     )

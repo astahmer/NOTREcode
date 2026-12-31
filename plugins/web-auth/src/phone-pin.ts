@@ -51,7 +51,7 @@ export const makePhonePins = Effect.fn('phone pins')(function* (deps: {
     Effect.gen(function* () {
       const found = yield* liveSession(deps, input.token, { host: input.host.toLowerCase() })
       if (found._tag !== 'Live')
-        return yield* new WebFailure({ message: 'this browser session was revoked or expired', hint: 'Sign in with a link from `notre web login`.' })
+        return yield* new WebFailure({ message: 'this browser session was revoked or expired', hint: 'Sign in with a link from `notre web sign-in`.' })
 
       return found.session
     })

@@ -14,7 +14,7 @@ import { Pairing, PairingFlow } from './pair-phone.ts'
 
 /**
  * The rail foot's QR (owner round 35 #2; dshfiles' phone-pairing `PairingQrButton`): a popover beside the rail with the
- * QR code drawn inline, not a panel. Each open mints one fresh single-use sign-in link (`web.login`, a person's press),
+ * QR code drawn inline, not a panel. Each open mints one fresh single-use sign-in link (`web.signIn`, a person's press),
  * and closing forgets it, as dshfiles discards its offer. "Open in a tab" still opens the Pair a phone panel.
  */
 

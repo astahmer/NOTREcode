@@ -18,7 +18,7 @@ import {
   accountsDisable,
   accountsEnable,
   accountsList,
-  accountsLogin,
+  accountsSignIn,
   accountsMarkRefused,
   accountsObserveRateLimits,
   accountsQuota,
@@ -178,7 +178,7 @@ describe('enable, disable, remove', () => {
       const refused = yield* Effect.flip(kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({})))
       assert(refused._tag === 'InvalidAccount')
       assert.match(refused.message, /ds is not signed in: .*VERIFY_KEY is not set/)
-      assert.include(refused.hint, 'notre accounts login --account ds')
+      assert.include(refused.hint, 'notre accounts sign-in --account ds')
       assert.isFalse((yield* kernel.invoke(accountsList, {}))[0]?.account.enabled)
       const enabled = yield* kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({ VERIFY_KEY: sentinel }))
       assert.isTrue(enabled.enabled)
@@ -211,7 +211,7 @@ describe('enable, disable, remove', () => {
   )
 })
 
-describe('accounts.login', () => {
+describe('accounts.signIn', () => {
   it.effect('a private profile directory that went missing is created again, mode 0700, before the instructions', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -220,7 +220,7 @@ describe('accounts.login', () => {
       const directory = account.profileDir ?? ''
       yield* fs.remove(directory, { recursive: true })
       assert.isFalse(yield* fs.exists(directory), 'the test removed the profile directory')
-      const instructions = yield* kernel.invoke(accountsLogin, { account: account.id })
+      const instructions = yield* kernel.invoke(accountsSignIn, { account: account.id })
       assert.isTrue(yield* fs.exists(directory))
       assert.strictEqual((yield* fs.stat(directory)).mode & 0o777, 0o700)
       assert.match(instructions.shell, /^CODEX_HOME=/)
@@ -234,13 +234,13 @@ describe('accounts.login', () => {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'codex-ext', kind: 'codex', profileDir: external })
       yield* fs.remove(external, { recursive: true })
-      const refused = yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'codex-ext' }))
+      const refused = yield* Effect.flip(kernel.invoke(accountsSignIn, { account: 'codex-ext' }))
       assert.strictEqual(refused._tag, 'InvalidAccount')
       if (refused._tag !== 'InvalidAccount') return
       assert.match(refused.hint, /accounts\.remove codex-ext, then accounts\.adopt or accounts\.add/)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
-  // Owner 2026-12-17: `notre accounts login` answered `status: null`, the person ran `claude auth login` by hand, and the
+  // Owner 2026-12-17: `notre accounts sign-in` answered `status: null`, the person ran `claude auth login` by hand, and the
   // card stayed on "Sign in again": nothing read the status again until its TTL ran out.
   it.effect(
     'a handed-out sign-in line is watched: the account reads signed in once the CLI says so, without another call',
@@ -253,7 +253,7 @@ describe('accounts.login', () => {
           accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: false, signedInFile } }), probeTimeoutMs: 2_000 },
         })
         yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
-        const instructions = yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
+        const instructions = yield* kernel.invoke(accountsSignIn, { account: 'cc-1' })
         assert.isNull(instructions.status)
         yield* fs.writeFileString(signedInFile, '')
         // The watch is asleep after one yield, and reads for the first time five seconds later. The CLI's own bound is on
@@ -285,7 +285,7 @@ describe('accounts.login', () => {
         yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
         const [before] = yield* kernel.invoke(accountsRefresh, {})
         assert.strictEqual(before?.auth?.state, 'unauthenticated')
-        yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
+        yield* kernel.invoke(accountsSignIn, { account: 'cc-1' })
         yield* fs.writeFileString(signedInFile, '')
         const [after] = yield* kernel.invoke(accountsRefresh, {})
         assert.strictEqual(after?.auth?.state, 'authenticated')
@@ -336,14 +336,14 @@ describe('accounts.login', () => {
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
-      const grant = new Set(['accounts.login'])
+      const grant = new Set(['accounts.signIn'])
       const refused = yield* Effect.flip(
-        kernel.invoke(accountsLogin, { account: 'codex-1', mode: 'interactive' }).pipe(Effect.provideService(CallerGrant, grant)),
+        kernel.invoke(accountsSignIn, { account: 'codex-1', mode: 'interactive' }).pipe(Effect.provideService(CallerGrant, grant)),
       )
       assert.strictEqual(refused._tag, 'InvalidAccount')
       if (refused._tag !== 'InvalidAccount') return
       assert.match(refused.hint, /mode: 'instructions'/)
-      const instructions = yield* kernel.invoke(accountsLogin, { account: 'codex-1' }).pipe(Effect.provideService(CallerGrant, grant))
+      const instructions = yield* kernel.invoke(accountsSignIn, { account: 'codex-1' }).pipe(Effect.provideService(CallerGrant, grant))
       assert.match(instructions.shell, /^CODEX_HOME=/)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -425,7 +425,7 @@ describe('accounts.select', () => {
       )
       const none = yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'claude', exclude: ['mid', 'low'] }))
       assert(none._tag === 'NoAccountAvailable')
-      assert.match(none.hint, /accounts\.login/)
+      assert.match(none.hint, /accounts\.signIn/)
     }),
   )
 
@@ -817,7 +817,7 @@ describe('API-key accounts never expose the key', () => {
       const missing = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({}), Effect.provideService(Tracer.Tracer, tracer))
       assert.strictEqual(missing.state, 'unauthenticated')
       assert.match(missing.detail, /DS_KEY is not set/)
-      const login = yield* kernel.invoke(accountsLogin, { account: 'ds' }).pipe(withEnv({ DS_KEY: sentinel }))
+      const login = yield* kernel.invoke(accountsSignIn, { account: 'ds' }).pipe(withEnv({ DS_KEY: sentinel }))
       assert.strictEqual(login.shell, 'export DS_KEY=…')
       const everything = JSON.stringify([
         resolved,
@@ -989,7 +989,7 @@ describe('a Vibe account signs in to its subscription, not to an ambient API key
         const work = yield* kernel.invoke(accountsAdd, { id: 'vibe-work', kind: 'vibe' })
         const personal = yield* kernel.invoke(accountsAdd, { id: 'vibe-personal', kind: 'vibe' })
         assert.notStrictEqual(work.profileDir, personal.profileDir, 'each subscription profile stays its own')
-        const instructions = yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-work' }))
+        const instructions = yield* withAmbientKey(kernel.invoke(accountsSignIn, { account: 'vibe-work' }))
         // `env -u MISTRAL_API_KEY` with the flag set: an inherited key cannot win over the browser sign-in.
         assert.match(instructions.shell, /^env -u MISTRAL_API_KEY /)
         assert.match(instructions.shell, / VIBE_CLI_OIDC_ENABLED=1 /)
@@ -999,8 +999,8 @@ describe('a Vibe account signs in to its subscription, not to an ambient API key
         assert.notProperty(instructions.environment, 'MISTRAL_API_KEY')
         assert.match(instructions.shell, /--setup/, 'the official setup interaction, never the OAuth files')
         // The interactive sign-in spawns the same environment the instructions render.
-        const ran = yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-personal', mode: 'interactive' }))
-        assert.strictEqual(ran.shell, (yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-personal' }))).shell)
+        const ran = yield* withAmbientKey(kernel.invoke(accountsSignIn, { account: 'vibe-personal', mode: 'interactive' }))
+        assert.strictEqual(ran.shell, (yield* withAmbientKey(kernel.invoke(accountsSignIn, { account: 'vibe-personal' }))).shell)
         assert.match(ran.shell, /^env -u MISTRAL_API_KEY /)
         assert.match(ran.shell, / VIBE_CLI_OIDC_ENABLED=1 /)
         assert.include(ran.shell, `VIBE_HOME=${personal.profileDir ?? ''} `)
@@ -1025,7 +1025,7 @@ describe('sign-in state from the last recorded outcome', () => {
         const refused = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
         assert.strictEqual(refused.state, 'unauthenticated')
         assert.match(refused.detail, /authentication failed/)
-        const signedIn = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        const signedIn = yield* kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' })
         assert.strictEqual(signedIn.status?.state, 'authenticated')
         const after = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
         assert.strictEqual(after.state, 'authenticated')
@@ -1072,10 +1072,10 @@ describe('an interactive CLI login that did not sign in', () => {
           accounts: { cli: { copilot: { binary: process.execPath, args: ['-e', refuses] } }, probeOnSelect: false },
         })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
-        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        const ran = yield* kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' })
         assert.notStrictEqual(ran.status?.state, 'authenticated', 'an exit that signed nobody in is not a sign-in')
         assert.strictEqual(ran.status?.state, 'unknown', 'a fresh profile stays unknown')
-        assert.match(ran.instructions, /accounts\.login/, 'the answer names the retry, so the caller is not left at a dead end')
+        assert.match(ran.instructions, /accounts\.signIn/, 'the answer names the retry, so the caller is not left at a dead end')
         const after = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
         assert.strictEqual(after.state, 'unknown', 'nothing was recorded as authenticated')
         assert.strictEqual(after.checkedAt, ran.status?.checkedAt, 'the answer reports the verdict it left behind')
@@ -1098,11 +1098,11 @@ describe('an interactive CLI login that did not sign in', () => {
         })
         const good = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
         assert.strictEqual(good.state, 'authenticated')
-        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        const ran = yield* kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' })
         assert.strictEqual(ran.status?.state, 'authenticated', 'the last known good verdict still stands')
         assert.strictEqual(ran.status?.checkedAt, good.checkedAt, 'kept with the time it was seen, not the failed attempt')
         assert.strictEqual(ran.status?.detail, good.detail, 'a failed retry is neither a sign-in nor a recorded sign-out')
-        assert.match(ran.instructions, /accounts\.login/)
+        assert.match(ran.instructions, /accounts\.signIn/)
       }),
     spawns,
   )
@@ -1119,7 +1119,7 @@ describe('an interactive CLI login that did not sign in', () => {
           },
         })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
-        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        const ran = yield* kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' })
         assert.strictEqual(ran.status?.state, 'unknown', 'a sign-in that never finished records nothing')
         assert.match(ran.instructions, /did not finish in time/)
       }),
@@ -1131,7 +1131,7 @@ describe('a quota probe that cannot start', () => {
   /**
    * Measured on this machine (2026-11-26): `~/.codex/state_5.sqlite-shm` and `-wal` were directories, so SQLite could
    * not open them and `codex app-server` exited 1 with this line before answering. The read is a failure, not a
-   * sign-out, and the hint has to say so: the fix is the CLI's state directory, not accounts.login.
+   * sign-out, and the hint has to say so: the fix is the CLI's state directory, not accounts.signIn.
    */
   const stateRuntimeError = 'Error: failed to initialize sqlite state runtime under /home/me/.codex: failed to initialize state runtime at /home/me/.codex'
 

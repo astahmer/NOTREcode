@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   accountsAdd,
   accountsList,
-  accountsLogin,
+  accountsSignIn,
   accountsMarkRefused,
   accountsObserveRateLimits,
   accountsQuota,
@@ -349,19 +349,19 @@ describe('selection with fresh CLI readings', () => {
   )
 })
 
-describe('accounts.login', () => {
+describe('accounts.signIn', () => {
   it.live(
     'instructions name the profile and the official command; interactive runs it, then checks the status',
     () =>
       Effect.gen(function* () {
         const { kernel, profilesRoot } = yield* kernelWithFakes()
         yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
-        const instructions = yield* kernel.invoke(accountsLogin, { account: 'claude-1' })
+        const instructions = yield* kernel.invoke(accountsSignIn, { account: 'claude-1' })
         assert.deepStrictEqual(instructions.environment, { CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/claude-1` })
         assert.deepStrictEqual(instructions.command.slice(-2), ['auth', 'login'])
         assert.match(instructions.shell, /^env -u ANTHROPIC_API_KEY .*CLAUDE_CONFIG_DIR=.*claude-1 .*auth login$/)
         assert.isNull(instructions.status)
-        const interactive = yield* kernel.invoke(accountsLogin, { account: 'claude-1', mode: 'interactive' })
+        const interactive = yield* kernel.invoke(accountsSignIn, { account: 'claude-1', mode: 'interactive' })
         assert.strictEqual(interactive.status?.state, 'authenticated')
       }),
     spawns,
@@ -535,9 +535,9 @@ describe('accounts on a remote host', () => {
         const quota = yield* Effect.flip(kernel.invoke(accountsQuota, { account: 'claude-r' }))
         assert.strictEqual(quota._tag, 'AccountCliFailure')
         assert.match(quota.hint ?? '', /--remote.*notre serve/)
-        const login = yield* kernel.invoke(accountsLogin, { account: 'claude-r' })
+        const login = yield* kernel.invoke(accountsSignIn, { account: 'claude-r' })
         assert.match(login.instructions, /on worker worker-1/)
-        assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'claude-r', mode: 'interactive' })))._tag, 'InvalidAccount')
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSignIn, { account: 'claude-r', mode: 'interactive' })))._tag, 'InvalidAccount')
         // Local turns never pick a remote account.
         assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'claude' })))._tag, 'NoAccountAvailable')
         assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude', host: 'worker-1' })).account.id, 'claude-r')

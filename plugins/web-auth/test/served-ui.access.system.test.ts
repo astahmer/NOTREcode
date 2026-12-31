@@ -82,7 +82,7 @@ const PendingList = Schema.Struct({ requests: Schema.Array(Schema.Struct({ id: S
 const firstRequest = (body: Schema.Json) => Schema.decodeUnknownSync(PendingList)(body).requests[0]
 
 const OwnedLink = Schema.Struct({ link: Schema.String })
-const mintLink = (url: string) => Effect.map(invoke(url, 'web.login', { origin: url }), body => Schema.decodeUnknownSync(OwnedLink)(body).link)
+const mintLink = (url: string) => Effect.map(invoke(url, 'web.signIn', { origin: url }), body => Schema.decodeUnknownSync(OwnedLink)(body).link)
 
 /** The owner's own page: signs in from a link and decides in the inbox (the bell; a phone's Inbox tab), not through the API. */
 const decideInTheInbox = (browser: Browser, url: string, match: string, viewport: (typeof viewports)[number], action: 'Approve' | 'Deny') =>

@@ -37,7 +37,7 @@ describe('describeError', () => {
 
   it('directs a signed-out browser to a fresh login link', () => {
     const text = explainError({ _tag: 'Unauthenticated' }).text
-    assert.include(text, '`notre web login`')
+    assert.include(text, '`notre web sign-in`')
     assert.notInclude(text, 'Accounts')
   })
 

@@ -43,18 +43,18 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
-    operation: 'mcp.servers.login',
-    render: { _tag: 'Text', lines: ['open {authorizationUrl} to sign in to {name}; then: notre mcp servers login-complete --state {state} --code <code>'] },
+    operation: 'mcp.servers.signIn',
+    render: { _tag: 'Text', lines: ['open {authorizationUrl} to sign in to {name}; then: notre mcp servers sign-in-complete --state {state} --code <code>'] },
   },
 
-  { _tag: 'Tool', operation: 'mcp.servers.loginComplete', render: { _tag: 'Text', lines: ['signed in to {name}: {state}'] } },
+  { _tag: 'Tool', operation: 'mcp.servers.signInComplete', render: { _tag: 'Text', lines: ['signed in to {name}: {state}'] } },
 
   {
     _tag: 'Tool',
-    operation: 'mcp.servers.logout',
+    operation: 'mcp.servers.signOut',
     destructive: true,
-    cli: { capabilities: [], path: ['mcp', 'logout'], aliases: [['mcp', 'servers', 'logout']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: notre mcp login {name}'] },
+    cli: { capabilities: [], path: ['mcp', 'sign-out'], aliases: [['mcp', 'servers', 'sign-out']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: notre mcp sign-in {name}'] },
   },
 
   {

@@ -97,9 +97,9 @@ describe('which command lists the threads a server holds', () => {
         // The same answer as rows, captured here: the recording below runs once the scenario has archived one thread.
         const onHostRows = yield* notre(served, ['threads', 'list'])
 
-        // The pairing the quick start uses: `notre web login` on the server mints a one-use code, `servers add` redeems it.
-        const login = yield* notre(served, ['web', 'login', '--json'])
-        assert.isTrue(login.success, `notre web login --json: ${login.output}`)
+        // The pairing the quick start uses: `notre web sign-in` on the server mints a one-use code, `servers add` redeems it.
+        const login = yield* notre(served, ['web', 'sign-in', '--json'])
+        assert.isTrue(login.success, `notre web sign-in --json: ${login.output}`)
         const link = decode(Login, login).link
         assert.include(link, '#login=', 'a sign-in link carries its one-time code in the fragment')
         const code = /#login=([A-Za-z0-9_-]{20,})/u.exec(link)?.[1] ?? ''
@@ -145,11 +145,11 @@ describe('which command lists the threads a server holds', () => {
         const overThereArchived = yield* notre(client, ['threads', 'list', '--server', 'vps', '--json'])
         assert.deepStrictEqual(ids(overThereArchived), [alpha], 'the server’s own default travels over `--server`')
 
-        // `notre web login` is a sign-in link, not an inventory: it lives under `web`, and no thread command mints a session.
+        // `notre web sign-in` is a sign-in link, not an inventory: it lives under `web`, and no thread command mints a session.
         const threadsHelp = yield* notre(client, ['threads', 'list', '--help'])
         assert.notInclude(threadsHelp.stdout, 'login', 'no flag of `threads list` mints a session')
-        const webLoginHelp = yield* notre(served, ['web', 'login', '--help'])
-        assert.include(webLoginHelp.stdout, 'Mint a single-use browser login link', '`notre web login` mints a link')
+        const webSignInHelp = yield* notre(served, ['web', 'sign-in', '--help'])
+        assert.include(webSignInHelp.stdout, 'Mint a single-use browser login link', '`notre web sign-in` mints a link')
 
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
@@ -171,7 +171,7 @@ describe('which command lists the threads a server holds', () => {
             '$ notre threads list                 # the same list as rows: thread id, last update, title',
             rows(onHostRows),
             '',
-            '$ notre web login --json             # the same host: a one-use sign-in link, never a listing',
+            '$ notre web sign-in --json             # the same host: a one-use sign-in link, never a listing',
             // Every line the command printed; the QR is a terminal rendering of the link above it, cut with `…`.
             ...login.stdout
               .trim()

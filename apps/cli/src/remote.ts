@@ -158,7 +158,7 @@ const targetFrom = Effect.fn('target from')(function* (options: {
         cliErrors.failure(
           `no server is named ${options.server}`,
           names.length === 0
-            ? 'Pair one first: run `notre web login` on the server, then `notre servers add <name> <url> --code <code>` here.'
+            ? 'Pair one first: run `notre web sign-in` on the server, then `notre servers add <name> <url> --code <code>` here.'
             : `Pair it with \`notre servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
           'not_found',
         ),

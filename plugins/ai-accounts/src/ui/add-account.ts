@@ -11,7 +11,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Redacted, Schema } from 'effect'
-import { accountsAdd, accountsEnable, accountsLogin, accountsRemove } from '../contracts.ts'
+import { accountsAdd, accountsEnable, accountsSignIn, accountsRemove } from '../contracts.ts'
 import { accountsUpdate } from '../panel-contracts.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
@@ -21,7 +21,7 @@ import { AccountParts } from './parts.ts'
  * `account-setup-dialog.tsx`): "Add account · Choose a provider" as a grid of provider cards, then "Connect <provider> ·
  * Added only after verification" with the account's name, the subscription or API-key mode, the official CLI's sign-in
  * command, and one Verify press. Every step is an operation: the subscription path adds a disabled account with its own
- * private profile (`accounts.add`), reads its sign-in line (`accounts.login`) and enables it only once its CLI reports it
+ * private profile (`accounts.add`), reads its sign-in line (`accounts.signIn`) and enables it only once its CLI reports it
  * signed in (`accounts.enable { verify }`); Cancel removes it again (`accounts.remove`). The API-key path stores the
  * pasted key (`secrets.set`) and keeps only its `secret:` reference. The panel's Add account, its empty state and the
  * status bar's + all open this one dialog.
@@ -157,7 +157,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
           if (input.replaces !== '') yield* client.invoke(accountsRemove, { account: input.replaces, confirm: true, deleteProfile: true })
           const fields = { kind: input.kind, enabled: false, displayName: input.name, idempotencyKey }
           const account = yield* client.invoke(accountsAdd, input.profileDir === '' ? fields : { ...fields, profileDir: input.profileDir })
-          const login = yield* client.invoke(accountsLogin, { account: account.id })
+          const login = yield* client.invoke(accountsSignIn, { account: account.id })
 
           return AddAccountMessage.Prepared({ account: account.id, shell: login.shell, profileDir: input.profileDir })
           // The account it added stays (a failed sign-in line is read again), so a retry with the same key finds it.

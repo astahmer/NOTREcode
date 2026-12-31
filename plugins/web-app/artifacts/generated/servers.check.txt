@@ -12,14 +12,14 @@ USAGE
   notre servers check [flags] [<url>]
 
 ARGUMENTS
-  url string    The address `notre serve` printed (http://box:7340), or the whole one-use link `notre web login` printed (…#login=<code>). Same as --url. (optional)
+  url string    The address `notre serve` printed (http://box:7340), or the whole one-use link `notre web sign-in` printed (…#login=<code>). Same as --url. (optional)
 
 FLAGS
   --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.
   --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
   --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
   --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
-  --url string           (required) The address `notre serve` printed (http://box:7340), or the whole one-use link `notre web login` printed (…#login=<code>).
+  --url string           (required) The address `notre serve` printed (http://box:7340), or the whole one-use link `notre web sign-in` printed (…#login=<code>).
 
 GLOBAL FLAGS
   --help, -h       Show help information

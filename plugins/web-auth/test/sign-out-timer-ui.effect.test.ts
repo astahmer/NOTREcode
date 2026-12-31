@@ -44,7 +44,7 @@ describe('Session on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionNoDeps, {})
       s.resolve(LoadSession, loaded('', '', 0))
-        .expect(Locator.text('notre web login', { exact: false }))
+        .expect(Locator.text('notre web sign-in', { exact: false }))
         .toExist()
         .expect(button('Extend by 1 day'))
         .toBeAbsent()

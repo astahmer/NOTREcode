@@ -95,7 +95,7 @@ const pinRefusal = (input: { readonly provider: string; readonly view: AccountVi
     return {
       reason: 'auth',
       message: `account ${account.id} is signed out: ${view.auth.detail}`,
-      hint: `Sign it in again with notre accounts login ${account.id}, then retry, or pin another account.`,
+      hint: `Sign it in again with notre accounts sign-in ${account.id}, then retry, or pin another account.`,
     }
   // Only the lane this call asks for decides: a provider that bills two buckets on one account stays usable for the
   // model whose window still has headroom (Mistral's Vibe allowance beside a spent API credit).

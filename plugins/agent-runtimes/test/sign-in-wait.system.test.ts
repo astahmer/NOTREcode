@@ -17,7 +17,7 @@ const timeout = 25_000
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
-/** A stand-in account seam: refuses while signed out with the accounts.login wording, leases once signed in. */
+/** A stand-in account seam: refuses while signed out with the accounts.signIn wording, leases once signed in. */
 const signInAccounts = (input: { readonly profiles: string; readonly signedIn: Ref.Ref<boolean>; readonly asked: Ref.Ref<number> }) =>
   definePlugin({
     id: 'fixture-sign-in-accounts',
@@ -32,8 +32,8 @@ const signInAccounts = (input: { readonly profiles: string; readonly signedIn: R
             if (!(yield* Ref.get(input.signedIn)))
               return yield* new ExternalAccountUnavailable({
                 agent: request.agent,
-                message: `no ${request.agent} account can run the turn: claude-1 (signed out: run accounts.login)`,
-                hint: 'Sign the skipped accounts in (accounts.login), then call agent.run again.',
+                message: `no ${request.agent} account can run the turn: claude-1 (signed out: run accounts.signIn)`,
+                hint: 'Sign the skipped accounts in (accounts.signIn), then call agent.run again.',
               })
 
             return { account: 'claude-1', environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/claude-1` } }
@@ -111,7 +111,7 @@ describe.concurrent('a turn with no usable account waits for sign-in when opted 
           const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           assert.strictEqual(started.state, 'failed')
           const run = yield* kernel.invoke(runsGet, { runId: started.runId })
-          assert.include(run.reason ?? '', 'accounts.login')
+          assert.include(run.reason ?? '', 'accounts.signIn')
           assert.isNull(run.pendingWait)
         }),
       )

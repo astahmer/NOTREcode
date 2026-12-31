@@ -426,7 +426,7 @@ export const doctorPlugin = definePlugin({
       const [firstSignedOut] = signedOut
       const hint =
         missing.length === 0 && firstSignedOut !== undefined
-          ? `notre accounts login ${firstSignedOut.account.id}`
+          ? `notre accounts sign-in ${firstSignedOut.account.id}`
           : missing.length === 0 && unknown.length > 0
             ? '`notre accounts status` shows the available sign-in details for an account.'
             : '`notre accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `notre accounts list` shows what exists.'

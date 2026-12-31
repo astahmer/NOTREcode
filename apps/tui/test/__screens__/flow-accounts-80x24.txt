@@ -8,7 +8,7 @@
 │ │   ○ Codex Pro  codex · disabled · quota not read                         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [s] Status  [r] Refresh  [l] Login  [a] Adopt logins twice  [esc] close  │ │
+│ │ [s] Status  [r] Refresh  [l] Sign in  [a] Adopt sign-ins twice  [esc] c… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

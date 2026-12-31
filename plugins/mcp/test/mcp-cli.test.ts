@@ -189,7 +189,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`notre mcp login` names the next step when a server has no provider to sign in to, and `notre mcp logout` says nothing was stored',
+    '`notre mcp sign-in` names the next step when a server has no provider to sign in to, and `notre mcp sign-out` says nothing was stored',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -197,23 +197,23 @@ describe('exposed tools and MCP servers on the CLI', () => {
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         assert.isTrue((yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])).success)
         assert.isTrue((yield* run(['mcp', 'add', 'local', '--', 'node', '-e', ''])).success)
-        const unreachable = yield* run(['mcp', 'login', 'offline'])
+        const unreachable = yield* run(['mcp', 'sign-in', 'offline'])
         assert.include(unreachable.failure?.message ?? '', 'names no OAuth authorization server')
-        assert.include(unreachable.failure?.hint ?? '', 'notre mcp login offline --client-id')
-        const local = yield* run(['mcp', 'login', 'local'])
+        assert.include(unreachable.failure?.hint ?? '', 'notre mcp sign-in offline --client-id')
+        const local = yield* run(['mcp', 'sign-in', 'local'])
         assert.include(local.failure?.message ?? '', 'runs a local command, which has no sign-in')
         assert.include(local.failure?.hint ?? '', '--env NAME=secret:ALIAS')
-        const unconfirmed = yield* run(['mcp', 'logout', 'offline'])
+        const unconfirmed = yield* run(['mcp', 'sign-out', 'offline'])
         assert.include(unconfirmed.failure?.hint ?? '', '--yes')
-        const out = yield* run(['mcp', 'logout', 'offline', '--yes'])
-        assert.strictEqual(out.stdout, 'no sign-in stored for offline; sign in: notre mcp login offline\n')
+        const out = yield* run(['mcp', 'sign-out', 'offline', '--yes'])
+        assert.strictEqual(out.stdout, 'no sign-in stored for offline; sign in: notre mcp sign-in offline\n')
         const printed = (result: typeof local) => `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}`
         const text = [
-          '$ notre mcp login offline',
+          '$ notre mcp sign-in offline',
           printed(unreachable),
-          '$ notre mcp login local',
+          '$ notre mcp sign-in local',
           printed(local),
-          '$ notre mcp logout offline --yes',
+          '$ notre mcp sign-out offline --yes',
           out.output.trimEnd(),
         ].join('\n')
         yield* recordOutput({

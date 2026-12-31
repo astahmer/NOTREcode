@@ -240,7 +240,7 @@ describe('choosing a machine of the fleet for a new thread', () => {
             assert.strictEqual(yield* here.coordinator.notrecodeOrigin(desk), server?.url)
             assert.lengthOf(yield* here.running, 1)
 
-            const login = (yield* here.lines('calls')).find(call => call.includes(' web login '))
+            const login = (yield* here.lines('calls')).find(call => call.includes(' web sign-in '))
             assert.include(login ?? '', '--ttl 60', 'the code lives a minute')
             const [code = ''] = yield* here.lines('minted')
             assert.isAbove(code.length, 20)

@@ -54,7 +54,7 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Tool', operation: 'accounts.login' },
+  { _tag: 'Tool', operation: 'accounts.signIn' },
 
   {
     _tag: 'Tool',

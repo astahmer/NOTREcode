@@ -83,7 +83,7 @@ export const cases: ReadonlyArray<ToolSearchCase> = [
     expect: ['web.providers'],
     note: 'Baseline, and it must not tie with `web.search`.',
   },
-  { query: 'sign a new browser into this server', expect: ['web.login', 'web.open'], note: '`sign in` for `mint a login link`.' },
+  { query: 'sign a new browser into this server', expect: ['web.signIn', 'web.open'], note: '`sign in` for `mint a login link`.' },
   { query: 'log out a browser session', expect: ['web.revoke'], note: '`log out` for `revoke`.' },
   {
     query: 'approve the sign-in request waiting for me',

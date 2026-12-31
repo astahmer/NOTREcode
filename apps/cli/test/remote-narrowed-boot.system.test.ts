@@ -112,7 +112,7 @@ describe('a narrowed one-shot query resolves the paired server token', () => {
           assert.isTrue(skills.success, skills.output)
           assert.include(skills.stdout, 'megacook')
 
-          const login = yield* notre(serverHome, ['web', 'login', '--json'])
+          const login = yield* notre(serverHome, ['web', 'sign-in', '--json'])
           assert.isTrue(login.success, login.output)
           const code = /#login=([A-Za-z0-9_-]{20,})/u.exec(login.stdout)?.[1]
           assert.isDefined(code, `a login link is printed: ${login.stdout}`)

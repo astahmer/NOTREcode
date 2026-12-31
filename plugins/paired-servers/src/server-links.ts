@@ -68,7 +68,7 @@ const offline = (server: WebServer, reason: string) =>
 const refused = (server: WebServer) =>
   new WebServerFailure({
     message: `${server.name} refused the token this installation keeps for it`,
-    hint: `Pair it again with a fresh link: run \`notre web login\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code> --replace\` here.`,
+    hint: `Pair it again with a fresh link: run \`notre web sign-in\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code> --replace\` here.`,
   })
 
 /** That server answered, and would not run the call under the caller's own name. */

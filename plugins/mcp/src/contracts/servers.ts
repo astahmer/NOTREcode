@@ -41,7 +41,7 @@ export const ServerProblem = Schema.Struct({
   summary: Schema.String.annotate({ description: 'What went wrong, in plain words: "Can’t reach example.com", "Needs you to sign in".' }),
   fix: Schema.Literals(['retry', 'sign-in', 'edit']).annotate({
     description:
-      'The action that fixes it: reconnect (mcp.servers.refresh), sign in (mcp.servers.login), or change the command, address or secrets (mcp.servers.add with replace).',
+      'The action that fixes it: reconnect (mcp.servers.refresh), sign in (mcp.servers.signIn), or change the command, address or secrets (mcp.servers.add with replace).',
   }),
   detail: Schema.String.annotate({ description: 'The connection\u2019s own message, without advice: what a person opens under Technical details.' }),
 })
@@ -133,7 +133,7 @@ export const LoginError = Schema.Union([McpServerNotFound, McpStorageFailure, Mc
 
 /**
  * Where a browser sign-in comes back on this server, under the mcp plugin's mount (`notrecode.mounts`): the web page's
- * Sign in passes it as `redirectUri`, and the route finishes the sign-in with mcp.servers.loginComplete, as the CLI's
+ * Sign in passes it as `redirectUri`, and the route finishes the sign-in with mcp.servers.signInComplete, as the CLI's
  * loopback listener does.
  */
 export const mcpSignInCallbackPath = '/mcp/oauth/callback'
@@ -144,12 +144,12 @@ export const mcpSignInChannel = 'notrecode-mcp-sign-in'
 /** What the callback page posts on `mcpSignInChannel`: which sign-in finished, and what went wrong when one did. */
 export const McpSignInAnswer = Schema.Struct({ state: Schema.String, name: Schema.String, failure: Schema.NullOr(Schema.String) })
 
-export const mcpServersLogin = defineOperation({
-  id: 'mcp.servers.login',
+export const mcpServersSignIn = defineOperation({
+  id: 'mcp.servers.signIn',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers notrecode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when a person asked.',
+    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers notrecode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.signInComplete. `notre mcp sign-in <name>` runs both steps with a loopback redirect. Person-only; runs only when a person asked.',
   input: Schema.Struct({
     name: Schema.String.annotate({ description: 'The remote MCP server to sign in to, as `notre mcp list` names it.' }),
     redirectUri: Schema.String.annotate({ description: 'Where the browser returns with the code: a loopback URL the caller listens on.' }),
@@ -161,26 +161,26 @@ export const mcpServersLogin = defineOperation({
   error: LoginError,
 })
 
-export const mcpServersLoginComplete = defineOperation({
-  id: 'mcp.servers.loginComplete',
+export const mcpServersSignInComplete = defineOperation({
+  id: 'mcp.servers.signInComplete',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Finish an OAuth sign-in mcp.servers.login started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when a person asked.",
+    "Finish an OAuth sign-in mcp.servers.signIn started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when a person asked.",
   input: Schema.Struct({
-    state: Schema.String.annotate({ description: 'The `state` mcp.servers.login answered, which the browser hands back unchanged.' }),
+    state: Schema.String.annotate({ description: 'The `state` mcp.servers.signIn answered, which the browser hands back unchanged.' }),
     code: Schema.String.annotate({ description: 'The code the browser came back with to the redirect URI.' }),
   }),
   output: ServerStatus,
   error: LoginError,
 })
 
-export const mcpServersLogout = defineOperation({
-  id: 'mcp.servers.logout',
+export const mcpServersSignOut = defineOperation({
+  id: 'mcp.servers.signOut',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when a person asked.',
+    'Sign out of a remote MCP server: deletes the tokens mcp.servers.signInComplete stored and drops the Authorization header that used them; mcp.servers.signIn signs in again. Needs an explicit `confirm: true`. Person-only; runs only when a person asked.',
   input: Schema.Struct({
     name: Schema.String.annotate({ description: 'The remote MCP server to sign out of, as `notre mcp list` names it.' }),
     confirm: Schema.Literal(true),

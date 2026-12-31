@@ -167,7 +167,7 @@ const accountsScreen: ScreenSpec = {
     {
       key: 'l',
       label: 'Sign in',
-      operation: 'accounts.login',
+      operation: 'accounts.signIn',
       input: row => ({ account: accountOf(row), mode: 'instructions' }),
       confirm: false,
       after: 'result',

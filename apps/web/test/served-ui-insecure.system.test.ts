@@ -75,21 +75,21 @@ const runNotre = (options: { readonly home: string; readonly env: Readonly<Recor
     if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${stderr}`))
   })
 
-/** A one-use link for this server, minted by its owner token: what `notre web login` prints, over the served origin. */
+/** A one-use link for this server, minted by its owner token: what `notre web sign-in` prints, over the served origin. */
 const mintLink = (options: { readonly url: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.url}/invoke/web.login`, {
+      fetch(`${options.url}/invoke/web.signIn`, {
         method: 'POST',
         headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
         body: '{}',
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.signIn answered ${response.status}: ${body}`))
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
-      return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+      return yield* Effect.die(new Error(`web.signIn answered no link: ${body}`))
 
     return decoded.link
   })

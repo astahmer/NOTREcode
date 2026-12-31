@@ -58,7 +58,7 @@ const routes = {
   'workspaces.startThread': { thread: { id: 'th_isolated', title: 'Fix it' }, workspace: { path: '/srv/app-threads/thread-th_isolated' } },
   'messages.send': { id: 'msg_1' },
   'agent.run': { runId: 'run_1' },
-  'web.login': { link: 'http://worker-b.tail1234.ts.net:7397/#login=abc123', expiresAt: 1_800_000 },
+  'web.signIn': { link: 'http://worker-b.tail1234.ts.net:7397/#login=abc123', expiresAt: 1_800_000 },
 }
 
 const scenario = (title: string, body: (harness: { readonly kernel: KernelShape; readonly seen: ReadonlyArray<Seen> }) => Effect.Effect<void, unknown>) =>
@@ -142,7 +142,7 @@ describe('web.serverInvoke and web.serverStart: a new thread on a paired server'
           ['workspaces.startThread', { title: 'Fix it', project: '/srv/app', base: 'main' }],
           ['messages.send', { thread: 'th_isolated', parts: [{ _tag: 'Text', text: 'Fix the login' }] }],
           ['agent.run', { threadId: 'th_isolated' }],
-          ['web.login', {}],
+          ['web.signIn', {}],
         ],
       )
       assert.isTrue(

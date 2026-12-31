@@ -25,7 +25,7 @@ const pairedServersValues = (module: typeof import('@notrecode/paired-servers/co
 const aiAccountsValues = (module: typeof import('@notrecode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
   module.accountsList,
   module.accountsAdd,
-  module.accountsLogin,
+  module.accountsSignIn,
   module.accountsStatus,
   module.accountsQuota,
   module.accountsEnable,

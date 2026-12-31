@@ -40,8 +40,8 @@ describe('accounts.add tells a person what it added and what to run next', () =>
     if (entry?._tag !== 'Tool') return
     assert.isDefined(entry.render, 'accounts.add declares a render; without it the command prints the Account as JSON')
     if (entry.render === undefined) return
-    const signedOut = { ...account, runtimesEnabled: false, next: 'notre accounts login vibe-1' }
-    assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\twsl-box', 'next: notre accounts login vibe-1'])
+    const signedOut = { ...account, runtimesEnabled: false, next: 'notre accounts sign-in vibe-1' }
+    assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\twsl-box', 'next: notre accounts sign-in vibe-1'])
     // QA 2026-12-12 #1: a signed-in profile added by hand turned its runtime on and was still told to log in.
     const signedIn = { ...account, runtimesEnabled: true, next: 'notre models list' }
     assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\twsl-box', 'agent CLIs enabled', 'next: notre models list'])

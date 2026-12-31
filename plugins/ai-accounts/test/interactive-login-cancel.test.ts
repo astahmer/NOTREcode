@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, Fiber, FileSystem, Option, Path, Schedule } from 'effect'
-import { accountsAdd, accountsList, accountsLogin } from '../src/contracts.ts'
+import { accountsAdd, accountsList, accountsSignIn } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 const spawns = { timeout: 20_000 }
@@ -57,9 +57,9 @@ describe('a cancelled interactive login', () => {
         })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
 
-        const first = yield* Effect.forkChild(kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' }))
+        const first = yield* Effect.forkChild(kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' }))
         const started = yield* eventually(readPids, pids => pids.length === 2, 'the interactive login never started its process group')
-        const busy = yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' }))
+        const busy = yield* Effect.flip(kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' }))
         assert.strictEqual(busy._tag, 'InvalidAccount')
         assert.match(busy._tag === 'InvalidAccount' ? busy.message : '', /already in progress/)
 
@@ -73,7 +73,7 @@ describe('a cancelled interactive login', () => {
         const afterCancel = (yield* kernel.invoke(accountsList, {}))[0]
         assert.notStrictEqual(afterCancel?.auth?.state, 'authenticated', 'a cancelled login records nothing as signed in')
 
-        const second = yield* Effect.forkChild(kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' }))
+        const second = yield* Effect.forkChild(kernel.invoke(accountsSignIn, { account: 'copilot-1', mode: 'interactive' }))
         const restarted = yield* eventually(
           readPids,
           pids => pids.length === 2 && pids[0] !== started[0],

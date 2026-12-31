@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
 │/ search      ┌─ web.revoke ───────────────────────────────────────────────────────────────────────────┐              │
 │ no threads ye│ test-browser is signed out.                                                            │              │
-│              │ It will need a new link to sign in again: run notre web login on the server.           │              │
+│              │ It will need a new link to sign in again: run notre web sign-in on the server.         │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

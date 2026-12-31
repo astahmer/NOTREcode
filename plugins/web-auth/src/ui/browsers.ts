@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { ReachableOrigin, webLogin, webOrigins, webPasskeyRemove, webRevoke, webSessions, WebSession } from '../contracts.ts'
+import { ReachableOrigin, webSignIn, webOrigins, webPasskeyRemove, webRevoke, webSessions, WebSession } from '../contracts.ts'
 import { passkeysOffered, savePasskey } from '../web/passkey-ceremony.ts'
 import { reachLabels } from './pair-phone.ts'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
@@ -106,7 +106,7 @@ export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/A
         : unsaved === 1
           ? ' 1 change on shared panels in this tab is not saved yet. Signing out deletes it.'
           : ` ${unsaved} changes on shared panels in this tab are not saved yet. Signing out deletes them.`
-    return ['It will need a new link to sign in again: run ', { code: 'notre web login' }, ` on the server.${warning}`]
+    return ['It will need a new link to sign in again: run ', { code: 'notre web sign-in' }, ` on the server.${warning}`]
   }
 
   static readonly layer = this.toLayer(
@@ -164,7 +164,7 @@ export class SignInElsewhere extends Command.Service<SignInElsewhere>()('session
       const client = yield* KernelClient
 
       return ({ origin }: { readonly origin: string }) =>
-        client.invoke(webLogin, { origin, device: true }).pipe(
+        client.invoke(webSignIn, { origin, device: true }).pipe(
           Effect.tap(login => Effect.sync(() => globalThis.location.assign(login.link))),
           Effect.match({
             onSuccess: () => SessionsMessage.Cancelled(),
@@ -208,7 +208,7 @@ export class AskRemovePasskey extends Command.Service<AskRemovePasskey>()('sessi
         askPerson<typeof SessionsMessage.Type>(dialogs, {
           plugin: 'web-auth',
           title: `Remove the passkey of ${name}?`,
-          body: 'It stays signed in, but once its session ends only a fresh `notre web login` link signs it back in.',
+          body: 'It stays signed in, but once its session ends only a fresh `notre web sign-in` link signs it back in.',
           confirmLabel: 'Remove passkey',
           tone: 'danger',
           yes: SessionsMessage.RemovePasskey({ id }),
@@ -429,7 +429,7 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('role', 'status')
               .class(settingsNote)
               .children(
-                'This device is signed out. This page shows the sign-in page within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web login.',
+                'This device is signed out. This page shows the sign-in page within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web sign-in.',
               )
           : [],
         model.current === null

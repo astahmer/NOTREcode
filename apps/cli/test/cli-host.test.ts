@@ -262,7 +262,7 @@ test(
       assert.strictEqual(refused.code, 'invalid_value')
       assert.match(refused.message, /http:\/\/worker-a\.example:3000 is not a server this installation is paired with/u)
       assert.match(refused.hint, /notre servers add <name> http:\/\/worker-a\.example:3000 --code <code>/u)
-      assert.match(refused.hint, /notre web login/u)
+      assert.match(refused.hint, /notre web sign-in/u)
       assert.notInclude(refused.message, world.dirs.home, 'no path is a command a person can copy')
     }),
   { timeout: 120_000 },

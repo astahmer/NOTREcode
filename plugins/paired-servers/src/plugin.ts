@@ -55,7 +55,7 @@ export interface PairedServersPluginOptions extends PairedServersSettings {
 
 const failure = (message: string, hint: string) => new WebServerFailure({ message, hint })
 
-/** What a paired server answers `POST /invoke/web.login` with: the link, its terminal QR and when it expires. */
+/** What a paired server answers `POST /invoke/web.signIn` with: the link, its terminal QR and when it expires. */
 const LoginAnswer = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int })
 
 /** What a paired server's transport answers a refused call with: its message (or error) and the next step. */
@@ -199,7 +199,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
             Effect.mapError(cause =>
               failure(
                 `the token ${server.name} was paired with cannot be read: ${cause.message}`,
-                `Pair it again with a fresh link: run \`notre web login\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
+                `Pair it again with a fresh link: run \`notre web sign-in\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
               ),
             ),
           )
@@ -221,7 +221,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           failure(
             `no server is named ${name}`,
             names.length === 0
-              ? 'Pair one first: run `notre web login` on that server, then `notre servers add <name> <url> --code <code>` here.'
+              ? 'Pair one first: run `notre web sign-in` on that server, then `notre servers add <name> <url> --code <code>` here.'
               : `Pair it with \`notre servers add ${name} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
           ),
         )
@@ -244,7 +244,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           if (response.status === 401 || response.status === 403)
             return yield* failure(
               `${server.name} refused the token this installation keeps for it`,
-              `Pair it again with a fresh link: run \`notre web login\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
+              `Pair it again with a fresh link: run \`notre web sign-in\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
             )
           if (response.status !== 200) {
             const refusal = yield* HttpClientResponse.schemaBodyJson(ServerRefusal)(response).pipe(Effect.option)
@@ -291,7 +291,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
       const loginOn = (server: WebServer) =>
         Effect.gen(function* () {
           const mint = (input: { readonly origin?: string }) =>
-            callServer(server, 'web.login', input).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+            callServer(server, 'web.signIn', input).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.signIn')))
           const answer = yield* mint({})
           const own = new URL(answer.link)
           const here = new URL(server.url)

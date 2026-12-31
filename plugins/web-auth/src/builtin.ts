@@ -26,7 +26,7 @@ export const webAuthBuiltin = {
     hosts: ['web'] as const,
     capabilities: {
       operations: [
-        'web.login',
+        'web.signIn',
         'web.redeem',
         'web.resume',
         'web.tailnet',
@@ -44,7 +44,7 @@ export const webAuthBuiltin = {
         'web.sessions',
         'web.revoke',
         'web.extend',
-        'web.guestLogin',
+        'web.guestSignIn',
         'web.guestSessions',
         'web.guestRevoke',
         'web.guestRemove',

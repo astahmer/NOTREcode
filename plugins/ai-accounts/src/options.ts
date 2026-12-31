@@ -205,8 +205,8 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   /** Per CLI call that is not a probe (a sign-in, a turn's own helper). Default 20 s. */
   cliTimeoutMs: Schema.optionalKey(Millis).annotate({ description: "Per CLI call that is not a probe (a sign-in, a turn's own helper). Default 20 s." }),
-  /** For `accounts.login` in interactive mode. Default 15 minutes. */
-  loginTimeoutMs: Schema.optionalKey(Millis).annotate({ description: 'For `accounts.login` in interactive mode. Default 15 minutes.' }),
+  /** For `accounts.signIn` in interactive mode. Default 15 minutes. */
+  loginTimeoutMs: Schema.optionalKey(Millis).annotate({ description: 'For `accounts.signIn` in interactive mode. Default 15 minutes.' }),
   versionProbeTimeoutMs: Schema.optionalKey(Millis).annotate({
     description:
       'Per executable or registry request time limit for agent CLI versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds.',

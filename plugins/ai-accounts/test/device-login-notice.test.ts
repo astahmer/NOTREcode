@@ -64,7 +64,7 @@ describe('a waiting account sign-in', () => {
           assert.strictEqual(row?.notification?.producer, 'ai-accounts')
           assert.strictEqual(row?.notification?.severity, 'blocking', 'a blocking kind, so quiet hours let it through')
           assert.include(row?.body, notice.receipt)
-          assert.include(row?.body, 'notre accounts login codex-linux')
+          assert.include(row?.body, 'notre accounts sign-in codex-linux')
           assert.lengthOf(yield* notices(kernel, owner), 0, 'addressed to alice, so not in the owner’s inbox')
 
           // The same login again is the same row.

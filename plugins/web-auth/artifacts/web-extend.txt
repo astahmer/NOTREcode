@@ -4,7 +4,7 @@ http://127.0.0.1:<port>
 $ notre web sessions                                       # nothing signed in yet
 no browser session.
 
-$ notre web login --days 1                                  # a link whose session ends one day after it is redeemed
+$ notre web sign-in --days 1                                  # a link whose session ends one day after it is redeemed
 http://127.0.0.1:<port>/#login=<code>
 
 $ curl -X POST http://127.0.0.1:<port>/web/login -H "origin: http://127.0.0.1:<port>" -d '{"code":"<code>"}'
@@ -22,4 +22,4 @@ $ notre web extend <id> --days 1                            # never backwards: a
 
 $ notre web extend nope --days 7
 error: no browser session nope
-hint: List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web login`.
+hint: List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web sign-in`.

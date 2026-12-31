@@ -118,7 +118,7 @@ describe('ai-accounts adopted default verdict', () => {
     const verdict = AiAccountChecks.defaultAdoptedVerdict(report([{ account: 'claude-default', status: 'unauthenticated (no method)' }]))
     expect(verdict.status).toBe('failed')
     expect(verdict.detail).toContain('unauthenticated')
-    expect(verdict.hint).toContain('notre accounts login claude-default')
+    expect(verdict.hint).toContain('notre accounts sign-in claude-default')
   })
 
   it('fails when this machine has no Claude Code profile to adopt, and says how to make one', () => {

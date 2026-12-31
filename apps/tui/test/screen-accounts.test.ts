@@ -14,7 +14,7 @@ import { atScratch, frameMatching } from './screen-frames.ts'
  * The Accounts screen (`plans/work/ui-parity.md` T2.3): every AI account with its signed-in state and plan quota, `s` for the
  * one account's sign-in detail, `r` to re-read the quota, `l` for the command that signs one in, and `a` to adopt the CLI
  * logins already on this machine. Nothing is mocked: the first test adds real accounts through the real ai-accounts plugin
- * and reads `accounts.list` back (`accounts.login` in instructions mode only asks for the command, so it never runs a
+ * and reads `accounts.list` back (`accounts.signIn` in instructions mode only asks for the command, so it never runs a
  * CLI); the second implements the same real contracts over a held list, so the two readings the screen acts on are the
  * CLI's answer as a person would see it, without this machine's own logins deciding the test.
  */
@@ -151,7 +151,7 @@ describe('the accounts screen', () => {
         assert.include(opened.text, 'claude · status not checked · quota not read')
         assert.include(opened.text, '○ Codex Pro', 'a disabled account reads hollow')
         assert.include(opened.text, 'codex · disabled · quota not read', 'a disabled account says so instead of its auth state')
-        assert.include(opened.text, '[s] Status  [r] Refresh  [l] Login  [a] Adopt logins twice  [esc] close')
+        assert.include(opened.text, '[s] Status  [r] Refresh  [l] Sign in  [a] Adopt sign-ins twice')
         yield* snapshot('accounts', opened)
 
         // `l` shows the provider CLI line to copy, inside this account's own profile. The result view wraps it, so the
@@ -215,7 +215,7 @@ describe('the accounts screen’s status and refresh keys', () => {
         const opened = yield* frameMatching(frames, inScreen, 'the account rows')
         assert.include(opened.text, '? Claude Max', 'nobody has asked this account’s CLI yet')
         assert.include(opened.text, 'claude · status not checked · quota not read')
-        assert.include(opened.text, '[s] Status  [r] Refresh  [l] Login  [a] Adopt logins twice  [esc] close')
+        assert.include(opened.text, '[s] Status  [r] Refresh  [l] Sign in  [a] Adopt sign-ins twice')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'accounts.list', input: {} }])
 
         // `s` asks the highlighted row's CLI whether it is signed in: the detail view names the method and what to do next.

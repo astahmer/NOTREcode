@@ -108,7 +108,7 @@ With no `server.tokens` it mints the owner token on loopback or a tailnet addres
 `0600`, never printed); a public bind refuses with the one-line fix instead of asking you to edit JSON. That owner
 credential, and the browser sessions it signs in, carry the owner's own grant (`@default`, `@ui` and `@admin`), so the
 page works on a fresh home without editing `server.expose`; every other token still gets `server.expose` and nothing
-more. `notre web login` mints another sign-in link whenever one expires. From a checkout the page is one build away, into
+more. `notre web sign-in` mints another sign-in link whenever one expires. From a checkout the page is one build away, into
 `apps/web/dist`; a release binary carries it already.
 
 <!-- doc-skip: runs a long-lived server -->
