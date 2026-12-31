@@ -41,6 +41,13 @@ chat on the current folder like `codex`. The Codex CLI is the intended default
 runtime through `agent-runtimes`; no setting names a default runtime yet, so
 the pack sets no model route.
 
+It binds Codex's TUI slash names to NOTREcode's existing commands, screens and
+operations through `cli-repl.aliases`: `/delete` → `/purge`, `/mcp` →
+`mcp.servers.list`, `/rename` → `threads.rename`, `/worktree` →
+`workspaces.startThread`, and more. Names NOTREcode already offers (`/clear`,
+`/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A Codex name with
+no existing operation is not bound.
+
 ## Preview, install and leave
 
 From a NOTREcode checkout, run:

@@ -135,7 +135,7 @@ export const slashCommands: ReadonlyArray<SlashCommand> = [
 
 /** A lower-case command name an alias may add (`cost`), or a command/operation id it points at (`usage`, `threads.export`). */
 const AliasName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/u))
-const AliasTarget = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9.-]*$/u))
+const AliasTarget = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9.-]*$/u))
 const LooseAliasRecord = Schema.Record(Schema.String, Schema.Unknown)
 
 /** The `cli-repl.aliases` setting: an alias name without the slash → an existing command name or exposed operation id. */
@@ -158,7 +158,7 @@ export class SlashAliases {
       if (typeof rawTarget !== 'string') return {}
       const name = rawName.replace(/^\/+/, '')
       const target = rawTarget.replace(/^\/+/, '')
-      if (!/^[a-z][a-z0-9-]*$/u.test(name) || !/^[a-z][a-z0-9.-]*$/u.test(target)) return {}
+      if (!/^[a-z][a-z0-9-]*$/u.test(name) || !/^[a-z][a-zA-Z0-9.-]*$/u.test(target)) return {}
       normalized[name] = target
     }
     return normalized
