@@ -18,7 +18,7 @@ import type { Runtime } from '@notrecode/runtime'
 import { runsApprove, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsSignal, runsStart, runsWatch } from '@notrecode/runs'
 import { RunStates, runsDrive } from '@notrecode/runs/contracts'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -3825,6 +3825,55 @@ describe('warm sessions with a process killed', () => {
       assert.strictEqual(outcome.run.state, 'failed', outcome.run.reason ?? '')
       assert.lengthOf(outcome.questions, 0, 'no question is left open that no CLI can read the answer of')
       assert.isFalse(outcome.cliAlive, 'no claude is left without a keeper')
+    }),
+  )
+
+  live('the first background card after restart finds a keeper command older than 300 messages', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options: SessionOptions = {
+        ...dirs,
+        mode: 'claude',
+        keepers: true,
+        tools: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true },
+      }
+      const callId = 'toolu-task-1'
+      const { threadId, childPid } = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { id } = yield* kernel.invoke(threadsCreate, { title: 'An old command still running' })
+          // POLLS emits the Bash launch before task_started. The closed task gate keeps it running across both boots.
+          assert.strictEqual((yield* turn(id, 'BACKGROUND POLLS')).state, 'completed')
+          const keeper = yield* sessionKeeper(dirs.home)
+          assert.include(keeper.background?.callIds ?? [], callId)
+          const launch = (yield* messagesOf(id)).find(message => message.parts.some(part => part._tag === 'ToolCall' && part.callId === callId))
+          assert.isDefined(launch)
+          for (let index = 0; index < 301; index++)
+            yield* kernel.invoke(messagesSend, { thread: id, parts: [{ _tag: 'Text', text: `Later note ${String(index)}` }] })
+          return { threadId: id, childPid: keeper.childPid }
+        }),
+      )
+
+      // Reopen the scratch store with a fresh card cache. Only the surviving keeper can identify the old launch.
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.strictEqual((yield* sessionKeeper(dirs.home)).childPid, childPid)
+          const recent = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 300 })
+          assert.lengthOf(recent.messages, 300)
+          assert.isFalse(partsOf(recent.messages).some(part => part._tag === 'ToolCall' && part.callId === callId))
+          const card = Schema.Struct({ rows: Schema.Array(Schema.Struct({ callId: Schema.NullOr(Schema.String), mark: Schema.String })) })
+          const { rows } = Schema.decodeUnknownSync(card)(yield* kernel.invokeEncoded('delegation.threadBackgroundJobs', { threadId }))
+          assert.deepStrictEqual(rows, [{ callId, mark: 'running' }])
+        }),
+      )
     }),
   )
 
