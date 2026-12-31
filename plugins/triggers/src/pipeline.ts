@@ -383,10 +383,13 @@ export const makePipeline = (options: {
           }
         })
 
-  const handle: Pipeline['handle'] = input =>
+  // A checkpoint only moves the position and leaves no span: `goal.turns` sends one for every run event of every thread,
+  // 7,772 in 15 minutes on the owner's server (2026-12-24), about 8% of all trace rows written then.
+  const handle: Pipeline['handle'] = input => (input.event.checkpoint === true ? Effect.succeedNone : handleEvent(input))
+
+  const handleEvent: Pipeline['handle'] = input =>
     Effect.gen(function* () {
       const { event, mode } = input
-      if (event.checkpoint === true) return Option.none()
       const at = yield* Clock.currentTimeMillis
       const candidate = WallClock.randomId()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }

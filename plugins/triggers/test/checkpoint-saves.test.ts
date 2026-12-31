@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Deferred, Effect, Layer, Option, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Deferred, Effect, Layer, Option, Queue, Ref, Schedule, Schema, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type SourceEvent, triggersCreate, triggersHistory, triggerSource } from '../src/index.ts'
 import { as, boot, type Recorded, scratch, supervise } from './harness.ts'
@@ -111,6 +111,25 @@ describe('the positions a source reports', () => {
       yield* Queue.offer(later, { key: 'fired', subject: null, summary: 'fired', data: null, cursor: { after: 21 } })
       assert.strictEqual((yield* next).outcome, 'fired')
       assert.deepStrictEqual(yield* until(saved, '{"after":21}'), ['{"after":1}', '{"after":21}'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-24: `goal.turns` started 7,772 `trigger fire` spans in 15 minutes for positions that fire nothing.
+  it.live('leave no fire span, while a fire still has one', () =>
+    Effect.gen(function* () {
+      const spans: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          spans.push(options.name)
+          return new Tracer.NativeSpan(options)
+        },
+      })
+      const { later, next } = yield* started('1 hour').pipe(Effect.withTracer(recording))
+      assert.notInclude(spans, 'trigger fire', 'twenty positions start no fire span')
+
+      yield* Queue.offer(later, { key: 'fired', subject: null, summary: 'fired', data: null, cursor: { after: 21 } })
+      assert.strictEqual((yield* next).outcome, 'fired')
+      assert.strictEqual(spans.filter(name => name === 'trigger fire').length, 1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
