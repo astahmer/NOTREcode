@@ -167,10 +167,13 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
-    _tag: 'Internal',
+    _tag: 'Tool',
     operation: 'shell.endThreadJobs',
-    reason:
-      'the part of Force stop, and of Stop on one background command, that ends them; people press those (agent.interrupt with force, agent.stopBackgroundCommand)',
+    cli: { positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'ended', lines: ['ended {name}'], empty: 'no background jobs of this thread are running' }],
+    },
   },
 
   {

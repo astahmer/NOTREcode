@@ -363,6 +363,20 @@ const pendingOf = (runId: string, approval: PendingApproval): NonNullable<Model[
 const interrupt = (model: Model): Next =>
   model.run === null ? stay(model) : run({ ...model, notice: 'stopping' }, { _tag: 'Interrupt', runId: model.run.runId })
 
+/**
+ * The text of the last assistant message of the open thread: its text parts joined, skipping tool-only agent messages.
+ * Null when the thread holds no assistant text yet.
+ */
+const lastAssistantText = (model: Model): string | null => {
+  for (let index = model.messages.length - 1; index >= 0; index--) {
+    const message = model.messages[index]
+    if (message === undefined || message.author.kind !== 'agent') continue
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+    if (text.trim() !== '') return text
+  }
+  return null
+}
+
 /** The feature whose lease the shell opens and follows, from its declared row: none when no plugin declares one. */
 const leaseFeature = (): string | undefined => FeatureRegistry.ofKind('lease')[0]?.feature
 
@@ -831,6 +845,11 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
           render: toolNamed(model, 'threads.export')?.render,
         },
       )
+    }
+    case 'copy': {
+      const copied = lastAssistantText(model)
+      if (copied === null) return stay({ ...model, notice: 'no assistant message to copy' })
+      return { model: { ...model, notice: 'copied the last assistant message' }, commands: [], copy: { _tag: 'Text', text: copied } }
     }
     case 'search': {
       const searching = startSearch(model)

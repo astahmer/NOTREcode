@@ -271,6 +271,7 @@ export const builtinGroups: ReadonlyArray<BuiltinGroup> = [
   {"plugin":"shared-panels","group":"sharedPanels"},
   {"plugin":"shared-work","group":"sharedWork"},
   {"plugin":"plugin-manager","group":"sharing"},
+  {"plugin":"tools-core","group":"shell"},
   {"plugin":"skills","group":"skills"},
   {"plugin":"terminal","group":"terminal"},
   {"plugin":"workspace","group":"thread"},

@@ -66,6 +66,24 @@ export const permissionsCommand = {
 } satisfies UiContribution
 
 /**
+ * `/clean` in every composer (Codex's `/stop` that ends every background terminal; NOTREcode's `/stop` still
+ * interrupts the running turn): ends every background job the open thread's agent started through
+ * `shell.endThreadJobs`, and the answer names what ended.
+ */
+export const cleanCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'tools-core',
+  id: 'tools-core.clean',
+  slash: 'clean',
+  title: 'Clean background jobs',
+  description: 'Stop every background command this thread started',
+  icon: 'stop',
+  section: 'thread',
+  run: { _tag: 'Operation', operation: 'shell.endThreadJobs', input: { threadId: '{threadId}' } },
+  needsThread: true,
+} satisfies UiContribution
+
+/**
  * The open thread's approval mode on the status line, as a generic status item: the web status bar, the TUI status line
  * and `notre status` all draw the same words, and `approvals.getMode` is the one read behind it.
  */

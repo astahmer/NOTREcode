@@ -25,10 +25,17 @@ describe('tools-core’s UI entries', () => {
         'MentionSource:tools-core.files',
         'PageCommand:page.toolscore.files.goto',
         'ComposerCommand:tools-core.permissions',
+        'ComposerCommand:tools-core.clean',
         'StatusItem:approval-mode',
       ]) {
         assert.include(ids, expected)
       }
+      const clean = entries.find(entry => entry._tag === 'ComposerCommand' && entry.id === 'tools-core.clean')
+      if (clean?._tag !== 'ComposerCommand') return assert.fail('the clean composer command is declared')
+      assert.deepStrictEqual(
+        [clean.slash, clean.section, clean.needsThread, clean.run],
+        ['clean', 'thread', true, { _tag: 'Operation', operation: 'shell.endThreadJobs', input: { threadId: '{threadId}' } }],
+      )
       const status = entries.find(entry => entry._tag === 'StatusItem' && entry.id === 'approval-mode')
       if (status?._tag !== 'StatusItem') return assert.fail('the approval mode status item is declared')
       assert.strictEqual(StatusItems.text({ item: status, answer: { mode: 'auto-review', source: 'thread' } }), 'approval auto-review')

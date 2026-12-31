@@ -30,6 +30,7 @@ type SlashCommand =
   | 'permissions'
   | 'hooks'
   | 'export'
+  | 'copy'
   | 'palette'
   | 'help'
   | 'vim'
@@ -98,6 +99,7 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'permissions', argument: 'none', summary: sharedSummary('permissions'), when: always },
   { name: 'hooks', argument: 'optional', usage: ' [status]', summary: sharedSummary('hooks'), when: always },
   { name: 'export', argument: 'none', summary: sharedSummary('export'), when: model => model.selected !== null },
+  { name: 'copy', argument: 'none', summary: 'Copy the last assistant message to the clipboard', when: always },
 ]
 
 const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()

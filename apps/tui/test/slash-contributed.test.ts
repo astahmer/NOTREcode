@@ -115,7 +115,7 @@ describe('slash commands plugins contribute', () => {
   })
 
   it.live(
-    'a real installation’s /fork /handoff /inbox /usage: plugin commands, behind a screen of the same name',
+    'a real installation’s /clean /fork /handoff /inbox /usage: plugin commands, behind a screen of the same name',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome({})
@@ -134,11 +134,20 @@ describe('slash commands plugins contribute', () => {
         const loaded = yield* frameMatching(frames, seen => seen.model.composerCommands.length > 0 && seen.model.tools !== null, 'the plugins’ / commands')
         const byName = new Map(loaded.model.composerCommands.map(command => [command.slash, command.operation]))
         assert.deepStrictEqual(
-          ['fork', 'handoff', 'inbox', 'usage'].map(name => byName.get(name)),
-          ['threads.fork', 'threads.handoff', 'inbox.list', 'usage.report'],
+          ['clean', 'fork', 'handoff', 'inbox', 'usage'].map(name => byName.get(name)),
+          ['shell.endThreadJobs', 'threads.fork', 'threads.handoff', 'inbox.list', 'usage.report'],
         )
         const first = (name: string) =>
           Slash.rows({ ...loaded.model, selected: 't-1', composer: { text: `/${name}`, caret: name.length + 1 } }).find(row => row.name === name)?.action
+        const clean = first('clean')
+        assert.deepStrictEqual(clean?._tag === 'Contributed' ? [clean.command.operation, clean.tool.operation] : clean, ['shell.endThreadJobs', 'shell.endThreadJobs'])
+        let typed: Model = { ...loaded.model, selected: 't-1', composer: { text: '', caret: 0 }, slash: { index: 0, dismissed: false } }
+        for (const character of '/clean') typed = Update.apply(typed, char(character)).model
+        const ran = Update.apply(typed, key('return'))
+        assert.deepStrictEqual(
+          ran.commands.map(command => (command._tag === 'Invoke' ? { operation: command.operation, input: JSON.parse(command.input) } : command._tag)),
+          [{ operation: 'shell.endThreadJobs', input: { threadId: 't-1' } }],
+        )
         const fork = first('fork')
         assert.deepStrictEqual(fork?._tag === 'Contributed' ? [fork.command.operation, fork.tool.operation] : fork, ['threads.fork', 'threads.fork'])
         assert.deepStrictEqual(first('handoff'), { _tag: 'Screen', id: 'handoff' }, 'the Handoff screen of the same name comes first')
