@@ -58,20 +58,43 @@ const startOwned = (options: {
       }),
     )
     yield* child.stderr.pipe(Stream.runDrain, Effect.forkScoped)
-    const line = yield* child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.filter(options.ready), Stream.runHead)
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`${options.args.join(' ')} exited ${yield* child.exitCode} before it was ready`))
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(options.ready),
+      Stream.runHead,
+      Effect.timeoutOption('90 seconds'),
+    )
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`Server ${child.pid} printed no ready line within 90 seconds`))
+    if (Option.isNone(line.value)) {
+      const code = yield* child.exitCode.pipe(Effect.timeoutOption('1 second'))
+      const status = Option.isSome(code) ? `exited ${code.value}` : 'closed stdout without reporting an exit code'
+      return yield* Effect.die(new Error(`Server ${child.pid} ${status} before readiness`))
+    }
 
     return child
   })
 
+// Leave five seconds of the outer 120 s for scoped cleanup, even when building the CLI consumed most of the budget.
+const withinBudget = <E, R>(run: (phase: (name: string) => void) => Effect.Effect<void, E, R>) =>
+  Effect.gen(function* () {
+    let current = 'building the CLI'
+    const result = yield* run(name => {
+      current = name
+    }).pipe(Effect.timeoutOption('115 seconds'))
+    if (Option.isNone(result)) return yield* Effect.die(new Error(`Owner loss test reached 115 seconds while ${current}`))
+  }).pipe(Effect.scoped)
+
 /** Kills the owner outright and waits, on the server's own exit, for it to follow. */
 const ownerKilledThenServerExits = (options: {
+  readonly phase: (name: string) => void
   readonly args: (root: string, home: string) => ReadonlyArray<string>
   readonly ready: (line: string) => boolean
   /** `notre serve` boots lean with every plugin off; the dev entry writes its own config and refuses a home that has one. */
   readonly pluginsOff: boolean
 }) =>
   Effect.gen(function* () {
+    options.phase('preparing the scratch home')
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const host = yield* Host
@@ -80,17 +103,23 @@ const ownerKilledThenServerExits = (options: {
     const home = path.join(scratch, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     if (options.pluginsOff) yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ plugins: { load: 'off' } })}\n`)
+    options.phase('starting the owner')
     const owner = yield* startOwner
+    options.phase(`waiting for server readiness under owner ${owner.pid}`)
     const server = yield* startOwned({ args: options.args(root, home), home, owner: Number(owner.pid), ready: options.ready })
+    options.phase(`checking server ${server.pid} before owner loss`)
     assert.isTrue(yield* host.isAlive(Number(server.pid)), 'the server serves while its owner lives')
+    options.phase(`stopping owner ${owner.pid}`)
     yield* owner.kill({ killSignal: 'SIGKILL' }).pipe(Effect.orDie)
+    options.phase(`waiting for server ${server.pid} to exit`)
     const exited = yield* server.exitCode.pipe(Effect.orDie, Effect.timeoutOption('60 seconds'))
     assert.isTrue(Option.isSome(exited), 'the server exits once the test run that owns it is gone')
+    options.phase(`waiting for pid ${server.pid} to disappear`)
     const gone = yield* host
       .isAlive(Number(server.pid))
       .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: alive => !alive }), Effect.timeoutOption('10 seconds'))
     assert.isTrue(Option.isSome(gone), 'and no pid of it survives')
-  }).pipe(Effect.scoped)
+  })
 
 describe('a server a test spawned dies with the test run that owns it', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
@@ -98,12 +127,15 @@ describe('a server a test spawned dies with the test run that owns it', () => {
     it.effect(
       'notre serve',
       () =>
-        Effect.flatMap(builtCli, cli =>
-          ownerKilledThenServerExits({
-            args: () => [cli, 'serve', '--no-hot', '--port', '0'],
-            ready: line => line.startsWith('http://'),
-            pluginsOff: true,
-          }),
+        withinBudget(phase =>
+          Effect.flatMap(builtCli, cli =>
+            ownerKilledThenServerExits({
+              phase,
+              args: () => [cli, 'serve', '--no-hot', '--port', '0'],
+              ready: line => line.startsWith('http://'),
+              pluginsOff: true,
+            }),
+          ),
         ),
       120_000,
     )
@@ -111,11 +143,14 @@ describe('a server a test spawned dies with the test run that owns it', () => {
     it.effect(
       'the web dev server',
       () =>
-        ownerKilledThenServerExits({
-          args: (root, home) => [`${root}/apps/web/src/dev.ts`, '--port', '0', '--server-port', '0', '--home', home],
-          ready: line => line.startsWith('READY '),
-          pluginsOff: false,
-        }),
+        withinBudget(phase =>
+          ownerKilledThenServerExits({
+            phase,
+            args: (root, home) => [`${root}/apps/web/src/dev.ts`, '--port', '0', '--server-port', '0', '--home', home],
+            ready: line => line.startsWith('READY '),
+            pluginsOff: false,
+          }),
+        ),
       120_000,
     )
   })
