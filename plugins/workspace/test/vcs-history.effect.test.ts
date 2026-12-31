@@ -1124,6 +1124,44 @@ describe('VCS graph on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: ⋯ Select revisions lets a plain press mark rows, the way a phone marks several, and Done leaves it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const press = (changeId: string) =>
+        s.fire(Locator.inside(row(changeId), Locator.attr('role', 'option')), 'click', {
+          button: 0,
+          x: 0,
+          y: 0,
+          shift: false,
+          ctrl: false,
+          alt: false,
+          meta: false,
+          pointerType: 'touch',
+        })
+      s.childEmit(Menu, 'vcs-actions', MenuEvents.Picked({ value: 'select', checked: false }))
+      // Nothing marked yet: the bar says what a tap does and offers the way out.
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '0')
+      s.expect(Locator.attr('data-vcs-marks-reason')).toHaveText('Tap the revisions to change.')
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toBeAbsent()
+      press('wwwwwwww')
+      press('bbbbbbbb')
+      // A press marks instead of opening: no read of the revision starts, and a second press unmarks.
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '2')
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toHaveText('Abandon 2')
+      press('bbbbbbbb')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '1')
+      s.expect(Locator.attr('data-vcs-marks-action', 'clear')).toHaveText('Done')
+      s.click(Locator.attr('data-vcs-marks-action', 'clear'))
+      s.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      // Out of select mode, a press opens the revision again.
+      press('wwwwwwww')
+      s.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      s.resolve(vcsUrl.writing, undefined)
+      s.expectHas(ShowRevision.make({ root, changeId: 'wwwwwwww' }))
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'wwwwwwww', description: 'wip', files: [] } }))
+    }),
+  )
+
   it.effect('scene: the bar’s Describe… opens a form, runs vcs.describe.set with the typed words, and keeps the marks', () =>
     Effect.gen(function* () {
       const s = yield* opened()

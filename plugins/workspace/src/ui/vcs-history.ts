@@ -185,6 +185,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ToggledMark: { changeId: Schema.String, range: Schema.Boolean },
   ExtendedMark: { commitId: Schema.String, direction: Schema.Literals(['up', 'down']) },
   ClearedMarks: {},
+  /** ⋯ Select revisions: a touch has no Shift or Cmd, so a tap marks a row until Done. */
+  StartedSelecting: {},
   Shown: { detail: Detail },
   ShowFailed: { changeId: Schema.String, problem: Problem },
   Scrolled: {},
@@ -964,7 +966,13 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     backgroundColor: 'bg-raised',
-    phone: { paddingBlock: 1 },
+    // Select mode makes the bar a phone's too: its verbs are 44 px targets there, and its end clears the floating New
+    // button, which sits over the panel's bottom edge (the Settings tools' 72 px rule).
+    phone: {
+      paddingBlock: 1,
+      '& button': { minHeight: 'tap', minWidth: 'tap' },
+      'body:has(#phone-nav:not([data-phone-dock]) [data-phone-new]) &': { paddingInlineEnd: '72px' },
+    },
   }),
   marksCount: css.class({ fontWeight: 'medium', fontVariantNumeric: 'tabular-nums', fontSize: 'sm' }),
   marksReason: css.class({ flex: '1 1 160px', minWidth: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
@@ -1129,6 +1137,8 @@ const VcsHistoryModel = Schema.Struct({
    * rather than from the open revision (Linear's anchor).
    */
   markAnchor: Schema.NullOr(Schema.String),
+  /** Select mode (⋯ Select revisions): a plain press marks a row instead of opening it, until Done or Clear. */
+  selecting: Schema.Boolean,
   /** The bar's confirmation is open: the next press abandons the marked revisions. */
   abandoning: Schema.Boolean,
   /** The bar's Describe… form is open with this text: Save gives every marked revision this description. */
@@ -1570,19 +1580,21 @@ const marksEscape = (model: VcsHistoryModel) => {
  */
 const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const marked = markedRevisions(model)
-  if (marked.length === 0) return null
+  if (marked.length === 0 && !model.selecting) return null
   const refused = marked.flatMap(revision => {
     const why = rewriteRefusal(revision)
     return why === '' ? [] : [{ revision, why }]
   })
-  const allowed = refused.length === 0 && marked.length <= mostMarks
+  const allowed = marked.length > 0 && refused.length === 0 && marked.length <= mostMarks
   const reason = allowed
     ? undefined
     : h.span
         .attr('data-vcs-marks-reason', '')
         .class(styles.marksReason)
         .children(
-          ...(refused.length === 0
+          ...(marked.length === 0
+            ? ['Tap the revisions to change.']
+            : refused.length === 0
             ? [`Change at most ${mostMarks} revisions at once.`]
             : refused.map(({ revision, why }) =>
                 h.span
@@ -1606,7 +1618,7 @@ const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const clear = Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClearedMarks() })
     .attr('data-vcs-marks-action', 'clear')
     .class(buttonClasses.ghostSm)
-    .children('Clear')
+    .children(model.selecting ? 'Done' : 'Clear')
   return h.div
     .attr('role', 'toolbar')
     .attr('aria-label', 'Selected revisions')
@@ -1674,8 +1686,9 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
           { preventDefault: true },
         )
         // Shift marks a range, Cmd or Ctrl marks this one, and a plain click opens the revision as it always did.
+        // In select mode (a phone's ⋯ Select revisions) a plain press marks the row too.
         .on('click', ({ shift, meta, ctrl }) =>
-          shift || meta || ctrl
+          shift || meta || ctrl || model.selecting
             ? VcsHistoryMessage.ToggledMark({ changeId: revision.changeId, range: shift })
             : VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }),
         )
@@ -1906,6 +1919,7 @@ const isWrite = Schema.is(Write)
  */
 const emptyToggleValue = 'empty'
 const landedToggleValue = 'landed'
+const selectValue = 'select'
 
 interface ActionItem {
   readonly value: string
@@ -1926,6 +1940,8 @@ const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     ...writes.map(value => ({ value, label: writeLabel[value], disabled, phone: true, checked: null })),
     { value: landedToggleValue, label: landedLabel, disabled: model.revset.trim() !== '', phone: true, checked: null },
     { value: emptyToggleValue, label: 'Hide empty revisions', disabled: false, phone: false, checked: model.hideEmpty },
+    // A touch has no Shift or Cmd: on a phone, select mode is the way to mark several (the thread list's Select).
+    ...(writes.includes('undo') ? [{ value: selectValue, label: 'Select revisions', disabled: model.selecting, phone: true, checked: null }] : []),
   ]
   return Menu(h, {
     key: 'vcs-actions',
@@ -1934,6 +1950,7 @@ const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       Picked: ({ value }) => {
         if (isWrite(value)) return VcsHistoryMessage.ClickedWrite({ write: value })
         if (value === emptyToggleValue) return VcsHistoryMessage.ToggledEmpty()
+        if (value === selectValue) return VcsHistoryMessage.StartedSelecting()
         return value === landedToggleValue ? VcsHistoryMessage.ToggledLanded() : undefined
       },
       Highlighted: () => undefined,
@@ -2292,7 +2309,7 @@ const reading = (step: Step): Step => {
 }
 
 /** Another repository: the selection, the notice and the page size were the previous one's. */
-const moved = { selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
+const moved = { selected: null, marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
 
 const clearRevision = (step: Step) =>
   step.model.selected === null && step.model.focus === '' ? step : step.evolve({ focus: '' }).run(vcsUrl.save({ revision: '' }))
@@ -2415,6 +2432,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       selected: null,
       marked: [],
       markAnchor: null,
+      selecting: false,
       abandoning: false, describing: null,
       cursor: '',
       detail: null,
@@ -2535,10 +2553,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
           : ask($.evolve({ picking: null }), root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' })
       // A plain click is one revision: it opens that one and lets go of a selection.
       if ($.model.selected === changeId || root === undefined)
-        return $.evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
+        return $.evolve({ selected: null, marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
           vcsUrl.save({ revision: '' }),
         )
-      return $.evolve({ selected: changeId, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
+      return $.evolve({ selected: changeId, marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null, detail: null, detailProblem: null, patches: [] }).run(
         vcsUrl.save({ revision: changeId }),
         ShowRevision.make({ root, changeId }),
       )
@@ -2574,7 +2592,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const marked = [...new Set([...$.model.marked, here.changeId, next.changeId])]
       return $.evolve({ marked, markAnchor: next.changeId, abandoning: false, describing: null }).run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
     },
-    ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, abandoning: false, describing: null }),
+    ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null }),
+    StartedSelecting: $ => (standsInForReads($.model.log) ? $.evolve({ actionsOpen: false }) : $.evolve({ selecting: true, actionsOpen: false })),
     // A row's hover verb runs the same pick the menu runs, so its confirmation and its guard are the same ones.
     PickedQuickAction: ($, { changeId, action }) => {
       if (standsInForReads($.model.log)) return $.evolve({})
@@ -2769,7 +2788,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
       return reading($.evolve({ limit: Math.min(mostRevisions, $.model.limit + pageSize) }))
     },
-    AppliedRevset: $ => reading(clearRevision($.evolve({})).evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, describing: null, detail: null })),
+    AppliedRevset: $ => reading(clearRevision($.evolve({})).evolve({ selected: null, marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null, detail: null })),
   },
   view: (h, model) => {
     const log = model.log

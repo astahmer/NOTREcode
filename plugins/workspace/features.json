@@ -521,6 +521,11 @@
           "test": "scene: the bar’s Describe… opens a form, runs vcs.describe.set with the typed words, and keeps the marks"
         },
         {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: ⋯ Select revisions lets a plain press mark rows, the way a phone marks several, and Done leaves it"
+        },
+        {
           "kind": "system",
           "file": "plugins/workspace/test/vcs-history.system.test.ts",
           "test": "vcs.describe.set: one press gives the revisions that may be rewritten one description, the held one keeps its own, and one undo brings them back"

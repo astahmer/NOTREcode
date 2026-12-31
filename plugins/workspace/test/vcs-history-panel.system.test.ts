@@ -568,6 +568,13 @@ describe('VCS graph on jj', () => {
                 assert.deepStrictEqual(refused, [], `neither marked revision is refused: ${refused.join(' ')}`)
                 assert.match(yield* Effect.promise(() => panel.locator('[data-vcs-marks] > span').first().innerText()), /^\d+ revisions?$/u)
                 yield* paths.shoot(page, `vcs-history/${viewport.name}-10-marks.png`)
+                // The bar's second verb: Describe… opens its form in the bar over the same marks; Cancel keeps them.
+                yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="describe"]').click())
+                yield* seeVisible(page, `${graphPanel} [data-vcs-describe-set="2"]`, 5_000)
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-14-describe-set.png`)
+                yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-describe-set"]').click())
+                yield* Effect.promise(() => panel.locator('[data-vcs-describe-set]').waitFor({ state: 'detached', timeout: 5_000 }))
+                assert.strictEqual(yield* Effect.promise(markCount), '2', 'Cancel keeps the marks')
                 // The bar's verb asks first, in words, over exactly the marked revisions.
                 const markedCount = Number(yield* Effect.promise(markCount))
                 yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="abandon"]').click())
@@ -586,6 +593,28 @@ describe('VCS graph on jj', () => {
                 yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has([data-bookmark="sb-5-chip-menu"])`, 15_000)
                 yield* paths.shoot(page, `vcs-history/${viewport.name}-12-abandoned.png`)
               }
+            }
+
+            if (phone && viewport.deep === true) {
+              // A touch has no Shift or Cmd: ⋯ Select revisions turns a tap into a mark until Done (work item a7kd3m2p).
+              // The desktop pass abandoned the scratch revisions, so the open branch is the one a phone may rewrite.
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="more"]').click())
+              yield* Effect.promise(() => page.locator('[data-vcs-menu-action="select"]').click())
+              yield* seeVisible(page, `${graphPanel} [data-vcs-marks="0"]`, 5_000)
+              const openBranch = panel.locator('[data-vcs-revision]', { hasText: 'docs(plans): the history panel' }).first()
+              yield* Effect.promise(() => openBranch.locator(':scope > button').tap())
+              yield* seeVisible(page, `${graphPanel} [data-vcs-marks="1"]`, 5_000)
+              const targets = yield* Effect.promise(() =>
+                panel.locator('[data-vcs-marks] button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height)),
+              )
+              assert.isAtLeast(Math.min(...targets), 44, 'the bar’s verbs are 44 px targets on a phone')
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-15-select-mode.png`)
+              yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="describe"]').click())
+              yield* seeVisible(page, `${graphPanel} [data-vcs-describe-set="1"]`, 5_000)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-14-describe-set.png`)
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-describe-set"]').click())
+              yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="clear"]').click())
+              yield* Effect.promise(() => panel.locator('[data-vcs-marks]').waitFor({ state: 'detached', timeout: 5_000 }))
             }
 
             if (phone) {
