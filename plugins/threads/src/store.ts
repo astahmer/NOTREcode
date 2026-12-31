@@ -1948,6 +1948,7 @@ const makeOwnStore = (options: StoreOptions) => {
         yield* sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_marks WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_seen WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_folder_items WHERE thread_id = ${thread}`
         yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
         yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`
@@ -1991,6 +1992,7 @@ const makeOwnStore = (options: StoreOptions) => {
         yield* sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_folder_items WHERE thread_id = ${thread}`
         // What another thread says of where it came from stays: its agent reads its prompt and its session by that.
         yield* sql`INSERT OR REPLACE INTO thread_purges (id, purged_at, forked_from)
           SELECT id, ${at}, CASE WHEN imported_from IS NULL THEN forked_from END FROM threads WHERE id = ${thread}`

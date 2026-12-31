@@ -37,6 +37,7 @@
     "./message-repeats": "./src/message-repeats.ts",
     "./history-hint": "./src/history-hint.ts",
     "./projects": "./src/projects-contracts.ts",
+    "./folders": "./src/folders-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",

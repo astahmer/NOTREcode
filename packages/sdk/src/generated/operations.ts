@@ -544,6 +544,12 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.diff",
   "threads.export",
   "threads.facts",
+  "threads.folders.create",
+  "threads.folders.delete",
+  "threads.folders.list",
+  "threads.folders.move",
+  "threads.folders.place",
+  "threads.folders.rename",
   "threads.fork",
   "threads.generateTitle",
   "threads.get",
@@ -1095,6 +1101,7 @@ export type ThreadsCreateOutput = { readonly id: string; readonly title: string;
 export type ThreadsDecideOutput = { readonly id: string; readonly thread: string; readonly kind: "steer" | "write"; readonly minutes: number; readonly note: string | null; readonly createdBy: string; readonly createdAt: number; readonly status: "pending" | "allowed" | "denied"; readonly decidedBy: string | null; readonly decidedAt: number | null; readonly until: number | null }
 export type Left2 = { readonly thread: ThreadsCreateOutput; readonly messages: ReadonlyArray<MessagesItem>; readonly after: number }
 export type ThreadsExportOutput = { readonly format: "notrecode.threads.export"; readonly version: 1; readonly exportedAt: number; readonly thread: ThreadsCreateOutput; readonly messages: ReadonlyArray<MessagesItem> }
+export type ThreadsFoldersCreateOutput = { readonly id: string; readonly name: string; readonly parent: string | null; readonly path: string; readonly threads: number }
 export type Current = { readonly model: string; readonly provider: string; readonly effort: string | null }
 export type ThreadsSeeOutput = { readonly thread: string; readonly seq: number | "Infinity" | "-Infinity" | "NaN"; readonly at: number | "Infinity" | "-Infinity" | "NaN" | null }
 export type SideChat = { readonly threadId: string; readonly parentThreadId: string; readonly title: string; readonly created: boolean; readonly parentSeq: number; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN" }
@@ -1760,6 +1767,12 @@ export interface ExposedOperations {
   readonly "threads.diff": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly otherThreadId?: string; readonly limit?: number }; readonly output: { readonly left: Left2; readonly right: Left2; readonly relation: "same" | "ancestor" | "descendant" | "related" | "unrelated"; readonly common: number; readonly commonSeq: number } }
   readonly "threads.export": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: ThreadsExportOutput }
   readonly "threads.facts": { readonly kind: "query"; readonly input: { readonly threads: ReadonlyArray<string> }; readonly output: { readonly facts: ReadonlyArray<{ readonly thread: string; readonly unread: boolean; readonly state: "idle" | "working" | "waiting" | "failed"; readonly activity: string; readonly notified: number | "Infinity" | "-Infinity" | "NaN"; readonly jobs: number | "Infinity" | "-Infinity" | "NaN"; readonly backgroundJobs: number | "Infinity" | "-Infinity" | "NaN"; readonly waitReason: string; readonly subagents: number | "Infinity" | "-Infinity" | "NaN"; readonly pinned: boolean; readonly done: boolean; readonly snoozedUntil: number | "Infinity" | "-Infinity" | "NaN" | null; readonly settled: boolean; readonly parent: string | null; readonly parentElsewhere?: true; readonly empty: boolean; readonly host: string; readonly waitingOn: string; readonly inLine: boolean; readonly resumesAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly wake: { readonly on: string; readonly at: number | "Infinity" | "-Infinity" | "NaN" | null; readonly dead?: string; readonly detail?: string } | null; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly endedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly model: string; readonly account: string }> } }
+  readonly "threads.folders.create": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly parent?: string }; readonly output: ThreadsFoldersCreateOutput }
+  readonly "threads.folders.delete": { readonly kind: "mutation"; readonly input: { readonly folder: string; readonly confirm?: true }; readonly output: { readonly folder: string; readonly name: string; readonly deleted: boolean; readonly parent: string | null; readonly threads: number; readonly folders: number } }
+  readonly "threads.folders.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly folders: ReadonlyArray<ThreadsFoldersCreateOutput>; readonly placements: ReadonlyArray<{ readonly thread: string; readonly folder: string; readonly archived: boolean }> } }
+  readonly "threads.folders.move": { readonly kind: "mutation"; readonly input: { readonly folder: string; readonly parent?: string }; readonly output: ThreadsFoldersCreateOutput }
+  readonly "threads.folders.place": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly folder?: string }; readonly output: { readonly thread: string; readonly folder: string | null } }
+  readonly "threads.folders.rename": { readonly kind: "mutation"; readonly input: { readonly folder: string; readonly name: string }; readonly output: ThreadsFoldersCreateOutput }
   readonly "threads.fork": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly atSeq?: number; readonly requestId?: string; readonly title?: string; readonly linkKind?: string }; readonly output: ThreadsCreateOutput }
   readonly "threads.generateTitle": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly title: string; readonly previousTitle: string; readonly outcome: "renamed" | "unchanged"; readonly model: string } }
   readonly "threads.get": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: ThreadsCreateOutput }

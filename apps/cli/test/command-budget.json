@@ -669,6 +669,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "threads folders list": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "threads housekeeping": {
       "spawns": 0,
       "bytes": 0

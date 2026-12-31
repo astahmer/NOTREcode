@@ -1129,12 +1129,14 @@ export const showThread = (
     readonly runId: string
     /** The folder a new-thread tab opened in (`page.thread.new { project }`, a project's `+` in the thread list). */
     readonly project?: string
+    /** The person's folder its thread goes into (`page.thread.new { folder }`, a folder's `+` in the thread list). */
+    readonly listFolder?: string
     /** A new-thread tab opened on its Clone a repository… form (the launcher's New project). */
     readonly addingProject?: boolean
     readonly cloning?: boolean
   },
 ): ThreadPanelModel => {
-  const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project, thread.draftKey)
+  const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project, thread.draftKey, thread.listFolder)
   return {
     ...model,
     threadView:

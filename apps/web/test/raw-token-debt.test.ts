@@ -791,6 +791,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // token class can lose to by stylesheet order (atomic classes resolve by sheet order, not by class order).
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.detail', property: 'marginTop', value: '-4px', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested', property: 'marginLeft', value: 'calc(var(--tree-depth) * 30px)', count: 1 },
+  // A folder steps in 14 px per level from its depth, a custom property no spacing token can multiply.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.folderIndent',
+    property: 'paddingInlineStart',
+    value: 'calc(var(--folder-depth, 0) * 14px)',
+    count: 1,
+  },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.search', property: 'paddingRight', value: '52px', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'minHeight', value: 'auto', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'paddingTop', value: '14px', count: 1 },

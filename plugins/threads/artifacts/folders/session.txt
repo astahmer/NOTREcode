@@ -1,0 +1,53 @@
+# Thread folders from the CLI, on a scratch home (scripted model)
+
+$ notre threads new "Draft the release notes"
+78284c38-ba8d-40a8-a215-148177f29a81
+Draft the release notes
+
+$ notre threads new "Fix the flaky login test"
+96908d61-fa04-4d81-8c1f-00d5767509bf
+Fix the flaky login test
+
+$ notre threads folders create Release
+created Release	74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30; next: notre threads folders place <thread> 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+
+$ notre threads folders create Blockers
+created Blockers	81dc4f79-59c4-4265-93b4-487ce7b296c2; next: notre threads folders place <thread> 81dc4f79-59c4-4265-93b4-487ce7b296c2
+
+$ notre threads folders place 78284c38-ba8d-40a8-a215-148177f29a81 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+78284c38-ba8d-40a8-a215-148177f29a81 is in 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+
+$ notre threads folders place 96908d61-fa04-4d81-8c1f-00d5767509bf 81dc4f79-59c4-4265-93b4-487ce7b296c2
+96908d61-fa04-4d81-8c1f-00d5767509bf is in 81dc4f79-59c4-4265-93b4-487ce7b296c2
+
+$ notre threads folders move 81dc4f79-59c4-4265-93b4-487ce7b296c2 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+moved 81dc4f79-59c4-4265-93b4-487ce7b296c2: Release / Blockers
+
+$ notre threads folders list
+74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30	Release	1 thread(s)
+81dc4f79-59c4-4265-93b4-487ce7b296c2	Release / Blockers	1 thread(s)
+
+$ notre threads folders move 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30 81dc4f79-59c4-4265-93b4-487ce7b296c2
+error: “Blockers” is inside “Release”
+hint: Pick a folder that is not inside it, or name none for the top level: notre threads folders list
+notre exited 1
+
+$ notre threads folders place 78284c38-ba8d-40a8-a215-148177f29a81
+78284c38-ba8d-40a8-a215-148177f29a81 is in no folder
+
+$ notre threads folders rename 81dc4f79-59c4-4265-93b4-487ce7b296c2 "Release blockers"
+renamed 81dc4f79-59c4-4265-93b4-487ce7b296c2: Release / Release blockers
+
+$ notre threads folders delete 81dc4f79-59c4-4265-93b4-487ce7b296c2
+would delete Release blockers: 1 thread(s) and 0 folder(s) in it go to 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+no thread is deleted; run it with --yes
+
+$ notre threads folders delete 81dc4f79-59c4-4265-93b4-487ce7b296c2 --yes
+deleted Release blockers: 1 thread(s) and 0 folder(s) in it go to 74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30
+
+$ notre threads folders list
+74e9cd6d-b07c-40bc-b9d2-91b6aedc7f30	Release	1 thread(s)
+
+$ notre threads list
+96908d61-fa04-4d81-8c1f-00d5767509bf	2026-12-31T00:04:59.099Z	Fix the flaky login test
+78284c38-ba8d-40a8-a215-148177f29a81	2026-12-31T00:04:56.759Z	Draft the release notes

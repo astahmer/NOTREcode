@@ -92,12 +92,12 @@ const coEditingOperations = ['messages.send', 'messages.watch'] as const
 const readingOperations = ['messages.list', 'messages.watch'] as const
 
 /**
- * A person's own marks on a thread (M74, D174): pin, done, snooze, unread and the read place. They are what one reader
+ * A person's own marks on a thread (M74, D174): pin, done, snooze, unread, the read place and its folder. They are what one reader
  * means for themselves, so on a thread another installation hosts they stay on the reader's installation, under the
  * resource id, and never travel: the host neither needs nor gets them. Selected by id, since they live in the threads
  * plugin's `/facts` and `/seen` contracts, which a plugin outside it does not import.
  */
-const personalMarkOperations: ReadonlySet<string> = new Set(['threads.mark', 'threads.see', 'threads.seen'])
+const personalMarkOperations: ReadonlySet<string> = new Set(['threads.folders.place', 'threads.mark', 'threads.see', 'threads.seen'])
 
 const decodeMarkedThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String }))
 

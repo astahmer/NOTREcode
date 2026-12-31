@@ -156,7 +156,7 @@ export class ListScope {
  * How the list groups its rows: by state (the default), one group per project, one per machine, one per creator
  * (multiplayer M77), or one plain list.
  */
-export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'creator', 'none'])
+export const ThreadGroup = Schema.Literals(['state', 'folder', 'project', 'host', 'creator', 'none'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**

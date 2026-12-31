@@ -274,6 +274,71 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{path}\t{image|default:no detected picture}'] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.list',
+    cli: { capabilities: [], path: ['threads', 'folders', 'list'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'folders',
+          lines: ['{id}\t{path}\t{threads} thread(s)'],
+          empty: 'no thread folders yet; create one with `notre threads folders create "<name>"`.',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.create',
+    cli: { capabilities: [], path: ['threads', 'folders', 'create'], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['created {path}\t{id}; next: notre threads folders place <thread> {id}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.rename',
+    cli: { capabilities: [], path: ['threads', 'folders', 'rename'], positional: ['folder', 'name'] },
+    render: { _tag: 'Text', lines: ['renamed {id}: {path}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.move',
+    // Without a parent it goes to the top level.
+    cli: { capabilities: [], path: ['threads', 'folders', 'move'], positional: ['folder', 'parent'] },
+    render: { _tag: 'Text', lines: ['moved {id}: {path}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.delete',
+    cli: { capabilities: [], path: ['threads', 'folders', 'delete'], positional: ['folder'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{deleted|yes:deleted}{deleted|no:would delete} {name}: {threads} thread(s) and {folders} folder(s) in it go to {parent|default:the top level}',
+        { when: '{deleted|no:preview}', lines: ['no thread is deleted; run it with --yes'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.folders.place',
+    // The thread is typed, not taken from the agent's turn: filing the wrong thread is easy to miss. Without a folder it goes back to the top level.
+    cli: { capabilities: [], path: ['threads', 'folders', 'place'], positional: ['thread', 'folder'] },
+    render: { _tag: 'Text', lines: ['{thread} is in {folder|default:no folder}'] },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.folders.changes',
+    reason: 'subscription: the thread list reads the folders again when they changed in another window',
+  },
+
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
 
   { _tag: 'Tool', operation: 'threads.import' },

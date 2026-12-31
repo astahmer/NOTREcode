@@ -132,6 +132,8 @@ import { factsPage, makeStore, migrations, type ThreadsStore } from './store.ts'
 import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
+import { folderContributions, foldersMigrations } from './folders.ts'
+import { threadFolderOperations } from './folders-contracts.ts'
 import { Purge } from './purge.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { TurnFillOptions } from './thread-turns.ts'
@@ -555,10 +557,11 @@ export const makePortableThreadsPlugin = (
       threadsReadable,
       threadsAtWork,
       ...projectOperations,
+      ...threadFolderOperations,
     ],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
+      yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations, ...foldersMigrations] })
       // Before any search answers: the entries of service messages hold the words a reader is shown. Once per database; a later start only reads the mark.
       yield* ThreadSearchIndex.holdShownWordsOnce(sql)
       const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
@@ -863,6 +866,7 @@ export const makePortableThreadsPlugin = (
 
       return [
         ...projectContributions(projects),
+        ...folderContributions({ sql, bus: live.bus, markedThread: thread => markedThread(store, thread) }),
         ...(yield* onlyReadsFork),
         // The thread list and its phone landing, `@t:` mentions and DSH's `/archive` in the composer's menus.
         contributeUi({

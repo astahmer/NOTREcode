@@ -6,6 +6,7 @@ import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { ShellSnapshot } from '@notrecode/web-plugin/shell-channel'
 import { ThreadGuessEvent } from '@notrecode/web-plugin/thread-guesses'
 import { Thread, ThreadSearchHit, ThreadsEvent } from '../contracts.ts'
+import { FolderPlacement, ThreadFolder } from '../folder-rules.ts'
 import { ThreadSort } from '../thread-sort.ts'
 import { DisplayOption, InstallationDisplay } from './list-display.ts'
 import { SavedView, SortChoice, ThreadFilter, ThreadGroup, ThreadLayout } from './list-url.ts'
@@ -352,8 +353,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledRowMenu: { threadId: Schema.String, at: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })) },
   /** `focusBack`: closed by Escape, so the focus goes back to the row's ⋯. */
   ClosedRowMenu: { focusBack: Schema.Boolean },
-  /** The row menu's Snooze › or More › submenu opened, or closed. */
-  OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'more']) },
+  /** The row menu's Snooze ›, Move to folder › or More › submenu opened, or closed. */
+  OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'folder', 'more']) },
   ClosedSubmenu: {},
   /** A plugin's row-menu entry picked (`MenuItem` on `thread.row`): the page runs its command (no `page.`), filled for the row. */
   PickedMenuEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
@@ -373,6 +374,34 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The page's toast Undo, for a view it removed: `page.thread.viewundo` tells the list with the view it kept. */
   UndoneView: { view: SavedView, index: Schema.Int },
   ToggledProject: { project: Schema.String },
+  /** `threads.folders.list` answered: the person's folders in tree order, and the folder each thread is in. */
+  ReceivedFolders: { folders: Schema.Array(ThreadFolder), placements: Schema.Array(FolderPlacement) },
+  /** `threads.folders.list` failed: the list says why and keeps the folders it had. */
+  FoldersUnread: { error: Schema.String },
+  /** The folders changed in some window or process (`threads.folders.changes`): they are read again. */
+  FoldersMoved: {},
+  /** A folder write answered, or failed with `error`: the folders are read again either way. */
+  FoldersWritten: { error: Schema.String },
+  /** New folder, at the top level or inside another; `threadId` goes into it at once (`''` for none). */
+  AskedFolder: { parent: Schema.NullOr(Schema.String), threadId: Schema.String },
+  /** The folder is made: the list shows it with its name ready to be typed over. */
+  FolderMade: { folder: ThreadFolder, threadId: Schema.String },
+  /** A thread, or a folder with all it holds, moved into a folder or to the top level (`null`): by its menu or a drop. */
+  MovedThreadTo: { threadId: Schema.String, folder: Schema.NullOr(Schema.String) },
+  MovedFolderTo: { folder: Schema.String, parent: Schema.NullOr(Schema.String) },
+  /** A folder's header picked up; `Dropped` ends that drag too. */
+  DraggedFolder: { folder: Schema.String },
+  /** A folder's `+`: a new thread that goes into it. */
+  StartedInFolder: { folder: Schema.String },
+  ToggledFolderMenu: { folder: Schema.String },
+  ClosedFolderMenu: {},
+  /** The folder menu's Move to › submenu opened, or closed. */
+  ToggledFolderSubmenu: { open: Schema.Boolean },
+  BeganFolderRename: { folder: Schema.String },
+  TypedFolderName: { value: Schema.String },
+  CommittedFolderName: {},
+  CancelledFolderName: {},
+  RemovedFolder: { folder: Schema.String },
   /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
   JumpedToSection: { section: Schema.Literals(['needs-you', 'running', 'waiting', 'earlier']) },
   /**

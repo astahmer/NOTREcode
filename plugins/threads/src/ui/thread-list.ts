@@ -76,6 +76,9 @@ import {
   ThreadLayout,
 } from './list-url.ts'
 import { type BoardMove, StateGroup, ThreadBoard } from './thread-board.ts'
+import { type FolderCarry, type FolderGroup, FolderTree } from './folder-tree.ts'
+import { FolderCommands } from './folder-commands.ts'
+import { FolderPlacement, FolderRules, maxFolderName, ThreadFolder } from '../folder-rules.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { LastArchived, LastSections, readLastSections, rememberLastSections } from './last-sections.ts'
 import { DisplayChoice, DisplayOption, InstallationDisplay, readDisplayChoice, RememberListDisplay, resolveListDisplay } from './list-display.ts'
@@ -824,7 +827,7 @@ const scopeName = (scope: {
       'needs-you': 'Needs you first',
     } satisfies Record<SortChoice, string>
   )[scope.sort]
-  const group = { state: '', project: 'By project', host: 'By machine', creator: 'By who started it', none: 'Ungrouped' }[scope.group]
+  const group = { state: '', folder: 'By folder', project: 'By project', host: 'By machine', creator: 'By who started it', none: 'Ungrouped' }[scope.group]
   const parts = [states.length === 0 ? 'All threads' : states.join(', '), projects.join(', '), creators.join(', '), sort, group].filter(part => part !== '')
   return parts.join(' · ')
 }
@@ -2225,15 +2228,38 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
     })
 }
 
+type FoldersInput = {
+  readonly group: ThreadGroup
+  readonly layout: ThreadLayout
+  readonly placements: ReadonlyArray<FolderPlacement>
+}
+
+type MissingInput = Pick<ActiveInput, 'counts' | 'filter' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'facts'> & FoldersInput
+
+/** The threads the drawn folders hold: none under another grouping, which draws only what its pages brought. */
+const placedIn = (model: FoldersInput): ReadonlyArray<string> => (readGroup(model) === 'folder' ? FolderTree.placedThreads(model.placements) : [])
+
+/**
+ * The threads the list sorts into its groups: its pages, and by folder the ones a folder holds that no page brought yet,
+ * so a folder shows all it holds however old.
+ */
+const listedThreads = (model: Pick<ActiveInput, 'threads' | 'activeThreads'> & FoldersInput): ReadonlyArray<Thread> => {
+  const placed = new Set(placedIn(model))
+  if (placed.size === 0) return model.threads
+  const paged = new Set(model.threads.map(thread => thread.id))
+  return [...model.threads, ...model.activeThreads.filter(thread => placed.has(thread.id) && !paged.has(thread.id))]
+}
+
 /**
  * The threads the list names but holds none of yet, sorted: the active subagents and their ancestors the Active section
- * draws, and the parents a subagent group is named by (owner 2026-12-20: "Parent thread 48359446" named a raw id).
+ * draws, the parents a subagent group is named by (owner 2026-12-20: "Parent thread 48359446" named a raw id), and what
+ * the drawn folders hold.
  */
-const missingThreads = (model: Pick<ActiveInput, 'counts' | 'filter' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'facts'>): string => {
+const missingThreads = (model: MissingInput): string => {
   const known = new Set(knownThreads(model).map(thread => thread.id))
   const gone = new Set(model.activeGone)
   const parents = model.threads.flatMap(thread => Option.toArray(Option.fromNullishOr(model.facts[thread.id]?.parent)))
-  const wanted = [...namedThreads(model).flatMap(entry => [entry.thread, ...entry.ancestors]), ...parents]
+  const wanted = [...namedThreads(model).flatMap(entry => [entry.thread, ...entry.ancestors]), ...parents, ...placedIn(model)]
   return [...new Set(wanted)]
     .filter(id => !known.has(id) && !gone.has(id))
     .sort()
@@ -2245,9 +2271,7 @@ const missingThreads = (model: Pick<ActiveInput, 'counts' | 'filter' | 'threads'
  * push while it runs neither cancels it nor asks its ids again (each restart cancelled every `threads.get` of the last
  * one before it answered), and an id the server says is gone is not asked for again.
  */
-const activeKey = (
-  model: Pick<ActiveInput, 'counts' | 'filter' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'activeReading' | 'facts'>,
-): string => model.activeReading ?? missingThreads(model)
+const activeKey = (model: MissingInput & Pick<ActiveInput, 'activeReading'>): string => model.activeReading ?? missingThreads(model)
 
 /** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
 type DrawnInput = SettleInput &
@@ -2255,6 +2279,8 @@ type DrawnInput = SettleInput &
     readonly firstPage?: ReadonlyArray<string> | undefined
     readonly lastPage?: ReadonlyArray<string>
     readonly layout: ThreadLayout
+    readonly folders: ReadonlyArray<ThreadFolder>
+    readonly placements: ReadonlyArray<FolderPlacement>
     readonly runningShows: RunningShows
     readonly project: string
     readonly layoutProjects: ReadonlyArray<string> | null
@@ -2323,7 +2349,7 @@ const sectionFolded = (model: Pick<DrawnInput, 'collapsed' | 'quietHead' | 'comp
 const placesOf = (model: DrawnInput) => {
   const facts = settledFacts(model)
   const read = { activity: model.activity, facts, counts: model.counts, now: model.now }
-  const threads = model.threads.filter(thread => inScope({ ...model, facts }, thread))
+  const threads = listedThreads(model).filter(thread => inScope({ ...model, facts }, thread))
   return { read, facts, threads, placeOf: rowPlacement(model, facts) }
 }
 
@@ -2359,30 +2385,35 @@ const rowPlacement = (model: DrawnInput, facts: DrawnInput['facts']) => {
   }
 }
 
+/** The groups the list makes of its top rows, for whoever only asks which of them are folded. */
+const foldableGroups = (model: DrawnInput, rows: ReadonlyArray<Thread>): ReadonlyArray<ThreadProjectGroup> => {
+  switch (readGroup(model)) {
+    case 'host':
+      return ThreadRow.hostGroups(rows, model.collapsed)
+    case 'creator':
+      // Only the keys matter here: which creator's group is folded.
+      return ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
+    case 'folder':
+      return FolderTree.groups({ folders: model.folders, placements: model.placements, threads: rows, collapsed: model.collapsed, order: each => each })
+    default:
+      return ThreadRow.projectGroups(rows, model.collapsed)
+  }
+}
+
 /** The top rows the list draws now: those of its open sections or groups. */
 const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
   const { read, facts, threads, placeOf } = placesOf(model)
   const rows = threads.filter(thread => placeOf(thread) === 'row')
+  if (readGroup(model) === 'none') return rows
+  if (readGroup(model) !== 'state') return foldableGroups(model, rows).flatMap(group => (group.collapsed ? [] : group.threads))
   const below = belowOf(read)
-  return readGroup(model) === 'state'
-    ? rows.filter(
-        thread =>
-          !sectionFolded(
-            model,
-            sectionIn(read, below, { id: thread.id, archived: thread.archivedAt !== null, facts: facts[thread.id] ?? unreadPlacement(model, thread) }),
-          ),
-      )
-    : readGroup(model) === 'none'
-      ? rows
-      : (readGroup(model) === 'host'
-          ? ThreadRow.hostGroups(rows, model.collapsed)
-          : readGroup(model) === 'creator'
-            ? // Only the keys matter here: which creator's group is folded.
-              ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
-            : ThreadRow.projectGroups(rows, model.collapsed)
-        )
-          .filter(group => !group.collapsed)
-          .flatMap(group => group.threads)
+  return rows.filter(
+    thread =>
+      !sectionFolded(
+        model,
+        sectionIn(read, below, { id: thread.id, archived: thread.archivedAt !== null, facts: facts[thread.id] ?? unreadPlacement(model, thread) }),
+      ),
+  )
 }
 
 /**
@@ -3799,6 +3830,23 @@ const styles = {
     touch: { opacity: 1 },
     phone: { opacity: 1 },
   }),
+  /** A folder's header and rows, a step in per level: narrow, so a name four folders deep still reads on a phone. */
+  folderIndent: css.class({ $raw: { paddingInlineStart: 'calc(var(--folder-depth, 0) * 14px)' } }),
+  /** A folder's header takes what is dropped on it: it washes as a board column does, and the others stand back. */
+  folderHead: css.class({ borderRadius: 'sm', '&[data-drop="true"]': { backgroundColor: 'bg-hover' }, '&[data-drop="false"]': { opacity: 0.5 } }),
+  folderField: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flex: 1,
+    minWidth: 0,
+    minHeight: '24px',
+    paddingInline: 1.25,
+    paddingBlock: 0.25,
+    fontSize: 'sm',
+    phone: { minHeight: 'tap' },
+  }),
+  newFolder: css.class({ marginTop: 1, color: 'fg-subtle', _hover: { color: 'fg' } }),
   /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
   renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0, paddingRight: 0.5, cursor: 'text' }),
   renameSlot: css.class({ position: 'relative', flex: 1, minWidth: 0 }),
@@ -3885,6 +3933,45 @@ const searchFieldRef = Html.ref('thread-list-search-field', 'input')
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
+const folderHeaderRef = (folder: string) => Html.ref(`thread-folder-${folder}`, 'button')
+/** Puts the focus back on a folder's header once its name is kept or left. */
+const focusFolder = (folder: string) => HtmlCommand.Focus.make({ ref: folderHeaderRef(folder) }).pipe(Command.asNoop)
+
+/** Groups the list by `next`: its URL says so, the board makes way for the list, and a grouping that pages otherwise reads its page. */
+const groupedBy = (
+  model: Parameters<typeof crossesPage>[0] & { readonly layout: ThreadLayout; readonly feed: ThreadFeedState },
+  next: ThreadGroup,
+  /** One project's own list keeps no address: nothing is written. */
+  pinned: boolean,
+) => {
+  if (!pinned) {
+    ListUrl.write({ group: next }, 'push')
+    ListViews.remember()
+  }
+  // The board is the state grouping, its columns being what a run does: another grouping draws the list again.
+  const leavesBoard = next !== 'state' && model.layout === 'board'
+  return {
+    layout: leavesBoard ? ('list' as const) : model.layout,
+    commands: [
+      ...(leavesBoard ? [layoutUrl.save({ layout: 'list' })] : []),
+      ...(crossesPage(model, { ...model, group: next })
+        ? [LoadThreadsPage.make(pageRequest({ filter: model.filter, by: model.by, group: next, feed: model.feed }, model.project, model.layoutProjects))]
+        : []),
+    ],
+  }
+}
+
+/** The placements once `thread` is in `folder` (`null`: at the top level): what the list draws before the server answers. */
+const withPlacement = (
+  model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'> & { readonly placements: ReadonlyArray<FolderPlacement> },
+  threadId: string,
+  folder: string | null,
+): ReadonlyArray<FolderPlacement> => {
+  const others = model.placements.filter(each => each.thread !== threadId)
+  const archived = (knownThreads(model).find(thread => thread.id === threadId)?.archivedAt ?? null) !== null
+  return folder === null ? others : [...others, { thread: threadId, folder, archived }]
+}
+
 /** The row's own button: the list's one Tab stop, which J/K and the arrows move from row to row. */
 /** A saved view's row in the View menu, where focus lands when its name is kept. */
 const viewNameMax = 40
@@ -3915,6 +4002,16 @@ const rowClass = classes('group')
 
 /** What a board card carries while it is dragged (the Backlog board's own type is its own: the two never mix). */
 const dragType = 'application/x-notrecode-thread'
+
+/** What a folder's header carries: its own type, so a board column never takes a folder. */
+const folderDragType = 'application/x-notrecode-thread-folder'
+
+/** The operations the folder grouping and its menus need: without them the list offers no folders at all. */
+const folderOperations = ['threads.folders.list', 'threads.folders.create', 'threads.folders.place']
+const offersFolders = () => pageOperations.serves(folderOperations)
+
+/** A Move to folder entry's value: the folder's id, or none for the top level. */
+const moveValue = (folder: string | null) => `folder:${folder ?? ''}`
 
 /** A thread another installation hosts carries its owner key in its id, as an owner-keyed `notre://…` resource. */
 const isRemoteThread = (threadId: string): boolean => threadId.startsWith('notre://')
@@ -3989,7 +4086,10 @@ const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
  */
 const rowAction = (thread: Thread, value: string, rowKey = thread.id): ThreadListMessage | undefined => {
   if (isRowMark(value)) return ThreadListMessage.MarkThread({ threadId: thread.id, mark: value })
+  if (value.startsWith('folder:')) return ThreadListMessage.MovedThreadTo({ threadId: thread.id, folder: value.slice('folder:'.length) || null })
   switch (value) {
+    case 'new-folder':
+      return ThreadListMessage.AskedFolder({ parent: null, threadId: thread.id })
     case 'rename':
       return ThreadListMessage.BeganRename({ threadId: rowKey, title: thread.title })
     case 'generate-title':
@@ -4188,6 +4288,18 @@ const ThreadListDef = Html.component({
     known: Schema.Array(Schema.String),
     /** Bumped when a project is added or removed: `projects.list` is read again. */
     knownVersion: Schema.Number,
+    /** The person's folders in tree order and what is in them (`threads.folders.list`): read once something draws or offers them. */
+    folders: Schema.Array(ThreadFolder),
+    placements: Schema.Array(FolderPlacement),
+    foldersRead: Schema.Boolean,
+    /** Bumped when a folder changed: `threads.folders.list` is read again. */
+    foldersVersion: Schema.Number,
+    /** The folder a drag carries, the folder whose menu is open, and whether its Move to › is (`''` when none). */
+    draggingFolder: Schema.String,
+    folderMenu: Schema.String,
+    folderSubmenu: Schema.Boolean,
+    /** The folder being renamed in place, and the name typed so far. */
+    renamingFolder: Schema.NullOr(Schema.Struct({ folder: Schema.String, name: Schema.String })),
     /** Every thread's counts per preset and section; `null` until `threads.countsWatch` sent them. */
     counts: Schema.NullOr(Counts),
     /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
@@ -4285,7 +4397,7 @@ const ThreadListDef = Html.component({
     /** Where a right click opened the row menu (client px), for the thread it names; `null`, or another thread, under the row's `⋯`. */
     menuPoint: Schema.NullOr(Schema.Struct({ threadId: Schema.String, x: Schema.Number, y: Schema.Number })),
     /** The row menu's open submenu, `''` when none. */
-    submenu: Schema.Literals(['', 'snooze', 'more']),
+    submenu: Schema.Literals(['', 'snooze', 'folder', 'more']),
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
     collapsed: Schema.Array(Schema.String),
     activeThreadId: Schema.String,
@@ -4310,12 +4422,13 @@ const ThreadListDef = Html.component({
 
 /**
  * The project and grouping the list draws under the page's project scope (`scope`: `null` off, `''` All, else a path):
- * off, the list's own URL state; on a project, that project; on All, every project grouped by project (VP12).
+ * off, the list's own URL state; on a project, that project; on All, every project grouped by project (VP12), or by the
+ * person's folders, which reach over projects.
  */
 const scoped = (url: Pick<ListUrlState, 'project' | 'group'>, scope: string | null) => ({
   scoped: scope,
   project: scope ?? url.project,
-  group: scope === '' ? ('project' as const) : url.group,
+  group: scope === '' && url.group !== 'folder' ? ('project' as const) : url.group,
 })
 
 /** A layout's bubble projects as one comparable value (`null`: it names none). */
@@ -4398,6 +4511,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         projects: pinnedMode ? [] : [...ListScope.projects(opening.project)].sort(),
         known: [],
         knownVersion: 0,
+        folders: [],
+        placements: [],
+        foldersRead: false,
+        foldersVersion: 0,
+        draggingFolder: '',
+        folderMenu: '',
+        folderSubmenu: false,
+        renamingFolder: null,
         counts: null,
         hosts: {},
         creatorFaces: {},
@@ -4493,6 +4614,28 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ),
           ]),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
+      // Folders are read once something shows them: the grouping, or a menu that offers to move a row into one.
+      ...(offersFolders() && (readGroup($.model) === 'folder' || $.model.menu !== '')
+        ? [Subscription.make('folders', $.model.foldersVersion, FolderCommands.read)]
+        : []),
+      ...(offersFolders() && readGroup($.model) === 'folder'
+        ? [
+            Subscription.make(
+              'folder-changes',
+              Stream.unwrap(
+                KernelClient.use(client =>
+                  Effect.succeed(
+                    changeSignals({ watch: ['threads.folders.changes'], reloads: true }).pipe(
+                      Stream.provideService(KernelClient, client),
+                      Stream.map(() => ThreadListMessage.FoldersMoved()),
+                      Stream.catch(() => Stream.empty),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : []),
       Subscription.make('list-sort', readListSort),
       Subscription.make('list-display', readListDisplayConfig),
       ...($.model.quietHead && !$.model.compact && phoneScreen()
@@ -5385,28 +5528,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
         const next = group === $.model.group && group !== 'none' ? 'none' : group
         if (next === $.model.group) return $.evolve({})
-        if (!pinnedMode) {
-          ListUrl.write({ group: next }, 'push')
-          ListViews.remember()
-        }
-        // The board is the state grouping, its columns being what a run does: another grouping draws the list again.
-        const leavesBoard = next !== 'state' && $.model.layout === 'board'
-        const evolved = $.evolve({ held: null, group: next, ...(leavesBoard ? { layout: 'list' as const } : {}) }).run(
-          ...(leavesBoard ? [layoutUrl.save({ layout: 'list' })] : []),
-        )
-        return crossesPage($.model, { ...$.model, group: next })
-          ? evolved.run(
-              LoadThreadsPage.make(
-                pageRequest({ filter: $.model.filter, by: $.model.by, group: next, feed: $.model.feed }, $.model.project, $.model.layoutProjects),
-              ),
-            )
-          : evolved
+        const { layout, commands } = groupedBy($.model, next, pinnedMode)
+        return $.evolve({ held: null, group: next, layout }).run(...commands)
       },
       ChoseLayout: ($, { layout }) =>
         layout === 'board' && !$.model.boardOffered ? $ : $.evolve({ layout, displayOpen: false }).run(layoutUrl.save({ layout })),
       LayoutOpened: ($, { layout }) => $.evolve({ layout: $.model.boardOffered ? layout : 'list' }),
       Dragged: ($, { threadId }) => $.evolve({ dragging: threadId }),
-      Dropped: $ => $.evolve({ dragging: '' }),
+      Dropped: $ => $.evolve({ dragging: '', draggingFolder: '' }),
       /**
        * A card dropped on a column runs the message the card's own menu and keys already send (`MarkThread`,
        * `ArchiveThread`, `RestoreThread`): a drag can do nothing a keyboard and a menu cannot, and a column that no command
@@ -5868,6 +5997,79 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return open
           ? $.evolve({ collapsed }).run(scroll)
           : $.evolve({ collapsed }).run(RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents } }), scroll)
+      },
+      ReceivedFolders: ($, { folders, placements }) => $.evolve({ folders, placements, foldersRead: true }),
+      FoldersUnread: ($, { error }) => $.evolve({ foldersRead: true, error }),
+      FoldersMoved: $ => $.evolve({ foldersVersion: $.model.foldersVersion + 1 }),
+      FoldersWritten: ($, { error }) => $.evolve({ foldersVersion: $.model.foldersVersion + 1, ...(error === '' ? {} : { error }) }),
+      AskedFolder: ($, { parent, threadId }) =>
+        $.evolve({ menu: '', submenu: '', folderMenu: '', folderSubmenu: false, error: '' }).run(
+          FolderCommands.create.make({ name: FolderRules.freeName($.model.folders, parent), parent, threadId }),
+        ),
+      FolderMade: ($, { folder, threadId }) => {
+        // The new folder is drawn wherever it is: its grouping is on, the folders it is in are open.
+        const above = folder.parent === null ? [] : [folder.parent, ...FolderRules.ancestors($.model.folders, folder.parent)]
+        const opened = new Set(above.map(FolderTree.keyOf))
+        const placed = threadId === '' ? $.model.placements : withPlacement($.model, threadId, folder.id)
+        const { layout, commands } = readGroup($.model) === 'folder' ? { layout: $.model.layout, commands: [] } : groupedBy($.model, 'folder', pinnedMode)
+        return $.evolve({
+          held: null,
+          group: 'folder',
+          layout,
+          folders: FolderRules.inTreeOrder([...$.model.folders.filter(each => each.id !== folder.id), folder]),
+          placements: placed,
+          foldersRead: true,
+          foldersVersion: $.model.foldersVersion + 1,
+          collapsed: $.model.collapsed.filter(key => !opened.has(key)),
+          renamingFolder: { folder: folder.id, name: folder.name },
+        }).run(...commands)
+      },
+      MovedThreadTo: ($, { threadId, folder }) => {
+        const closed = { dragging: '', draggingFolder: '', menu: '', submenu: '' as const }
+        if (!FolderTree.takes($.model, { _tag: 'Thread', thread: threadId }, folder)) return $.evolve(closed)
+        return $.evolve({ ...closed, held: null, error: '', placements: withPlacement($.model, threadId, folder) }).run(
+          FolderCommands.place.make({ threadId, folder }),
+        )
+      },
+      MovedFolderTo: ($, { folder, parent }) => {
+        const closed = { dragging: '', draggingFolder: '', folderMenu: '', folderSubmenu: false }
+        if (!FolderTree.takes($.model, { _tag: 'Folder', folder }, parent)) return $.evolve(closed)
+        const folders = FolderRules.inTreeOrder($.model.folders.map(each => (each.id === folder ? { ...each, parent } : each)))
+        return $.evolve({ ...closed, held: null, error: '', folders }).run(FolderCommands.move.make({ folder, parent }))
+      },
+      DraggedFolder: ($, { folder }) => $.evolve({ draggingFolder: folder }),
+      StartedInFolder: ($, { folder }) =>
+        $.evolve({ held: null, query: '', searchOpen: false, opened: '', menu: '', renaming: null, folderMenu: '' }).emit(
+          IslandEvents.RunCommand({ command: 'thread.new', input: { folder } }),
+        ),
+      ToggledFolderMenu: ($, { folder }) =>
+        $.evolve({ folderMenu: $.model.folderMenu === folder ? '' : folder, folderSubmenu: false, menu: '', submenu: '', renamingFolder: null }),
+      ClosedFolderMenu: $ => $.evolve({ folderMenu: '', folderSubmenu: false }),
+      ToggledFolderSubmenu: ($, { open }) => $.evolve({ folderSubmenu: open }),
+      BeganFolderRename: ($, { folder }) =>
+        $.evolve({ folderMenu: '', folderSubmenu: false, renamingFolder: { folder, name: $.model.folders.find(each => each.id === folder)?.name ?? '' } }),
+      TypedFolderName: ($, { value }) => ($.model.renamingFolder === null ? $ : $.evolve({ renamingFolder: { ...$.model.renamingFolder, name: value } })),
+      CommittedFolderName: $ => {
+        const renaming = $.model.renamingFolder
+        if (renaming === null) return $
+        const name = renaming.name.trim()
+        // An empty name is refused in place, as a thread's title is: the header says why and the field stays open.
+        if (name === '') return $
+        const closed = $.evolve({
+          held: null,
+          renamingFolder: null,
+          error: '',
+          folders: FolderRules.inTreeOrder($.model.folders.map(each => (each.id === renaming.folder ? { ...each, name } : each))),
+        }).run(focusFolder(renaming.folder))
+        const before = $.model.folders.find(each => each.id === renaming.folder)?.name
+        return name === before ? closed : closed.run(FolderCommands.rename.make({ folder: renaming.folder, name }))
+      },
+      CancelledFolderName: $ => ($.model.renamingFolder === null ? $ : $.evolve({ renamingFolder: null }).run(focusFolder($.model.renamingFolder.folder))),
+      RemovedFolder: ($, { folder }) => {
+        const parent = $.model.folders.find(each => each.id === folder)?.parent ?? null
+        return $.evolve({ folderMenu: '', folderSubmenu: false, error: '' }).run(
+          FolderCommands.remove.make({ folder, into: $.model.folders.find(each => each.id === parent)?.path ?? '' }),
+        )
       },
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
@@ -6421,7 +6623,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // Who started it has one order (Me first, then people, then agents), so its row draws no arrow to reverse.
       const flippable = sortDirection.flipped !== resolvedSort
       const runningWords = { subagents: 'Every subagent', parents: 'Parents only' } satisfies Record<RunningShows, string>
-      const groupWords = { state: 'State', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<ThreadGroup, string>
+      const groupWords = { state: 'State', folder: 'Folder', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<
+        ThreadGroup,
+        string
+      >
       const layoutWords = { list: 'List', board: 'Board' } satisfies Record<ThreadLayout, string>
       const layouts: ReadonlyArray<{ readonly value: ThreadLayout; readonly label: string }> = [
         { value: 'list', label: 'List' },
@@ -6497,8 +6702,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           { value: 'title', label: 'Title' },
           ...(offersCreators || resolvedSort === 'creator' ? [{ value: 'creator', label: 'Who started it' }] : []),
         ] as const
-        const groups = (['state', 'project', 'host', 'creator', 'none'] as const)
+        const groups = (['state', 'folder', 'project', 'host', 'creator', 'none'] as const)
           .filter(value => value !== 'creator' || offersCreators || model.group === 'creator')
+          .filter(value => value !== 'folder' || offersFolders() || model.group === 'folder')
           .map(value => ({ value, label: groupWords[value] }))
         // Started by (multiplayer M77): Me, then each other creator the rows read so far named, people before agents and
         // clients. Only on a list more than one creator started, or once one is picked, so a solo list never shows it.
@@ -7384,6 +7590,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (plugin !== undefined) return ThreadListMessage.PickedMenuEntry(pageMenuItems.runArgs(plugin))
           return thread === undefined ? undefined : rowAction(thread, value, model.menu)
         }
+        // Only a row of the list itself is put in a folder: a subagent stands under its parent wherever that is.
+        const folderEntries: ReadonlyArray<RowMenuEntry> =
+          thread === undefined || !offersFolders() || (model.facts[thread.id]?.parent ?? null) !== null
+            ? []
+            : [
+                ...FolderTree.destinations(model, { _tag: 'Thread', thread: thread.id }).map(
+                  each => ({ value: moveValue(each.folder), label: each.label, icon: each.folder === null ? 'rows' : 'folder' }) satisfies RowMenuEntry,
+                ),
+                { value: 'new-folder', label: 'New folder…', icon: 'folderPlus' },
+              ]
+        const folderItem: RowMenuEntry = { value: 'folder', label: 'Move to folder', icon: 'folder' }
         const addedEntries = added.map(
           each => ({ value: each.value, label: each.label, icon: each.icon !== undefined && isMask(each.icon) ? each.icon : 'command' }) satisfies RowMenuEntry,
         )
@@ -7404,7 +7621,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
           ...(item.key === undefined ? [] : [h.span.class(styles.menuKey).attr('aria-hidden', 'true').children(item.key)]),
         ]
-        const submenu = (menu: RowMenuParts, name: 'snooze' | 'more', item: RowMenuEntry, entries: ReadonlyArray<RowMenuEntry>) =>
+        const submenu = (menu: RowMenuParts, name: 'snooze' | 'folder' | 'more', item: RowMenuEntry, entries: ReadonlyArray<RowMenuEntry>) =>
           Menu(h, {
             key: `row-menu-${name}`,
             props: { open: model.submenu === name, items: entries.map(each => ({ value: each.value, label: each.label })), parentItem: item.value },
@@ -7443,7 +7660,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             items:
               plan === null
                 ? []
-                : [...plan.main, plan.snooze, ...addedEntries, plan.more].flatMap(each => (each === null ? [] : [{ value: each.value, label: each.label }])),
+                : [...plan.main, plan.snooze, ...(folderEntries.length === 0 ? [] : [folderItem]), ...addedEntries, plan.more].flatMap(each =>
+                    each === null ? [] : [{ value: each.value, label: each.label }],
+                  ),
             side: 'bottom',
             align: 'end',
           },
@@ -7474,6 +7693,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                     : [
                         ...plan.main.map(item => entry(menu, item)),
                         ...(plan.snooze === null ? [] : [submenu(menu, 'snooze', plan.snooze, plan.snoozeEntries)]),
+                        ...(folderEntries.length === 0 ? [] : [submenu(menu, 'folder', folderItem, folderEntries)]),
                         ...(addedEntries.length === 0
                           ? []
                           : [menu.separator(h.div.class(styles.menuSeparator)), ...addedEntries.map(item => entry(menu, item))]),
@@ -7722,7 +7942,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                     background: true,
                     ...(rowKey === thread.id ? {} : { rowKey }),
                   })
-                : pressedRow(thread, pointer),
+                : foldersCarry
+                  ? undefined
+                  : pressedRow(thread, pointer),
             )
             .on(
               'keydown',
@@ -7906,7 +8128,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const foldAt = model.folding === null ? -1 : model.folding.ids.indexOf(thread.id)
         return (
           (
-            boardDrawn
+            boardDrawn || (foldersCarry && parent === undefined)
               ? h.li
                   .draggable({ [dragType]: thread.id }, { effectAllowed: 'move' })
                   .on('dragstart', () => ThreadListMessage.Dragged({ threadId: thread.id }))
@@ -8411,6 +8633,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const searchActive = model.query.trim() !== ''
       /** Whether the rows draw as the board: Display's Layout, and not while a search replaces them with its hits. */
       const boardDrawn = model.layout === 'board' && !searchActive
+      // By folder a row is carried into a folder, as a card is on the board. A finger's long press stays the row's menu.
+      const foldersCarry = readGroup(model) === 'folder' && !searchActive && !model.selecting && !phoneScreen() && offersFolders()
       /** The phone landing's short list and board columns read down from the top. */
       const risen = !model.compact && !boardDrawn && styles.risen
 
@@ -8619,9 +8843,260 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           )
       }
 
+      /** What is being carried over the folders, and whether a place takes it. */
+      const folderCarry: FolderCarry | null =
+        model.draggingFolder !== ''
+          ? { _tag: 'Folder', folder: model.draggingFolder }
+          : model.dragging !== ''
+            ? { _tag: 'Thread', thread: model.dragging }
+            : null
+
+      /** A folder's header while its name is typed: the header's own box, so nothing moves (Finder, VS Code). */
+      const folderNameField = (folder: ThreadFolder, name: string) =>
+        h.div.class(styles.folderField).children(
+          h.span.class(classes(iconMasks.folder, styles.groupIcon)).attr('aria-hidden', 'true'),
+          h.span.class(styles.renameSlot).children(
+            h.span.class(styles.renameGhost).attr('aria-hidden', 'true').children(folder.name),
+            h.input
+              .attr('id', domId(`rename-folder-${folder.id}`))
+              .class(styles.rename)
+              .attr('type', 'text')
+              .attr('maxlength', String(maxFolderName))
+              .value(name)
+              .attr('aria-label', `Rename the folder ${folder.name}`)
+              .onMount(selectAllMount)
+              .on('input', ({ value }) => ThreadListMessage.TypedFolderName({ value }))
+              .on('blur', () => ThreadListMessage.CommittedFolderName())
+              .on(
+                'keydown',
+                ({ key }) =>
+                  key === 'Enter' ? ThreadListMessage.CommittedFolderName() : key === 'Escape' ? ThreadListMessage.CancelledFolderName() : undefined,
+                { preventDefault: true },
+              ),
+          ),
+          h.span.class(srOnly).children('Enter to save, Escape to cancel'),
+        )
+
+      /** A folder header's `+` (a new thread that goes into it) and its `⋯`. */
+      const folderActions = (folder: ThreadFolder) =>
+        h.span.class(styles.projectActions).children(
+          !!model.startsThreads &&
+            h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-folder-new', folder.id)
+              .attr('aria-label', `New thread in ${folder.name}`)
+              .attr('data-tip', `New thread in ${folder.name}`)
+              .on('click', ThreadListMessage.StartedInFolder({ folder: folder.id }))
+              .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+          MenuTrigger(h, {
+            element: h.button
+              .attr('type', 'button')
+              .attr('id', domId(`folder-actions-${folder.id}`))
+              .class(styles.rowIcon)
+              .attr('data-folder-actions', folder.id)
+              .attr('aria-label', `Folder actions for ${folder.name}`)
+              .attr('data-tip', 'Folder actions'),
+            props: { open: model.folderMenu === folder.id, popupId: domId('thread-folder-menu') },
+            onPress: ThreadListMessage.ToggledFolderMenu({ folder: folder.id }),
+          }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+        )
+
+      /**
+       * One folder: its header, indented by how deep it is, and the threads directly in it. The header takes what is dropped
+       * on it and can be carried itself, with all it holds. No folder is the last group, and says it is the top level while
+       * something that is in a folder is carried.
+       */
+      const folderSection = (group: FolderGroup, at: number) => {
+        const { folder } = group
+        const id = folder === null ? 'none' : folder.id
+        const takes = folderCarry !== null && FolderTree.takes(model, folderCarry, folder?.id ?? null)
+        const renaming = folder !== null && model.renamingFolder?.folder === folder.id ? model.renamingFolder : null
+        const toggle = h.button
+          .attr('type', 'button')
+          .attr('id', domId(`folder-${id}`))
+          .ref(folderHeaderRef(id))
+          .class(styles.groupHeader)
+          .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+          .attr('aria-controls', domId(`folder-rows-${id}`))
+          .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+          .children(
+            h.span.class(classes(folder === null ? iconMasks.rows : iconMasks.folder, styles.groupIcon)).attr('aria-hidden', 'true'),
+            h.span
+              .class(classes(styles.groupLabel, truncate))
+              .attr('data-tip', folder === null ? undefined : folder.path)
+              .children(folder === null && takes ? 'Move to top level' : group.label),
+            // Folded, the header stands for every thread inside it, its folders' included.
+            ...(group.collapsed && group.held > 0 ? [h.span.class(styles.groupCount).attr('data-part', 'folder-count').children(String(group.held))] : []),
+            h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
+          )
+        const header =
+          folder === null || !foldersCarry
+            ? toggle
+            : toggle
+                .draggable({ [folderDragType]: folder.id }, { effectAllowed: 'move' })
+                .on('dragstart', () => ThreadListMessage.DraggedFolder({ folder: folder.id }))
+                .on('dragend', () => ThreadListMessage.Dropped())
+        return h.li
+          .key(group.key)
+          .class(styles.group)
+          .attr('data-folder', id)
+          .style({ '--at': String(at), '--folder-depth': String(group.depth) })
+          .children(
+            h.div
+              .class(classes(rowClass, styles.projectHead, styles.folderIndent, styles.folderHead))
+              .attr('data-part', 'folder-head')
+              .attr('data-drop', folderCarry === null ? undefined : takes ? 'true' : 'false')
+              .dropTarget({ accepts: takes ? [dragType, folderDragType] : [], dropEffect: 'move' })
+              .on('drop', ({ data }) => {
+                const carried = data[folderDragType]
+                return carried === undefined
+                  ? ThreadListMessage.MovedThreadTo({ threadId: data[dragType] ?? '', folder: folder?.id ?? null })
+                  : ThreadListMessage.MovedFolderTo({ folder: carried, parent: folder?.id ?? null })
+              })
+              .children(
+                ...(folder !== null && renaming !== null ? [folderNameField(folder, renaming.name)] : [header, folder !== null && folderActions(folder)]),
+              ),
+            ...(renaming !== null && renaming.name.trim() === ''
+              ? [
+                  h.span
+                    .attr('id', domId(`rename-folder-empty-${id}`))
+                    .class(inlineError)
+                    .attr('role', 'alert')
+                    .children('A folder needs a name.'),
+                ]
+              : []),
+            ...(group.collapsed || group.threads.length === 0
+              ? []
+              : [
+                  h.ul
+                    .attr('id', domId(`folder-rows-${id}`))
+                    .class(classes(styles.threads, styles.folderIndent, risen))
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
+                ]),
+          )
+      }
+
+      /** The folders' last line, where the next one is made: it is also what an empty grouping offers first. */
+      const newFolderLine = (at: number) =>
+        h.li
+          .key('new-folder')
+          .style({ '--at': String(at) })
+          .children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', domId('new-folder'))
+              .class(classes(styles.groupHeader, styles.newFolder))
+              .on('click', ThreadListMessage.AskedFolder({ parent: null, threadId: '' }))
+              .children(
+                h.span.class(classes(iconMasks.folderPlus, styles.groupIcon)).attr('aria-hidden', 'true'),
+                h.span.class(classes(styles.groupLabel, truncate)).children('New folder'),
+              ),
+          )
+
+      /** One menu for every folder's `⋯`: a folder inside it, its name, where it goes, and its end. */
+      const folderMenu = () => {
+        const folder = model.folders.find(each => each.id === model.folderMenu)
+        const moves =
+          folder === undefined
+            ? []
+            : FolderTree.destinations(model, { _tag: 'Folder', folder: folder.id }).map(
+                each => ({ value: moveValue(each.folder), label: each.label, icon: each.folder === null ? 'rows' : 'folder' }) satisfies RowMenuEntry,
+              )
+        const inside: RowMenuEntry = { value: 'inside', label: 'New folder inside', icon: 'folderPlus' }
+        const rename: RowMenuEntry = { value: 'rename', label: 'Rename', icon: 'pencil' }
+        const move: RowMenuEntry = { value: 'move', label: 'Move to', icon: 'folder' }
+        const remove: RowMenuEntry = { value: 'delete', label: 'Delete…', icon: 'close' }
+        const pick = (value: string) => {
+          if (folder === undefined) return undefined
+          if (value.startsWith('folder:')) return ThreadListMessage.MovedFolderTo({ folder: folder.id, parent: value.slice('folder:'.length) || null })
+          if (value === inside.value) return ThreadListMessage.AskedFolder({ parent: folder.id, threadId: '' })
+          if (value === rename.value) return ThreadListMessage.BeganFolderRename({ folder: folder.id })
+          return value === remove.value ? ThreadListMessage.RemovedFolder({ folder: folder.id }) : undefined
+        }
+        const events = {
+          Picked: ({ value }: { readonly value: string }) => pick(value),
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+        }
+        const words = (item: RowMenuEntry) => [
+          h.span.class(iconMasks[item.icon]).attr('aria-hidden', 'true'),
+          h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+        ]
+        const entry = (menu: RowMenuParts, item: RowMenuEntry) =>
+          menu
+            .item({ element: h.div, value: item.value })
+            .class(styles.menuEntry)
+            .attr('data-folder-menu-item', item.value)
+            .children(...words(item))
+        const moveMenu = (menu: RowMenuParts) =>
+          Menu(h, {
+            key: 'folder-menu-move',
+            props: { open: model.folderSubmenu, items: moves.map(each => ({ value: each.value, label: each.label })), parentItem: move.value },
+            onEmit: {
+              ...events,
+              RequestedOpen: () => ThreadListMessage.ToggledFolderSubmenu({ open: true }),
+              RequestedClose: () => ThreadListMessage.ToggledFolderSubmenu({ open: false }),
+            },
+            view: (sub: RowMenuParts) =>
+              h.div.children(
+                menu
+                  .item({ element: sub.submenuTrigger(h.div), value: move.value })
+                  .class(styles.menuEntry)
+                  .attr('data-folder-menu-item', move.value)
+                  .children(...words(move), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+                sub
+                  .positioner(h.div.class(styles.menuPositioner))
+                  .children(sub.popup(h.div.class(classes(styles.menuPopup, popupHeight, menuSheet))).children(...moves.map(each => entry(sub, each)))),
+              ),
+          })
+        const items = [inside, rename, ...(moves.length === 0 ? [] : [move]), remove]
+        return Menu(h, {
+          key: 'folder-menu',
+          props: {
+            open: folder !== undefined,
+            id: domId('thread-folder-menu'),
+            triggerId: folder === undefined ? null : domId(`folder-actions-${folder.id}`),
+            items: folder === undefined ? [] : items.map(each => ({ value: each.value, label: each.label })),
+            side: 'bottom',
+            align: 'end',
+          },
+          onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => ThreadListMessage.ClosedFolderMenu() },
+          view: (menu: RowMenuParts) =>
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(classes(styles.menuPopup, popupHeight, menuSheet)))
+                .attr('aria-label', folder === undefined ? 'Folder actions' : `Actions for the folder ${folder.name}`)
+                .children(
+                  ...(folder === undefined
+                    ? []
+                    : [
+                        entry(menu, inside),
+                        entry(menu, rename),
+                        ...(moves.length === 0 ? [] : [moveMenu(menu)]),
+                        menu.separator(h.div.class(styles.menuSeparator)),
+                        entry(menu, remove),
+                      ]),
+                ),
+            ),
+        })
+      }
+
+      /** The person's folders with `rows` in them: what the folder grouping draws. */
+      const folderGroupsOf = (rows: ReadonlyArray<Thread>): ReadonlyArray<FolderGroup> =>
+        FolderTree.groups({
+          folders: model.folders,
+          placements: model.placements,
+          threads: rows,
+          collapsed: model.collapsed,
+          carrying: folderCarry !== null,
+          order: each => ThreadRow.orderThreads(each, resolvedSort, naming),
+        })
+
       /** The groups a project, machine or creator grouping draws `rows` under; none for the state sections or a plain list. */
       const groupsOf = (rows: ReadonlyArray<Thread>): ReadonlyArray<ThreadProjectGroup> => {
-        if (readGroup(model) === 'state' || readGroup(model) === 'none') return []
+        if (readGroup(model) === 'state' || readGroup(model) === 'none' || readGroup(model) === 'folder') return []
         if (readGroup(model) === 'host') return ThreadRow.hostGroups(rows, model.collapsed, resolvedSort, naming)
         if (readGroup(model) === 'creator') return ThreadRow.creatorGroups(rows, model.collapsed, resolvedSort, naming)
         return ThreadRow.projectGroups(
@@ -8651,7 +9126,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       /** What the plain list draws: its sections or project groups, and the groups below them. */
       const listing = () => {
         // Show and Project read the rows' facts: the states DSH adds over the plain page, any of them, in any project picked.
-        const threads = places.threads.filter(thread => inScope(places, thread))
+        const threads = listedThreads(places).filter(thread => inScope(places, thread))
         const ordered = ThreadRow.orderThreads(threads, resolvedSort, naming).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
         // rows drawn: a search, a preset or a layout limited to its projects narrows them and whole counts are not theirs.
@@ -8716,6 +9191,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               }),
           flat: readGroup(model) === 'none' ? ThreadRow.orderThreads([...ordered, ...besides], resolvedSort, naming) : [],
           groups: groupsOf([...threads.filter(thread => placeOf(thread) === 'row'), ...besides]),
+          folders: readGroup(model) === 'folder' ? folderGroupsOf([...threads.filter(thread => placeOf(thread) === 'row'), ...besides]) : [],
           extras: extraLists(
             threads.filter(thread => !nested.has(thread.id)),
             nested,
@@ -8746,7 +9222,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 ? aboutProjects(model)
                   ? rowKeysIn(inOrder(listed.flat))
                   : rowIdsIn(listed.flat)
-                : listed.groups
+                : (readGroup(model) === 'folder' ? listed.folders : listed.groups)
                     .filter(group => !group.collapsed)
                     .flatMap(group => (aboutProjects(model) ? rowKeysIn(inOrder(group.threads)) : rowIdsIn(group.threads)))),
             ...listed.extras
@@ -8959,7 +9435,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .children(...model.hits.map(hitRow))
         // An added project keeps its header, and its +, while it holds no thread.
         const nothingYet = model.threads.length === 0 && model.next === null && !model.awaitingPage && model.error === ''
-        if (!searchActive && nothingYet && listed.groups.length === 0)
+        if (!searchActive && nothingYet && listed.groups.length === 0 && readGroup(model) !== 'folder')
           return PanelParts.empty(h, {
             marker: 'data-thread-list-empty',
             icon: iconMasks.threads,
@@ -8980,6 +9456,18 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             return listed.sections.map((entry, at) => stateSection(entry.key, entry.title, entry.inside, entry.words).style({ '--at': String(at) }))
           }
           if (readGroup(model) === 'none') return inOrder(listed.flat).flatMap(withChildren)
+          if (readGroup(model) === 'folder') {
+            // The folders are not read yet: every thread would stand under No folder, then jump into its own.
+            if (!model.foldersRead)
+              return [
+                h.li.key('thread-folders-loading').children(PanelParts.loading(h, { label: 'Reading your folders', rows: 3, marker: 'data-threads-loading' })),
+              ]
+            const places = FolderTree.fromBottom(listed.folders)
+            return [
+              ...listed.folders.map((group, at) => folderSection(group, places[at] ?? at)),
+              ...(offersFolders() ? [newFolderLine(listed.folders.length)] : []),
+            ]
+          }
           return listed.groups.map((group, at) =>
             (readGroup(model) === 'host' ? hostSection(group) : readGroup(model) === 'creator' ? creatorSection(group) : projectSection(group)).style({
               '--at': String(at),
@@ -9281,6 +9769,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ...listSlot('threads.list-foot'),
           ),
           rowMenu(),
+          folderMenu(),
           ...(card === null ? [] : [card]),
         )
       /** The design's foot: Archived and its count, one press into the Archived view and one press back out. */
@@ -9336,6 +9825,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             model.renaming !== null ||
             model.band !== null ||
             model.dragging !== '' ||
+            model.draggingFolder !== '' ||
+            model.folderMenu !== '' ||
+            model.renamingFolder !== null ||
             model.filtersOpen ||
             model.displayOpen ||
             model.viewName !== null
@@ -9370,6 +9862,11 @@ export const threadListCommandLayers = [
   FoldRows.layer,
   RenameThread.layer,
   RemoveProject.layer,
+  FolderCommands.create.layer,
+  FolderCommands.place.layer,
+  FolderCommands.rename.layer,
+  FolderCommands.move.layer,
+  FolderCommands.remove.layer.pipe(Layer.provide(PageDialog.layer)),
   ForkThread.layer,
   ReadClock.layer,
   WaitSlowMore.layer,

@@ -604,6 +604,76 @@
       ]
     },
     {
+      "id": "folders",
+      "title": "Sort threads into folders",
+      "summary": "threads.folders: folders of your own in the thread list, nested to any depth. Display › Group › Folder draws them; a row or a folder moves by drag or from its menu, + starts a thread inside, and deleting a folder keeps its threads. Moving a thread changes nothing but its place in your list.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": [
+        "threads.folders.list",
+        "threads.folders.create",
+        "threads.folders.rename",
+        "threads.folders.move",
+        "threads.folders.delete",
+        "threads.folders.place"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/folders.test.ts",
+          "test": "folders nest to any depth and are listed in tree order, each with its path and open threads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/folders.test.ts",
+          "test": "a folder moves with everything inside it, and never into itself"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/folders.test.ts",
+          "test": "deleting previews without the opt-in, and hands what the folder held to the one it was in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/folders.test.ts",
+          "test": "folders are one person’s own, and an agent uses those of the person it works for"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-folders.effect.test.ts",
+          "test": "a row dropped on a folder moves there at once, and on No folder back out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-folders.effect.test.ts",
+          "test": "the folder menu renames, moves and deletes, and offers no place the folder cannot go"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-folders.effect.test.ts",
+          "test": "a folder’s + starts a thread that goes into it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/folders.system.test.ts",
+          "test": "files threads and nests folders with a pointer, starts a thread inside one, and keeps it all over a reload"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/folders.system.test.ts",
+          "test": "on a phone a folder still stands over what is inside it, and its menu moves it out"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/folders/folders-desktop.webp",
+          "phone": "plugins/threads/artifacts/folders/folders-phone.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/threads/artifacts/folders/session.txt"
+        }
+      ]
+    },
+    {
       "id": "projects",
       "title": "Start a thread in any folder",
       "summary": "projects.list, add, remove and browse (t3code's projects): the thread list groups threads by folder with a + per project, Add project browses the server's folders by typed path, the new-thread page's folder chip picks where the thread runs, and the thread's tools work in that folder. A remote caller stays inside the known projects.",

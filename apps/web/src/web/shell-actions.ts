@@ -1257,11 +1257,12 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New thread',
     description:
-      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does. `draft`: text written in the new-thread page's message box, unsent (the palette's Ask the agent); only without `group`, `agent` or `project`.",
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does. `folder` (threads.folders.list): a new tab whose thread goes into that folder of the thread list, as a folder's `+` there does; it does not change where the thread runs. `draft`: text written in the new-thread page's message box, unsent (the palette's Ask the agent); only without `group`, `agent`, `project` or `folder`.",
     input: Schema.Struct({
       group: Schema.optionalKey(Schema.String),
       agent: Schema.optionalKey(Schema.NonEmptyString),
       project: Schema.optionalKey(Schema.NonEmptyString),
+      folder: Schema.optionalKey(Schema.NonEmptyString),
       draft: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))),
     }),
     run: call => {
@@ -1269,17 +1270,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const group = call.input.group
       const agent = call.input.agent
       const project = call.input.project
+      const folder = call.input.folder
       const draft = call.input.draft ?? ''
-      if (draft !== '' && (group !== undefined || agent !== undefined || project !== undefined))
+      if (draft !== '' && (group !== undefined || agent !== undefined || project !== undefined || folder !== undefined))
         return 'A draft goes to the new-thread page of the focused tab: run page.thread.new with draft alone, or without it.'
       if (group !== undefined && call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
-      // A tab of its own whose new-thread page runs the agent or in the folder: the thread panel reads its params.
-      if (agent !== undefined || project !== undefined) {
+      // A tab of its own whose new-thread page runs the agent, in the project or for the folder: the thread panel reads its params.
+      if (agent !== undefined || project !== undefined || folder !== undefined) {
         const params = Object.fromEntries(
           [
             ['threadId', ''],
             ['agent', agent],
             ['project', project],
+            ['folder', folder],
           ].filter((entry): entry is [string, string] => entry[1] !== undefined),
         )
         const opening = { kind: shellKinds.thread, params }

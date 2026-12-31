@@ -63,6 +63,29 @@ feed's own removal. Several rows archived at once leave one by one, each on its 
 
 Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `ThreadsInvalidCursor`, `ThreadsStorageFailure`, `MessageAttachmentFailed` (each has a `hint`). Over the wire they arrive as `OperationFailed` with the encoded error.
 
+## Folders
+
+Folders group threads by hand, next to the groups the list makes on its own. Choose **Display › Group › Folder**, or
+**Move to folder › New folder…** in a row's menu, which switches the list to it. The behaviour follows
+[pi-roam-folder](https://github.com/jacobhausler/pi-roam-folder) (MIT, ideas only, no code).
+
+| Operation                 | Kind         | Notes                                                                                                        |
+| ------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `threads.folders.list`    | query        | the caller's folders, each after the one it is in, with its path, and which folder each thread is in         |
+| `threads.folders.create`  | mutation     | at the top level, or inside `parent`                                                                         |
+| `threads.folders.rename`  | mutation     | reversible by renaming again                                                                                 |
+| `threads.folders.move`    | mutation     | into another folder or to the top level without `parent`, with all it holds; never into itself               |
+| `threads.folders.place`   | mutation     | puts a thread in a folder, or back at the top level without `folder`; its project, machine and agent stay    |
+| `threads.folders.delete`  | mutation     | deletes no thread: what it held moves to the folder it was in. Without `confirm: true` it only previews that |
+| `threads.folders.changes` | subscription | one event when the caller's folders change, so every open list reads them again                              |
+
+1. Folders belong to one person, like pins: nobody else sees them, and an agent uses those of the person it works for.
+2. They nest to any depth. A thread is in one folder at most, and only top-level rows move: a subagent's thread stays
+   under its parent.
+3. With a mouse, drag a row or a folder's heading onto a folder, or onto **No folder** to take it out. The menus do the
+   same with a keyboard or on a phone, where nothing drags. In this grouping a row cannot be dragged into the layout.
+4. Folders live in `thread_folders` and `thread_folder_items` (`038-thread-folders`). `threads.purge` clears a thread's place.
+
 ## Use
 
 ```ts

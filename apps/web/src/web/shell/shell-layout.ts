@@ -50,6 +50,12 @@ const projectOf = (panel: Pick<Panel, 'params'> | undefined): string => {
   return typeof project === 'string' ? project : ''
 }
 
+/** The person's thread folder a new-thread tab's thread goes into (`page.thread.new { folder }`); `''` for none. */
+const listFolderOf = (panel: Pick<Panel, 'params'> | undefined): string => {
+  const folder = panel?.params['folder']
+  return typeof folder === 'string' ? folder : ''
+}
+
 /** The named slots the shell draws; a plugin adds items with `contributeUi` (plugins/docklayout README, "Slots"). */
 export const shellSlots = {
   threadHeader: 'thread.header.actions',
@@ -180,6 +186,7 @@ export class ShellLayout {
   static readonly threadOf = threadOf
   static readonly agentOf = agentOf
   static readonly projectOf = projectOf
+  static readonly listFolderOf = listFolderOf
   static readonly registerKinds = registerShellKinds
   static readonly defaultDocument = defaultDocument
   static readonly upgrade = upgradeLayout

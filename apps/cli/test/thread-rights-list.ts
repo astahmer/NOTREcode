@@ -11,7 +11,16 @@ export const exceptions = {
     'terminal.openApp',
     'web.serverStart',
   ],
-  'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
+  'the caller’s own inbox, marks and folders': [
+    'inbox.list',
+    'inbox.markAllRead',
+    'inbox.watch',
+    'threads.folders.place',
+    'threads.mark',
+    'threads.see',
+    'threads.seen',
+    'threads.seenMany',
+  ],
   'checks by itself who may': [
     'agents.list',
     'agents.send',

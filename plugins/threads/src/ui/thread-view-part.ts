@@ -884,6 +884,8 @@ export const ThreadViewModel = Schema.Struct({
   replay: Schema.Boolean,
   /** The folder the new thread will run in (the composer's folder chip, `threads.create`'s `project`); `''` is the server's own. */
   project: Schema.String,
+  /** The person's folder the new thread goes into once it is made (a folder's `+` in the thread list); `''` for none. */
+  listFolder: Schema.String,
   start: Start,
   /** The last thread this page started on a paired server, until the next send; `null` otherwise. */
   elsewhere: Schema.NullOr(Elsewhere),
@@ -2194,6 +2196,7 @@ const CreateInput = Schema.Struct({
   text: Schema.String,
   title: Schema.String,
   project: Schema.String,
+  listFolder: Schema.String,
   start: Start,
   settings: Schema.Record(Schema.String, Schema.String),
   correlationId: Schema.String,
@@ -3590,6 +3593,7 @@ const startOf = (
       text,
       title: text === '' ? (files[0]?.name ?? 'Files') : text,
       project: model.project,
+      listFolder: model.listFolder,
       start: model.start,
       settings: model.drafted,
       correlationId,
@@ -6427,6 +6431,7 @@ const emptyModel: ThreadViewModel = {
   },
   replay: false,
   project: '',
+  listFolder: '',
   start: { mode: 'folder', base: '', host: '', vcs: null },
   elsewhere: null,
   folderSet: 0,
@@ -6511,6 +6516,7 @@ export const openThread = (
     | undefined,
   project = '',
   draftKey = '',
+  listFolder = '',
 ): ThreadViewModel => {
   // The New thread page asked for again while its thread is being made: that message keeps its place on screen.
   if (threadId === '' && makesThread(current)) return { ...current, opened: current.opened + 1 }
@@ -6582,6 +6588,7 @@ export const openThread = (
     threadId,
     title,
     project: remembered.project,
+    listFolder: threadId === '' ? listFolder : '',
   }
 }
 

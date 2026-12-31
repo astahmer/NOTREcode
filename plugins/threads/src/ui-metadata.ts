@@ -3,7 +3,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
- * Threads: every thread, grouped by state or project, searchable, with its row actions. One list, so no param; the
+ * Threads: every thread, grouped by state, project or folder, searchable, with its row actions. One list, so no param; the
  * left sidebar holds it by default (the shell's default layout names this kind).
  */
 export const threadListPanel = {
@@ -14,7 +14,7 @@ export const threadListPanel = {
   category: 'work',
   icon: 'threads',
   multiple: false,
-  description: 'Every thread, grouped by state or project, with search, filters and row actions.',
+  description: 'Every thread, grouped by state, project or your own folders, with search, filters and row actions.',
   // A list that fills a sidebar or a pane, as DSH's thread list does: no centered page.
   pageColumn: false,
   keywords: 'conversations sessions history sidebar running working',

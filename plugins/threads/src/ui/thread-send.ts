@@ -164,7 +164,10 @@ export class SteerAnswer {
 
 export class ThreadSend {
   /** A new thread's first message makes the thread (`CreateThread`): here, or on another machine. */
-  static readonly create = (client: typeof KernelClient.Service, { text, title, project, start, correlationId, textOnly, settings }: CreateInput) => {
+  static readonly create = (
+    client: typeof KernelClient.Service,
+    { text, title, project, listFolder, start, correlationId, textOnly, settings }: CreateInput,
+  ) => {
     const named = ThreadTitles.fromMessage(title)
     const isolated = start.mode === 'workspace' && start.vcs !== null && project !== ''
     // A drafted approval mode is written before the text is posted, so the create holds the text back for `SendMessage`:
@@ -177,6 +180,9 @@ export class ThreadSend {
       client
         .invokeById('approvals.setMode', { level: 'thread', id: threadId, mode: drafted }, correlationId === '' ? undefined : { correlationId })
         .pipe(Effect.asVoid)
+    // The thread is made either way: one its folder did not take stands under No folder, where it can be moved.
+    const place = (threadId: string) =>
+      listFolder === '' ? Effect.void : client.invokeById('threads.folders.place', { thread: threadId, folder: listFolder }, undefined).pipe(Effect.ignore)
     // No folder is a plain chat: its tools ask for one instead of using the server's own folder. A new workspace
     // is made by `SendMessage` before the first turn, so the thread switches at once.
     if (start.host === '') {
@@ -185,6 +191,7 @@ export class ThreadSend {
       if (project !== '') created.project = project
       if (posted) created.message = text
       return client.invoke(threadsCreate, created, correlated(correlationId)).pipe(
+        Effect.tap(thread => place(thread.id)),
         Effect.tap(thread => (mode === undefined ? Effect.void : writeMode(thread.id, mode))),
         Effect.map(thread =>
           ThreadViewMessage.CreatedThread({
@@ -211,6 +218,7 @@ export class ThreadSend {
           correlationId,
         }),
       ),
+      Effect.tap(started => place(`server:${start.host}/${started.threadId}`)),
       Effect.map(started => ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link })),
       Effect.catch(error => sendFailed(error, false)),
     )

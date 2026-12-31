@@ -758,3 +758,18 @@ Earendil Inc.; never installed or run. Ideas only, no code. The whole comparison
 | PR5 | Live cursors, strokes in progress, following a view                                                   | `REJECTED` | Only useful when two people look at the same moment                                                             |
 | PR6 | Boards joined shape by shape                                                                          | `DEFERRED` | With Excalidraw's own `reconcileElements`, so our whiteboard stops refusing a late save                         |
 | PR7 | Places, and rights per board or widget                                                                | `REJECTED` | New words for what a thread and its rights already do                                                           |
+
+## pi-roam-folder (2026-12-31)
+
+Read as source at revision `fb50466` of [the repository](https://github.com/jacobhausler/pi-roam-folder), MIT; never
+installed or run. Ideas only, no code. Built as `threads.folders.*` in [the threads plugin](../plugins/threads/README.md#folders).
+
+| #   | Idea                                                                | Tag        | Why                                                                                                        |
+| --- | ------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| RF1 | Sidebar folders that hold sessions and other folders, to any depth  | `ADOPT`    | The state and project groups cannot say "these six belong to the release"                                  |
+| RF2 | Moving a session never changes where its agent works                | `ADOPT`    | A folder is a place in one person's list, so moving a thread is always safe                                |
+| RF3 | Drag onto a folder, and a zone that takes a session out             | `ADAPT`    | The zone is the No folder group, drawn while something is carried. The menus do the same without a mouse   |
+| RF4 | A menu on the folder: new session, new folder, rename, move, delete | `ADOPT`    | The same actions are operations, so the CLI and agents have them too                                       |
+| RF5 | Folders always on in the sidebar                                    | `ADAPT`    | One more choice under Display › Group; the list opens as before for whoever wants no folders               |
+| RF6 | Deleting a folder                                                   | `ADAPT`    | It deletes no thread: what it held moves up, and without `confirm` the operation only says what would move |
+| RF7 | Archiving a folder with every session in it                         | `DEFERRED` | It archives many threads in one press, so it needs archive holds, a preview and one undo for all of them   |
