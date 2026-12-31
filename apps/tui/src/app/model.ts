@@ -283,6 +283,8 @@ export interface Model {
    * undo/redo and dot-repeat history, all as plain data so an update, a test and the TUI MCP drive the same state.
    */
   readonly vim: VimState
+  /** `/voice` dictation: true while a recorder runs; the transcript lands in the composer as a draft, never sent. */
+  readonly voice: { readonly recording: boolean }
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
@@ -426,6 +428,7 @@ const initialModel = (options: {
   focus: 'composer',
   composer: emptyField,
   vim: initialVim(options.vim ?? false),
+  voice: { recording: false },
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
@@ -607,6 +610,12 @@ export type Msg =
   | { readonly _tag: 'SetVim'; readonly enabled: boolean }
   /** The answer or rollback of a `SetVimSetting` command: the model follows what the config operation did. */
   | { readonly _tag: 'VimSet'; readonly enabled: boolean }
+  /** `/voice` started or stopped recording, with the status line notice to show. */
+  | { readonly _tag: 'VoiceState'; readonly recording: boolean; readonly notice: string }
+  /** A dictation transcript to insert into the composer at the caret; it is never sent. */
+  | { readonly _tag: 'VoiceTranscript'; readonly text: string }
+  /** Dictation failed before a transcript: the banner says what and the one next step. */
+  | { readonly _tag: 'VoiceFailed'; readonly message: string }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
   /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */
@@ -745,6 +754,10 @@ export type Command =
   | { readonly _tag: 'EditDraft'; readonly text: string }
   /** Writes `tui.composer.vim`; a refused write rolls the model back through `VimSet`. */
   | { readonly _tag: 'SetVimSetting'; readonly enabled: boolean; readonly previous: boolean }
+  /** `/voice` while not recording: starts a recorder and, on the second `/voice`, transcribes into the composer. */
+  | { readonly _tag: 'StartVoiceRecording' }
+  /** `/voice` while recording: stops the recorder, which then transcribes into the composer. */
+  | { readonly _tag: 'StopVoiceRecording' }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

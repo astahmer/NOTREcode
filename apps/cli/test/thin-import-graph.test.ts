@@ -42,8 +42,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 727 000 B since 2026-12-06: `threads.approvals.set` and `runs.approve`'s `remember` in their contracts (+358 B).
  * 734 400 B since 2026-12-31: a TUI look's keys, approval rows, inline model list, turn lines and palette (thin TUI 733 749 B).
  * 737 700 B since 2026-12-31: a look's marks, approval words and two footer rows (thin TUI 737 079 B).
+ * 738 400 B since 2026-12-31: voice dictation into the composer (thin TUI 737 773 B).
  */
-const budgetBytes = 737_700
+const budgetBytes = 738_400
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

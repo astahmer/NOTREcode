@@ -1,0 +1,4 @@
+$ notre voice transcribe --path clip.wav --mime audio/wav
+$ # voice enabled in the scratch home, voice.baseUrl pointing at a local OpenAI-compatible test server,
+$ # NOTRECODE_SECRET_OPENAI_API_KEY set: one multipart POST to /v1/audio/transcriptions
+hello from the recording

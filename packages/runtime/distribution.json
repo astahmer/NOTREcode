@@ -149,6 +149,7 @@
     "@notrecode/ui-kit",
     "@notrecode/usage",
     "@notrecode/vision",
+    "@notrecode/voice",
     "@notrecode/watchtower",
     "@notrecode/web-app",
     "@notrecode/web-auth",

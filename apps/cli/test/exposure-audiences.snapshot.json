@@ -683,6 +683,7 @@
     "viewer.goto",
     "viewer.open",
     "viewer.watch",
+    "voice.transcribe",
     "watchtower.watch",
     "web.extend",
     "web.origins",

@@ -33,6 +33,7 @@ type SlashCommand =
   | 'palette'
   | 'help'
   | 'vim'
+  | 'voice'
   | 'exit'
   | 'quit'
 
@@ -87,6 +88,7 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
   { name: 'vim', argument: 'none', summary: 'Toggle Vim mode for the composer (tui.composer.vim)', when: always },
+  { name: 'voice', argument: 'none', summary: 'Start or stop dictation into the composer (never sends)', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },
   { name: 'quit', argument: 'none', summary: 'Same as /exit', when: always },
   { name: 'clear', argument: 'none', summary: sharedSummary('clear'), when: always },

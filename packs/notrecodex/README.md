@@ -11,7 +11,7 @@ NOTREcode; it is configuration, never a fork.
 
 ## What it changes
 
-The pack names every built-in plugin. It turns on only the 47 that match a
+The pack names every built-in plugin. It turns on only the 48 that match a
 Codex feature, each listed below with where Codex has it. The sources were read
 in openai/codex at `cfbdbdc` on 2026-12-31.
 
@@ -64,6 +64,7 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `ui-host`              | The side panels of the TUI and the desktop app                        | `codex-rs/tui/src/sidebar_tab_strip.rs`            |
 | `docklayout`           | The desktop app's panel layout                                        | `codex-rs/tui/src/sidebar_chooser.rs`              |
 | `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |
+| `voice`                | `/voice`, dictation into the composer                                 | `codex-rs/voice-host`                              |
 
 It turns the other 110 built-ins off: Codex has no equivalent of them.
 A plugin with no row in this table stays off; a test fails when the two

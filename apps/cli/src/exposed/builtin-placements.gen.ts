@@ -166,6 +166,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"sessions","enabled":true,"conditional":false,"people":false,"operations":["sessions.*"],"requires":[]},
   {"id":"ai-accounts","enabled":true,"conditional":false,"people":false,"operations":["accounts.*","harness.*","releases.*"],"requires":[]},
   {"id":"agent-runtimes","enabled":false,"conditional":false,"people":false,"operations":[],"requires":["agent-loop","runs"]},
+  {"id":"voice","enabled":false,"conditional":false,"people":false,"operations":["voice.transcribe"],"requires":[]},
   {"id":"plugin-manager","enabled":true,"conditional":false,"people":false,"operations":["plugins.*","packs.*","onboarding.*","presets.*","sharing.*"],"requires":[]},
   {"id":"config","enabled":true,"conditional":false,"people":false,"operations":["config.*","profiles.*"],"requires":[]},
 ]

@@ -56,6 +56,7 @@ const enabledIds = [
   'ui-host',
   'docklayout',
   'themes',
+  'voice',
 ]
 
 /** The core and surface plugins the pack must never disable: boot, the TUI and the desktop-app shell need them. */

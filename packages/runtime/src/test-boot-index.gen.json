@@ -1,5 +1,5 @@
 {
-  "entries": ["acp","activity","advisor","agent-browser","agent-loop","agent-mail","agent-plan","agent-presets","agent-runtimes","agent-toolkit","agents","ai-accounts","annotations","approved-command","artifacts","assist","backlog","backup","best-of","branch-map","browser-cdp","browser-use","bubblify","budgets","carrier-iroh","carrier-lan","catch-up","chat-bridge","chat-discord","chat-slack","checkpoints","cli-chat","cli-headless","cli-repl","cloud-sessions","code-intel","code-viewer","codemode","codex-resets","comments","compositions","decide","decisions","delegation","device-cockpit","diagrams","disk","docklayout","doctor","draft-names","drafts","drop","evals","external-hooks","fabric","federation","federation-discovery","fork-sync","goals","guards","handoff","health","host-monitor","host-open","inbox","inspect","instructions","integration-queue","invites","keep-awake","launcher","leftovers","mcp","members","memory","models","multiplayer","notification-os","notification-routing","notret3-themes","notreui","paired-servers","pairing","participants","plans","policies","pools","portals","pr-cockpit","pr-cockpit-github","pr-steward","presence","processes","processes-supervisor","project-checks","project-scripts","projects","prompt-stash","pull-requests-github","references","relay","replay","reviews","runs","secret-sharing","secret-stores","secret-vaults","secrets","self-improve","server-clients","sessions","share-links","shared-panels","shared-work","side-chat","skill-bench","skills","spaces","starters","swarm","tailscale","task-collab","team","terminal","themes","thread-notify","thread-titles","threads","timestamps","title-local","toolchain","tools","tracing","triggers","tui-mcp","tunnel","tweet-context","ui-host","ui-kit","usage","vision","watchtower","web","web-app","web-auth","web-tools","webmcp","whiteboard","workflows","workspace","workstream","workstream-github"],
+  "entries": ["acp","activity","advisor","agent-browser","agent-loop","agent-mail","agent-plan","agent-presets","agent-runtimes","agent-toolkit","agents","ai-accounts","annotations","approved-command","artifacts","assist","backlog","backup","best-of","branch-map","browser-cdp","browser-use","bubblify","budgets","carrier-iroh","carrier-lan","catch-up","chat-bridge","chat-discord","chat-slack","checkpoints","cli-chat","cli-headless","cli-repl","cloud-sessions","code-intel","code-viewer","codemode","codex-resets","comments","compositions","decide","decisions","delegation","device-cockpit","diagrams","disk","docklayout","doctor","draft-names","drafts","drop","evals","external-hooks","fabric","federation","federation-discovery","fork-sync","goals","guards","handoff","health","host-monitor","host-open","inbox","inspect","instructions","integration-queue","invites","keep-awake","launcher","leftovers","mcp","members","memory","models","multiplayer","notification-os","notification-routing","notret3-themes","notreui","paired-servers","pairing","participants","plans","policies","pools","portals","pr-cockpit","pr-cockpit-github","pr-steward","presence","processes","processes-supervisor","project-checks","project-scripts","projects","prompt-stash","pull-requests-github","references","relay","replay","reviews","runs","secret-sharing","secret-stores","secret-vaults","secrets","self-improve","server-clients","sessions","share-links","shared-panels","shared-work","side-chat","skill-bench","skills","spaces","starters","swarm","tailscale","task-collab","team","terminal","themes","thread-notify","thread-titles","threads","timestamps","title-local","toolchain","tools","tracing","triggers","tui-mcp","tunnel","tweet-context","ui-host","ui-kit","usage","vision","voice","watchtower","web","web-app","web-auth","web-tools","webmcp","whiteboard","workflows","workspace","workstream","workstream-github"],
   "owners": {
     "accounts.add": "ai-accounts",
     "accounts.adopt": "ai-accounts",
@@ -1469,6 +1469,7 @@
     "viewer.open": "code-viewer",
     "viewer.watch": "code-viewer",
     "vision.look": "vision",
+    "voice.transcribe": "voice",
     "wake.me": "triggers",
     "watchtower.diff": "watchtower",
     "watchtower.featuremap": "watchtower",
@@ -3102,6 +3103,7 @@
     "viewer.open": ["mcp","members","policies","relay","self-improve","tracing"],
     "viewer.watch": ["members","policies","relay","tracing"],
     "vision.look": ["policies","tracing"],
+    "voice.transcribe": ["policies","relay","tracing"],
     "wake.me": ["mcp","members","policies","relay","self-improve","tracing"],
     "watchtower.diff": ["policies","tracing"],
     "watchtower.featuremap": ["policies","tracing"],
@@ -3283,7 +3285,7 @@
     "sessions.importRecent": ["accounts.list","messages.list","threads.get","threads.import"],
     "sessions.index": ["accounts.list","messages.list","threads.list"],
     "sessions.search": ["accounts.list","messages.list","threads.list"],
-    "sessions.settings.preview": ["config.get","mcp.servers.config","models.list","policies.list"],
+    "sessions.settings.preview": ["config.get","mcp.servers.config","models.list","policies.list","profiles.get"],
     "sessions.show": ["accounts.list","messages.list","threads.list"],
     "sessions.sources": ["accounts.list","messages.list","threads.list"],
     "skills.diff": ["vcs.diff","vcs.log","vcs.show"],

@@ -672,6 +672,7 @@ vcs.snapshot.release
 vcs.source.trust
 vcs.tag.set
 vcs.undo
+voice.transcribe
 wake.me
 watchtower.diff
 watchtower.featuremap

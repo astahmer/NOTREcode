@@ -870,6 +870,8 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
       return openHelp(model)
     case 'vim':
       return requestVim(model, !model.vim.enabled)
+    case 'voice':
+      return run(model, model.voice.recording ? { _tag: 'StopVoiceRecording' } : { _tag: 'StartVoiceRecording' })
     case 'exit':
     case 'quit':
       return stay({ ...model, quit: true })
@@ -2033,6 +2035,16 @@ const update = (model: Model, msg: Msg): Next => {
       ),
     SetVim: (msg): Next => requestVim(model, msg.enabled),
     VimSet: (msg): Next => (model.vim.enabled === msg.enabled ? stay(model) : stay({ ...model, vim: Vim.withEnabled(model.vim, msg.enabled) })),
+    VoiceState: (msg): Next => stay({ ...model, voice: { recording: msg.recording }, notice: msg.notice, error: '' }),
+    // The transcript is a draft like typing: inserted at the caret, never sent (no send or run command is emitted).
+    VoiceTranscript: (msg): Next =>
+      msg.text.trim() === ''
+        ? stay({ ...model, voice: { recording: false }, notice: 'no speech recognized; nothing was inserted' })
+        : editComposer(
+            { ...model, voice: { recording: false }, focus: 'composer', notice: 'dictated into the composer; review it and press enter to send' },
+            FieldEditor.insert(model.composer, msg.text),
+          ),
+    VoiceFailed: (msg): Next => stay({ ...model, voice: { recording: false }, error: msg.message, notice: '' }),
     PaletteRun: (msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)

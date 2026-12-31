@@ -91,6 +91,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/fleet', subpath: 'contracts' },
   { package: '@notrecode/compute', subpath: 'contracts', array: 'clientOperations' },
   { package: '@notrecode/compute-microvm', subpath: 'contracts' },
+  { package: '@notrecode/voice', subpath: 'contracts', values: ['voiceTranscribe'] },
   { package: '@notrecode/watchtower', subpath: 'contracts', array: 'watchtowerOperations' },
   { package: '@notrecode/webmcp', subpath: 'contracts' },
   { package: '@notrecode/paired-servers', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversRemove', 'serversSuggest'] },

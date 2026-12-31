@@ -687,6 +687,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 215. ◐ Comments keep their excerpt when a target is gone and follow a file line when edits move it. missing: verification and shared text positions after plan 39 T1.
 
+212. ◐ Voice dictation puts speech in the composer as a draft: `/voice` in the terminal UI toggles a recording through arecord, sox or ffmpeg detected at run time (with an install hint when none is there), sends it to an OpenAI-compatible transcription endpoint with the API key kept as a `secret:ALIAS` reference, and inserts the transcript at the caret without sending it; `voice.transcribe` does the same for a file path or base64 audio on every channel, replaceable by another plugin's impl contribution, and the feature is off by default because it spends the provider's quota. missing: the web composer's microphone button, a live realtime voice conversation, and a real microphone capture run on this host.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

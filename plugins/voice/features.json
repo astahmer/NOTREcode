@@ -1,0 +1,63 @@
+{
+  "plugin": "voice",
+  "features": [
+    {
+      "id": "dictation",
+      "title": "Voice dictation into the composer",
+      "summary": "voice.transcribe turns a recording (a file path or base64 audio) into text through an OpenAI-compatible /audio/transcriptions endpoint, with the API key kept as a secret:ALIAS reference and replaceable by another plugin's impl contribution. It declares that operation as the Dictation backend in ui.contributions. In the TUI, /voice reads it there, toggles recording through arecord, sox or ffmpeg detected at run time, then inserts the transcript into the composer at the caret and never sends it; when off, it names the setting and the NOTREcodex pack, and a missing recorder names the install step. Off by default because it spends the provider’s quota.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["voice.transcribe"],
+      "settings": ["voice.enabled", "voice.baseUrl", "voice.model", "voice.apiKey", "voice.language"],
+      "vision": ["10.212"],
+      "tags": ["shell"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/voice/test/voice.test.ts",
+          "test": "posts a file as multipart to the OpenAI-compatible endpoint with the resolved secret and returns the text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/voice/test/voice.test.ts",
+          "test": "accepts base64 bytes, uses the default secret reference, and never puts the key in an error"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/voice/test/voice.test.ts",
+          "test": "names the next step for a missing key, an unreadable file, invalid base64 and an unexpected answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/voice/test/voice.test.ts",
+          "test": "another plugin replaces the default backend with its own contribution"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/voice/test/voice.test.ts",
+          "test": "declares voice.transcribe as the dictation backend the terminal reads from ui.contributions"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/voice.test.ts",
+          "test": "a transcript lands in the composer at the caret and no send or run command is emitted"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/voice.test.ts",
+          "test": "finds an executable fixture through the real ChildProcessSpawner and misses with the install hint"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/voice/artifacts/voice-transcribe.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/voice/artifacts/voice-transcribe.txt"]
+        }
+      }
+    }
+  ]
+}
