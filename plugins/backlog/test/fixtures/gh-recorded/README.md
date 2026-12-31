@@ -14,22 +14,27 @@ Nothing here is hand-written or hand-shaped: if the files are not the output of 
 
 ## Recording them
 
+Use only a disposable scratch repository you control and have explicit permission to write to. The comment is public
+if the repository is public. Use non-sensitive test data and prepare one open issue and one closed issue. Set
+`SCRATCH_REPO` to that repository's `owner/name`. Review the list before posting anything.
+
 ```sh
-gh auth status                       # must show a login
-gh --version                         # 2.102.0 (2026-09-30) on the machine that wrote this file
-gh issue list --repo cli/cli --state all --limit 3 \
+gh issue list --repo "${SCRATCH_REPO:?Set SCRATCH_REPO to the authorized disposable repository}" --state all --limit 3 \
   --json number,title,body,state,labels,updatedAt,url,comments \
   > plugins/backlog/test/fixtures/gh-recorded/issue-list.json
+```
 
-# The same repository, an issue of that list that is OPEN — the test comments on the first open one:
-gh issue comment <open issue number> --repo cli/cli --body 'recorded by notrecode: backlog push shape' \
+Confirm the issue URLs belong to the authorized scratch repository. Set `SCRATCH_ISSUE` to the number of the first
+open issue in that list. The next command posts a real comment.
+
+```sh
+gh issue comment "${SCRATCH_ISSUE:?Set SCRATCH_ISSUE to the first open scratch issue number}" \
+  --repo "${SCRATCH_REPO:?Set SCRATCH_REPO to the authorized disposable repository}" \
+  --body 'recorded by notrecode: backlog push shape' \
   > plugins/backlog/test/fixtures/gh-recorded/issue-comment.txt
 ```
 
-`--limit 3` keeps the file readable: the limit is not a field, so a shorter list is still a verbatim document of the
-call the tracker makes (and one closed issue in it proves the `state` mapping — pick a list that holds both an open and
-a closed issue). The comment's URL must name one of the issues in the list, because the test comments on the first open
-one it imported.
+The smaller limit keeps the recording readable. Keep both outputs verbatim.
 
 ## Status
 
@@ -37,6 +42,7 @@ one it imported.
 recording is never hand-shaped: the two files are written by the commands above or they do not exist. Until they do,
 `github-recorded.test.ts` skips and the row `plans/17-verification-debt.md` BL1 stays unproven.
 
+Only set `NOTRECODE_VERIFY_GH_REPO` for a disposable scratch repository authorized for all three writes.
 The periodic check `backlog/github-sync` (`verification/src/checks/gh.ts`) does not read these files: with
 `NOTRECODE_VERIFY_GH_REPO=owner/name` it runs the same test live against the real CLI, and only ever writes (a comment, a
 close, a reopen) to that scratch repository.
