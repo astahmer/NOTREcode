@@ -90,7 +90,20 @@ const projectPictures: SceneFixtureEntry = {
   reply: {
     ok: true,
     output: {
-      projects: [{ path: '/srv/alpha', name: 'alpha', addedAt: null, lastUsedAt: 1, threads: 1, position: null, image: alphaPicture, imageSource: 'set' }],
+      projects: [
+        {
+          path: '/srv/alpha',
+          name: 'alpha',
+          addedAt: null,
+          lastUsedAt: 1,
+          threads: 1,
+          position: null,
+          image: alphaPicture,
+          imageSource: 'set',
+          pinnedAt: null,
+          archivedAt: null,
+        },
+      ],
     },
   },
 }

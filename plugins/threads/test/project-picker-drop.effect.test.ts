@@ -26,6 +26,8 @@ const known = (name: string) => ({
   position: null,
   image: null,
   imageSource: null,
+  pinnedAt: null,
+  archivedAt: null,
 })
 
 const root = () => document.documentElement

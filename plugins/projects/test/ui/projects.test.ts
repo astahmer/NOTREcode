@@ -49,6 +49,8 @@ const project = (path: string, position: number | null = null, threadCount = 1):
   position,
   image: null,
   imageSource: null,
+  pinnedAt: null,
+  archivedAt: null,
 })
 
 const threads = (

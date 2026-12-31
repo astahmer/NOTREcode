@@ -1,5 +1,6 @@
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Duration, Effect, Option, Schema } from 'effect'
+import { DEFAULT_SNOOZE_PRESETS, SnoozePresetSettings } from './snooze.ts'
 import { ThreadSort } from './thread-sort.ts'
 
 /** The defaults `threads.listDisplay` gives the thread list's Display menu, field by field. */
@@ -109,6 +110,11 @@ export const ThreadsConfig = Schema.Struct({
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
       'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project picture, Project name, the filter row, model logos, large project picture and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+  }),
+  snoozePresets: Schema.optionalKey(SnoozePresetSettings).annotate({
+    description:
+      'The Snooze submenu’s presets, in order: `{ kind: "after", minutes }` wakes that many minutes from now; `{ kind: "at", day: "today" | "tomorrow" | "monday" … "sunday", time: "HH:MM" }` wakes at that local time (today is left out once its time has passed). Default is for an hour and until tomorrow 09:00.',
+    default: DEFAULT_SNOOZE_PRESETS,
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type

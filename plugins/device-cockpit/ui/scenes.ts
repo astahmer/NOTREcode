@@ -226,6 +226,8 @@ const settingsFixtures = [
             position: null,
             image: null,
             imageSource: null,
+            pinnedAt: null,
+            archivedAt: null,
           },
         ],
       },

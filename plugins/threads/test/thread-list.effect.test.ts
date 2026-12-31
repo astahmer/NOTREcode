@@ -21,6 +21,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { pageOperations, pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { isToastUndoKey, toasts, type ToastInput } from '@notrecode/web-plugin/toast'
 import {
+  ArchiveProject,
   ArchiveSelected,
   ArchiveThread,
   CheckSelection,
@@ -30,6 +31,7 @@ import {
   GenerateTitle,
   MarkAllRead,
   MarkThread,
+  PinProject,
   ReadClock,
   RemoveProject,
   RenameThread,
@@ -48,6 +50,7 @@ import { DragBand } from '../src/ui/drag-select.ts'
 import { RememberListFolds } from '../src/ui/list-folds.ts'
 import { RememberListDisplay } from '../src/ui/list-display.ts'
 import { ListUrl, ListViews, RememberListViews, ThreadFilter } from '../src/ui/list-url.ts'
+import { DEFAULT_SNOOZE_PRESETS, resolveSnoozePresets, type SnoozePreset } from '../src/snooze.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, its presets and the
@@ -591,8 +594,12 @@ describe('the thread list tells the shell what was picked', () => {
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
       s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: { project: '/srv/app' } }))
-      s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'] }))
+      s.send(
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'], pinned: ['/srv/app'], archived: ['/srv/docs'] }),
+      )
       assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
+      assert.deepStrictEqual(s.model.knownPinned, ['/srv/app'])
+      assert.deepStrictEqual(s.model.knownArchived, ['/srv/docs'])
       s.send(ThreadListMessage.AskedProject()).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }))
       s.send(ThreadListMessage.ChoseListAction({ value: 'add-project' })).emitted(
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }),
@@ -600,11 +607,54 @@ describe('the thread list tells the shell what was picked', () => {
       s.send(ThreadListMessage.RemovedProject({ project: '/srv/docs' })).expectExact(RemoveProject.make({ project: '/srv/docs' }))
       s.resolve(RemoveProject, ThreadListMessage.ProjectRemoved({ project: '/srv/docs', error: '' }))
       assert.deepStrictEqual(s.model.known, ['/srv/app'])
+      assert.deepStrictEqual(s.model.knownArchived, [], 'a removed project leaves the archived list too')
       assert.deepStrictEqual(
         s.model.threads.map(each => each.id),
         ['a'],
         'its threads stay',
       )
+    }),
+  )
+
+  it.effect('scene: a project header pins, archives and restores through projects.pin and projects.archive', () =>
+    Effect.gen(function* () {
+      const inProject = (id: string, project: string): Thread => ({ ...thread(id, 2), project })
+      const threads = [inProject('a', '/home/me/alpha'), inProject('b', '/home/me/beta')]
+      const s = yield* loadedScene(threads)
+      listOption(s, 'group:project')
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/alpha', '/home/me/beta'], icons: {}, pinned: [], archived: [] }),
+      )
+      s.expect(Locator.attr('data-project-pin', '/home/me/alpha')).toHaveAttribute('aria-label', 'Pin alpha')
+      s.click(Locator.attr('data-project-pin', '/home/me/alpha'))
+      s.expectExact(PinProject.make({ project: '/home/me/alpha', pinned: true })).resolve(
+        PinProject,
+        ThreadListMessage.ProjectPinned({ project: '/home/me/alpha', pinned: true, error: '' }),
+      )
+      s.expect(Locator.attr('data-project', '/home/me/alpha')).toHaveAttribute('data-project-pinned', 'true')
+      s.expect(Locator.attr('data-project-pin', '/home/me/alpha')).toHaveAttribute('aria-label', 'Unpin alpha')
+
+      s.click(Locator.attr('data-project-archive', '/home/me/beta'))
+      s.expectExact(ArchiveProject.make({ project: '/home/me/beta', archived: true })).resolve(
+        ArchiveProject,
+        ThreadListMessage.ProjectArchived({ project: '/home/me/beta', archived: true, error: '' }),
+      )
+      s.expect(Locator.attr('data-project', '/home/me/beta')).toHaveAttribute('data-project-archived', 'true')
+      s.expect(Locator.attr('data-project-archive', '/home/me/beta')).toHaveAttribute('aria-label', 'Restore beta')
+      s.expect(Locator.attr('data-project-new', '/home/me/beta')).toBeAbsent()
+
+      s.click(Locator.attr('data-project-archive', '/home/me/beta'))
+      s.expectExact(ArchiveProject.make({ project: '/home/me/beta', archived: false })).resolve(
+        ArchiveProject,
+        ThreadListMessage.ProjectArchived({ project: '/home/me/beta', archived: false, error: '' }),
+      )
+      s.expect(Locator.attr('data-project', '/home/me/beta')).toHaveAttribute('data-project-archived', 'false')
+      s.expect(Locator.attr('data-project-new', '/home/me/beta')).toExist()
     }),
   )
 
@@ -3554,14 +3604,23 @@ describe('the thread list rows', () => {
     }),
   )
 
-  it.effect('scene: the row menu pins, marks done, snoozes and marks unread through threads.mark; hover Done is one press', () =>
+  it.effect('scene: the row menu pins, marks done, snoozes with the configured presets and marks unread; hover Done is one press', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
-      for (const mark of ['pin', 'done', 'snooze-hour', 'snooze-tomorrow', 'unread'] as const) {
+      for (const mark of ['pin', 'done', 'unread'] as const) {
         pick(s, 'a', mark)
         s.expectExact(MarkThread.make({ threadId: 'a', mark })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
       }
-      // The keys a focused row answers (DSH's P, E, H, U) send the same marks.
+      // The Snooze submenu's default presets: an hour from now, then tomorrow at 09:00 local time.
+      const presets = resolveSnoozePresets(DEFAULT_SNOOZE_PRESETS, 10_000)
+      for (const [index, preset] of presets.entries()) {
+        pick(s, 'a', `snooze:${index}`)
+        s.expectExact(MarkThread.make({ threadId: 'a', mark: 'snooze-preset', until: preset.snoozedUntil })).resolve(
+          MarkThread,
+          ThreadListMessage.Marked({ threadId: 'a' }),
+        )
+      }
+      // The keys a focused row answers (DSH's P, E, H, U) still send the fixed marks.
       for (const [key, mark] of [
         ['p', 'pin'],
         ['e', 'done'],
@@ -3576,6 +3635,34 @@ describe('the thread list rows', () => {
       s.expectExact(MarkThread.make({ threadId: 'a', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
       pick(s, 'a', 'copy-link')
       s.expectExact(CopyLink.make({ threadId: 'a' })).resolve(CopyLink, ThreadListMessage.CopiedLink({ copied: true }))
+    }),
+  )
+
+  it.effect('scene: the Snooze submenu lists the configured presets (later today, tomorrow, next week) and picks one', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const presets: ReadonlyArray<SnoozePreset> = [
+        { kind: 'after', minutes: 60 },
+        { kind: 'after', minutes: 180 },
+        { kind: 'at', day: 'today', time: '18:00' },
+        { kind: 'at', day: 'tomorrow', time: '09:00' },
+        { kind: 'at', day: 'monday', time: '09:00' },
+      ]
+      s.subscription('snooze-presets', ThreadListMessage.LoadedSnoozePresets({ presets: [...presets] }))
+      const resolved = resolveSnoozePresets(presets, 10_000)
+      s.click(Locator.attr('data-row-actions', 'a'))
+      for (const [index, preset] of resolved.entries()) {
+        const label = preset.whenLabel === '' ? preset.label : `${preset.label} ${preset.whenLabel}`
+        s.expect(Locator.attr('data-row-menu-item', `snooze:${index}`)).toHaveText(label)
+      }
+      const picked = resolved.find(preset => preset.id === 'at:monday:09:00')
+      assert.isDefined(picked)
+      const index = resolved.findIndex(preset => preset.id === 'at:monday:09:00')
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: `snooze:${index}` }))
+      s.expectExact(MarkThread.make({ threadId: 'a', mark: 'snooze-preset', until: picked?.snoozedUntil ?? -1 })).resolve(
+        MarkThread,
+        ThreadListMessage.Marked({ threadId: 'a' }),
+      )
     }),
   )
 

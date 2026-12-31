@@ -3,8 +3,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
-import { threadsArchive, threadsCreateTemporary } from '../src/contracts.ts'
-import { byPlacement, projectsAdd, projectsBrowse, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
+import { threadsArchive, threadsCreateTemporary, threadsList } from '../src/contracts.ts'
+import {
+  byPlacement,
+  projectsAdd,
+  projectsArchive,
+  projectsBrowse,
+  projectsList,
+  projectsMove,
+  projectsPin,
+  projectsRemove,
+} from '../src/projects-contracts.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
@@ -86,6 +95,66 @@ describe('projects', () => {
       assert.deepStrictEqual(yield* rail, ['elsewhere', 'harness', 'notes'], 'before itself: it stays')
 
       const unknown = yield* Effect.flip(kernel.invoke(projectsMove, { path: path.join(home, 'nowhere') }))
+      assert.strictEqual(unknown._tag, 'ProjectUnavailable')
+      assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'notre projects list')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('pin and archive: pinned projects lead the list, archived ones leave it until asked for and come back restored', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const harness = path.join(home, 'dev', 'harness')
+      const notes = path.join(home, 'dev', 'notes')
+      const elsewhere = path.join(home, 'dev', 'elsewhere')
+      yield* (yield* FileSystem.FileSystem).makeDirectory(elsewhere)
+      yield* kernel.invoke(projectsAdd, { path: notes })
+      yield* kernel.invoke(projectsAdd, { path: harness })
+      yield* createThread(kernel, { title: 'In elsewhere', project: elsewhere })
+      const names = (input: { readonly images?: boolean; readonly includeArchived?: boolean } = {}) =>
+        kernel.invoke(projectsList, input).pipe(Effect.map(result => result.projects.map(project => project.name)))
+
+      assert.deepStrictEqual(yield* names(), ['elsewhere', 'harness', 'notes'])
+      const pinned = yield* kernel.invoke(projectsPin, { path: notes, pinned: true })
+      assert.isNumber(pinned.pinnedAt)
+      assert.isNull(pinned.archivedAt)
+      assert.deepStrictEqual(yield* names(), ['notes', 'elsewhere', 'harness'], 'the pinned project leads the list')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(projectsList, {})).projects.filter(project => project.pinnedAt !== null).map(project => project.name),
+        ['notes'],
+      )
+
+      const archived = yield* kernel.invoke(projectsArchive, { path: notes, archived: true })
+      assert.isNumber(archived.archivedAt)
+      assert.isNumber(archived.pinnedAt, 'archiving keeps the pin')
+      assert.deepStrictEqual(yield* names(), ['elsewhere', 'harness'], 'archived projects leave the default list')
+      assert.deepStrictEqual(yield* names({ includeArchived: true }), ['notes', 'elsewhere', 'harness'])
+      const listed = (yield* kernel.invoke(projectsList, { includeArchived: true })).projects.find(project => project.path === notes)
+      assert.strictEqual(listed?.threads, 0, 'the project still reports its folder')
+      const elsewhereListed = (yield* kernel.invoke(projectsList, {})).projects.find(project => project.path === elsewhere)
+      assert.strictEqual(elsewhereListed?.threads, 1, 'its thread stays')
+      assert.deepInclude(
+        (yield* kernel.invoke(projectsList, { includeArchived: true })).projects.find(project => project.path === elsewhere),
+        { threads: 1, archivedAt: null, pinnedAt: null },
+      )
+      assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, 1, 'archiving the project keeps its threads')
+
+      const restored = yield* kernel.invoke(projectsArchive, { path: notes, archived: false })
+      assert.isNull(restored.archivedAt)
+      assert.isNumber(restored.pinnedAt, 'restoring keeps the pin')
+      assert.deepStrictEqual(yield* names(), ['notes', 'elsewhere', 'harness'])
+      const unpinned = yield* kernel.invoke(projectsPin, { path: notes, pinned: false })
+      assert.isNull(unpinned.pinnedAt)
+      assert.deepStrictEqual(yield* names(), ['elsewhere', 'harness', 'notes'])
+
+      // Adding an archived project again brings it back into the pickers.
+      yield* kernel.invoke(projectsArchive, { path: harness, archived: true })
+      assert.notInclude(yield* names(), 'harness')
+      const addedAgain = yield* kernel.invoke(projectsAdd, { path: harness })
+      assert.isNull(addedAgain.archivedAt)
+      assert.include(yield* names(), 'harness')
+
+      const unknown = yield* Effect.flip(kernel.invoke(projectsPin, { path: path.join(home, 'nowhere'), pinned: true }))
       assert.strictEqual(unknown._tag, 'ProjectUnavailable')
       assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'notre projects list')
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),

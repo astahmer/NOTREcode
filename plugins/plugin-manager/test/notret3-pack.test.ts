@@ -39,6 +39,7 @@ describe('the NOTREt3 pack', () => {
       assert.include(document.readme ?? '', 'notre packs preview packs/notret3')
       assert.include(document.readme ?? '', 'notre packs install packs/notret3')
       assert.include(document.readme ?? '', 'notre packs remove notret3')
+      assert.include(document.readme ?? '', 'threads.snoozePresets')
       assert.isTrue(yield* fs.exists(path.join(folder, 'README.md')))
 
       const ids = (document.plugins ?? []).map(plugin => plugin.id)
@@ -92,8 +93,19 @@ describe('the NOTREt3 pack', () => {
       )
       assert.deepStrictEqual(
         document.settings,
-        { 'web.theme': { mode: 'system', name: 'notret3-chat' }, 'web.layoutPreset': 't3code', 'web.keymapActive': { web: 't3code' } },
-        'the Chat theme, the t3code layout and the t3code keymap',
+        {
+          'threads.snoozePresets': [
+            { kind: 'after', minutes: 60 },
+            { kind: 'after', minutes: 180 },
+            { kind: 'at', day: 'today', time: '18:00' },
+            { kind: 'at', day: 'tomorrow', time: '09:00' },
+            { kind: 'at', day: 'monday', time: '09:00' },
+          ],
+          'web.theme': { mode: 'system', name: 'notret3-chat' },
+          'web.layoutPreset': 't3code',
+          'web.keymapActive': { web: 't3code' },
+        },
+        'the t3code Snooze presets, the Chat theme, the t3code layout and the t3code keymap',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -142,7 +154,7 @@ describe('the NOTREt3 pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add web.layoutPreset', 'add web.keymapActive'],
+              ['add threads.snoozePresets', 'add web.theme', 'add web.layoutPreset', 'add web.keymapActive'],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
 
@@ -167,6 +179,13 @@ describe('the NOTREt3 pack', () => {
               layoutPreset: 't3code',
               keymapActive: { web: 't3code' },
             })
+            assert.deepEqual(JSON.parse(yield* fs.readFileString(configFile)).plugins.builtin.threads.config.snoozePresets, [
+              { kind: 'after', minutes: 60 },
+              { kind: 'after', minutes: 180 },
+              { kind: 'at', day: 'today', time: '18:00' },
+              { kind: 'at', day: 'tomorrow', time: '09:00' },
+              { kind: 'at', day: 'monday', time: '09:00' },
+            ])
 
             const removed = yield* kernel.invoke(packsRemove, { name: 'notret3', confirm: true })
             assert.strictEqual(removed.pack, 'notret3')

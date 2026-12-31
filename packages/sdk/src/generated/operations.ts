@@ -442,12 +442,14 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "projectScripts.run",
   "projectScripts.stop",
   "projects.add",
+  "projects.archive",
   "projects.browse",
   "projects.clone",
   "projects.cloneProgress",
   "projects.detectedImage",
   "projects.list",
   "projects.move",
+  "projects.pin",
   "projects.remove",
   "projects.setImage",
   "projects.summary",
@@ -1047,7 +1049,7 @@ export type PluginsWhatsNewOutput = { readonly changes: ReadonlyArray<ChangesIte
 export type PresetsApplyInput = { readonly name: string; readonly scope?: "installation" | "project"; readonly token?: string; readonly confirm: true }
 export type Restart = { readonly policy: "never" | "on-failure" | "always"; readonly maxRestarts: number }
 export type Process = { readonly name: string; readonly command: string; readonly cwd: string; readonly thread: string | null; readonly env: { readonly [key: string]: string }; readonly ports: { readonly [key: string]: Json }; readonly restart: Restart; readonly status: "running" | "exited" | "failed" | "stopped" | "orphaned" | "lost" | "unknown"; readonly pid: number | null; readonly exitCode: number | null; readonly restarts: number; readonly startedAt: number; readonly updatedAt: number; readonly log: string; readonly note: string | null; readonly terminal: boolean; readonly worker?: string }
-export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null; readonly image: string | null; readonly imageSource: "set" | "detected" | null }
+export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null; readonly image: string | null; readonly imageSource: "set" | "detected" | null; readonly pinnedAt: number | null; readonly archivedAt: number | null }
 export type ProjectsDetectedImageOutput = { readonly path: string; readonly image: string | null }
 export type NewestItem = { readonly number: number; readonly title: string; readonly url: string; readonly state: "open" | "closed" | "merged"; readonly draft: boolean; readonly author: string | null; readonly head: string; readonly base: string; readonly headCommit: string | null; readonly mergeCommit: string | null; readonly additions: number | null; readonly deletions: number | null; readonly checks: "passing" | "failing" | "pending" | "none" | "unknown"; readonly failingChecks: ReadonlyArray<string>; readonly reviewDecision: string | null; readonly updatedAt: number; readonly mergedAt: number | null }
 export type QuestionsAnswerInput = { readonly attachments?: ReadonlyArray<AttachmentRef>; readonly id: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string; readonly fromMessageId?: string }
@@ -1692,12 +1694,14 @@ export interface ExposedOperations {
   readonly "projectScripts.run": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly thread?: string }; readonly output: { readonly process: Process; readonly previewUrl: string | null } }
   readonly "projectScripts.stop": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly process: Process } }
   readonly "projects.add": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: ProjectsAddOutput }
+  readonly "projects.archive": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly archived: boolean }; readonly output: ProjectsAddOutput }
   readonly "projects.browse": { readonly kind: "query"; readonly input: { readonly path?: string }; readonly output: { readonly directory: string; readonly parent: string | null; readonly home: string; readonly filter: string; readonly folders: ReadonlyArray<{ readonly name: string; readonly path: string; readonly repository: boolean }>; readonly truncated: boolean } }
   readonly "projects.clone": { readonly kind: "mutation"; readonly input: { readonly source: string; readonly destination: string; readonly vcs: "jj" | "git" }; readonly output: { readonly project: ProjectsAddOutput; readonly url: string; readonly vcs: "jj" | "git" } }
   readonly "projects.cloneProgress": { readonly kind: "query"; readonly input: { readonly destination: string }; readonly output: { readonly progress: { readonly stage: "connecting" | "counting" | "compressing" | "receiving" | "resolving" | "checkout" | "adding"; readonly percent: number | null } | null } }
   readonly "projects.detectedImage": { readonly kind: "query"; readonly input: { readonly path: string }; readonly output: ProjectsDetectedImageOutput }
-  readonly "projects.list": { readonly kind: "query"; readonly input: { readonly images?: boolean }; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
+  readonly "projects.list": { readonly kind: "query"; readonly input: { readonly images?: boolean; readonly includeArchived?: boolean }; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
   readonly "projects.move": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly before?: string }; readonly output: { readonly path: string; readonly order: ReadonlyArray<string> } }
+  readonly "projects.pin": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly pinned: boolean }; readonly output: ProjectsAddOutput }
   readonly "projects.remove": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: { readonly path: string; readonly removed: boolean } }
   readonly "projects.setImage": { readonly kind: "mutation"; readonly input: ProjectsDetectedImageOutput; readonly output: ProjectsAddOutput }
   readonly "projects.summary": { readonly kind: "query"; readonly input: { readonly part: "threads" | "reviews" | "pullRequests" | "history" | "checks"; readonly projects: ReadonlyArray<string> }; readonly output: { readonly part: "threads" | "reviews" | "pullRequests" | "history" | "checks"; readonly rows: ReadonlyArray<{ readonly project: string; readonly value: { readonly _tag: "Threads"; readonly working: number; readonly waiting: number; readonly failed: number; readonly waitingIds: ReadonlyArray<string>; readonly items: ReadonlyArray<{ readonly id: string; readonly title: string; readonly state: "idle" | "working" | "waiting" | "failed" }> } | { readonly _tag: "Reviews"; readonly waiting: number; readonly newest: { readonly reviewId: string; readonly threadId: string; readonly title: string; readonly files: number; readonly commits: ReadonlyArray<string> } | null; readonly capped: boolean; readonly threadIds: ReadonlyArray<string> } | { readonly _tag: "PullRequests"; readonly open: number; readonly failing: number; readonly newest: ReadonlyArray<NewestItem>; readonly capped: boolean } | { readonly _tag: "History"; readonly last: { readonly commitId: string; readonly shortId: string; readonly description: string; readonly at: number; readonly author: string; readonly bookmarks: ReadonlyArray<string> } | null; readonly fetchedAt: number | null } | { readonly _tag: "Checks"; readonly rows: ReadonlyArray<{ readonly headCommit: string | null; readonly mergeCommit: string | null; readonly head: string; readonly open: boolean; readonly checks: "passing" | "failing" | "pending" | "none" | "unknown" }> } | { readonly _tag: "Unknown"; readonly reason: "off" | "denied" | "failed" | "noToken" | "notRepository" | "noRemote"; readonly message: string; readonly hint: string } }> } }

@@ -7,6 +7,7 @@ import { ShellSnapshot } from '@notrecode/web-plugin/shell-channel'
 import { ThreadGuessEvent } from '@notrecode/web-plugin/thread-guesses'
 import { Thread, ThreadSearchHit, ThreadsEvent } from '../contracts.ts'
 import { FolderPlacement, ThreadFolder } from '../folder-rules.ts'
+import { SnoozePresetSettings } from '../snooze.ts'
 import { ThreadSort } from '../thread-sort.ts'
 import { DisplayOption, InstallationDisplay } from './list-display.ts'
 import { SavedView, SortChoice, ThreadFilter, ThreadGroup } from './list-url.ts'
@@ -116,17 +117,25 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   StartedNew: {},
   /** A project's `+`: a new thread that runs in that folder. */
   StartedIn: { project: Schema.String },
-  /** `projects.list`: the known paths, each one's picture (`image`, set or found in its folder; `null` for none) and when it was last used. */
+  /** `projects.list`: the known paths, each one's picture (`image`, set or found in its folder; `null` for none), when it was last used, and which are pinned or archived. */
   ReceivedKnownProjects: {
     paths: Schema.Array(Schema.String),
     icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
     usedAt: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+    pinned: Schema.optionalKey(Schema.Array(Schema.String)),
+    archived: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Open a draft with Runs on ready to pick a machine. */
   AskedProject: {},
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
   RemovedProject: { project: Schema.String },
   ProjectRemoved: { project: Schema.String, error: Schema.String },
+  /** A project's Pin or Unpin from its header (`projects.pin`). */
+  AskPinProject: { project: Schema.String, pinned: Schema.Boolean },
+  ProjectPinned: { project: Schema.String, pinned: Schema.Boolean, error: Schema.String },
+  /** A project's Archive or Restore from its header (`projects.archive`). */
+  AskArchiveProject: { project: Schema.String, archived: Schema.Boolean },
+  ProjectArchived: { project: Schema.String, archived: Schema.Boolean, error: Schema.String },
   ReceivedPage: {
     threads: Schema.Array(Thread),
     /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
@@ -241,6 +250,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   LayoutProjects: { projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
+  /** A Snooze preset picked in the row menu: `preset` is its index in `threads.snoozePresets`. */
+  SnoozeThread: { threadId: Schema.String, preset: Schema.Number },
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
   DoneSelected: {},
   FinishedSelection: { threads: Schema.Array(Schema.String) },
@@ -271,6 +282,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   LoadedListSort: { sort: ThreadSort },
   /** `threads.listDisplay` arrived (`list-display`): the Display menu's defaults, field by field. */
   LoadedListDisplay: { display: InstallationDisplay },
+  /** `threads.snoozePresets` arrived (`snooze-presets`): the Snooze submenu's presets. */
+  LoadedSnoozePresets: { presets: SnoozePresetSettings },
   /** The whole Show (`ListScope`): `''` for every unarchived thread, as All threads and the foot's Archived set it. */
   ChoseFilter: { filter: Schema.String },
   /** One Show state ticked or unticked; the menu stays open, so several combine. */

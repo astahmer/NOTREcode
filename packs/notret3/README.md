@@ -24,10 +24,11 @@ It enables these built-in plugins:
   never sent on their own
 
 It sets `project-scripts` to read a project's `t3.json` actions next to its
-NOTREcode scripts, paints the web UI with the Chat theme (`web.theme`), and
-picks the t3code layout (`web.layoutPreset`) and key bindings
-(`web.keymapActive`). Removing the pack puts each of these settings back as it
-was.
+NOTREcode scripts, sets `threads.snoozePresets` to t3code's Snooze options (in
+an hour, in 3 hours, later today, tomorrow, next week), paints the web UI with
+the Chat theme (`web.theme`), and picks the t3code layout (`web.layoutPreset`)
+and key bindings (`web.keymapActive`). Removing the pack puts each of these
+settings back as it was.
 
 It turns off the NOTREcode plugins t3code has no equivalent of: the multi-user
 and federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the

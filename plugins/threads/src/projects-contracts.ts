@@ -81,6 +81,10 @@ export const KnownProject = Schema.Struct({
   image: Schema.NullOr(Schema.String),
   /** `set` by a person, `detected` from a logo or favicon in the folder (read-only); `null` while it has none. */
   imageSource: Schema.NullOr(ProjectImageSource),
+  /** When a person pinned it (`projects.pin`), so it leads the project lists; `null` while unpinned. */
+  pinnedAt: Schema.NullOr(Schema.Int),
+  /** When a person archived it (`projects.archive`), so it leaves project pickers; `null` while active. */
+  archivedAt: Schema.NullOr(Schema.Int),
 })
 export type KnownProject = typeof KnownProject.Type
 
@@ -129,11 +133,14 @@ export const projectsList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The folders threads run in: the ones a person added and every absolute folder an existing thread names, newest use first, with their open thread counts. Read-only.',
+    'The folders threads run in: the ones a person added and every absolute folder an existing thread names, pinned projects first then newest use, with their open thread counts and whether they are pinned or archived. Archived projects are left out unless `includeArchived` asks for them. Read-only.',
   input: Schema.Struct({
     images: Schema.optionalKey(Schema.Boolean).annotate({
       description:
         'Whether each project comes with its picture (default true). `false` answers `image: null` for every project and looks into no project folder, for a caller that only needs the folders.',
+    }),
+    includeArchived: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also list archived projects (default false), so a settings or sidebar view can offer Restore.',
     }),
   }),
   output: Schema.Struct({ projects: Schema.Array(KnownProject) }),
@@ -175,6 +182,34 @@ export const projectsMove = defineOperation({
     path: Schema.String,
     order: Schema.Array(Schema.String).annotate({ description: "Every known project's path, in the rail's new order." }),
   }),
+  error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),
+})
+
+export const projectsPin = defineOperation({
+  id: 'projects.pin',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Pin or unpin a project (`pinned`): pinned projects lead the project lists and pickers. Repeating a pin keeps the first time; only the pin changes. Runs only when the user asked.",
+  input: Schema.Struct({
+    path: ProjectPath,
+    pinned: Schema.Boolean.annotate({ description: '`true` pins the project; `false` unpins it.' }),
+  }),
+  output: KnownProject,
+  error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),
+})
+
+export const projectsArchive = defineOperation({
+  id: 'projects.archive',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Archive or restore a project (`archived`): archived projects leave project pickers and new-thread choices, while their threads, files and settings stay. Repeating an archive keeps the first time; only the archive changes. Runs only when the user asked.",
+  input: Schema.Struct({
+    path: ProjectPath,
+    archived: Schema.Boolean.annotate({ description: '`true` archives the project; `false` restores it.' }),
+  }),
+  output: KnownProject,
   error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),
 })
 
@@ -231,4 +266,14 @@ export const projectsBrowse = defineOperation({
   error: Schema.Union([ProjectUnavailable, ProjectBrowseRefused, ThreadsStorageFailure]),
 })
 
-export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsSetImage, projectsDetectedImage, projectsBrowse] as const
+export const projectOperations = [
+  projectsList,
+  projectsAdd,
+  projectsRemove,
+  projectsMove,
+  projectsPin,
+  projectsArchive,
+  projectsSetImage,
+  projectsDetectedImage,
+  projectsBrowse,
+] as const
