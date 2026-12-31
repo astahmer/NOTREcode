@@ -197,6 +197,9 @@ const restoreReading = (scroller: Element, saved: ReadingPlace) => {
 /** `threads.phoneHeader`: what a phone thread header shows before the title. */
 const PhoneHeader = Schema.Literals(['title', 'project', 'crumb'])
 
+/** The new page's heading and width, as `threads.newPageQuestion`, `threads.newPageMark` and `threads.newPageWidth` set them. */
+const NewPageLook = Schema.Struct({ question: Schema.String, mark: Schema.Boolean, width: Schema.Number })
+
 export const ThreadPanelModel = Schema.Struct({
   answerFiles: Schema.optionalKey(Schema.Struct({ id: Schema.String, draft: AnswerDraft })),
   /** What the last update asked the shell for; the next update clears it. */
@@ -252,6 +255,8 @@ export const ThreadPanelModel = Schema.Struct({
   newPageTint: Schema.Boolean,
   /** `web.clockStyle`: how every clock time of this page reads; a change redraws the page's times in place. */
   clockStyle: ClockStyle,
+  /** `threads.newPageQuestion`, `threads.newPageMark` and `threads.newPageWidth`: what the heading asks, its mark, and the page's width (0: the column's). */
+  newPageLook: NewPageLook,
   /** The projects' pictures by folder (`projects.list`), read for the heading; a folder it does not name draws its badge. */
   newPagePictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   /** `threads.phoneHeader`: whether a phone header shows the project's mark and a Back button before the title. */
@@ -319,7 +324,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
     sending: Schema.NullOr(Schema.String),
   },
   /** `threads.newPageHeading` and `threads.newPageTint` answered for the new page (`config.get`). */
-  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean },
+  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean, look: NewPageLook },
   /** `web.clockStyle` as the page follows it now (and after each change). */
   LoadedClockStyle: { style: ClockStyle },
   /** The projects' pictures answered for the new page's heading (`projects.list`). */
@@ -719,6 +724,7 @@ const init = (): ThreadPanelStep => {
       newPageHeading: false,
       newPageTint: false,
       clockStyle: 'none',
+      newPageLook: { question: 'What should change', mark: true, width: 0 },
       newPagePictures: {},
       phoneHeader: 'title',
       edgeBands: [],
@@ -797,9 +803,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     // A child started a turn (approving a plan): the header follows its run.
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
     LoadedNewPageSettings: (message): ThreadPanelStep =>
-      model.newPageHeading === message.heading && model.newPageTint === message.tint
+      model.newPageHeading === message.heading && model.newPageTint === message.tint && JSON.stringify(model.newPageLook) === JSON.stringify(message.look)
         ? { model, commands: [] }
-        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint }, commands: [] },
+        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint, newPageLook: message.look }, commands: [] },
     LoadedNewPagePictures: (message): ThreadPanelStep => ({ model: { ...model, newPagePictures: message.pictures }, commands: [] }),
     LoadedClockStyle: (message): ThreadPanelStep =>
       model.clockStyle === message.style ? { model, commands: [] } : { model: { ...model, clockStyle: message.style }, commands: [] },
@@ -1949,6 +1955,8 @@ const styles = {
   }),
   /** DSH's composer card (its chrome is `PluginComposer.card`, shared with the question form): this card's states only. */
   card: css.class({
+    // `web.composerFocus: quiet` (t3code's box): the lighter border alone says where the caret is.
+    '[data-composer-focus="quiet"] &': { '&:focus-within': { outlineWidth: 0 } },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },
@@ -2641,16 +2649,21 @@ const missingView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Threa
 
 const projectLabelOf = (project: string): string => (project === '' ? '' : projectName(project).name)
 
-/** A new page's heading above the composer: its project's mark and "What should change in <project>?", or none with no project. */
+/**
+ * A new page's heading above the composer: its project's mark (`threads.newPageMark`) and the question
+ * (`threads.newPageQuestion`, "What should change" by default) "in <project>?", or the bare question with no project.
+ */
 const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
   const name = projectLabelOf(model.threadView.project)
+  const { question, mark } = model.newPageLook
   return h.div
     .key('new-page-heading')
     .class(styles.newPageHeading)
     .attr('data-part', 'new-page-heading')
+    .attr('data-new-page-mark', mark ? 'true' : 'false')
     .children(
-      ...(name === '' ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
-      h.h2.class(styles.newPageHeadline).children(name === '' ? 'What should change?' : `What should change in ${name}?`),
+      ...(name === '' || !mark ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
+      h.h2.class(styles.newPageHeadline).children(name === '' ? `${question}?` : `${question} in ${name}?`),
     )
 }
 
@@ -3367,7 +3380,11 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
 }
 
 /** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */
-const columnStyle = (model: ThreadPanelModel) => (model.columnWidth === null ? {} : { maxWidth: `${model.columnWidth}px` })
+const columnStyle = (model: ThreadPanelModel) => {
+  if (model.columnWidth !== null) return { maxWidth: `${model.columnWidth}px` }
+  // `threads.newPageWidth`: the new page's own measure (t3code's narrower new-thread composer); 0 keeps the column's.
+  return model.threadView.threadId === '' && model.newPageLook.width > 0 ? { maxWidth: `${model.newPageLook.width}px` } : {}
+}
 
 /** DSH's width handle (`@notrecode/web-plugin/column-handle`, lazy): a narrow pane has no room to resize, so it draws none. */
 /** The panel's drop mask: what a drop does here, or why it would attach nothing. */
