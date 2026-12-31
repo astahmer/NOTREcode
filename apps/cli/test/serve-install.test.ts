@@ -129,7 +129,12 @@ describe('notre serve install', () => {
     const bundle = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/opt/notre/dist/notre.mjs' }, ['serve'])
     assert.deepStrictEqual(bundle, { executable: '/usr/bin/node', args: [...heapFlags, '/opt/notre/dist/notre.mjs', 'serve'] })
     const source = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/src/apps/cli/src/main.ts' }, ['serve'])
-    assert.deepStrictEqual(source, { executable: '/usr/bin/node', args: [...heapFlags, '/src/apps/cli/src/main.ts', 'serve'] })
+    assert.strictEqual(source.executable, '/bin/sh')
+    assert.strictEqual(source.args[0], '-c')
+    assert.deepStrictEqual(source.args.slice(2), ['/src', '/usr/bin/node', ...heapFlags, '/src/apps/cli/src/main.ts', 'serve'])
+    const unit = serveUnit.systemdUnit({ command: source, home: '/home/me', workingDirectory: '/work', host: '127.0.0.1', port: 7340 })
+    assert.include(unit, '$$gitdir/')
+    assert.include(unit, '$$@')
   })
 
   it('health: probes an address this machine can open, even for a wildcard bind', () => {

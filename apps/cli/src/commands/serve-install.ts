@@ -1,4 +1,5 @@
 import { Host, type HostShape } from '@notrecode/host'
+import { SourcePin } from '@notrecode/host/source-revision'
 import { ConfigStores, notreCommandFor, OwnerTokens, ProfileName, runtimePaths, ServerBind, UserProfiles } from '@notrecode/runtime'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
@@ -114,7 +115,12 @@ const systemdEnvironment = (name: string, value: string): string =>
 
 /** The user unit: one file, no root, `systemctl --user` from the account that installed it. */
 const systemdUnit = (options: ServiceUnitOptions): string => {
-  const execStart = [options.command.executable, ...options.command.args].map(systemdArgument).join(' ')
+  // ExecStart expands dollars even inside double quotes. Leave expansion to the source launcher's shell.
+  const execStart = [options.command.executable, ...options.command.args]
+    .map(systemdArgument)
+    .join(' ')
+    .replaceAll('$', () => '$$')
+    .replaceAll('%', '%%')
   return `[Unit]
 Description=NOTREcode server (notre serve on ${options.host}:${options.port})
 After=network-online.target
@@ -203,9 +209,27 @@ export const runProcess = (argv: ReadonlyArray<string>) => {
   )
 }
 
-/** The current executable as argv: a Node checkout passes the heap flags and its script, a compiled binary is its own argv[0]. */
+// Keep the repair in the unit itself. Even main.ts can be missing halfway through a move.
+// $0 is the checkout, leaving "$@" as the original command in the service's working directory.
+const sourceEntry = '/apps/cli/src/main.ts'
+const sourceLauncher = [
+  'set -eu;',
+  'gitdir=$(git -C "$0" rev-parse --absolute-git-dir);',
+  `marker="$gitdir/${SourcePin.cutMoveFile}";`,
+  'if [ -e "$marker" ]; then',
+  '(cd "$0" && sh "$marker") && [ ! -e "$marker" ] || {',
+  'echo "Update incomplete. Run sh \\"$marker\\" and restart the service." >&2; exit 1; };',
+  'fi;',
+  'exec "$@"',
+].join(' ')
+
+/** Only the installed source server needs a pre-Node repair. Keep shutdown and packaged commands direct. */
 const currentCommand = (host: Pick<HostShape, 'execPath' | 'script'>, args: ReadonlyArray<string>): ServiceCommand => {
   const [executable = host.execPath, ...own] = programWords(host)
+  if (args[0] === 'serve' && own.length > 0 && host.script?.endsWith(sourceEntry)) {
+    const root = host.script.slice(0, -sourceEntry.length) || '/'
+    return { executable: '/bin/sh', args: ['-c', sourceLauncher, root, executable, ...own, ...args] }
+  }
   return { executable, args: [...own, ...args] }
 }
 
