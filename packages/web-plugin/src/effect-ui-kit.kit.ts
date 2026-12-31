@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { AlertDialog, Autocomplete, Collapsible, Combobox, Dialog, Input, Popover, PreviewCard, Tooltip, VirtualList } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
-import { anchoredPanel } from './anchored-panel.ts'
+import { anchoredPanel, centredPanel } from './anchored-panel.ts'
 import { buttonClasses } from './button-classes.ts'
 import { closeButton, dialogClasses } from './dialog-chrome.ts'
 import { phoneTargets } from './design.ts'
@@ -194,6 +194,57 @@ const AnchoredDemo = Html.component({ name: 'KitAnchoredDemo', props: NoProps, m
                         .class(buttonClasses.primarySm)
                         .on('click', OpenMessage.Toggled({ open: false }))
                         .children('Pair'),
+                    ),
+                  ),
+              ),
+            ),
+        )
+      },
+    }),
+})
+
+const CentredDemo = Html.component({ name: 'KitCentredDemo', props: NoProps, model: Open, message: OpenMessage, events: KitAction }).make({
+  init: () => ({ open: false }),
+  update: { Toggled: ($, { open }) => $.evolve({ open }).emit(acted(open ? 'Opened' : 'Closed')), Picked: $ => $.model },
+  view: (h, model) =>
+    Popover(h, {
+      key: 'kit-centred',
+      props: { open: model.open, id: 'kit-centred', side: 'bottom' },
+      onEmit: {
+        RequestedOpen: () => OpenMessage.Toggled({ open: true }),
+        RequestedClose: () => OpenMessage.Toggled({ open: false }),
+        Settled: () => undefined,
+      },
+      view: parts => {
+        const portal = parts.portal(h.dialog.class(styles.floating))
+        return h.span.children(
+          parts.trigger({ element: h.button }).attr('type', 'button').class(buttonClasses.secondary).children('Commit'),
+          portal !== undefined &&
+            portal.children(
+              parts.backdrop(h.div.class(centredPanel.layer)),
+              parts.positioner(h.div.class(centredPanel.positioner)).children(
+                parts
+                  .popup(h.div)
+                  .class(centredPanel.popup)
+                  .attr('aria-label', 'Commit your changes')
+                  .children(
+                    h.div.class(centredPanel.header).children(
+                      h.span.class(centredPanel.badge).attr('aria-hidden', 'true').children(h.span.class(iconMasks.commit)),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('aria-label', 'Close')
+                        .class(buttonClasses.iconSm)
+                        .on('click', OpenMessage.Toggled({ open: false }))
+                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                    ),
+                    h.h2.class(centredPanel.title).children('Commit your changes'),
+                    h.div.class(centredPanel.body).children(h.p.class(styles.text).children('Every change in the workspace is committed.')),
+                    h.div.class(centredPanel.footer).children(
+                      h.button
+                        .attr('type', 'button')
+                        .class(buttonClasses.primary)
+                        .on('click', OpenMessage.Toggled({ open: false }))
+                        .children('Continue'),
                     ),
                   ),
               ),
@@ -559,6 +610,26 @@ export const effectUiKitKit: ReadonlyArray<KitEntry> = [
         states: ['default', 'open'],
         code: 'parts.popup(h.div).class(anchoredPanel.popup).children(h.div.class(anchoredPanel.header).children(h.h2.class(anchoredPanel.title).children(title), close), h.div.class(anchoredPanel.body).children(…), h.div.class(anchoredPanel.footer).children(action))',
         render: (h, act) => AnchoredDemo(h, { key: 'kit-anchored-demo', props: {}, onEmit: event => act(event.label) }),
+      },
+    ],
+  }),
+  overlay({
+    id: 'centred-panel',
+    title: 'Centred panel',
+    source: "import { centredPanel } from '@notrecode/web-plugin/anchored-panel'",
+    covers: ['@notrecode/web-plugin/anchored-panel#centredPanel'],
+    description:
+      'A short decision the page waits on, in a Popover placed in the middle: a scrim on every size, an icon and ✕ on top, a large title, the rows, one full-width action.',
+    keywords: ['modal', 'centered', 'commit dialog', 'confirm'],
+    usage:
+      'parts.backdrop(h.div.class(centredPanel.layer)), parts.positioner(h.div.class(centredPanel.positioner)).children(parts.popup(h.div).class(centredPanel.popup).children(h.div.class(centredPanel.header)…, h.h2.class(centredPanel.title)…, h.div.class(centredPanel.body)…, h.div.class(centredPanel.footer)…))',
+    examples: [
+      {
+        id: 'commit',
+        label: 'Press to open the centred panel',
+        states: ['default', 'open'],
+        code: "parts.positioner(h.div.class(centredPanel.positioner)).children(parts.popup(h.div).class(centredPanel.popup).children(h.div.class(centredPanel.header).children(badge, close), h.h2.class(centredPanel.title).children('Commit your changes'), h.div.class(centredPanel.body).children(…), h.div.class(centredPanel.footer).children(action)))",
+        render: (h, act) => CentredDemo(h, { key: 'kit-centred-demo', props: {}, onEmit: event => act(event.label) }),
       },
     ],
   }),

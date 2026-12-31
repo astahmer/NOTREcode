@@ -2,6 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { centredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { Effect } from 'effect'
 import { CommitDialogNoDeps, type Info, Load, Message, Run, stepRefusal } from '../src/ui/commit-dialog.ts'
 
@@ -46,6 +47,23 @@ describe('the header Commit', () => {
       s.expect(Locator.attr('data-commit-branch')).toHaveText('feat/x')
       s.expect(Locator.attr('data-commit-changes')).toHaveText('18 files+179-34')
       s.expect(Locator.attr('data-commit-step', 'commit')).toHaveAttribute('aria-checked', 'true')
+    }),
+  )
+
+  // Codex draws it as a modal in the middle of the window, not hung from the chip: the kit's centred placement, a large
+  // title under the icon, and the always-on switch (NOTREcode commits the whole working copy).
+  it.effect('opens in the middle of the page, under its title, with Include unstaged on and fixed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(CommitDialogNoDeps, {})
+      s.resolve(Load, loaded())
+      s.click(Locator.attr('data-commit-chip', 'ready'))
+      const words = (classes: string) => new RegExp(classes.split(' ').map(word => `(?=.*\\b${word}\\b)`).join(''), 'u')
+      s.expect(Locator.attr('aria-labelledby', 'commit-t1-title')).toHaveAttribute('class', words(centredPanel.popup))
+      s.expect(Locator.attr('id', 'commit-t1-title')).toHaveText('Commit your changes')
+      s.expect(Locator.attr('id', 'commit-t1-title')).toHaveAttribute('class', words(centredPanel.title))
+      s.expect(Locator.attr('data-commit-unstaged')).toHaveAttribute('aria-checked', 'true')
+      s.expect(Locator.attr('data-commit-unstaged')).toHaveAttribute('disabled', '')
+      s.expect(Locator.attr('data-commit-unstaged')).toHaveText('Include unstaged')
     }),
   )
 })

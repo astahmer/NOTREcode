@@ -4,13 +4,14 @@ import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { centredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { Effect, Schema, Stream } from 'effect'
 import { workspacesForgeInspection, workspacesSnapshot, workspacesStatus } from '../contracts.ts'
 import { threadPullRequestOpen } from '../pull-request-contracts.ts'
@@ -173,12 +174,14 @@ const stepRows: ReadonlyArray<{ readonly step: Step; readonly label: string; rea
 ]
 
 const styles = {
-  titleText: css.class({ flex: 1, minWidth: 0 }),
-  row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, fontSize: 'sm', color: 'fg-muted' }),
-  value: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg' }),
+  badgeIcon: css.class({ width: '18px', height: '18px', backgroundColor: 'currentColor' }),
+  // Codex's rows: the label in the page's ink at medium weight, the value on the right.
+  row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, fontWeight: 'medium', color: 'fg' }),
+  value: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontWeight: 'normal', color: 'fg' }),
+  count: css.class({ color: 'fg-muted' }),
   add: css.class({ color: 'success-ink', fontVariantNumeric: 'tabular-nums' }),
   del: css.class({ color: 'danger-ink', fontVariantNumeric: 'tabular-nums' }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 1, fontWeight: 'medium', color: 'fg' }),
   textarea: css.class({
     boxSizing: 'border-box',
     width: '100%',
@@ -191,40 +194,68 @@ const styles = {
     backgroundColor: 'bg',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'md',
+    fontSize: 'base',
+    fontWeight: 'normal',
     resize: 'vertical',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
     '&:disabled': { color: 'fg-muted' },
     phone: { fontSize: 'lg' },
   }),
-  steps: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
+  // One filled block with a rule between the rows, as Codex groups its next steps.
+  steps: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    overflow: 'hidden',
+    '& > li + li': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
   step: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 1,
     width: '100%',
-    minHeight: '32px',
-    paddingInline: 1,
+    minHeight: '36px',
+    paddingInline: 1.5,
     borderWidth: 0,
-    borderRadius: 'sm',
+    borderRadius: 0,
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'sm',
+    fontSize: 'base',
+    fontWeight: 'normal',
     textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-muted' },
+    _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    '&[aria-checked="true"]': { backgroundColor: 'bg-muted' },
     '&:disabled': { color: 'fg-subtle', cursor: 'default', backgroundColor: 'transparent' },
     phone: { minHeight: 'tap' },
   }),
   stepIcon: css.class({ flex: 'none', width: '16px', height: '16px', backgroundColor: 'currentColor' }),
   check: css.class({ flex: 'none', marginLeft: 'auto', width: '14px', height: '14px', backgroundColor: 'currentColor' }),
   hint: css.class({ margin: 0, fontSize: 'xs', color: 'fg-subtle' }),
-  toggle: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
+  // The kit's switch, its words after the track as Codex writes them, in the rows' type.
+  toggle: css.class({ display: 'flex', '& > button': { fontSize: 'base', color: 'fg' } }),
   said: css.class({ margin: 0, fontSize: 'sm', color: 'fg' }),
-  continue: css.class({ flex: 1 }),
+  // Codex's one action: the page's ink as its fill, the card's full width.
+  continue: css.class({
+    minHeight: '36px',
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'fg',
+    color: 'bg',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    _hover: { opacity: 0.9 },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    '&:disabled': { opacity: 0.6, cursor: 'default' },
+    phone: { minHeight: 'tap' },
+  }),
 }
 
 export const CommitDialogNoDeps = Def.make({
@@ -319,17 +350,19 @@ export const CommitDialogNoDeps = Def.make({
         view: popover =>
           h.div.attr('data-commit-dialog', '').children(
             popover.portal(h.dialog)?.children(
-              popover.backdrop(h.div.class(anchoredPanel.layer)),
-              popover.positioner(h.div).children(
+              popover.backdrop(h.div.class(centredPanel.layer)),
+              popover.positioner(h.div.class(centredPanel.positioner)).children(
                 popover
-                  .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
+                  .popup(h.div.class(classes(centredPanel.popup, phoneTargets)))
                   .attr('aria-labelledby', id('title'))
                   .children(
-                    h.div.class(anchoredPanel.handle).attr('aria-hidden', 'true'),
                     h.div
-                      .class(anchoredPanel.header)
+                      .class(centredPanel.header)
                       .children(
-                        h.h2.attr('id', id('title')).class(classes(anchoredPanel.title, styles.titleText)).children('Commit your changes'),
+                        h.span
+                          .class(centredPanel.badge)
+                          .attr('aria-hidden', 'true')
+                          .children(h.span.class(classes(styles.badgeIcon, iconMasks.commit))),
                         h.button
                           .attr('type', 'button')
                           .attr('data-commit-close', '')
@@ -339,7 +372,8 @@ export const CommitDialogNoDeps = Def.make({
                           .on('click', Message.Closed())
                           .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
                       ),
-                    h.div.class(anchoredPanel.body).children(
+                    h.h2.attr('id', id('title')).class(centredPanel.title).children('Commit your changes'),
+                    h.div.class(centredPanel.body).children(
                       h.div.class(styles.row).children(
                         h.span.children('Branch'),
                         h.span
@@ -358,23 +392,23 @@ export const CommitDialogNoDeps = Def.make({
                               .class(styles.value)
                               .attr('data-commit-changes', '')
                               .children(
-                                `${info.stats.files} ${info.stats.files === 1 ? 'file' : 'files'}`,
+                                h.span.class(styles.count).children(`${info.stats.files} ${info.stats.files === 1 ? 'file' : 'files'}`),
                                 h.span.class(styles.add).children(`+${info.stats.additions}`),
                                 h.span.class(styles.del).children(`-${info.stats.deletions}`),
                               ),
                       ),
                       // jj has no staging area and a git commit here takes every change: the switch says so, on and still.
-                      h.label
-                        .class(styles.row)
-                        .attr('data-tip', 'Every change in the workspace is committed')
-                        .children(
-                          h.span.children('Include unstaged'),
-                          h.span
-                            .class(styles.toggle)
-                            .children(
-                              h.input.attr('type', 'checkbox').attr('role', 'switch').attr('checked', '').attr('disabled', '').attr('data-commit-unstaged', ''),
-                            ),
-                        ),
+                      h.div.class(styles.toggle).attr('data-tip', 'Every change in the workspace is committed').children(
+                        switchControl(h, {
+                          id: id('unstaged'),
+                          label: 'Include unstaged',
+                          checked: true,
+                          disabled: true,
+                          onToggle: Message.Refreshed(),
+                          showLabel: true,
+                          labelAfter: true,
+                        }).attr('data-commit-unstaged', ''),
+                      ),
                       h.label.class(styles.field).children(
                         'Commit message',
                         h.textarea
@@ -411,19 +445,19 @@ export const CommitDialogNoDeps = Def.make({
                           ),
                       model.error !== '' && h.p.attr('role', 'alert').attr('data-commit-error', '').class(inlineError).children(model.error),
                     ),
-                    h.div.class(anchoredPanel.footer).children(
+                    h.div.class(centredPanel.footer).children(
                       model.said === ''
                         ? h.button
                             .attr('type', 'button')
                             .attr('data-commit-continue', '')
                             .attr('disabled', model.running ? '' : undefined)
-                            .class(classes(buttonClasses.primary, styles.continue))
+                            .class(styles.continue)
                             .on('click', Message.Continued())
                             .children(model.running ? 'Working…' : 'Continue')
                         : h.button
                             .attr('type', 'button')
                             .attr('data-commit-done', '')
-                            .class(classes(buttonClasses.primary, styles.continue))
+                            .class(styles.continue)
                             .on('click', Message.Closed())
                             .children('Done'),
                     ),
