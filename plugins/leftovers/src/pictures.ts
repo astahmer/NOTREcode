@@ -132,8 +132,8 @@ const listWhere = Effect.fn('leftovers pictures list')(function* (
   return { names: names.toSorted(), doubt: null }
 })
 
-/** The pictures and recordings under `root`, for a clean-up that moves them aside. */
-const list = (deps: Deps, root: string, limit: number = maxEntries) => listWhere(deps, root, { limit, matches: isPictureFile })
+/** What a person looks at under `root` (pictures, recordings, drawings and pages), for a clean-up that moves them aside. */
+const list = (deps: Deps, root: string, limit: number = maxEntries) => listWhere(deps, root, { limit, matches: isLookedAt })
 
 /** Every plain file under `root`, for a look inside them: opening a socket or a pipe would fail or wait. */
 const filesIn = (deps: Deps, root: string) => listWhere(deps, root, { limit: maxEntries, matches: () => true, filesOnly: true })
@@ -186,7 +186,7 @@ export class Pictures {
   static readonly filesIn = filesIn
   static readonly isKept = isKept
   static readonly keptRule = keptRule
-  static readonly isFile = isPictureFile
+  static readonly isLookedAt = isLookedAt
   static readonly list = list
   static readonly inFolder = inFolder
 }

@@ -54,7 +54,7 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 | `worker-run`        | `fleet`          | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                                                                              | the worker's Release                                                               |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
-machine, and its next start prunes it. Pictures a run made there are moved to `kept-pictures/` in the worker's home first. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. An expired `artifact` ignores it too (its own
+machine, and its next start prunes it. Pictures and pages a run made there are moved to `kept-pictures/` in the worker's home first. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. An expired `artifact` ignores it too (its own
 `expiresAt` is the grace period; one of an archived thread waits the threshold from the archive), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps (the
 blocker says to land or abandon them), or whose folder holds files `.gitignore` ignores that are not a regenerable cache, such
 as a copied `.env` or a local config: deleting the folder would lose them, so the blocker names up to five and says to move or

@@ -300,7 +300,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
           'refused',
           `${resolved} does not carry the marker this record wrote (${marker}), so it is not proven to be this record’s own. Nothing was deleted.`,
         )
-      const pictures = yield* KeptPictures.rescue({ home: deps.homeDirectory, target: resolved, blobDirectory: deps.blobDirectory }).pipe(
+      const kept = yield* KeptPictures.rescue({ home: deps.homeDirectory, target: resolved, blobDirectory: deps.blobDirectory }).pipe(
         Effect.provideService(FileSystem.FileSystem, deps.fs),
         Effect.provideService(Path.Path, deps.path),
         Effect.provideService(Digest.Digest, digest),
@@ -310,7 +310,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
       if (!gone) return receipt(entry, 'refused', `${resolved} still exists after the delete; check its permissions.`)
       yield* deps.fs.remove(marker, { force: true }).pipe(Effect.ignore)
 
-      return receipt(entry, 'reaped', KeptPictures.deleted(deps.homeDirectory, pictures))
+      return receipt(entry, 'reaped', KeptPictures.deleted(deps.homeDirectory, kept))
     }).pipe(Effect.catch(error => Effect.succeed(receipt(entry, 'refused', `Deleting ${recorded} failed: ${error.message}`))))
 
   const isPin = (entry: CleanupEntry) => entry.id.startsWith('root:checkpoint/')
