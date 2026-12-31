@@ -125,7 +125,7 @@ const CheckIssue = Schema.Struct({
 
 const CheckView = Schema.Struct({ files: Schema.Int, revisions: Schema.Int, issues: Schema.Array(CheckIssue) })
 
-export const ThreadNode = Schema.Struct({
+const ThreadNode = Schema.Struct({
   id: WorkId,
   kind: Schema.Literals([...WorkKind.literals, 'item', 'ask']),
   title: Schema.String,

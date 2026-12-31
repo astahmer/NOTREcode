@@ -186,7 +186,7 @@ Tests that fail first:
       Proof: `fix(plans): require Decide only when judging a step`, 8a218ec50537 on main, 2026-12-28.
 - [x] A goal that waits, with Plans off, says to turn on Plans. ^gw41tpn5
       Proof: `plugins/goals/test/waits.test.ts`, on main as 1dd092e62ea3, 2026-12-28.
-- [ ] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
+- [x] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
 - [ ] The GitHub adapter moves to `packages/outside-sync`. ^9y4859s2
 - [ ] Add shared rows to the joined list after the first slice. The plugin and its operations are tracked
       under `shwpkgn2` in `plans/work/workstream-backends.md`. ^y29ppdzb

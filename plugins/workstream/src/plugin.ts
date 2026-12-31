@@ -1157,8 +1157,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         return nodes
       }
 
-      /** The project's own files answer first; `main` is read only for an id they do not hold, as the checkout may be days behind it. */
-      const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
+      /**
+       * The project's own files answer first; `main` is read only for an id they do not hold, as the checkout may be days
+       * behind it.
+       */
+      const lookUp = (root: string, ids: ReadonlyArray<string>, now: number) =>
         Effect.gen(function* () {
           const own = yield* askSources(root)
           const here = nodesOf(own, now)
@@ -1167,7 +1170,15 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const read = behind ? yield* Effect.option(WorkstreamRepo.trunkFiles({ root, roots, unmoved }).pipe(Effect.timeout(trunkReadLimit))) : Option.some([])
           const main = Option.getOrElse(read, () => [])
           const there = nodesOf(main, now)
-          const missing = ids.filter(id => !here.has(id) && !there.has(id))
+
+          return { own, main, here, there, behind, read, nodeOf: (id: string) => here.get(id) ?? there.get(id) }
+        }).pipe(Effect.provideContext(services))
+
+      /** The ids `root`'s work files hold, refusing one that no file holds or that only an unreadable file names. */
+      const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
+        Effect.gen(function* () {
+          const { own, main, here, behind, read, nodeOf } = yield* lookUp(root, ids, now)
+          const missing = ids.filter(id => nodeOf(id) === undefined)
           if (missing.length > 0) {
             const unread = [...own, ...main].flatMap(file => WorkstreamMarkdown.unreadIds(file).map(({ id }) => ({ id, path: file.path })))
             const found = unread.find(({ id }) => missing.includes(id))
@@ -1188,12 +1199,45 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
 
           return ids.flatMap(id => {
-            const node = here.get(id) ?? there.get(id)
+            const node = nodeOf(id)
             return node === undefined ? [] : [{ node, source: here.has(id) ? ('checkout' as const) : ('main' as const) }]
           })
-        }).pipe(Effect.provideContext(services))
+        })
 
-      const view = (threadId: string) => Effect.map(store.list(threadId), nodes => ({ threadId, nodes }))
+      /** A thread's links, each node's kind, title and path read from the work files of the repository it lives in. */
+      const view = (threadId: string) =>
+        Effect.gen(function* () {
+          const links = yield* store.list(threadId)
+          if (links.length === 0) return { threadId, nodes: [] }
+          const named = yield* Effect.forEach([...new Set(links.map(link => link.root))], rawRoot =>
+            Effect.map(rawRoot === '' ? rootOf(undefined) : Effect.succeed(rawRoot), root => [rawRoot, root] as const),
+          )
+          const rootsOf = new Map(named)
+          const byRoot = Map.groupBy(links, link => rootsOf.get(link.root) ?? link.root)
+          const now = yield* Clock.currentTimeMillis
+          const found = new Map<string, ReadonlyMap<string, ThreadWork['nodes'][number]>>()
+          for (const [root, group] of byRoot) {
+            const ids = [...new Set(group.map(link => link.id))]
+            const { nodeOf } = yield* lookUp(root, ids, now)
+            found.set(
+              root,
+              new Map(
+                ids.flatMap(id => {
+                  const node = nodeOf(id)
+                  return node === undefined ? [] : [[id, node] as const]
+                }),
+              ),
+            )
+          }
+
+          return {
+            threadId,
+            nodes: links.flatMap(link => {
+              const node = found.get(rootsOf.get(link.root) ?? link.root)?.get(link.id)
+              return node === undefined ? [] : [{ ...node, linkedAt: link.linkedAt }]
+            }),
+          }
+        })
 
       /** An ask's fields before a call changes it; none when it cannot be read, and the call then fails on its own. */
       const askBefore = (named: string | undefined, id: string) =>
@@ -2189,7 +2233,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               yield* store.link(
                 threadId,
                 root,
-                found.map(({ node }) => node),
+                found.map(({ node }) => ({ id: node.id, linkedAt: node.linkedAt })),
               )
               yield* changed
 
@@ -2331,18 +2375,20 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 for (const id of decided) yield* decideByAnswer({ root, id, seq: answers.get(id) ?? 0 })
                 const thread = input.thread ?? (yield* CurrentInvocation).scope.thread
                 /** The thread these messages came from works on their asks, the new ones and the ones a file already held. */
-                const linkAsks = (written: ReadonlyArray<{ readonly id: string; readonly title: string; readonly path: string }>) =>
+                const linkAsks = (written: ReadonlyArray<{ readonly id: string }>) =>
                   Effect.gen(function* () {
                     if (thread === undefined) return []
                     const linkedAt = yield* Clock.currentTimeMillis
                     const before = new Set((yield* store.list(thread)).map(node => node.id))
-                    const held = files.flatMap(each =>
-                      each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ({ id: ask.id, title: ask.title, path: each.path })),
+                    const held = files.flatMap(each => each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ask.id))
+                    const ids = [...held, ...written.map(ask => ask.id)].filter(id => !before.has(id))
+                    yield* store.link(
+                      thread,
+                      root,
+                      ids.map(id => ({ id, linkedAt })),
                     )
-                    const nodes = [...held, ...written].filter(node => !before.has(node.id)).map(node => ({ ...node, kind: 'ask' as const, linkedAt }))
-                    yield* store.link(thread, root, nodes)
 
-                    return nodes.map(node => node.id)
+                    return ids
                   })
                 const captured = input.path === undefined ? yield* capturedPath(root) : null
                 const target = input.path ?? captured ?? `${roots[0] ?? 'plans'}/work/asks.md`
@@ -2394,13 +2440,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   proposed: [...result.proposed],
                   written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
                   skipped: result.skipped + (result.proposed.length - fresh.length),
-                  linked: yield* linkAsks(
-                    fresh.map(proposal => ({
-                      id: proposal.id,
-                      title: AskLanguage.title({ text: proposal.text, subject: null, reason: proposal.reason }),
-                      path: target,
-                    })),
-                  ),
+                  linked: yield* linkAsks(fresh.map(proposal => ({ id: proposal.id }))),
                   decided,
                   ...read,
                 }

@@ -98,6 +98,39 @@ describe('workstream thread links', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('reads each linked node’s kind, title and path from the work files, never from the link', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), workstreamPlugin()])
+        yield* kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['pn000001', 'aaaa0001'] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(
+          path.join(scratch.root, 'plans', 'work', 'files.md'),
+          [
+            '---',
+            'work: plan',
+            'id: pn000001',
+            'workstream: ws000001',
+            'phases: [ph000001, ph000002]',
+            '---',
+            '# Files panel, renamed',
+            '- [ ] Highlight the renamed row ^aaaa0001',
+          ].join('\n'),
+        )
+        const work = yield* kernel.invoke(workstreamThread, { threadId: 't1' })
+        assert.deepStrictEqual(
+          work.nodes.map(node => [node.id, node.kind, node.title, node.path]),
+          [
+            ['pn000001', 'plan', 'Files panel, renamed', 'plans/work/files.md'],
+            ['aaaa0001', 'item', 'Highlight the renamed row', 'plans/work/files.md'],
+          ],
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('refuses an id no work file holds, and a call with no thread, naming the next step', () =>
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
