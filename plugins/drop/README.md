@@ -5,7 +5,7 @@ thread, or another installation. Every target kind is authorized by an existing 
 over the relay, a laptop on a LAN address, a federation other installation and a browser on the served UI.
 
 Chunks D1 and D3–D6 of the retired share-drop plan: the core, runtime wiring and exposure groups (D3), the CLI (D4), the
-outbox and the for other installations hand-over (D5) and the Drops panel (D6). The plugin ships **off by default** until the
+outbox and the hand-over to other installations (D5) and the Drops panel (D6). The plugin ships **off by default** until the
 two-installation proof with a phone (D8) passes.
 
 ## From the CLI
@@ -102,7 +102,7 @@ never from input.
 
 `drop.targets` (query), `drop.send`, `drop.list`, `drop.watch` (subscription), `drop.open`, `drop.accept`,
 `drop.decline`, `drop.revoke`, `drop.keys.register`, `drop.keys.get`, `drop.audit` (owner only), `drop.outbox.drain`.
-`drop.peer.deliver` is the for other installations half: served to other installations only, never to people. `drop.channel.deliver`
+`drop.peer.deliver` is the half for other installations: served to other installations only, never to people. `drop.channel.deliver`
 is the internal seam a channel plugin implements. Each operation names,
 in its description, who may call it and when; the refusals are `DropFailure` with a `reason` and the command that
 recovers. Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `revoked`, `expired`, `refused`) land in

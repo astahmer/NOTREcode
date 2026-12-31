@@ -84,7 +84,7 @@ const takenOver = 'A newer version of this page is below. Changes here are not s
 /** What the card says while the plugin is off. Only the owner is told that it is: the server tells others nothing of its plugins. */
 const pluginOff = {
   owner: 'Changes here are not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.',
-  other: 'Changes here are not saved: this server does not save them for you now. Ask its owner to turn on the plugin shared-panels.',
+  other: 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin shared-panels.',
 }
 const onlyRead = 'Changes here are not saved: you can read this thread, but not write in it.'
 const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'

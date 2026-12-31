@@ -184,7 +184,7 @@ describe('previewing a trigger fire from the triggers screen', () => {
         // The row counts the one fire the live press made; the preview is not one of them.
         yield* term.press('escape')
         const counted = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('1 run · last just now'), 'the row with its single fire')
-        assert.notInclude(counted.text, '2 fires')
+        assert.notInclude(counted.text, '2 runs')
         yield* snapshot('triggers-preview-fired', 'f twice on the same row: only the live fire ran the action', counted)
 
         // Every key and its label do not fit the footer: the overlay gives it 86 columns and six labels need 108, so

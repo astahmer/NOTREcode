@@ -659,7 +659,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
     }),
 
     contribute(capabilitiesGrant).prepare({
-      name: 'other installation-operations',
+      name: 'peer-operations',
       map: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel

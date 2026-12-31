@@ -327,7 +327,7 @@ export const invitesCode = defineOperation({
   asksAs: 'makes an invitation code',
   exposure: ['ui'],
   description:
-    'A six-character code for one unused personal invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate step for you. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
+    'A six-character code for one unused personal invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate permission request. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({
     id: Schema.String,

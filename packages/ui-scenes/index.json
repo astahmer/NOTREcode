@@ -1219,7 +1219,7 @@
                     "parts": [
                       {
                         "_tag": "Text",
-                        "text": "3 answers, sent together:\n\n[answer] Question q-1 (“Ship the composer behind a flag today, or wait for the review?”): Ship behind a flag, “off for everyone until Monday”.\n\n[late answer] Question q-3 (“Which database do we keep?”) expired before the user answered: Postgres.\n\n[answer] Question q-4 (“Should the old export stay?”): skipped it."
+                        "text": "3 answers, sent together:\n\n[answer] Question q-1 (“Ship the composer behind a flag today, or wait for the review?”): Ship behind a flag, “off for everyone until Monday”.\n\n[late answer] Question q-3 (“Which database do we keep?”) expired before the person answered: Postgres.\n\n[answer] Question q-4 (“Should the old export stay?”): skipped it."
                       },
                       {
                         "_tag": "Extension",
@@ -1310,7 +1310,7 @@
                       },
                       {
                         "_tag": "Text",
-                        "text": "[subagent question] Your subagent in “Try the new form” (thread t-2) asks:\n- q-9: Ship the composer behind a flag today, or wait for the review?\n    - Ship behind a flag: off for everyone until the review lands\n    - Wait for the review: about two days\nAnswer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in 300 s."
+                        "text": "[subagent question] Your subagent in “Try the new form” (thread t-2) asks:\n- q-9: Ship the composer behind a flag today, or wait for the review?\n    - Ship behind a flag: off for everyone until the review lands\n    - Wait for the review: about two days\nAnswer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the person when none did. Without either, they go up in 300 s."
                       }
                     ],
                     "author": {
@@ -3382,7 +3382,7 @@
     "scenes": [
       {
         "id": "ai-accounts-empty-harnesses",
-        "label": "No harness CLI on this machine",
+        "label": "No agent CLI on this machine",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -4271,7 +4271,7 @@
       },
       {
         "id": "ai-accounts-empty-accounts",
-        "label": "No login found and no account yet",
+        "label": "No sign-in found and no account yet",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -4298,7 +4298,7 @@
       },
       {
         "id": "ai-accounts-loading-accounts",
-        "label": "Reading the logins on this machine",
+        "label": "Reading the sign-ins on this machine",
         "state": "loading",
         "viewport": "desktop",
         "fixtures": []
@@ -4327,7 +4327,7 @@
       },
       {
         "id": "ai-accounts-populated-accounts",
-        "label": "One signed-in account, and one login to add",
+        "label": "One signed-in account, and one sign-in to add",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -4342,7 +4342,7 @@
                     "profileDir": "/home/sandbox/.codex",
                     "adoptable": true,
                     "account": null,
-                    "hint": "Add it to route Codex turns through this login."
+                    "hint": "Add it to route Codex turns through this sign-in."
                   }
                 ],
                 "pending": 1,
@@ -4409,7 +4409,7 @@
       },
       {
         "id": "ai-accounts-phone-accounts",
-        "label": "An account and a login to add on a phone",
+        "label": "An account and a sign-in to add on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -4424,7 +4424,7 @@
                     "profileDir": "/home/sandbox/.codex",
                     "adoptable": true,
                     "account": null,
-                    "hint": "Add it to route Codex turns through this login."
+                    "hint": "Add it to route Codex turns through this sign-in."
                   }
                 ],
                 "pending": 1,
@@ -12322,7 +12322,7 @@
     "scenes": [
       {
         "id": "branch-map-empty",
-        "label": "Nothing in the repository is ahead of main",
+        "label": "Nothing in the project is ahead of main",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -12381,7 +12381,7 @@
       },
       {
         "id": "branch-map-error",
-        "label": "The project is not a jj repository",
+        "label": "This project does not use jj",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -13705,7 +13705,7 @@
       },
       {
         "id": "checkpoints-populated",
-        "label": "Three rewind points — JJ metadata, member repositories, stored files — and the diff since the oldest",
+        "label": "Three rewind points — JJ metadata, member repositories, stored files — and the changes since the oldest",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -14212,7 +14212,7 @@
       },
       {
         "id": "code-viewer-phone-diff",
-        "label": "A modified file’s unified diff on a phone: deleted lines are red",
+        "label": "A modified file’s unified patch on a phone: deleted lines are red",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -17788,7 +17788,7 @@
       },
       {
         "id": "drop-populated",
-        "label": "A screenshot, a file, a sealed secret and a peer build log arrived",
+        "label": "A screenshot, a file, a sealed secret and a build log from another installation arrived",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -18626,7 +18626,7 @@
       },
       {
         "id": "fleet-hosts-error",
-        "label": "This server hosts no coordinator",
+        "label": "This server has no fleet coordinator",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -18641,7 +18641,7 @@
       },
       {
         "id": "fleet-hosts-populated",
-        "label": "This machine, a busy host on a thread, a paused one with a note, and one named before it joined",
+        "label": "This machine, a busy machine on a thread, a paused one with a note, and one named before it joined",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -20745,7 +20745,7 @@
       },
       {
         "id": "fleet-hosts-phone",
-        "label": "The same hosts on a phone",
+        "label": "The same machines on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -21757,14 +21757,14 @@
                   {
                     "check": "home",
                     "status": "ok",
-                    "summary": "the home directory is writable",
+                    "summary": "the home folder is writable",
                     "hint": null
                   },
                   {
                     "check": "database",
                     "status": "warn",
                     "summary": "the database is 1 800 MB",
-                    "hint": "Run `notre installation backup`, then prune settled runs."
+                    "hint": "Run `notre installation backup`, then prune finished runs."
                   },
                   {
                     "check": "trust",
@@ -21840,14 +21840,14 @@
                   {
                     "check": "home",
                     "status": "ok",
-                    "summary": "the home directory is writable",
+                    "summary": "the home folder is writable",
                     "hint": null
                   },
                   {
                     "check": "database",
                     "status": "warn",
                     "summary": "the database is 1 800 MB",
-                    "hint": "Run `notre installation backup`, then prune settled runs."
+                    "hint": "Run `notre installation backup`, then prune finished runs."
                   },
                   {
                     "check": "trust",
@@ -22224,13 +22224,13 @@
                     "check": "backup",
                     "status": "warn",
                     "summary": "the last backup is 9 days old",
-                    "hint": "Run `notre installation backup`, then prune settled runs."
+                    "hint": "Run `notre installation backup`, then prune finished runs."
                   },
                   {
                     "check": "database",
                     "status": "warn",
                     "summary": "the database is 1 800 MB",
-                    "hint": "Run `notre installation backup`, then prune settled runs."
+                    "hint": "Run `notre installation backup`, then prune finished runs."
                   },
                   {
                     "check": "disk",
@@ -22242,12 +22242,12 @@
                     "check": "queue",
                     "status": "warn",
                     "summary": "two landing runs waited over an hour",
-                    "hint": "Run `notre landing queue`, then cancel the stale run."
+                    "hint": "Run `notre landing queue`, then stop the old run."
                   },
                   {
                     "check": "accounts",
                     "status": "warn",
-                    "summary": "a provider key expires in 3 days",
+                    "summary": "a provider secret expires in 3 days",
                     "hint": "Run `notre accounts list`, then sign in again."
                   },
                   {
@@ -22259,13 +22259,13 @@
                   {
                     "check": "home",
                     "status": "ok",
-                    "summary": "the home directory is writable",
+                    "summary": "the home folder is writable",
                     "hint": null
                   },
                   {
                     "check": "config",
                     "status": "ok",
-                    "summary": "the configuration parses",
+                    "summary": "the settings parse",
                     "hint": null
                   },
                   {
@@ -22349,7 +22349,7 @@
                   {
                     "check": "locks",
                     "status": "ok",
-                    "summary": "no stale lock file is left",
+                    "summary": "no old lock file is left",
                     "hint": null
                   },
                   {
@@ -22484,14 +22484,14 @@
                   {
                     "check": "home",
                     "status": "ok",
-                    "summary": "the home directory is writable",
+                    "summary": "the home folder is writable",
                     "hint": null
                   },
                   {
                     "check": "database",
                     "status": "warn",
                     "summary": "the database is 1 800 MB",
-                    "hint": "Run `notre installation backup`, then prune settled runs."
+                    "hint": "Run `notre installation backup`, then prune finished runs."
                   },
                   {
                     "check": "trust",
@@ -22932,7 +22932,7 @@
                   },
                   {
                     "thread": "th_web",
-                    "title": "Plan the fleet view",
+                    "title": "Plan the Fleet page",
                     "processes": 2,
                     "cpuPercent": 3.1,
                     "memoryBytes": 322122547.2
@@ -23280,7 +23280,7 @@
                   },
                   {
                     "thread": "th_web",
-                    "title": "Plan the fleet view",
+                    "title": "Plan the Fleet page",
                     "processes": 2,
                     "cpuPercent": 3.1,
                     "memoryBytes": 322122547.2
@@ -23636,7 +23636,7 @@
                   },
                   {
                     "thread": "th_web",
-                    "title": "Plan the fleet view",
+                    "title": "Plan the Fleet page",
                     "processes": 2,
                     "cpuPercent": 3.1,
                     "memoryBytes": 322122547.2
@@ -23931,7 +23931,7 @@
       },
       {
         "id": "inbox-populated",
-        "label": "A sign-in request with Approve and Deny, a failed run, a mention and two notices",
+        "label": "An access request with Approve and Deny, a failed run, a mention and two notifications",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -26540,8 +26540,8 @@
                   "plugin": "leftovers",
                   "title": "Clean-up",
                   "icon": "trash",
-                  "needs": "Turn off 1 · run 1 · stop 1 · delete 1 · keep 1",
-                  "summary": "Turn off 1 · run 1 · stop 1 · delete 1 · keep 1",
+                  "needs": "Disable 1 · run 1 · stop 1 · delete 1 · keep 1",
+                  "summary": "Disable 1 · run 1 · stop 1 · delete 1 · keep 1",
                   "delta": null,
                   "deltaTip": null,
                   "deltaShort": null,
@@ -26574,8 +26574,8 @@
                   "rows": [
                     {
                       "label": "Check the deploy",
-                      "detail": "can be turned on again",
-                      "value": "Turn off",
+                      "detail": "can be enabled again",
+                      "value": "Disable",
                       "wrap": true,
                       "lead": true,
                       "state": null,
@@ -26686,8 +26686,8 @@
                   "plugin": "leftovers",
                   "title": "Clean-up",
                   "icon": "trash",
-                  "needs": "Turn off 1 · run 1 · stop 1 · delete 1 · keep 1",
-                  "summary": "Turn off 1 · run 1 · stop 1 · delete 1 · keep 1",
+                  "needs": "Disable 1 · run 1 · stop 1 · delete 1 · keep 1",
+                  "summary": "Disable 1 · run 1 · stop 1 · delete 1 · keep 1",
                   "delta": null,
                   "deltaTip": null,
                   "deltaShort": null,
@@ -26720,8 +26720,8 @@
                   "rows": [
                     {
                       "label": "Check the deploy",
-                      "detail": "can be turned on again",
-                      "value": "Turn off",
+                      "detail": "can be enabled again",
+                      "value": "Disable",
                       "wrap": true,
                       "lead": true,
                       "state": null,
@@ -27612,7 +27612,7 @@
                   },
                   {
                     "id": "queue.parked",
-                    "title": "A landing is parked",
+                    "title": "A landing left the queue",
                     "severity": "failed"
                   },
                   {
@@ -27848,7 +27848,7 @@
                   },
                   {
                     "id": "queue.parked",
-                    "title": "A landing is parked",
+                    "title": "A landing left the queue",
                     "severity": "failed"
                   },
                   {
@@ -28206,7 +28206,7 @@
                   },
                   {
                     "id": "queue.parked",
-                    "title": "A landing is parked",
+                    "title": "A landing left the queue",
                     "severity": "failed"
                   },
                   {
@@ -28467,14 +28467,14 @@
     "scenes": [
       {
         "id": "notreui-building",
-        "label": "The comment still streams: a \"Building view…\" placeholder where the card will draw",
+        "label": "The comment still streams: a \"Building card…\" placeholder where the card will draw",
         "state": "loading",
         "viewport": "desktop",
         "fixtures": []
       },
       {
         "id": "notreui-building-partial",
-        "label": "The comment still streams: the parts that have arrived draw, over a \"Building view…\" line",
+        "label": "The comment still streams: the parts that have arrived draw, over a \"Building card…\" line",
         "state": "loading",
         "viewport": "desktop",
         "fixtures": []
@@ -29479,7 +29479,7 @@
       },
       {
         "id": "plans-populated",
-        "label": "Three plans; the open one waits at a production gate",
+        "label": "Three plans; the open one waits for a production plan approval",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -29847,7 +29847,7 @@
       },
       {
         "id": "plans-phone",
-        "label": "The gate on a phone",
+        "label": "The plan approval on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -30992,7 +30992,7 @@
       },
       {
         "id": "plugin-manager-share-populated",
-        "label": "Share on a solo home, listing what sharing turns on",
+        "label": "Share on a solo home, listing what sharing enables",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -31168,7 +31168,7 @@
       },
       {
         "id": "plugin-manager-zen-mode-off",
-        "label": "Settings › Zen mode while it is off, with Turn on zen mode",
+        "label": "Settings › Zen mode while it is off, with Enable zen mode",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -31198,7 +31198,7 @@
       },
       {
         "id": "plugin-manager-sharing-settings-populated",
-        "label": "Settings › Sharing on a solo home, with Turn on sharing",
+        "label": "Settings › Sharing on a solo home, with Enable sharing",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -34217,7 +34217,7 @@
                     "failingChecks": ["unit tests"],
                     "feedback": 0
                   },
-                  "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                  "summary": "Pull request example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
                   "triggerIds": ["pr-steward-example-billing-12"],
                   "lastCheckedAt": 1796489880000,
                   "actions": [
@@ -34259,7 +34259,7 @@
                   "failingChecks": ["unit tests"],
                   "feedback": 0
                 },
-                "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                "summary": "Pull request example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
                 "triggerIds": ["pr-steward-example-billing-12"],
                 "lastCheckedAt": 1796489880000,
                 "actions": [
@@ -34321,7 +34321,7 @@
                     "failingChecks": ["unit tests"],
                     "feedback": 0
                   },
-                  "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                  "summary": "Pull request example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
                   "triggerIds": ["pr-steward-example-billing-12"],
                   "lastCheckedAt": 1796489880000,
                   "actions": [
@@ -34363,7 +34363,7 @@
                   "failingChecks": ["unit tests"],
                   "feedback": 0
                 },
-                "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                "summary": "Pull request example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
                 "triggerIds": ["pr-steward-example-billing-12"],
                 "lastCheckedAt": 1796489880000,
                 "actions": [
@@ -39665,7 +39665,7 @@
       },
       {
         "id": "reviews-card",
-        "label": "The review card in a thread: the diff, the test the agent ran, a line comment and the decision",
+        "label": "The review card in a thread: the changes, the test the agent ran, a line comment and the decision",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -42388,7 +42388,7 @@
       },
       {
         "id": "secret-stores-populated",
-        "label": "Three keys, one missing",
+        "label": "Three secrets, one missing",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -42723,7 +42723,7 @@
       },
       {
         "id": "server-clients-populated",
-        "label": "This browser, a login link and a paired laptop",
+        "label": "This browser, a sign-in link and a paired laptop",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -43019,7 +43019,7 @@
             "operation": "sessions.dshWatch",
             "reply": {
               "ok": false,
-              "error": "DshLiveDisabled: Turn it on with `notre config set sessions.dshLive true`."
+              "error": "DshLiveDisabled: Enable it with `notre config set sessions.dshLive true`."
             }
           }
         ]
@@ -47264,7 +47264,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47274,7 +47274,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     },
@@ -47313,7 +47313,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47323,7 +47323,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     },
@@ -47362,7 +47362,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47372,7 +47372,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     }
@@ -47428,7 +47428,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47438,7 +47438,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     }
@@ -47510,7 +47510,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47520,7 +47520,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     },
@@ -47559,7 +47559,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47569,7 +47569,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     },
@@ -47608,7 +47608,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47618,7 +47618,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     }
@@ -47674,7 +47674,7 @@
                         },
                         {
                           "id": "unsubscribe",
-                          "title": "Stop",
+                          "title": "Unsubscribe",
                           "icon": "close",
                           "command": "page.threadnotify.unsubscribe",
                           "input": {
@@ -47684,7 +47684,7 @@
                           "primary": false,
                           "places": true,
                           "quiet": false,
-                          "busy": "Stopping…"
+                          "busy": "Unsubscribing…"
                         }
                       ]
                     }
@@ -50354,7 +50354,7 @@
       },
       {
         "id": "triggers-populated",
-        "label": "One enabled trigger that fired, and one disabled trigger a config file declares",
+        "label": "One enabled trigger that ran, and one disabled trigger a config file declares",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -50421,7 +50421,7 @@
                   "createdBy": "local",
                   "createdAt": 1764000000000,
                   "updatedAt": 1764000000000,
-                  "summary": "PR astahmer/notrecode#12",
+                  "summary": "Pull request astahmer/notrecode#12",
                   "fires": 0,
                   "lastFiredAt": null,
                   "title": "pr review",
@@ -50448,7 +50448,7 @@
       },
       {
         "id": "triggers-reminders-populated",
-        "label": "The thread's automations above its composer: a reminder in 30 minutes and an hourly one that fired three times",
+        "label": "The thread's triggers above its composer: a reminder in 30 minutes and an hourly one that ran three times",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -50531,7 +50531,7 @@
       },
       {
         "id": "triggers-reminders-error",
-        "label": "The thread's automations could not be read: nothing is shown above the composer",
+        "label": "The thread's triggers could not be read: nothing is shown above the composer",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -50547,7 +50547,7 @@
       },
       {
         "id": "triggers-reminders-phone",
-        "label": "The thread's automations on a phone",
+        "label": "The thread's triggers on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -50630,7 +50630,7 @@
       },
       {
         "id": "triggers-reminders-restored",
-        "label": "A restored thread offers back the automations that archiving turned off",
+        "label": "A restored thread offers back the triggers that archiving disabled",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -50736,7 +50736,7 @@
       },
       {
         "id": "triggers-reminders-restored-phone",
-        "label": "A restored thread offers its automations back on a phone",
+        "label": "A restored thread offers its triggers back on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -85563,7 +85563,7 @@
       },
       {
         "id": "watchtower-phone",
-        "label": "The watch list as it reads after a week: seven changes in four projects, one stale scan, 21 projects never scanned",
+        "label": "The watch list as it reads after a week: seven changes in four projects, one outdated scan, 21 projects never scanned",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -86218,7 +86218,7 @@
       },
       {
         "id": "workspace-populated",
-        "label": "Two projects with what needs you, what is ready, blocked or stale",
+        "label": "Two projects with what needs you, what is ready, blocked or quiet",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -91000,7 +91000,7 @@
                     "id": "task-collab",
                     "title": "Shared tasks",
                     "state": "failed",
-                    "reason": "Could not read Shared tasks. Try again."
+                    "reason": "Could not read Shared tasks. Retry."
                   }
                 ],
                 "rows": [],
@@ -91745,7 +91745,7 @@
                     "id": "task-collab",
                     "title": "Shared tasks",
                     "state": "failed",
-                    "reason": "Could not read Shared tasks. Try again."
+                    "reason": "Could not read Shared tasks. Retry."
                   }
                 ],
                 "rows": [],

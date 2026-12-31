@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Run now twice  [p… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

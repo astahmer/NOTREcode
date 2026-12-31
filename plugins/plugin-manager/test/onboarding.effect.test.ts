@@ -38,7 +38,7 @@ const essentials = [
   step({
     plugin: 'ai-accounts',
     id: 'adopt-logins',
-    title: 'Use the CLI logins already on this machine',
+    title: 'Use the CLI sign-ins already on this machine',
     optional: true,
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt sign-ins', prompts: [] },
     command: 'notre accounts adopt',
@@ -134,7 +134,7 @@ describe('the first-run card', () => {
         .toExist()
         // The essentials, in the report's order; the done one is not one of them.
         .expect(Locator.attr('id', 'onboarding-essentials'))
-        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Add an account[\s\S]*Import your DSH accounts[\s\S]*Choose what agents may do unasked/u)
+        .toHaveText(/Use the CLI sign-ins already on this machine[\s\S]*Add an account[\s\S]*Import your DSH accounts[\s\S]*Choose what agents may do unasked/u)
         // Counted over the steps the card lists, not the optional extras behind More (dogfood 2026-12-04 #8).
         .expect(Locator.text('1 of 5 done'))
         .toExist()
@@ -230,7 +230,7 @@ describe('the first-run card', () => {
         .resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('data-onboarding-collapsed', ''))
         .toBeAbsent()
-        .expect(Locator.text('Use the CLI logins already on this machine'))
+        .expect(Locator.text('Use the CLI sign-ins already on this machine'))
         .toExist()
         .expect(HtmlLocator.role('link', { name: 'Continue setup' }))
         .toHaveAttribute('href', '?setup')
@@ -255,7 +255,7 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const s = yield* line(given.steps)
       s.expect(Locator.attr('id', 'onboarding-next'))
-        .toHaveText('Use the CLI logins already on this machine')
+        .toHaveText('Use the CLI sign-ins already on this machine')
         .expect(button('4 left'))
         .toExist()
         .expect(Locator.text('1 of 5 done'))
@@ -640,7 +640,7 @@ describe('the first-run card', () => {
       )
       s.resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('id', 'onboarding-question'))
-        .toHaveText('Use the CLI logins already on this machine')
+        .toHaveText('Use the CLI sign-ins already on this machine')
         .expect(Locator.attr('id', 'onboarding-position'))
         .toHaveText('Step 2 of 5')
         // One screen: the other questions and the folds wait.

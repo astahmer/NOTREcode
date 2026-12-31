@@ -310,7 +310,7 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(SandboxedPage.drawn(shown))
         .expect(Locator.inside(Locator.attr('data-artifact-fullscreen'), button))
         .toHaveText('Enable shared-panels')
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Not saved now. Ask its owner to turn on the plugin `shared-panels`.' }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Not saved now. Ask its owner to enable the plugin `shared-panels`.' }))
         .expect(button)
         .toBeAbsent()
     }),

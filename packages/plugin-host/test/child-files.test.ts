@@ -122,7 +122,7 @@ describe('the files an isolated child runs', () => {
         embedded: Effect.map(gzipBase64({ '../outside.mjs': '' }), gzip => ({ id: 'bad', gzip })),
         nearby: insideBinary,
       }).pipe(Effect.flip)
-      assert.include(escaping.reason, 'outside its directory')
+      assert.include(escaping.reason, 'outside its folder')
       assert.isFalse(yield* fs.exists(path.join(path.dirname(data), 'outside.mjs')))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

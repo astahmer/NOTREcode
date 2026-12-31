@@ -48,7 +48,7 @@ const given: OnboardingReport = {
   complete: false,
   steps: [
     step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done' }),
-    step({ plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI logins already on this machine', optional: true }),
+    step({ plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI sign-ins already on this machine', optional: true }),
     step({
       plugin: 'harness',
       id: 'model-source',

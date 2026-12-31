@@ -409,7 +409,7 @@ describe('what a thread did, changed and holds follows the right to read it', { 
           run: ({ names }) =>
             awaitEvent('agent.background:fixture:1', {
               key: 'background',
-              reason: { label: `${names[0]} and 1 more background job`, detail: null, hint: null, attempt: null, attempts: null, retryNow: null },
+              reason: { label: `${names[0]} and 1 more background command`, detail: null, hint: null, attempt: null, attempts: null, retryNow: null },
             }),
         }),
       ),
@@ -476,7 +476,7 @@ describe('what a thread did, changed and holds follows the right to read it', { 
         // A server job that acts for nobody reads what a thread waits for whole.
         assert.include(yield* said(job, 'threads.facts', { threads: [watching] }), 'test -f hall')
         // Everyone who reads the thread is still told how many there are.
-        assert.include(yield* said(bob, 'threads.facts', { threads: [id] }), '"waitReason":"2 background jobs"')
+        assert.include(yield* said(bob, 'threads.facts', { threads: [id] }), '"waitReason":"2 background commands"')
       }),
       {
         ...withContent,

@@ -84,7 +84,7 @@ describe('web: managing fleet machines', () => {
             yield* seeText(
               page,
               '[data-fleet-forget-preview="wsl-box"]',
-              'Forget WSL Windows box (wsl-box)? Its note “Windows; at most one suite” and share of work (double) go too.',
+              'Remove WSL Windows box (wsl-box)? Its note “Windows; at most one suite” and share of work (double) go too.',
             )
             yield* seeAttached(page, '[data-fleet-forget-confirm="wsl-box"]')
             yield* shoot(page, 'fleet', `fleet-${viewport.name}-03-forget.png`)

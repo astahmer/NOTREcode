@@ -36,7 +36,7 @@ const application = '200000000000000005'
 const failoverMs = 30_000
 
 const waitingLine = 'A message is waiting here'
-const movedLine = 'This conversation moved to another NOTREcode server'
+const movedLine = 'This thread moved to another NOTREcode server'
 
 interface StoredMessage {
   readonly id: string

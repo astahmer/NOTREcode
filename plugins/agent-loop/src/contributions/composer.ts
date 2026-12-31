@@ -23,7 +23,7 @@ export const composerDomain: ContributionDomain = {
             id: 'agent-loop.plan',
             slash: 'plan',
             title: 'Only reads',
-            description: 'Enter or leave only reads',
+            description: 'Turn only reads on or off',
             icon: 'plan',
             section: 'commands',
             run: { _tag: 'Operation', operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'toggle' } },

@@ -15,9 +15,9 @@ the server. Answers the cloud-VM part of `MUST` L8 ([plans/14-gap-audit.md](../.
 1. **The token.** The API token is `secret:HCLOUD_TOKEN` (or `token`), resolved server-side per call by the runtime's
    Secrets (`NOTRECODE_SECRET_HCLOUD_TOKEN`), sent only as the `Authorization` header. A missing or refused token is
    `ComputeNotConfigured` with the variable to export.
-2. **The enrollment token** reaches the worker through the person data only: cloud-init writes it to a root-only
+2. **The enrollment token** reaches the worker through the server's user data only: cloud-init writes it to a root-only
    `worker.env`, the systemd unit (`Type=exec`) reads it as its `EnvironmentFile`, and the file is deleted once the unit
-   started. It is never on a command line or in cloud-init's log (no `set -x`). Hetzner keeps the person data in the
+   started. It is never on a command line or in cloud-init's log (no `set -x`). Hetzner keeps the user data in the
    server's metadata; the token there is one-time and bound to the machine id, so it cannot enroll anything after the
    worker joined (`fleet.enroll { workerId }`).
 3. **Cost.** `costMicrosPerHour` (default 11000: cx23 lists at €0.0096/h excl. VAT in November 2026, rounded up) is the

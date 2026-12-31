@@ -7,7 +7,7 @@ import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 
 /** What an operation that could change what a person is asked talks about, in its id or its description. */
-const aboutAsking = /approv|trust|unasked|standing|^profiles\.|^config\.|preset|polic|^installation\.restore|^plugins\./iu
+const aboutAsking = /approv|permission|trust|unasked|standing|^profiles\.|^config\.|preset|polic|^installation\.restore|^plugins\./iu
 
 /** The operations that talk about it and stay open to agents, by why. */
 const open = {
@@ -128,7 +128,6 @@ const open = {
     'guards.compile',
     'agent.events',
     'installation.backup',
-    'docklayout.reset',
     'docklayout.presets.save',
     'docklayout.presets.apply',
     'docklayout.presets.remove',

@@ -217,9 +217,9 @@ a real daemon; `test/worker-reconnect.test.ts` covers the ordinary loss with a l
 
 ## Pictures a run left behind
 
-When a worker removes a run directory nobody ended (after a crash, past `cacheMaxRuns`, or from the leftovers list), the
+When a worker removes a run folder nobody ended (after a crash, past `cacheMaxRuns`, or from the leftovers list), the
 pictures, recordings, drawings and pages that run made move to `<worker home>/kept-pictures/runs/<snapshot>/` first, and
-nothing but a person deletes them there. A file the coordinator sent is a copy and goes with the directory.
+nothing but a person deletes them there. A file the coordinator sent is a copy and goes with the folder.
 
 ## Clearing a worker's cache
 

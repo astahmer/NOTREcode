@@ -3,8 +3,8 @@
 │  the parser drops th…││  the parser drops the last line                      │
 │  the parser drops th…││                                                      │
 │● the parser drops th…││ default                                              │
-│ ┌─ Best of · cancelled · 3 ────────────────────────────────────────────────┐ │
-│ │ › ▤ Fix the failing parser test. 2 attempts · cancelled · started <at>… │ │
+│ ┌─ Best of · stopped · 3 ──────────────────────────────────────────────────┐ │
+│ │ › ▤ Fix the failing parser test. 2 attempts · stopped · started <at>… │ │
 │ │     1. candidate 1               the batch’s model · run <id> · no … │ │
 │ │     2. candidate 2               the batch’s model · run <id> · no … │ │
 │ │                                                                          │ │

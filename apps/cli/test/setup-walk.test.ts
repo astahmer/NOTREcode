@@ -14,7 +14,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * CLI finding 7 (quality-cli-2026-12-01): the walk asked each step with `? <action.label>?`, so two steps whose action is
- * `Adopt logins` — `ai-accounts/adopt-logins` and `harness/model-source` — asked the same question, and no prompt said
+ * `Adopt sign-ins` — `ai-accounts/adopt-logins` and `harness/model-source` — asked the same question, and no prompt said
  * which step it belonged to. A prompt is now titled by its step, and its action's label is only the first choice.
  */
 interface Fixture {
@@ -29,13 +29,13 @@ interface Fixture {
 /** The report a fresh installation answers with: the real titles and action labels, in the order `notre setup` walks them. */
 const freshInstallation: ReadonlyArray<Fixture> = [
   { plugin: 'harness', id: 'trust', title: 'Trust this project', optional: false, status: 'done', label: 'Trust project' },
-  { plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI logins already on this machine', optional: true, label: 'Adopt logins' },
-  { plugin: 'ai-accounts', id: 'agent-runtimes', title: 'Turn on the runtime of your signed-in subscription', optional: true, label: 'Turn on the runtimes' },
+  { plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI sign-ins already on this machine', optional: true, label: 'Adopt sign-ins' },
+  { plugin: 'ai-accounts', id: 'agent-runtimes', title: 'Enable the agent CLI of your signed-in subscription', optional: true, label: 'Enable the agent CLIs' },
   { plugin: 'sessions', id: 'session-sources', title: 'Choose which agent sessions to search', optional: true, label: 'Enable a source' },
   // The collision: a second step whose action offers to adopt logins, so its label repeats the first one's.
-  { plugin: 'harness', id: 'model-source', title: 'Connect a model', optional: true, label: 'Adopt logins' },
+  { plugin: 'harness', id: 'model-source', title: 'Add an account', optional: true, label: 'Adopt sign-ins' },
   { plugin: 'harness', id: 'approvals', title: 'Choose what agents may do unasked', optional: false, label: 'Set approvals' },
-  { plugin: 'harness', id: 'first-thread', title: 'Explain this repo', optional: true, label: 'Explain this repo' },
+  { plugin: 'harness', id: 'first-thread', title: 'Explain this project', optional: true, label: 'Explain this project' },
 ]
 
 const stepOf = (fixture: Fixture): Schema.Json => ({
@@ -139,7 +139,7 @@ const firstOptional = pending.find(fixture => fixture.optional)
 
 describe('notre setup: the guided walk asks one question per step', () => {
   /**
-   * Two steps whose action offers `Adopt logins` asked `? Adopt logins?` twice, so a person answering the eleventh prompt
+   * Two steps whose action offers `Adopt sign-ins` asked `? Adopt sign-ins?` twice, so a person answering the eleventh prompt
    * could not tell which step they were answering.
    */
   live('never asks two steps the same question', () =>

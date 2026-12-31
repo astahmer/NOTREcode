@@ -1,6 +1,6 @@
 $ notre inbox
-ID                                    KIND            TITLE
-<id>  needs approval  Review: default finished …
-<id>  notification    Build done
+ID                                    KIND          TITLE
+<id>  needs you     Review: default finished (1…
+<id>  notification  Build done
 2 item(s) · `notre inbox read <id>` marks it read, `notre inbox read-all` all
 

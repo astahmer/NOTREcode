@@ -477,7 +477,7 @@ describe('web: Runs on starts a machine of the fleet', () => {
               yield* clickOn(page, '#reject')
               yield* seeText(page, '#messages', 'Then I leave that file out.')
               const told = yield* owner('messages.list', { thread })
-              assert.match(told, /the user rejected fs\.write[^"]*Keep the notes out/u, 'the agent there reads the refusal and the reason')
+              assert.match(told, /the person rejected fs\.write[^"]*Keep the notes out/u, 'the agent there reads the refusal and the reason')
               const written = (name: string) => Effect.flatMap(FileSystem.FileSystem, fs => fs.exists(`${project}/${name}`))
               assert.deepStrictEqual([yield* written('first.txt'), yield* written('refused.txt')], [true, false], 'only what was approved is written')
               yield* until('the rejected turn ending', runs, all => all.some(run => run.runId === rejected && run.state === 'completed'))

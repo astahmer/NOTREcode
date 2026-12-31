@@ -93,12 +93,12 @@ describe('the project’s apps', () => {
       s.expect(column).toHaveAttribute('data-placement', 'rail')
       // The bubble beside the column names the project: the column shows no name of its own (owner, 2026-12-18).
       s.expect(Locator.attr('data-part', 'apps-name')).toBeAbsent()
-      s.expect(column).toHaveAttribute('aria-label', 'lib: its views')
+      s.expect(column).toHaveAttribute('aria-label', 'lib: its panels')
       s.expect(Locator.attr('data-project-app')).toHaveCount(2)
       s.click(Locator.attr('data-project-app', 'threads')).emitted(IslandEvents.OpenPanel({ kind: 'threads', params: {} }))
       // With All its label says so.
       s.subscription('scope', AppsMessage.ScopeChanged({ project: '' }))
-      s.expect(column).toHaveAttribute('aria-label', 'All: its views')
+      s.expect(column).toHaveAttribute('aria-label', 'All: its panels')
       s.expect(Locator.attr('data-part', 'apps-name')).toBeAbsent()
     }),
   )

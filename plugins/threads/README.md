@@ -84,7 +84,7 @@ Folders group threads by hand, next to the groups the list makes on its own. Cho
    under its parent.
 3. With a mouse, drag a row or a folder's heading onto a folder, or onto **No folder** to take it out. The menus do the
    same with a keyboard or on a phone, where nothing drags. In this grouping a row cannot be dragged into the layout.
-4. Folders live in `thread_folders` and `thread_folder_items` (`038-thread-folders`). `threads.purge` clears a thread's place.
+4. Folders live in `thread_folders` and `thread_folder_items` (`038-thread-folders`). `threads.delete` clears a thread's place.
 
 ## Use
 

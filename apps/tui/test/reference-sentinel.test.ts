@@ -133,7 +133,7 @@ describe('a saved reference named `empty`', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length === 1, 'the saved reference')
         assert.include(opened.text, '○ empty', 'the row is the saved reference, marked as not attached')
-        assert.include(atScratch(opened, dirs.root), 'directory · <scratch>/outside', 'the row says what the reference is and where it lives')
+        assert.include(atScratch(opened, dirs.root), 'folder · <scratch>/outside', 'the row says what the reference is and where it lives')
         assert.include(opened.text, 'References · 1', 'one saved reference, not the empty list')
         yield* record('sentinel-listed-80x24', opened)
 

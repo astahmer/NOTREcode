@@ -13,7 +13,7 @@
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] Preview  [x] Re… │              │
+│              │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Run now twice  [p] Preview  [x]… │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

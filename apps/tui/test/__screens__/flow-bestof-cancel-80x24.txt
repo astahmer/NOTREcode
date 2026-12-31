@@ -1,6 +1,6 @@
 ┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/┌─ bestof.cancel ──────────────────────────────────────────────────────────┐ │
-│ │ nothing was still running: the batch is marked cancelled, and every      │ │
+│ │ nothing was still running: the batch is marked stopped, and every        │ │
 │ │ attempt keeps its thread and workspace as evidence                       │ │
 │●│ Fix the failing parser test. · <id> · cancelled <at>     │ │
 │ │ 1. candidate 1 · run <id> · no workspace of its own                  │ │

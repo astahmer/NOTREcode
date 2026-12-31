@@ -332,7 +332,7 @@ describe('web: the opened machine of the fleet', () => {
           yield* shoot('05-tools')
           yield* press(small, `${tool('free disk')} button`)
           yield* seeText(small, `${tool('free disk')} [data-fleet-tool-step]`, 'notre leftovers list')
-          yield* seeText(small, `${tool('free disk')} [data-fleet-tool-step]`, 'directories on tower')
+          yield* seeText(small, `${tool('free disk')} [data-fleet-tool-step]`, 'run folders on tower')
           yield* holdsOnPhone(small, 'a tool with its next step')
           yield* write(small, 'fleet-phone-06-tool-step.png')
           yield* press(small, `${tool('free disk')} button`)

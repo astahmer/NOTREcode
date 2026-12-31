@@ -110,7 +110,7 @@ describe('who may move work', () => {
     assert.equal(refused(observerAdmin).code, 'needs-data-placement', 'an admin role without data placement cannot move work')
     assert.equal(refused(guestDevice).code, 'not-your-work')
     assert.equal(refused(idleAgent).code, 'needs-user-request')
-    assert.include(refused(idleAgent).hint, 'user', 'the agent tells its operator to ask the user first')
+    assert.include(refused(idleAgent).hint, 'person', 'the agent tells its operator to ask the person first')
   })
 
   it('accepts the owner, the entitled admin, the owner device and an explicitly asked agent', () => {

@@ -1050,7 +1050,7 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
     ...(queued === undefined ? {} : { own: { id: 'agent-loop.queue', title: 'Queue', text: queued === 0 ? null : `${String(queued)} queued` } }),
     open: model.status.open,
     asks: requestOnComposer(model),
-    // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an trigger).
+    // What this page sees move: the queue, the turn, and each tool that ended (it may have armed a trigger).
     version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
     id,
     controls: scopedId('thread-status'),

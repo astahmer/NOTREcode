@@ -31,7 +31,7 @@ describe('the approval on a phone', () => {
           yield* seeText(page, '#messages', 'Not written.')
           const thread = Schema.decodeUnknownSync(Threads)(yield* invoke('threads.list', {})).threads[0]?.id ?? ''
           const messages = JSON.stringify(yield* invoke('messages.list', { thread }))
-          assert.include(messages, `the user rejected demo.write: ${reason}`, 'the agent reads the typed words')
+          assert.include(messages, `the person rejected demo.write: ${reason}`, 'the agent reads the typed words')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       liveTimeout,

@@ -1,9 +1,9 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ policies.check ─────────────────────────────────────────────────────────┐ │
 │ │ denied by no force push: Denied by policy “no force push”: rewrites      │ │
-│ │ shared history. Policies are fixed by the user (`notre policies list`);  │ │
+│ │ shared history. Policies are fixed by a person (`notre policies list`);  │ │
 │ │ no approval or retry can allow this call, so choose another approach or  │ │
-│ │ ask the user to change the policy.                                       │ │
+│ │ ask a person to change the policy.                                       │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

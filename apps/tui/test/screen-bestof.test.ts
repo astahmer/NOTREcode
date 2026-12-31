@@ -203,25 +203,25 @@ describe('the best-of screen', () => {
         yield* snapshot('cancel-arm', armedCancel)
 
         yield* term.type('x')
-        const cancelled = yield* frameMatching(frames, seen => shows(seen, 'bestof.cancel', 'is marked cancelled'), 'the cancelled batch')
+        const cancelled = yield* frameMatching(frames, seen => shows(seen, 'bestof.cancel', 'is marked stopped'), 'the cancelled batch')
         assert.include(cancelled.text, 'bestof.cancel', 'the result names the operation it ran')
         // The attempts already finished, so the frame says exactly that instead of claiming it stopped a run.
-        assert.include(resultText(cancelled), 'the batch is marked cancelled', 'a cancel marks the batch cancelled')
+        assert.include(resultText(cancelled), 'the batch is marked stopped', 'a cancel marks the batch cancelled')
         assert.include(resultText(cancelled), 'as evidence', 'and keeps what it started')
         yield* snapshot('cancel', cancelled)
 
         // Back on the reloaded screen the batch moved to its own section, and a second cancel is refused on its first
         // press, without asking to confirm: the first one ran exactly once.
         yield* term.press('escape')
-        const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('Best of · cancelled · 3'), 'the cancelled section')
-        assert.include(reloaded.text, '2 attempts · cancelled', 'the batch row says it was cancelled')
+        const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('Best of · stopped · 3'), 'the cancelled section')
+        assert.include(reloaded.text, '2 attempts · stopped', 'the batch row says it was cancelled')
         yield* snapshot('cancelled', reloaded)
 
         yield* term.type('x')
         const refusedAtOnce = yield* frameMatching(frames, seen => settled(seen) && (screenOf(seen)?.error ?? '') !== '', 'the refusal')
         assert.isNull(screenOf(refusedAtOnce)?.confirming ?? null, 'a refused cancel never arms')
         const refusal = screenOf(refusedAtOnce)?.error ?? ''
-        assert.include(refusal, 'that fan-out is cancelled already', 'a second cancel of the same batch is refused')
+        assert.include(refusal, 'that fan-out is stopped already', 'a second cancel of the same batch is refused')
         assert.include(refusal, 'notre best-of start', 'and names what starts another fan-out')
 
         // The same rows at a wider terminal: both sizes are the recorded evidence.

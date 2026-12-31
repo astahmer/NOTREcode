@@ -15,7 +15,7 @@ export type BrowseTool = (typeof browseTools)[number]
  * page's own words come later in a message, never first.
  */
 const goneBefore = /^(?:`[a-z0-9-]+`|Tab \d+) is gone \((.*?)\)/u
-const takenDuring = /^The person (dismissed the browser's debugging bar|took tab \d+ back)/u
+const takenDuring = /^The user (dismissed the browser's debugging bar|took tab \d+ back)/u
 
 /** How a tab ended: by the person (`why` in words for them), or by Browse or Chrome on their own. */
 export type Gone = { readonly byPerson: true; readonly why: string } | { readonly byPerson: false; readonly why: string }
@@ -25,7 +25,7 @@ export const goneOf = (said: string): Gone | undefined => {
   if (why === undefined) return undefined
   if (why.includes('debugging bar')) return { byPerson: true, why: 'you pressed Cancel in Chrome' }
   if (why.includes('closed in the browser')) return { byPerson: true, why: 'its tab was closed in Chrome' }
-  if (/^took tab|the person took it back|given back to the person/u.test(why)) return { byPerson: true, why: 'you took its tab back' }
+  if (/^took tab|the user took it back|given back to the user/u.test(why)) return { byPerson: true, why: 'you took its tab back' }
 
   return { byPerson: false, why }
 }

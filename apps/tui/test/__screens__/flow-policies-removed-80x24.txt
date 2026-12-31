@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ policies.remove ────────────────────────────────────────────────────────┐ │
-│ │ removed the saved rule: it stops applying now                            │ │
+│ │ removed the saved deny policy: it stops applying now                     │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

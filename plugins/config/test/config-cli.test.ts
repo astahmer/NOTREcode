@@ -132,7 +132,7 @@ describe('notre config', () => {
         assert.isFalse(invalid.success)
         assert.include(invalid.failure?.message, 'between 10 and 3600000')
         const refused = yield* notre(source, ['config', 'set', 'server.port', '1', '--scope', 'project'])
-        assert.include(refused.failure?.message, 'cannot be set at the project scope')
+        assert.include(refused.failure?.message, 'cannot be set at the project layer')
         const typo = yield* notre(source, ['config', 'get', 'sever.port'])
         // One key, the nearest: `server.port`, whose last segment is the typo's, then the command that answers with it. A
         // `portals.*` row or a shortlist of near misses is not what "sever.port" meant, so neither reads as a suggestion.

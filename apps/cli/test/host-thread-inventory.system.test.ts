@@ -149,7 +149,7 @@ describe('which command lists the threads a server holds', () => {
         const threadsHelp = yield* notre(client, ['threads', 'list', '--help'])
         assert.notInclude(threadsHelp.stdout, 'login', 'no flag of `threads list` mints a session')
         const webSignInHelp = yield* notre(served, ['web', 'sign-in', '--help'])
-        assert.include(webSignInHelp.stdout, 'Mint a single-use browser login link', '`notre web sign-in` mints a link')
+        assert.include(webSignInHelp.stdout, 'Mint a single-use browser sign-in link', '`notre web sign-in` mints a link')
 
         yield* recordOutput({
           directory: 'apps/cli/artifacts',

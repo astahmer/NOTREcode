@@ -326,7 +326,7 @@ const whenOf = (model: TriggersModel, trigger: ListedTrigger): string => {
   const slot = slotOf(trigger)
   if (slot === 'scheduled') return trigger.nextText ?? ''
   if (slot === 'waiting') return `waiting ${TextKit.age({ now: model.now, at: trigger.createdAt, style: 'row' })}`
-  if (trigger.offBy === 'archive') return 'off since archived'
+  if (trigger.offBy === 'archive') return 'disabled since archived'
   if (trigger.lastFiredAt === null) return 'off'
   return `ran ${TextKit.age({ now: model.now, at: trigger.lastFiredAt, style: 'detail' })}`
 }

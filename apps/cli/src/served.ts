@@ -380,8 +380,8 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
   const live = yield* reachable(home)
   if (Option.isSome(live)) return live.value
   return yield* cliErrors.failure(
-    `no \`notre serve\` is running for ${home}, so a login link would open nothing`,
-    (yield* siblingHint(home, 'web login')) ?? 'Start it with `notre serve` (it prints the address it serves), then run `notre web login` again.',
+    `no \`notre serve\` is running for ${home}, so a sign-in link would open nothing`,
+    (yield* siblingHint(home, 'web sign-in')) ?? 'Start it with `notre serve` (it prints the address it serves), then run `notre web sign-in` again.',
     'server_unreachable',
   )
 })

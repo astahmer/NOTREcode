@@ -494,7 +494,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             if (PlanKeys.waitsForPerson(key))
               return yield* refused(
                 `plan ${row.id} waits for a person to do an action it was refused (${invocation.participant.id} is ${invocation.participant.kind})`,
-                `Tell the user what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
+                `Tell a person what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
               )
             // Match only the parked step. A sibling's rejection cannot block an unrelated stall.
             const definition = yield* definitionOf(run)
@@ -502,8 +502,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             const parkedStep = PlanKeys.stepOfParkedWait(key)
             if (steps.some(step => step.state === 'rejected' && step.key === parkedStep))
               return yield* refused(
-                `plan ${row.id} waits for a person after a rejected gate`,
-                `Ask the user whether to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
+                `plan ${row.id} waits for a person after a rejected plan approval`,
+                `Ask a person whether to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
               )
           }
           yield* kernel.invoke(runsSignal, {

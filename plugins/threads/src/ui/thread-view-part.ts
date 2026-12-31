@@ -6963,7 +6963,7 @@ const imageAction = (input: { readonly action: 'copy' | 'download'; readonly uri
 
 const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/').at(-1) ?? uri, src: uri } : undefined)
 
-/** The latest message an agent, an trigger or a service posted that names `uri`: the server copies the paths it names. */
+/** The latest message an agent, a trigger or a service posted that names `uri`: the server copies the paths it names. */
 const namingSeq = (model: ThreadViewModel, uri: string) =>
   model.messages.findLast(message => copiesNamedPaths(message) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)))?.seq
 

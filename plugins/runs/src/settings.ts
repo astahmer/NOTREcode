@@ -23,7 +23,7 @@ export const RunsConfig = Schema.Struct({
   }),
   minRunningTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).annotate({
     description:
-      'Working and in-line turns count toward this minimum. Parked turns do not. Below the minimum, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) disables it: nothing starts on its own. A start it makes is an ordinary turn, stopped with `runs.stop`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
+      'Working turns and turns in line count toward this minimum. Parked turns do not. Below the minimum, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) disables it: nothing starts on its own. A start it makes is an ordinary turn, stopped with `runs.stop`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
   }),
   pool: Schema.optionalKey(
     Schema.Struct({

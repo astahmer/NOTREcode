@@ -4,7 +4,7 @@
 # builds the web UI (`apps/web/src/build.ts`, on the job's own Node) and inlines it in that bundle, so every binary answers
 # `GET /` with no checkout beside it; `--no-web` is only for a local bundle build and the job never passes it.
 # Signing is `SHA256SUMS` plus `SHA256SUMS.sig`, an Ed25519 signature over the checksum file's exact bytes made with
-# `secrets.NOTRECODE_RELEASE_SIGNING_KEY` (`tooling/release-sign/`). `notre upgrade` holds the public half as a constant
+# `secrets.NOTRECODE_RELEASE_SIGNING_KEY` (`tooling/release-sign/`). `notre update` holds the public half as a constant
 # (`apps/cli/src/release-key.ts`) and refuses a release that is unsigned or signed by another key, so a leaked upload
 # token, a compromised bucket or a rerouted mirror cannot hand out an installable release. GitHub build attestations
 # cover the six assets too; a missing signing secret fails the release instead of publishing it unsigned.
@@ -93,9 +93,9 @@ jobs:
           ls -l notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64
           sha256sum -c SHA256SUMS
 
-      # The one artifact `notre upgrade` will not install without: the Ed25519 signature over SHA256SUMS's exact bytes.
+      # The one artifact `notre update` will not install without: the Ed25519 signature over SHA256SUMS's exact bytes.
       # The seed is the repository secret, never an argument or a log line; a missing or empty secret fails here, before
-      # anything is published, because an unsigned release is one every `notre upgrade` refuses.
+      # anything is published, because an unsigned release is one every `notre update` refuses.
       - name: Sign SHA256SUMS with the release key
         env:
           NOTRECODE_RELEASE_SIGNING_KEY: ${{ secrets.NOTRECODE_RELEASE_SIGNING_KEY }}

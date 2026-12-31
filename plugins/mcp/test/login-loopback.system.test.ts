@@ -7,7 +7,7 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import { hostedServer } from './fixtures/hosted-oauth.ts'
 
 it.live(
-  'notre mcp login prints the provider URL and completes sign-in through its loopback listener',
+  'notre mcp sign-in prints the provider URL and completes sign-in through its loopback listener',
   () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -22,7 +22,7 @@ it.live(
       assert.isTrue(added.success, added.output)
 
       // The command waits for the callback. Read its status output while the listener is still bound.
-      const cli = yield* startCli({ ...installation, args: ['mcp', 'login', 'remote'] })
+      const cli = yield* startCli({ ...installation, args: ['mcp', 'sign-in', 'remote'] })
       const prompt = 'Open this URL in a browser to sign in to remote:'
       const printed = yield* cli.stderr.pipe(
         Effect.map(text => {
@@ -51,7 +51,7 @@ it.live(
       assert.include(yield* response.text, 'Signed in to remote. You can close this tab.')
       yield* cli.done
       const result = yield* cli.nextLine.pipe(Effect.timeout('2 seconds'))
-      assert.match(result, /^✓ signed in to remote: connected, [1-9]\d* tools; sign out: notre mcp logout remote$/u)
+      assert.match(result, /^✓ signed in to remote: connected, [1-9]\d* tools; sign out: notre mcp sign-out remote$/u)
       const output = `${yield* cli.stderr}\n${result}`
       for (const value of ['code-1', 'access-1', 'refresh-1']) assert.notInclude(output, value)
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer), Effect.provide(NodeServices.layer)),

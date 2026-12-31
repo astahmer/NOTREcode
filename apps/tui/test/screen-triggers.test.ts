@@ -82,9 +82,9 @@ describe('the triggers screen', () => {
         )
         assert.include(opened.text, 'Triggers · enabled · 2', 'the title names the section the cursor is in and the row count')
         assert.include(opened.text, '› ● tick', 'the enabled trigger comes first, as the newest')
-        assert.include(opened.text, 'timer · every 30 minutes · 1 fire · last just now', 'the row names the source, its own words and the last fire')
+        assert.include(opened.text, 'timer · every 30 minutes · 1 run · last just now', 'the row names the source, its own words and the last fire')
         assert.include(opened.text, '○ digest')
-        assert.include(opened.text, 'after 1 hour · never fired', 'a trigger that never fired says so instead of a date')
+        assert.include(opened.text, 'after 1 hour · never ran', 'a trigger that never ran says so instead of a date')
         assert.include(opened.text, '[⏎] History')
         assert.include(opened.text, '[e] Enable twice')
         yield* snapshot('triggers', opened)
@@ -116,7 +116,7 @@ describe('the triggers screen', () => {
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('○ tick'),
           'the disabled trigger',
         )
-        assert.include(disabled.text, 'timer · every 30 minutes · 1 fire', 'disabling it changes nothing else')
+        assert.include(disabled.text, 'timer · every 30 minutes · 1 run', 'disabling it changes nothing else')
         yield* snapshot('triggers-disabled', disabled)
 
         // `e` turns it back on: the same row is a filled dot again.
@@ -137,7 +137,7 @@ describe('the triggers screen', () => {
         yield* term.press('escape')
         const refired = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('2 fires'),
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('2 runs'),
           'the row with both fires',
         )
         assert.include(refired.text, 'last just now')

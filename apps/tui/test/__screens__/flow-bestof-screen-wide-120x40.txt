@@ -8,10 +8,10 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Best of · cancelled · 3 ──────────────────────────────────────────────────────────────┐              │
-│              │ › ▤ Fix the failing parser test. 2 attempts · cancelled · started <at>     │              │
+│              ┌─ Best of · stopped · 3 ────────────────────────────────────────────────────────────────┐              │
+│              │ › ▤ Fix the failing parser test. 2 attempts · stopped · started <at>       │              │
 │              │     1. candidate 1               the batch’s model · run <id> · no workspace of i… │              │
-│              │  ! that fan-out is cancelled already: nothing it started is still running; `notre      │              │
+│              │  ! that fan-out is stopped already: nothing it started is still running; `notre        │              │
 │              │ best-of start --task "…"` starts another                                               │              │
 │              │ [⏎] Open  [c] Compare  [K] Keep twice  [x] Cancel twice  [esc] close                   │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

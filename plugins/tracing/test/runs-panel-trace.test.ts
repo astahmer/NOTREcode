@@ -125,7 +125,7 @@ describe('opening a run’s trace from the Runs panel', () => {
       const play = yield* open(kernel)
       yield* play.expect(Locator.attr('data-run', runId)).toExist()
       yield* play.click(Locator.attr('data-run-trace', runId))
-      yield* play.expect(Locator.attr('data-runs-notice')).toHaveText(/Tracing was off while this run ran: Settings › Traces turns it on/)
+      yield* play.expect(Locator.attr('data-runs-notice')).toHaveText(/Tracing was off while this run ran: Settings › Traces enables it/)
     }).pipe(Effect.provide(services)),
   )
 })

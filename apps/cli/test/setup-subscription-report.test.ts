@@ -23,7 +23,7 @@ const stepOf = (steps: ReadonlyArray<typeof StepRow.Type>, key: string) => steps
 /**
  * Quality session (setup, Linux, vibe-linux): `notre setup` reported `ai-accounts/agent-runtimes` ✓ while printing the
  * prose that asks the user to turn runtimes on, as if they had just done it. On a machine with nothing signed in the check
- * answers an empty list, so the row must say that no subscription work is owed, and the first task is Explain this repo.
+ * answers an empty list, so the row must say that no subscription work is owed, and the first task is Explain this project.
  * Both boots on the same pinned environment: the report may not flip between two runs that read the same logins.
  */
 describe('notre setup: a subscription check that found nothing reports no action', () => {
@@ -67,7 +67,7 @@ describe('notre setup: a subscription check that found nothing reports no action
         // The same environment twice, the same answer: nothing about the report depends on which boot read it.
         assert.strictEqual(runtimes.second?.hint, runtimes.first?.hint, 'two boots on the same pinned logins report the same no-action row')
 
-        // The first task (owner round 37): Explain this repo, read-only, on the account the person picks.
+        // The first task (owner round 37): Explain this project, read-only, on the account the person picks.
         const firstThread = stepOf(first, 'harness/first-thread')
         assert.strictEqual(firstThread?.action?.operation, 'onboarding.explainRepo', 'one call opens the thread and asks the account')
       }),

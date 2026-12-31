@@ -308,7 +308,7 @@ const pullIssue = Effect.fnUntraced(function* (backlog: Backlog, source: Tracker
 
 /**
  * §8.5: start an isolated run for an issue this source picked up by label or by an allowed author's mention, so a
- * tracker event becomes item → thread + JJ workspace → agent run → review gate. Off unless the source sets `autoStart`;
+ * tracker event becomes item → thread + JJ workspace → agent run → review. Off unless the source sets `autoStart`;
  * it spends tokens on outside input, so a bounded `maxActive` (default 1) limits concurrent runs. A candidate that is
  * not ready or over the cap is deferred with the reason, and a failed start never fails the sync.
  */

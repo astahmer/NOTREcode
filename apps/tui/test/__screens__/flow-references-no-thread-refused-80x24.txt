@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
+│ │ › ○ upstream folder · <scratch>/src/upstream                             │ │
 │ │                                                                          │ │
 │ │  ! no thread is open: open one from the sidebar first, then a attaches   │ │
 │ │ the reference to it and d detaches it                                    │ │

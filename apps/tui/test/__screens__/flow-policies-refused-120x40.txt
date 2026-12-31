@@ -12,7 +12,7 @@
 │              │ › ⊘ no force push shell.* · /push.*--force/ · denies · rewrites shared history         │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │  ! the configuration owns that rule: change it in plugins.builtin.policies.config      │              │
+│              │  ! settings own that deny policy: change it in `plugins.builtin.policies.config`       │              │
 │              │ [c] Check a call  [x] Remove twice  [esc] close                                        │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │

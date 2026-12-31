@@ -21,17 +21,17 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.maxRunningTurns         json, installation/project, live, no default
     How many agent turns (runs `agent.run` starts, delegated ones included) run
     at once in this installation, whichever of its servers drives them. A turn
-    over it stays queued, says so in its thread ('Waiting to start: 5 ahead, 20
+    over it stays in line, says so in its thread ('Waiting to start: 5 ahead, 20
     of 20 slots taken'), and starts when one frees: threads marked
     `runs.goesFirst` first, then oldest first; a message a person sent starts at
     once and still counts. Lowering it stops no running turn. Unset or null: no
     cap.
   runs.minRunningTurns         integer, installation/project, live, no default
-    Working and queued turns count toward this minimum. Parked turns do not.
-    Below the minimum, `delegation.fill` starts ready backlog items a person
-    asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the
-    default) turns it off: nothing starts on its own. A start it makes is an
-    ordinary turn, cancelled with `runs.stop`. `runs.pool` is the decision it
+    Working turns and turns in line count toward this minimum. Parked turns do
+    not. Below the minimum, `delegation.fill` starts ready backlog items a
+    person asked for, up to this many and never past `runs.maxRunningTurns`. 0
+    (the default) disables it: nothing starts on its own. A start it makes is an
+    ordinary turn, stopped with `runs.stop`. `runs.pool` is the decision it
     follows, and its answer names why nothing started.
   runs.pool                    object, installation/project, live, no default
     The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a
@@ -52,7 +52,7 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     How many turns `notre serve` runs at once in processes of their own
     projects: a trusted project with settings of its own (approvals, sandbox,
     plugins) that the server does not apply gets a process that does. Default 4;
-    0 turns it off, and such a turn then waits for a person to start it there.
+    0 disables it, and such a turn then waits for a person to start it there.
   runs.stallWatchdog           object, installation/project, live, no default
     Mark a running run with no heartbeat or progress for `afterMinutes` (default
     30) as stalled (failed, reason starting with `stalled:`) and free its
@@ -62,8 +62,8 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.hungCallMinutes         integer, installation/project, live, no default
     Fail a running run as stalled (reason starting with `stalled:` and naming
     the call) when one of its tool calls got no result and it reported nothing
-    else for this many minutes, so its coordinator learns. Default 30; 0 turns
-    it off.
+    else for this many minutes, so its coordinator learns. Default 30; 0
+    disables it.
   runs.records                 boolean, installation/project, live, default true
     Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay`
     checks): the plugin set and each step's inputs. Default true: measured +0.5
@@ -78,8 +78,7 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     fork, replay or inspect reads them. Each pruned run is first written to a
     verified zstd segment under `<data>/archive/runs` and counted in
     `runs_daily`, and a prune deletes only behind a verified backup younger than
-    a day, taking one when none is. On by default; `enabled: false` turns it
-    off.
+    a day, taking one when none is. On by default; `enabled: false` disables it.
     enabled: boolean (optional)
     olderThanDays: integer (optional)
     keepLatest: integer (optional)
@@ -92,14 +91,13 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     minute after it starts, or 16 minutes after the update that brought this
     setting. Off: it writes every list back the same way. Runs answer the same
     throughout. A version of NOTREcode from before this setting cannot read a
-    converted run, so turn it off and wait until `notre runs store-lists`
-    answers `finished: true` before going back to one. Default false.
+    converted run, so disable it and wait until `notre runs store-lists` answers
+    `finished: true` before going back to one. Default false.
   runs.storageWarning          object, installation/project, live, no default
     Warn in the inbox (health, once per `warnEveryDays`, default 7) when the
     journal holds more than `maxRuns` runs (default 10 000) or
     `maxHeldMegabytes` of recorded prompts (default 512), measured every
-    `checkEveryHours` (default 24). On by default; `enabled: false` turns it
-    off.
+    `checkEveryHours` (default 24). On by default; `enabled: false` disables it.
     enabled: boolean (optional)
     maxRuns: integer (optional)
     maxHeldMegabytes: integer (optional)

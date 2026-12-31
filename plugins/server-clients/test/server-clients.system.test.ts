@@ -391,8 +391,8 @@ describe('web: server clients', () => {
             yield* seeText(page, '[role="alertdialog"][data-client-revoke-confirm]', 'signs it out')
             yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-04-revoke-login.png`)
-            yield* pressControl(page.getByRole('button', { name: 'Revoke login', exact: true }))
-            yield* seeText(page, '[data-client-action-notice]', 'Login revoked')
+            yield* pressControl(page.getByRole('button', { name: 'Revoke sign-in', exact: true }))
+            yield* seeText(page, '[data-client-action-notice]', 'Sign-in revoked')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

@@ -8,7 +8,7 @@
 │ │   ⟲ before the refactor · seq 1 blobs · 3 files in storage               │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [d] Diff  [r] Rewind to here twice  [esc] close                          │ │
+│ │ [d] Changes  [r] Rewind to here twice  [esc] close                       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

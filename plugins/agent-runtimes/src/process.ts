@@ -1344,7 +1344,7 @@ export const runExternalProcess = <E>(
           if (resumesCut) yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           const found = resumesCut ? Option.none<KeeperRecord>() : running
           // A CLI started before the thread was held can still write. A turn already in it ends there; no other joins it.
-          const readsFromNow = request.onlyReads?.held.why === 'plan' ? 'this thread only reads from now on' : 'this thread only reads from now on'
+          const readsFromNow = 'this thread only reads from now on'
           const wantedSignature = request.presetSignature
           const writes = hold !== null && session?.resume === undefined && Option.exists(found, each => each.onlyReads !== true)
           // A live session started under another preset or another tool list never takes this turn. A turn already in it

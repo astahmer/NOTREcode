@@ -226,7 +226,7 @@ export const decideMove = (ask: MoveAsk): MoveDecision => {
     return refused(
       'needs-user-request',
       'an agent moves work only when the person asked for this instance',
-      'Ask the person to confirm the move; then call it again with the person request recorded.',
+      'Ask the person to confirm the move; then call it again with that request recorded.',
     )
   }
   const confirmed = ask.confirm === 'human' || (ask.confirm === 'policy' && (actor._tag === 'Owner' || (actor._tag === 'Agent' && actor.userAsked)))

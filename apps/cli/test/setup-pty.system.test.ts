@@ -66,7 +66,7 @@ describe('notre setup on a terminal', () => {
           }),
           session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
-        yield* terminal.waitFor('Connect a model?', 'the walk offered the model connection it still needs')
+        yield* terminal.waitFor('Add an account?', 'the walk offered the model connection it still needs')
         yield* terminal.type(LATER)
         yield* terminal.waitFor('Choose what agents may do unasked?', 'the walk offered the approval mode')
         yield* terminal.type(LATER)
@@ -132,10 +132,10 @@ describe('notre setup on a terminal', () => {
         )
 
         const first = yield* setup
-        yield* first.waitFor('Use the CLI logins already on this machine?', 'the walk offered local profiles')
+        yield* first.waitFor('Use the CLI sign-ins already on this machine?', 'the walk offered local profiles')
         yield* first.type('\r')
-        yield* first.waitFor('No new CLI login to adopt', 'no signed-out profile became an account')
-        yield* first.waitFor('Connect a model?', 'the model still needs connecting')
+        yield* first.waitFor('No new CLI sign-in to adopt', 'no signed-out profile became an account')
+        yield* first.waitFor('Add an account?', 'the model still needs connecting')
         yield* first.type('j\r')
         yield* first.waitFor('skipped (notre setup --unskip harness/model-source offers it again)', 'Skip recorded the choice instead of connecting')
         yield* first.waitFor('Choose what agents may do unasked?', 'the walk offered approvals')
@@ -152,10 +152,10 @@ describe('notre setup on a terminal', () => {
 
         // The saved place takes priority over earlier steps left for later.
         const second = yield* setup
-        yield* second.waitFor('↷ Connect a model (skipped)', 'the re-run listed the skipped model connection')
+        yield* second.waitFor('↷ Add an account (skipped)', 'the re-run listed the skipped model connection')
         yield* second.waitFor('Recommended plugins?', 'the re-run resumed at the interrupted step')
         const resumedAt = yield* second.text()
-        assert.notInclude(resumedAt, 'Connect a model?', 'a skipped step is not offered again')
+        assert.notInclude(resumedAt, 'Add an account?', 'a skipped step is not offered again')
         assert.notInclude(resumedAt, 'Choose what agents may do unasked?', 'the saved place comes first')
         assert.notInclude(walked, 'Pick a default model')
         yield* second.type('\u0003')

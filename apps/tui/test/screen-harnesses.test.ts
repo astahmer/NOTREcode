@@ -99,7 +99,7 @@ describe('the harnesses screen', () => {
         yield* frameMatching(frames, seen => seen.text.includes('/harnesses') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the harness rows')
-        assert.include(opened.text, 'Harnesses · this machine ·', 'the title names the machine group Tab is in')
+        assert.include(opened.text, 'Agent CLIs · this machine ·', 'the title names the machine group Tab is in')
         assert.include(opened.text, 'Claude Code 2.1.314', 'the row names the CLI and the version it reports')
         assert.include(opened.text, 'Codex 0.159.2', 'the second CLI on this PATH is a row too')
         assert.include(opened.text, 'not installed', 'a CLI this machine does not have is a row, not an omission')

@@ -794,7 +794,7 @@ const scopeName = (scope: {
     unread: 'Unread',
     idle: 'Idle',
     done: 'Done',
-    settled: 'Settled',
+    settled: 'Done automatically',
     archived: 'Archived',
   }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])

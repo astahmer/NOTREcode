@@ -2,7 +2,7 @@
 │/ search              ││                                                      │
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
-│ ┌─ Harnesses · machines · 6 ───────────────────────────────────────────────┐ │
+│ ┌─ Agent CLIs · machines · 6 ──────────────────────────────────────────────┐ │
 │ │   ! Claude Code 2.1.314              nothing notrecode runs · manual in… │ │
 │ │   ! Codex 0.159.2                    nothing notrecode runs · manual in… │ │
 │ │   ○ OpenCode not installed           not installed · manual install      │ │

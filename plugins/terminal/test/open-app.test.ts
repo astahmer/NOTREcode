@@ -188,7 +188,7 @@ describe('terminal.openApp', () => {
       assert.strictEqual(refused._tag, 'OperationDenied')
       if (refused._tag !== 'OperationDenied') return
       assert.include(refused.reason, 'only a person may')
-      assert.include(refused.reason, 'Ask the user to open the terminal app')
+      assert.include(refused.reason, 'Ask the person to open the terminal app')
       assert.deepStrictEqual(yield* argvOf(directories.argv), [])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

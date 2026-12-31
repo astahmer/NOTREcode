@@ -137,7 +137,7 @@ const cancelledText = (output: Schema.Json): string => {
   const stopped = result.cancelled.length
   return [
     stopped === 0
-      ? 'nothing was still running: the batch is marked cancelled, and every attempt keeps its thread and workspace as evidence'
+      ? 'nothing was still running: the batch is marked stopped, and every attempt keeps its thread and workspace as evidence'
       : `cancelled ${attempts(stopped)}: their threads and workspaces stay as evidence`,
     `${result.batch.task} · ${result.batch.id.slice(0, 8)} · cancelled ${moment(result.batch.cancelledAt ?? result.batch.createdAt)}`,
     ...result.batch.candidates.map(
@@ -157,8 +157,7 @@ const keepInput = (row: ScreenRow): Schema.Json => {
 /** What `x` sends, or why this row has nothing to cancel: a batch already cancelled runs nothing. */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
-  if (key.cancelled)
-    throw new Error(`that fan-out is cancelled already: nothing it started is still running; \`notre best-of start --task "…"\` starts another`)
+  if (key.cancelled) throw new Error(`that fan-out is stopped already: nothing it started is still running; \`notre best-of start --task "…"\` starts another`)
   return { batch: key.batch }
 }
 

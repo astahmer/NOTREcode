@@ -91,14 +91,14 @@ describe('the notice of a thread that only reads', () => {
       s.subscription(reading(false, false), reported('pending', [writer()]))
       s.click(stop).resolve(StopWriters, OnlyReadsMessage.StopsAnswered({ refused: ['r1'], at: now }))
       s.expect(notice).toHaveText(/1 agent could not be stopped and can still change files: claude-code in this thread/u)
-      s.expect(stop).toHaveText('Try again')
+      s.expect(stop).toHaveText('Retry')
       s.click(stop).expectHas(StopWriters.make({ runIds: ['r1'] }))
       s.resolve(StopWriters, OnlyReadsMessage.StopsAnswered({ refused: [], at: now }))
       s.subscription(reading(true, true, 2), reported('pending', [writer()], { at: now + 14_000 }))
       s.expect(stop).toHaveText('Stopping 1 agent…')
       s.subscription(reading(true, true, 2), reported('pending', [writer()], { at: now + 15_000 }))
       s.expect(notice).toHaveText(/could not be stopped/u)
-      s.expect(stop).toHaveText('Try again')
+      s.expect(stop).toHaveText('Retry')
     }),
   )
 
@@ -117,13 +117,13 @@ describe('the notice of a thread that only reads', () => {
     Effect.gen(function* () {
       const s = yield* scene
       s.subscription(reading(false, false), reported('pending', [writer()], { why: 'plan' }))
-      s.expect(notice).toHaveText(/Plan mode: pending\. 1 agent started earlier and can still change files/u)
+      s.expect(notice).toHaveText(/Only reads: pending\. 1 agent started earlier and can still change files/u)
       s.expect(stop).toHaveText('Stop it now')
       s.subscription(reading(true, true), reported('on', [], { why: 'plan' }))
       s.expect(dock).toHaveAttribute('data-empty', 'true')
       s.expect(line).toBeAbsent()
       s.subscription(reading(true, false), reported('unknown', [], { why: 'plan' }))
-      s.expect(notice).toHaveText(/Plan mode: unknown\..*agent-loop\.mode/u)
+      s.expect(notice).toHaveText(/Only reads: unknown\..*agent-loop\.mode/u)
     }),
   )
 

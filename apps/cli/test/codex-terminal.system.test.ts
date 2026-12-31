@@ -109,7 +109,7 @@ describe('Codex in a real terminal', () => {
           'the REPL explains where the /now text went',
         )
         yield* terminal.type('/stop\n')
-        yield* terminal.waitFor('■ interrupted', 'the turn stopped')
+        yield* terminal.waitFor('■ stopped', 'the turn stopped')
         yield* terminal.type('/exit\n')
         assert.isTrue(Option.isSome(yield* terminal.exitWithin('12 seconds')), 'the REPL left')
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -129,7 +129,7 @@ describe('Codex in a real terminal', () => {
           yield* terminal.type('long running command\n')
           yield* terminal.waitFor('running sleep 90', 'the fake Codex started its long command')
           yield* terminal.type(input)
-          yield* terminal.waitFor('■ interrupted', `${label} interrupted the foreground turn`, '12 seconds')
+          yield* terminal.waitFor('■ stopped', `${label} interrupted the foreground turn`, '12 seconds')
           yield* terminal.type('/exit\n')
           assert.isTrue(Option.isSome(yield* terminal.exitWithin('12 seconds')), 'the REPL accepts commands after stopping')
         }).pipe(Effect.scoped, Effect.provide(platform)),

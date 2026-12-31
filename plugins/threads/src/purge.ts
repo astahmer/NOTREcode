@@ -78,7 +78,7 @@ const preview = Effect.fn('threads delete.preview')(function* (input: { readonly
             messages: counts.get(thread)?.messages ?? 0,
             forkCount: forks.length,
             forks: named.flatMap(fork => (fork === null ? [] : [{ thread: fork.id, title: fork.title, kind: kinds.get(fork.id) ?? null }])),
-            // Filled in by the plugins that keep something of the thread (`threads.purge` finalize), not here.
+            // Filled in by the plugins that keep something of the thread (`threads.delete` finalize), not here.
             moves: [],
           },
         ],

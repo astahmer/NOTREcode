@@ -47,7 +47,7 @@ describe('the line Ctrl-C prints', () => {
           ]),
         )
         const env = { NOTRECODE_SCRIPTED_MODEL: script }
-        assert.match(interruptLine.text(), /^interrupting…/u, 'before any command')
+        assert.match(interruptLine.text(), /^stopping…/u, 'before any command')
 
         const serve = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
         yield* serve.nextLine
@@ -60,11 +60,11 @@ describe('the line Ctrl-C prints', () => {
         assert.match(interruptLine.text(), /^detaching… \(Ctrl-C again to quit now\)$/u, 'while the handed turn is watched')
         yield* headless.stop
         yield* fs.writeFileString(gate, '')
-        assert.match(interruptLine.text(), /^interrupting…/u, 'once that command ended')
+        assert.match(interruptLine.text(), /^stopping…/u, 'once that command ended')
 
         const local = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'local-me', '--local'], env })
         assert.isTrue(local.success, local.output)
-        assert.match(interruptLine.text(), /^interrupting…/u, 'a --local turn never changed it')
+        assert.match(interruptLine.text(), /^stopping…/u, 'a --local turn never changed it')
       }),
     240_000,
   )

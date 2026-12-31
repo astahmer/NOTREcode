@@ -82,7 +82,7 @@ const until = (kernel: KernelShape, value: Schema.Json, at: typeof votes = votes
     withInvocation(human('watcher')),
   )
 
-const notServed = 'Changes here are not saved: this server does not save them for you now. Ask its owner to turn on the plugin `shared-panels`.'
+const notServed = 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
 
 const stormy = new SharedPanelFailure({ message: 'the storage did not answer', hint: 'Check that its disk has room.' })
 

@@ -13,7 +13,7 @@
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │ [r] Read the children again  [esc] close                                               │              │
+│              │ [r] Read the subagents again  [esc] close                                              │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││  Both answered.                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ✓ done  default · scripted/default  pair <lease>  esc close · ↑↓ move · enter open · r Read the children again
+ local  ✓ done  default · scripted/default  pair <lease>                              esc close · ↑↓ move · enter open

@@ -260,7 +260,7 @@ describe('a thread that only reads, on a wrapped CLI', () => {
           yield* mode(thread, 'plan')
           const planned = yield* run(thread)
           assert.strictEqual(planned.state, 'completed', planned.reason ?? '')
-          assert.include(textOf(yield* messagesOf(thread)), 'This turn is in plan mode')
+          assert.include(textOf(yield* messagesOf(thread)), 'This turn only reads')
           const approved = yield* kernel.invoke(agentPlanApprove, { threadId: thread })
           assert.strictEqual(approved.mode, 'build')
           const built = yield* kernel
@@ -273,7 +273,7 @@ describe('a thread that only reads, on a wrapped CLI', () => {
           assert.strictEqual((yield* run(thread)).state, 'completed')
           const later = (yield* messagesOf(thread)).filter(message => textOf([message]).startsWith('echo: third'))
           assert.lengthOf(later, 1)
-          assert.notInclude(textOf(later), 'This turn is in plan mode')
+          assert.notInclude(textOf(later), 'This turn only reads')
         }),
       )
       const [held, free, ...more] = yield* claude.started
@@ -325,7 +325,7 @@ describe('a thread that only reads, on a wrapped CLI', () => {
           yield* mode(thread, 'plan')
           const planning = yield* run(thread, 'pi')
           assert.strictEqual(planning.state, 'failed')
-          assert.include(planning.reason ?? '', 'this thread is in plan mode')
+          assert.include(planning.reason ?? '', 'this thread only reads')
           yield* mode(thread, 'build')
           const turn = yield* run(thread, 'pi')
           assert.strictEqual(turn.state, 'completed', turn.reason ?? '')

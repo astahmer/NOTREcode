@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 2 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
-│ │   ○ vendor   directory · <scratch>/src/vendor/api                        │ │
+│ │ › ○ upstream folder · <scratch>/src/upstream                             │ │
+│ │   ○ vendor   folder · <scratch>/src/vendor/api                           │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ press x again to run it · any other key cancels                          │ │

@@ -74,8 +74,8 @@ describe('web: Settings › Triggers', () => {
               yield* seeAttached(page, `[data-trigger="${id}"][data-trigger-enabled="on"]`)
               assert.strictEqual(yield* text(page, `[data-trigger-title="${id}"]`), name, 'the row names its trigger')
             }
-            // Each row says when it fires and how often it did, from the trigger's own count: one fire, singular; a one-shot has none.
-            assert.strictEqual(yield* text(page, `[data-trigger-summary="${fired}"]`), 'Calls threads.list · every 30 minutes · 1 fire')
+            // Each row says when it fires and how often it did, from the trigger's own count: one run, singular; a one-shot has none.
+            assert.strictEqual(yield* text(page, `[data-trigger-summary="${fired}"]`), 'Calls threads.list · every 30 minutes · 1 run')
             assert.strictEqual(yield* text(page, `[data-trigger-summary="${other}"]`), 'Calls threads.list · after 1 hour')
 
             yield* paths.shoot(page, `triggers-settings-${viewport.name}-01-list.png`)

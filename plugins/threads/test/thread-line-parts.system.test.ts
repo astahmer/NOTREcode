@@ -107,7 +107,7 @@ const countsWhole = (page: Page) =>
       }),
     )
     assert.isTrue(
-      visible.some(count => count.text === '2 automations'),
+      visible.some(count => count.text === '2 triggers'),
       'the last count stays on the visible row',
     )
     for (const count of visible) {
@@ -182,7 +182,7 @@ describe('web: the bands and a late card above the composer', () => {
           // The card has started to read: the bands, when there are any, are not waited for by it.
           yield* waitForFile(fs, path, path.join(scratch, 'asked'))
           if (bands) {
-            yield* seeText(page, line, '2 automations')
+            yield* seeText(page, line, '2 triggers')
             yield* seeText(page, line, '1 goal paused')
             yield* seeText(page, line, 'Late check: still reading')
             // The goal count is drawn inside the line's counts while the card reads, on a phone too: a count that wrapped out or
@@ -209,7 +209,7 @@ describe('web: the bands and a late card above the composer', () => {
           yield* shoot('01-card-reading')
           if (scrolled) yield* Effect.promise(() => page.locator('#messages').evaluate(element => element.scrollTo({ top: 0 })))
           const before = yield* places(page, probe)
-          const rowBefore = bands ? yield* rowAt(page, '2 automations') : null
+          const rowBefore = bands ? yield* rowAt(page, '2 triggers') : null
           const lineBefore = bands ? yield* boxOf(page.locator(line), 'the line') : null
           const openBefore = pressed ? yield* openRowsAt(page) : null
           yield* shoot('02-before-the-answer')
@@ -224,7 +224,7 @@ describe('web: the bands and a late card above the composer', () => {
           }
           if (bands) yield* countsWhole(page)
           const after = yield* places(page, probe)
-          const rowAfter = bands ? yield* rowAt(page, '2 automations') : null
+          const rowAfter = bands ? yield* rowAt(page, '2 triggers') : null
           const lineAfterBox = yield* boxOf(page.locator(line), 'the line')
           const lineHeight = lineAfterBox.height
           const openAfter = pressed ? yield* openRowsAt(page) : null

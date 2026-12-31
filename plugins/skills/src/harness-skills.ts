@@ -16,7 +16,7 @@ export type SkillProfiles = Partial<Record<'claude' | 'codex', { readonly id: st
 
 interface HarnessSkillsOptions {
   readonly profiles?: SkillProfiles | undefined
-  /** The other harnesses' home, as a whole user home: tests pass a temp folder. Default: the real environment. */
+  /** The other agent CLIs' home, as a whole user home: tests pass a temp folder. Default: the real environment. */
   readonly harnessHome?: string | undefined
   /** The OS whose layout applies (`darwin`, `linux`, `win32`). Default: this runtime's `Host`; a test passes it. */
   readonly platform?: string | undefined

@@ -139,7 +139,7 @@ describe('notre leftovers: preview and removal', () => {
         assert.isTrue(preview.success, preview.output)
         assert.include(preview.stdout, `workspace:${thread}`)
         assert.include(preview.output, 'was archived on')
-        assert.include(preview.output, 'removing forgets the workspace')
+        assert.include(preview.output, 'removing it deletes the workspace')
         assert.isTrue(yield* fs.exists(path), 'a preview deletes nothing')
 
         const previewText = transcript.text()

@@ -133,13 +133,13 @@ const served = Effect.gen(function* () {
 const turnOn = (page: Page, minutes: string) =>
   Effect.gen(function* () {
     yield* openPhoneLock(page, phone)
-    assert.include(yield* Effect.promise(() => page.locator('#phone-lock-state').innerText()), 'Off', 'the lock is optional: off until a PIN is set')
+    assert.include(yield* Effect.promise(() => page.locator('#phone-lock-state').innerText()), 'Disabled', 'the lock is optional: off until a PIN is set')
     yield* Effect.promise(() => page.fill('#phone-lock-new', '4821'))
     yield* Effect.promise(() => page.fill('#phone-lock-again', '4821'))
     yield* Effect.promise(() => page.fill('#phone-lock-minutes', minutes))
     yield* shoot(page, 'phone-04-phone-lock-settings.png')
     yield* Effect.promise(() => page.click('#phone-lock-save'))
-    yield* Effect.promise(() => page.getByText('On: your phones lock after').waitFor())
+    yield* Effect.promise(() => page.getByText('Enabled: your phones lock after').waitFor())
   })
 
 const callStatus = (page: Page) =>
@@ -199,7 +199,7 @@ describe('web: the phone lock', () => {
           assert.strictEqual(yield* Effect.promise(() => computer.locator('#phone-lock-current').count()), 0, 'a desktop browser needs no current PIN')
           yield* shoot(computer, 'desktop-04-phone-lock-settings.png')
           yield* Effect.promise(() => computer.click('#phone-lock-off'))
-          yield* Effect.promise(() => computer.getByText('Off: your phones never ask for a PIN.').waitFor())
+          yield* Effect.promise(() => computer.getByText('Disabled: your phones never ask for a PIN.').waitFor())
           yield* Effect.promise(() => page.reload())
           yield* connected(page)
         }).pipe(Effect.scoped),

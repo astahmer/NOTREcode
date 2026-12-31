@@ -222,7 +222,7 @@ it.live('refuses a duplicate, non-canonical or conflicting path before it create
       ['a path with an empty segment', ['a//b.txt'], 'canonical'],
       ['an absolute path', ['/etc/passwd'], 'canonical'],
       ['a path that needs normalizing', ['a/../b.txt'], 'canonical'],
-      ['a path that names a directory and a file', ['dir', 'dir/child.txt'], 'directory'],
+      ['a path that names a directory and a file', ['dir', 'dir/child.txt'], 'folder'],
     ]
     const before = yield* stagesPresent
     for (const [label, paths, expected] of cases) {

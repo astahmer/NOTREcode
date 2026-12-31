@@ -154,7 +154,7 @@ describe('url sources', () => {
       assert(refused._tag === 'ArtifactRejected')
       assert.strictEqual(refused.reason, 'blocked-url')
       assert.include(refused.message, 'DNS validation is unavailable')
-      assert.include(refused.hint, 'explicitly allow this host')
+      assert.include(refused.hint, 'explicitly allow this network name')
       // A literal address needs no resolution, so it still reaches the address rules instead of the DNS refusal.
       const literal = failureOf(yield* Effect.exit(kernel.invoke(artifactsPut, { url: 'http://169.254.169.254/latest/meta-data/' })))
       assert(literal._tag === 'ArtifactRejected')

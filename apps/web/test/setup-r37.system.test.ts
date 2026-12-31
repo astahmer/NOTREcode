@@ -17,7 +17,7 @@ const panel = '[data-settings-panel]'
 describe('owner round 37: setup, themes, receipt and picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'theme cards draw each theme’s picture, Explain this repo answers with a receipt, Finish later resumes, the picker groups by account',
+      'theme cards draw each theme’s picture, Explain this project answers with a receipt, Finish later resumes, the picker groups by account',
       () =>
         Effect.gen(function* () {
           const { paths, open, openAt, pageErrors, invoke } = yield* openSession(
@@ -40,9 +40,9 @@ describe('owner round 37: setup, themes, receipt and picker', () => {
             yield* paths.shoot(theme, `setup-page/setup-${viewport.name}-02-theme.png`)
             yield* Effect.promise(() => theme.close())
 
-            // The first task: the account that answers, and one Explain this repo button.
+            // The first task: the account that answers, and one Explain this project button.
             const task = yield* openAt(viewport, '/?setup=thread')
-            yield* seeText(task, '#setup-title', 'Explain this repo')
+            yield* seeText(task, '#setup-title', 'Explain this project')
             yield* seeAttached(task, '#setup-page [data-setup-primary]')
             yield* paths.shoot(task, `setup-page/setup-${viewport.name}-06-explain.png`)
             yield* Effect.promise(() => task.close())
@@ -92,7 +92,7 @@ describe('owner round 37: setup, themes, receipt and picker', () => {
           yield* seeText(back, '#setup-title', 'Choose what agents may do unasked')
           yield* Effect.promise(() => back.close())
 
-          // Explain this repo runs the first task; its answer carries the receipt line.
+          // Explain this project runs the first task; its answer carries the receipt line.
           const run = yield* openAt(desktop, '/?setup=thread')
           yield* Effect.promise(() => run.locator('#setup-page [data-setup-primary]').click())
           yield* seeText(run, '#setup-title', 'You’re all set')

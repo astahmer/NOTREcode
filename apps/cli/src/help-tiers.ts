@@ -161,7 +161,7 @@ const tryOut: ReadonlyArray<readonly [string, string]> = [
   ['notre repl', 'the REPL, on a terminal: a session you keep'],
   ['notre chat "what is this repo?"', 'one turn on a new thread, streamed here'],
   ['notre -p "summarise the diff"', 'one headless turn: the answer, then exit'],
-  ['notre serve', 'the web UI at its address, with a sign-in link'],
+  ['notre serve', 'the web UI, with a one-use sign-in link'],
   ['notre ops describe threads.list', 'one operation, input to output'],
 ]
 

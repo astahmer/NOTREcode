@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
+│ │ › ○ upstream folder · <scratch>/src/upstream                             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

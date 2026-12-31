@@ -48,7 +48,7 @@ describe('plan mode and the context inspector from the CLI', () => {
           lines: ['/plan', 'Plan how to change hello to goodbye in notes.txt', '/context', '/plan approve', '/approve', '/exit'],
         })
         assert.isTrue(repl.success, repl.output)
-        assert.include(repl.stderr, '[plan mode: the agent only reads and answers with a plan')
+        assert.include(repl.stderr, '[only reads: the agent answers with a plan')
         assert.include(repl.stdout, 'default · scripted/default · plan mode')
         assert.match(repl.stdout, /tools\s+\d+ tokens\s+[\d.]+%\s+frozen/u)
         assert.include(repl.stderr, '[plan approved: build mode')

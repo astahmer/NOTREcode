@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 2 ─────────────────────────────────────────────────┐ │
-│ │ › ● tick     timer · every 30 minutes · 1 fire · last just now           │ │
-│ │   ○ digest   timer · after 1 hour · never fired                          │ │
+│ │ › ● tick     timer · every 30 minutes · 1 run · last just now            │ │
+│ │   ○ digest   timer · after 1 hour · never ran                            │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ press d again to run it · any other key cancels                          │ │

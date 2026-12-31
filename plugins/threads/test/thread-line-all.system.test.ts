@@ -158,7 +158,7 @@ describe('web: all six bands of a thread are one line', () => {
           if (viewport.touch === true) yield* closeStatus(page)
           else yield* Effect.promise(() => page.locator(line).filter({ visible: true }).first().click())
           yield* seeGone(page, status)
-          const said = viewport.touch === true ? ['Working', '3 queued'] : ['Working', '2 subagents running', '1 goal paused', '2 automations', '3 queued']
+          const said = viewport.touch === true ? ['Working', '3 queued'] : ['Working', '2 subagents running', '1 goal paused', '2 triggers', '3 queued']
           for (const words of said)
             yield* Effect.promise(() => page.locator(line).getByText(words, { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 20_000 }))
           const box = yield* Effect.promise(() => page.locator(line).boundingBox())

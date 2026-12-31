@@ -287,7 +287,7 @@ const watched = (threadId: string) =>
     Stream.map(() => ThreadLineMessage.BandsChanged()),
   )
 
-/** What changed elsewhere and no band watches (an trigger another page armed). */
+/** What changed elsewhere and no band watches (a trigger another page armed). */
 const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ThreadLineMessage.Refresh()))
 
 /**

@@ -138,7 +138,7 @@ describe('the checkpoints screen', () => {
         assert.include(opened.text, 'Checkpoints · jj · 2', 'the title names the section Tab is in and the row count')
         assert.include(opened.text, '⟲ turn start · seq 4', 'a turn checkpoint names what it was taken for')
         assert.include(opened.text, '⟲ before the refactor · seq 1', 'a manual checkpoint shows its label')
-        assert.include(opened.text, '[d] Diff  [r] Rewind to here twice  [esc] close')
+        assert.include(opened.text, '[d] Changes  [r] Rewind to here twice  [esc] close')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'checkpoints.list', input: { threadId: thread.id } }])
         yield* snapshot('checkpoints', opened)
 
@@ -169,7 +169,7 @@ describe('the checkpoints screen', () => {
 
         yield* term.type('r')
         const rewound = yield* frameMatching(frames, seen => shows(seen, 'files: 2 restored'), 'the rewind result')
-        assert.include(rewound.text, 'conversation: forked into t-2 at seq 4')
+        assert.include(rewound.text, 'messages: forked into t-2 at seq 4')
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), {
           operation: 'checkpoints.rewind',
           input: { checkpointId: 'cp2', files: true, conversation: true, confirm: true },

@@ -1,8 +1,8 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ discovery.revoke ───────────────────────────────────────────────────────┐ │
 │ │ <id> withdrawn at <at>   │ │
-│ │ peers drop it on their next search; publishing again creates a new       │ │
-│ │ entry.                                                                   │ │
+│ │ other installations drop it on their next search; publishing again       │ │
+│ │ creates a new entry.                                                     │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

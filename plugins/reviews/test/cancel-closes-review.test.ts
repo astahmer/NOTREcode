@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsCancel, runsGet } from '@notrecode/runs'
+import { runsStop, runsGet } from '@notrecode/runs'
 import { Effect, Option, type Scope } from 'effect'
 import { reviewsGet, reviewsList } from '../src/index.ts'
 import { scratch, session, startThread, untilState } from './harness.ts'
@@ -12,7 +12,7 @@ const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | 
 
 describe('cancelling a run closes its review', () => {
   live(
-    'runs.cancel on a run waiting on review rejects the pending review',
+    'runs.stop on a run waiting on review rejects the pending review',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -31,7 +31,7 @@ describe('cancelling a run closes its review', () => {
             const [review] = yield* kernel.invoke(reviewsList, { runId: held.runId, status: 'pending' })
             if (review === undefined) return yield* Effect.die('expected a pending review')
 
-            yield* kernel.invoke(runsCancel, { runId: held.runId, reason: 'stopped by a person' })
+            yield* kernel.invoke(runsStop, { runId: held.runId, reason: 'stopped by a person' })
             const reached = yield* untilState(held.runId, 'cancelled').pipe(Effect.timeoutOption('5 seconds'))
             assert.isTrue(Option.isSome(reached), 'the run is cancelled')
             assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'cancelled')

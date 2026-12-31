@@ -56,7 +56,7 @@ describe('the sandbox runner a program runs', () => {
           },
           data,
         ).pipe(Effect.flip)
-        assert.include(escaping.message, 'outside its directory')
+        assert.include(escaping.message, 'outside its folder')
         assert.isFalse(yield* fs.exists(path.join(data, 'outside.mjs')))
 
         const missing = yield* resolve(null, data).pipe(Effect.flip)

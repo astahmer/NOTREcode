@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  * The model this browser picked last, in any thread: the new-thread page starts on it (owner, 2026-12-13: "when i choose
  * a model in a thread, the same model should be pre-picked when i create a new one"), as t3code's sticky model and the
  * folder `start-memory.ts` keeps. Kept in this browser only, so a pick never changes what threads started elsewhere (the
- * CLI, an trigger, a delegation) run on: that stays the installation's `agent-loop.modelRoute` (Use for new threads),
+ * CLI, a trigger, a delegation) run on: that stays the installation's `agent-loop.modelRoute` (Use for new threads),
  * which pressing that button puts back here too. The role from the composer's agent select is not carried over.
  *
  * The composer's model seat (a `thread.composer.end` item) reports each pick it kept (`picker.applied`) and the panel

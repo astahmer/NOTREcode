@@ -15,11 +15,11 @@
 │              │   Invites           solo leaves it off                                                 │              │
 │              │   Multiplayer       solo leaves it off                                                 │              │
 │              │   Comments          solo leaves it off                                                 │              │
-│              │   Members           team turns it on                                                   │              │
-│              │   Invites           team turns it on                                                   │              │
-│              │   Comments          team turns it on                                                   │              │
-│              │   Presence          team turns it on                                                   │              │
-│              │   Multiplayer       team turns it on                                                   │              │
+│              │   Members           team enables it                                                    │              │
+│              │   Invites           team enables it                                                    │              │
+│              │   Comments          team enables it                                                    │              │
+│              │   Presence          team enables it                                                    │              │
+│              │   Multiplayer       team enables it                                                    │              │
 │              │                                                                                        │              │
 │              │ [esc] close                                                                            │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

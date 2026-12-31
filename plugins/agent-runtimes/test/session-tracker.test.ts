@@ -369,9 +369,9 @@ describe('the warm session tracker', () => {
   )
 
   it('a wait on background jobs names the first and counts the others', () => {
-    assert.strictEqual(BackgroundRuns.label({ tasks: 3, names: ['  ', 'Run the\n unit tests', 'Build'] }), 'Run the unit tests and 2 more background jobs')
+    assert.strictEqual(BackgroundRuns.label({ tasks: 3, names: ['  ', 'Run the\n unit tests', 'Build'] }), 'Run the unit tests and 2 more background commands')
     assert.strictEqual(BackgroundRuns.label({ tasks: 1, names: ['Build'] }), 'Build')
-    assert.strictEqual(BackgroundRuns.label({ tasks: 2 }), '2 background jobs')
+    assert.strictEqual(BackgroundRuns.label({ tasks: 2 }), '2 background commands')
   })
 
   it.effect('started then completed is not an answer: the turn waits for the result that names its message', () =>

@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 2 ─────────────────────────────────────────────────┐ │
-│ │ › ● nightly sweep timer · every 60 minutes · 3 fires · last just now     │ │
-│ │   ○ pr review     github.pr · PR astahmer/notrecode#12 · never fired · … │ │
+│ │ › ● nightly sweep timer · every 60 minutes · 3 runs · last just now      │ │
+│ │   ○ pr review     github.pr · Pull request astahmer/notrecode#12 · neve… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Run now twice  [p… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

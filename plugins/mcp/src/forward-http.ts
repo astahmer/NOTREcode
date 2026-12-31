@@ -135,7 +135,7 @@ const refusal = (id: RpcId | undefined, waited?: { readonly for: string; readonl
         code: -32603,
         message:
           waited?.stopped === undefined
-            ? 'notre serve does not answer. It is probably restarting: try again in a minute, or start it with `notre serve`.'
+            ? 'notre serve does not answer. It is probably restarting: retry in a minute, or start it with `notre serve`.'
             : `${Unanswered.noServer(waited.for, waited.stopped)}. ${Unanswered.next(waited.stopped)}`,
       },
     }),

@@ -85,7 +85,7 @@ describe('web: the bands above the composer are one line', () => {
           yield* call('wake.me', { threadId, on: 'timer', every: '2h', message: 'Weekly triage of the queue' })
 
           yield* seeVisible(page, `${line} [data-band="triggers.automations"]`, 40_000)
-          yield* seeText(page, line, '2 automations')
+          yield* seeText(page, line, '2 triggers')
           yield* seeText(page, line, '1 goal paused')
           const folded = yield* boxOf(page, line)
           assert.isAtMost(folded.height, 48, `one line (${folded.height} px)`)

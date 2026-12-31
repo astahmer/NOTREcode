@@ -133,7 +133,7 @@ describe('one card for the calls of one step', () => {
           const { messages } = yield* kernel.invoke(messagesList, { thread: threadId })
           const results = messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolResult'))
           assert.lengthOf(results, 3)
-          for (const result of results) assert.include(JSON.stringify(result), 'the user rejected fs.write: not now')
+          for (const result of results) assert.include(JSON.stringify(result), 'the person rejected fs.write: not now')
         }),
       )
     }),

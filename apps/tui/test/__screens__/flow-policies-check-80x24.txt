@@ -1,9 +1,9 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ policies.check ─────────────────────────────────────────────────────────┐ │
 │ │ denied by no shell runs: Denied by policy “no shell runs”: shell runs by │ │
-│ │ hand only. Policies are fixed by the user (`notre policies list`); no    │ │
+│ │ hand only. Policies are fixed by a person (`notre policies list`); no    │ │
 │ │ approval or retry can allow this call, so choose another approach or ask │ │
-│ │ the user to change the policy.                                           │ │
+│ │ a person to change the policy.                                           │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

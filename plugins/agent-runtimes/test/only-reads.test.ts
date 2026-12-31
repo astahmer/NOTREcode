@@ -163,7 +163,7 @@ describe('a CLI NOTREcode cannot hold', () => {
     assert.include(cannotHold({ ...turn, protocol: claudeCodeProtocol, isolated: true })?.message, 'isolated')
     assert.include(cannotHold({ ...turn, protocol: piProtocol })?.hint, '--thread lead', 'the way out names the thread that decides')
     const planning = cannotHold({ ...turn, held: { by: 'plans', why: 'plan' }, protocol: piProtocol })
-    assert.include(planning?.message, 'plan mode')
+    assert.include(planning?.message, 'only reads')
     assert.include(planning?.hint, 'notre mode plans build')
   })
 })

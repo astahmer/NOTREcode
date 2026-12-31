@@ -514,10 +514,10 @@ describe('shared work service in workerd', () => {
               raw(JSON.stringify({ _tag: 'PublishDone', replaces: 1, ids: ids(20_001).map(each => each.id) })),
             ]),
             [
-              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then try again."}' },
-              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then try again."}' },
-              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then try again."}' },
-              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then try again."}' },
+              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then retry."}' },
+              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then retry."}' },
+              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then retry."}' },
+              { status: 400, body: '{"message":"The work service does not understand this request.","hint":"Update your tool, then retry."}' },
             ],
           )
           const after = yield* listed(service.maintainer)

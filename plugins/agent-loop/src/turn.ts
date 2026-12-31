@@ -586,7 +586,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     let firstUseDescriptions = new Map<string, string>()
     // The previous step's provider-reported prompt tokens and message count: the next step adds only its new tail.
     let lastUsage: { readonly inputTokens: number; readonly messages: number } | undefined
-    // The account the latest model call was paid by, so an permission request card can name who the run spends.
+    // The account the latest model call was paid by, so a permission request card can name who the run spends.
     const accountUsed = yield* Ref.make<string | null>(null)
     const modelChangeFor = (finish: Finish) =>
       Effect.gen(function* () {

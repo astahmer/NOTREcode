@@ -104,7 +104,7 @@ describe('a setting that decides what an agent may do', () => {
           const step = yield* Effect.flip(kernel.invoke(configSet, { key, value: 'other' })).pipe(
             withInvocation({ participant: callers[1] ?? owner, scope: {}, correlationId: 'next-step' }),
           )
-          assert.include('reason' in step ? step.reason : '', 'the user sees the change on a card', 'the refusal says how to ask')
+          assert.include('reason' in step ? step.reason : '', 'the person sees the change on a card', 'the refusal says how to ask')
           yield* asOwner(kernel.invoke(configUndo, {}))
           assert.include((yield* read)[0], 'first', 'the person still writes it')
         }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))

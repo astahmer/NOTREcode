@@ -8,7 +8,7 @@
 │ │   M README.md   +1 −1                                                    │ │
 │ │   D kept.txt    +0 −1                                                    │ │
 │ │                                                                          │ │
-│ │ [d] Changes  [esc] close                                                    │ │
+│ │ [d] Changes  [esc] close                                                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>             esc close · ↑↓ move · d Changes
+ local  ● idle  default  pair <lease>          esc close · ↑↓ move · d Changes

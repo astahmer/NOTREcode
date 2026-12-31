@@ -127,7 +127,7 @@ describe('notre setup on a terminal: the interactive wizard', () => {
         yield* waitForPlain(first, 'skipped (notre setup --unskip harness/approvals offers it again)', 'the step was skipped, not settled')
 
         // "Later" is the third choice, two arrows down: the step is left and comes back on the next run.
-        yield* waitForPlain(first, 'Explain this repo?', 'the optional first thread is offered')
+        yield* waitForPlain(first, 'Explain this project?', 'the optional first thread is offered')
         yield* first.type('\u001b[B\u001b[B\r')
         yield* waitForPlain(first, 'left for later', 'Later leaves the step for the next run')
 
@@ -142,22 +142,22 @@ describe('notre setup on a terminal: the interactive wizard', () => {
 
         // A second run lists what it will not ask again — done and skipped — and resumes at the first step still todo.
         const second = yield* start('second.pid')
-        yield* waitForPlain(second, 'Explain this repo?', 'the second run resumes at the step left for later')
+        yield* waitForPlain(second, 'Explain this project?', 'the second run resumes at the step left for later')
         const resumed = plain(yield* second.text())
-        assert.include(resumed, '✓ Connect a model', 'a step already done is listed, not asked again')
+        assert.include(resumed, '✓ Add an account', 'a step already done is listed, not asked again')
         assert.include(resumed, '↷ Choose what agents may do unasked (skipped)', 'a skipped step is listed as skipped')
         assert.notInclude(resumed, 'Pick a default model?', 'the step the first run settled is not asked again')
         assert.isBelow(
           resumed.indexOf('↷ Choose what agents may do unasked (skipped)'),
-          resumed.indexOf('Explain this repo?'),
+          resumed.indexOf('Explain this project?'),
           'the list of steps that need nothing comes before the first question',
         )
         // Enter picks the action and then its scripted route; no real provider can be charged.
         yield* second.type('\r')
         yield* waitForPlain(second, 'Answered by ›', 'the first task asks which route should answer')
-        assert.include(plain(yield* second.text()), '❯ Explain this repo', 'Enter selects the first task')
+        assert.include(plain(yield* second.text()), '❯ Explain this project', 'Enter selects the first task')
         yield* second.type('\r')
-        yield* waitForPlain(second, '✓ Explain this repo', 'Enter started the first task on the scripted route')
+        yield* waitForPlain(second, '✓ Explain this project', 'Enter started the first task on the scripted route')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     180_000,
   )

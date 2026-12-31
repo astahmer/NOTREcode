@@ -19,11 +19,11 @@ export const BackgroundWork = Schema.Struct({
   names: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
-/** What a background run waits for, naming one of its jobs: `Run the unit tests and 2 more background jobs`. */
+/** What a background run waits for, naming one of them: `Run the unit tests and 2 more background commands`. */
 const backgroundLabel = (work: { readonly tasks: number; readonly names?: ReadonlyArray<string> }): string => {
   const name = work.names?.map(each => TextKit.clip({ text: each.replaceAll(/\s+/gu, ' ').trim(), max: 60 })).find(each => each !== '')
-  if (name === undefined) return TextKit.plural({ count: work.tasks, one: 'background job' })
-  return work.tasks > 1 ? `${name} and ${TextKit.plural({ count: work.tasks - 1, one: 'more background job' })}` : name
+  if (name === undefined) return TextKit.plural({ count: work.tasks, one: 'background command' })
+  return work.tasks > 1 ? `${name} and ${TextKit.plural({ count: work.tasks - 1, one: 'more background command' })}` : name
 }
 
 /** What its session's watcher tells the background run: the wake run that reads the session first, or that nothing is left to wait for. */

@@ -162,7 +162,7 @@ const looseWords = (run: RunSummary): readonly [RowState, string] => {
   }
 }
 
-/** A run no thread owns (an trigger, a schedule), by what it is; the Runs panel opens on it. */
+/** A run no thread owns (a trigger, a schedule), by what it is; the Runs panel opens on it. */
 const looseRow = (run: RunSummary): StatusRow => {
   const [state, words] = looseWords(run)
   return {

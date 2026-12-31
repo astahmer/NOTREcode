@@ -113,7 +113,7 @@ describe('macOS pressure admission', () => {
     if (decision.admit) return
     assert.strictEqual(decision.blocked, 'pressure')
     assert.include(decision.reason, 'critical memory pressure')
-    assert.include(decision.hint, 'nothing on this machine is killed for you')
+    assert.include(decision.hint, 'nothing on this machine is stopped for you')
   })
 
   it('a stale reading is unknown, and a reading from the future cannot be trusted either', () => {

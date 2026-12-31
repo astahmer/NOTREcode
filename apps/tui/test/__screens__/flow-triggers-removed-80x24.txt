@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · disabled · 1 ────────────────────────────────────────────────┐ │
-│ │ › ○ digest   timer · after 1 hour · never fired                          │ │
+│ │ › ○ digest   timer · after 1 hour · never ran                            │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Run now twice  [p… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

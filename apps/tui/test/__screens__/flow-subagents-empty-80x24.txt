@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [r] Read the children again  [esc] close                                 │ │
+│ │ [r] Read the subagents again  [esc] close                                │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

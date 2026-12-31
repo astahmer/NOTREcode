@@ -145,7 +145,7 @@ describe('the policies screen', () => {
           'the refusal',
         )
         assert.isNull(refused.model.overlay._tag === 'Screen' ? refused.model.overlay.confirming : null, 'a refused removal never arms')
-        assert.include(refused.text, 'the configuration owns that rule', 'the error names who owns the rule')
+        assert.include(refused.text, 'settings own that deny policy', 'the error names who owns the rule')
         yield* snapshot('policies-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

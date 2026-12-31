@@ -145,8 +145,8 @@ describe.concurrent('checkpoints CLI', () => {
 
         const rewound = yield* run(['checkpoints', 'rewind', newest.id, '--yes'])
         assert.isTrue(rewound.success, rewound.output)
-        assert.match(rewound.stdout, new RegExp(`^files restored in ${workspacePath}: \\d+ put back, \\d+ removed`, 'mu'))
-        assert.include(rewound.stdout, 'conversation forked at seq')
+        assert.match(rewound.stdout, new RegExp(`^files restored in ${workspacePath}: \\d+ restored, \\d+ removed`, 'mu'))
+        assert.include(rewound.stdout, 'messages forked at seq')
         // Never a dead end: the fork's thread id is a command a person can paste.
         const forked = /continue in thread ([0-9a-zA-Z-]+)/u.exec(rewound.stdout)?.[1] ?? ''
         assert.isNotEmpty(forked, rewound.stdout)

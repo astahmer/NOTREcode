@@ -187,9 +187,9 @@ export const AiAccountsOptions = Schema.Struct({
       'How many points before a full plan window an account stops, when its provider would bill extra usage and the account does not allow it. A higher number leaves more of the plan unused and more room for a turn that is still running. Default 2.',
     default: 2,
   }),
-  /** How long an agent CLI-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
+  /** How long an exhaustion an agent CLI reported lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({
-    description: 'How long an agent CLI-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',
+    description: 'How long an exhaustion an agent CLI reported lasts when the provider reported no reset. Default 15 minutes.',
   }),
   /**
    * How long a status or quota read may hold the caller. A CLI that never answers (measured: `codex login status` stuck

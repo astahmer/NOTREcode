@@ -15,7 +15,7 @@
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ context ────────────────────────────────────────────┐
 │                      ││ Changes · 0 to land · main                           │
-│                      ││ Branch map · # live · # parked                       │
+│                      ││ Branch map · # live · # inactive                     │
 │                      ││ Where · <machine> · notrecode-review-empty-repo-<id… │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

@@ -106,7 +106,7 @@ const sourceStep: Fixture = {
 const adoptStep: Fixture = {
   plugin: 'ai-accounts',
   id: 'adopt-logins',
-  title: 'Use the CLI logins already on this machine',
+  title: 'Use the CLI sign-ins already on this machine',
   optional: true,
   hint: 'Adopt a Claude Code, Codex or OpenCode login as an account.',
   command: 'notre accounts adopt',

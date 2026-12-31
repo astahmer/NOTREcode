@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { configResolve, type ResolvedSetting, resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { runsCancel, runsSignal, runsWatch } from '@notrecode/runs/contracts'
+import { runsStop, runsSignal, runsWatch } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsFactsNotify } from '@notrecode/threads/facts'
@@ -897,7 +897,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsComment).admit({ name: 'humans-decide', guard: () => Humans.only('comment on a review') }),
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
-        contribute(runsCancel).around({
+        contribute(runsStop).around({
           name: 'cancelled-run',
           wrap: next => input =>
             Effect.tap(next(input), () =>

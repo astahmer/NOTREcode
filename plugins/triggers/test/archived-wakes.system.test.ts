@@ -143,13 +143,13 @@ describe('web: the wakes of an archived thread', () => {
             yield* Effect.promise(() => page.locator(one).first().click())
             yield* seeVisible(page, `${line} [data-reminder]`)
             assert.deepStrictEqual(yield* rows, before, 'a row turned on stays where it was')
-            yield* seeText(page, line, '1 on · 1 off')
+            yield* seeText(page, line, '1 enabled · 1 disabled')
             assert.isTrue(
               yield* Effect.promise(() => page.locator(`${line} [data-reminders-action="toggle"]`).evaluate(fold => fold.scrollWidth <= fold.clientWidth)),
               'the counts fit beside the +',
             )
             assert.strictEqual(yield* enabled, 1, 'one is on again, the other still off')
-            yield* seeText(page, `${panel} [data-part="line-counts"]:not(:has-text("off"))`, '1 automation')
+            yield* seeText(page, `${panel} [data-part="line-counts"]:not(:has-text("disabled"))`, '1 trigger')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-06-one-on.png`)
 
             const last = `${line} [data-reminder-off] [data-reminder-action="on"]`

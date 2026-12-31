@@ -740,7 +740,7 @@ const postedRows = (input: PostedInput) => {
       })
       continue
     }
-    // Another agent's mail is posted by `mail:<sender>`, an trigger, yet reads as a message to this thread: its card
+    // Another agent's mail is posted by `mail:<sender>`, a trigger, yet reads as a message to this thread: its card
     // (sender, the mail it answers, the body) is drawn on the person's side, not as this thread's own answer.
     const envelope = MailTexts.envelopeOf(message.parts, text)
     const mail = envelope === null ? MailTexts.parse(text) : { id: envelope.id, from: envelope.from, replyTo: envelope.replyTo, body: envelope.body }

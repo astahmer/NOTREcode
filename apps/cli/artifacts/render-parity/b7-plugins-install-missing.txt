@@ -1,3 +1,3 @@
 $ notre plugins install <root>/no-plugin
 
-[exit 1] Installed files are unchanged. <root>/no-plugin is neither a directory, a git URL nor an npm package
+[exit 1] Installed files are unchanged. <root>/no-plugin is neither a folder, a git URL nor an npm package

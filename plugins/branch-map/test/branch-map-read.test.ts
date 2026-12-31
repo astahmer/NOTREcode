@@ -326,7 +326,7 @@ describe('branchMap.read', () => {
     Effect.gen(function* () {
       const error = yield* readWith({ vcs: 'git', owners: [] }).pipe(Effect.flip)
       assert.strictEqual(error._tag, 'BranchMapUnavailable')
-      assert.match(error._tag === 'BranchMapUnavailable' ? error.hint : '', /jj repository/)
+      assert.match(error._tag === 'BranchMapUnavailable' ? error.hint : '', /project uses jj/)
     }),
   )
 

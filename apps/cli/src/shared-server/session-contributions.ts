@@ -34,7 +34,7 @@ const interrupt = (kernel: KernelShape, runId: string) =>
   kernel.invokeEncoded('agent.interrupt', { runId }).pipe(
     Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.void : Effect.fail(error))),
     Effect.catchCause(cause =>
-      Effect.logWarning(`terminal session: could not interrupt run ${runId} of a closed terminal; stop it with \`notre runs cancel ${runId}\``, cause),
+      Effect.logWarning(`terminal session: could not interrupt run ${runId} of a closed terminal; stop it with \`notre runs stop ${runId}\``, cause),
     ),
   )
 

@@ -40,7 +40,7 @@ describe('web: Settings › Models and MCP servers', () => {
             yield* settled(page, '#models-panel [data-models-loading]')
             // A read that failed says so in `#models-error` with `role="alert"`; a read that worked keeps it plain.
             assert.deepStrictEqual(yield* Effect.promise(() => page.locator('#models-error[role="alert"]').count()), 0)
-            yield* seeText(page, '#models-panel [data-models-no-account]', 'No AI account connected')
+            yield* seeText(page, '#models-panel [data-models-no-account]', 'No AI account added')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#models-panel [data-models-recommend]').count()), 0, 'no offline/default')
             yield* paths.shoot(page, `settings-models-${viewport.name}-01.png`)
 

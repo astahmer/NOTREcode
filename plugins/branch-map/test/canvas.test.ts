@@ -550,9 +550,9 @@ describe('the branch map edge chips', () => {
         boxes.set(head, { left: x, right: x + w, top: y, bottom: y + h })
       }
       const words = [...host.querySelectorAll('svg text')]
-      const parked = words.find(text => text.textContent?.startsWith('parked'))
+      const parked = words.find(text => text.textContent?.startsWith('inactive'))
       const sync = host.querySelector('[data-trunk-sync]')
-      if (parked === undefined || sync === null) throw new Error('no parked label or no count')
+      if (parked === undefined || sync === null) throw new Error('no inactive label or no count')
       for (const [name, text] of [
         ['parked', parked],
         ['sync', sync],

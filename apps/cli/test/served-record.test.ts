@@ -462,7 +462,7 @@ live(
       yield* served.record({ home: sibling, url })
       const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } }))
       const failure = yield* served.requireOrigin.pipe(Effect.provide(environment), Effect.flip)
-      assert.include(failure.hint, `NOTRECODE_HOME=${sibling} notre web login`)
+      assert.include(failure.hint, `NOTRECODE_HOME=${sibling} notre web sign-in`)
       assert.lengthOf(yield* received, 1)
     }),
   10_000,

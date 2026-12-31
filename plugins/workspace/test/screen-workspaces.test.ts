@@ -134,7 +134,7 @@ describe('the workspaces screen', () => {
         assert.include(opened.text, 'Workspaces · notrecode · 2', 'the title names the project section Tab is in and the row count')
         assert.include(opened.text, '› thread-t-1 · jj', 'the first project’s workspace is selected')
         assert.include(opened.text, 'thread-t-2 · jj')
-        assert.include(opened.text, '[s] Status  [d] Diff  [i] Land twice  [x] Remove twice  [esc] close')
+        assert.include(opened.text, '[s] Status  [d] Changes  [i] Land twice  [x] Remove twice  [esc] close')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'workspaces.list', input: {} }])
         yield* snapshot('workspaces', opened)
 

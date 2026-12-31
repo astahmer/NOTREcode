@@ -144,7 +144,7 @@ describe('steering', () => {
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.deepStrictEqual(roles(seen[0]), ['user', 'assistant', 'tool', 'user'], 'results first, then the message: a call never splits from its result')
           const [cancelled] = toolOutputs(seen[0])
-          assert.include(cancelled ?? '', 'interrupted: the user sent a message')
+          assert.include(cancelled ?? '', 'interrupted: the person sent a message')
           assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'stop waiting' })
         }),
       )

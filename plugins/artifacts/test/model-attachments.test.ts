@@ -91,7 +91,7 @@ describe('attachments reach the model', () => {
       assert.include(text, '[4 more characters not inlined: read them with artifacts.get')
       assert.notInclude(text, 'TAIL')
       assert.include(text, 'blob.bin (application/octet-stream, 6 B) cannot be sent to a model')
-      assert.include(text, 'gone.png (image/png) unavailable: it was removed or pruned; ask the user to attach it again')
+      assert.include(text, 'gone.png (image/png) unavailable: it was removed or pruned; ask the person to attach it again')
       assert.lengthOf(userParts(prompts[0]!), 1, 'nothing but text reached the model')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )

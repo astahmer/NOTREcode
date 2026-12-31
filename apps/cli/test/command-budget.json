@@ -305,27 +305,27 @@
       "spawns": 0,
       "bytes": 0
     },
-    "host editors": {
+    "machine editors": {
       "spawns": 0,
       "bytes": 0
     },
-    "host metrics": {
+    "machine metrics": {
       "spawns": 5,
       "bytes": 189172
     },
-    "host processes": {
+    "machine processes": {
       "spawns": 0,
       "bytes": 0
     },
-    "host queue": {
+    "machine queue": {
       "spawns": 0,
       "bytes": 0
     },
-    "host targets": {
+    "machine targets": {
       "spawns": 0,
       "bytes": 0
     },
-    "host where": {
+    "machine where": {
       "spawns": 0,
       "bytes": 0
     },
@@ -905,7 +905,7 @@
       "spawns": 9,
       "bytes": 21211
     },
-    "host limits": {
+    "machine limits": {
       "spawns": 1,
       "bytes": 254083
     },
@@ -1333,11 +1333,11 @@
       "dimensions": ["bytes"],
       "why": "its probe prints machine-dependent text (a resolver answer, host keys), so its byte count moves without the read growing"
     },
-    "host metrics": {
+    "machine metrics": {
       "dimensions": ["bytes"],
       "why": "it samples the whole process table, whose size is the machine's, not the read's"
     },
-    "host limits": {
+    "machine limits": {
       "dimensions": ["bytes"],
       "why": "it counts this machine's processes, so the size of the process table (and the bytes ps prints for it) is the machine's, not the read's"
     },

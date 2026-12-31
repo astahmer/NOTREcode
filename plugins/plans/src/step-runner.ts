@@ -577,7 +577,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           step: input.step,
           park,
           key: PlanKeys.parkedWaitOf(input.step.key, park),
-          reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}${stopped}`,
+          reason: `a person rejected the plan approval of step ${input.step.key}: ${outcome.reason}${stopped}`,
           hint: `Only a person may continue with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
         })
         if (answer.person) granted = answer.rounds

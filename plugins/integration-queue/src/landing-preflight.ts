@@ -109,7 +109,7 @@ const runCheck = Effect.fn('preflight check command')(function* (input: { readon
   const { exitCode, timedOut, stdout, stderr } = ran.value
   if (timedOut) return { _tag: 'Unavailable', why: 'it ran past 4 minutes' } satisfies Checked
   const named = (prefix: string) => `${stdout}\n${stderr}`.split('\n').flatMap(line => (line.startsWith(prefix) ? [line.slice(prefix.length)] : []))
-  if (exitCode === 0) return { _tag: 'Green', notices: named('notification: ') } satisfies Checked
+  if (exitCode === 0) return { _tag: 'Green', notices: named('notice: ') } satisfies Checked
   const reds = named('red: ')
   if (exitCode === 1 && reds.length > 0) return { _tag: 'Red', reds } satisfies Checked
 
@@ -152,7 +152,7 @@ export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
       })
       .pipe(Effect.ignore)
   if (checked?._tag === 'Green') {
-    for (const notice of checked.notices) yield* log(`notification: ${notice}`)
+    for (const notice of checked.notices) yield* log(`notice: ${notice}`)
     return checked.notices
   }
   if (verdict._tag === 'Fresh') {

@@ -93,7 +93,7 @@ describe('the references screen', () => {
         const opened = yield* frameMatching(frames, listed, 'the saved references')
         assert.include(opened.text, 'References · 2', 'the header counts the saved references')
         assert.include(opened.text, '○ upstream', 'a reference no thread reads is a hollow dot')
-        assert.include(atScratch(opened, dirs.root), 'directory · <scratch>/src/upstream', 'the row says what the reference is and where it lives')
+        assert.include(atScratch(opened, dirs.root), 'folder · <scratch>/src/upstream', 'the row says what the reference is and where it lives')
         assert.include(opened.text, '○ vendor')
         assert.include(opened.text, '[a] Attach  [d] Detach  [x] Remove twice  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('references', opened, dirs.root)

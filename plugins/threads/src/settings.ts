@@ -108,7 +108,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
-      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project picture, Project name, the filter row, model logos, large project picture and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type

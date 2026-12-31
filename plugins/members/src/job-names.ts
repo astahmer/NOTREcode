@@ -17,7 +17,7 @@ const namesJob = (wait: Wait): boolean => wait?.event?.startsWith(jobEvent) === 
 const unnamed = <W extends Wait>(wait: W, jobs?: number): W =>
   wait === null || wait === undefined || wait.reason === undefined
     ? wait
-    : { ...wait, reason: { ...wait.reason, label: jobs === undefined ? 'Background jobs' : TextKit.plural({ count: jobs, one: 'background job' }) } }
+    : { ...wait, reason: { ...wait.reason, label: jobs === undefined ? 'Background commands' : TextKit.plural({ count: jobs, one: 'background command' }) } }
 
 const unnamedRun = <Run extends Pick<RunSummary, 'pendingWait' | 'backgroundTasks'>>(run: Run): Run =>
   namesJob(run.pendingWait) ? { ...run, pendingWait: unnamed(run.pendingWait, run.backgroundTasks) } : run

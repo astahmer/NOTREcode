@@ -244,7 +244,7 @@ const scanStale = Effect.fn('stale scan')(function* (deps: ScanDeps, criteria: C
         ].filter((note): note is string => note !== null)
         const detail =
           notes.length === 0
-            ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing removes the workspace and deletes the folder${Ignored.savedNote(inspection.saved)}`
+            ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing it deletes the workspace and the folder${Ignored.savedNote(inspection.saved)}`
             : `${entry.root}; ${notes.join(', and ')}`
         const blockers = [
           held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',

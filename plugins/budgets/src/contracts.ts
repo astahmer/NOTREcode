@@ -227,7 +227,7 @@ export const budgetsOverride = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. A one-off override, not a limit change. Only a person can grant it. Runs only when the person asked.",
+    "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. A one-off permission, not a limit change. Only a person can grant it. Runs only when the person asked.",
   input: Schema.Struct({
     id: BudgetId,
     scope: Schema.optionalKey(Schema.Literals(['call', 'run'])),

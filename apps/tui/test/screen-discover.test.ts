@@ -130,7 +130,7 @@ describe('the discover screen', () => {
         assert.strictEqual(screen(asked)?.confirming?.row, keys(asked)[0], 'the armed row is the highlighted one')
         yield* term.type('r')
         const revokedResult = yield* frameMatching(frames, seen => inResult(seen) && seen.text.includes('discovery.revoke'), 'the revoke result')
-        assert.include(revokedResult.text, 'peers drop it on their next search', 'the result says what the withdrawal does')
+        assert.include(revokedResult.text, 'other installations drop it on their next search', 'the result says what the withdrawal does')
         assert.notInclude(revokedResult.text, 'failed')
         yield* snapshot('discover-revoke', revokedResult)
 

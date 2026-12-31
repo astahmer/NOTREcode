@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 2 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
-│ │   ○ vendor   directory · <scratch>/src/vendor/api                        │ │
+│ │ › ○ upstream folder · <scratch>/src/upstream                             │ │
+│ │   ○ vendor   folder · <scratch>/src/vendor/api                           │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ [a] Attach  [d] Detach  [x] Remove twice  [esc] close                    │ │

@@ -4,10 +4,10 @@
 │ ┌─ agents.send ────────────────────────────────────────────────────────────┐ │
 │ │ Sends a message to another agent: `to` is `agent:<id>` (its mailbox      │ │
 │ │ thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a      │ │
-│ │ shared agent `notre://…/agent/<name>` of a peer. A thread id and         │ │
-│ │ `replyTo` may be shortened to 8 or more characters that name exactly     │ │
-│ │ one. The message is posted to the recipient’s thread and, with `wake`    │ │
-│ │ (default true), its turn reads it at the next model call (a new turn     │ │
+│ │ shared agent `notre://…/agent/<name>` of another installation. A thread  │ │
+│ │ id and `replyTo` may be shortened to 8 or more characters that name      │ │
+│ │ exactly one. The message is posted to the recipient’s thread and, with   │ │
+│ │ `wake` (default true), its turn reads it at the next model call (a new   │ │
 │ │                                                                          │ │
 │ │ input › {"body":"","replyTo":"<id>"}     │ │
 │ │                                                                          │ │
