@@ -19,9 +19,23 @@ It enables these built-in plugins:
 - `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`
 - `reviews`, `code-viewer`, `terminal`
 - `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`
+- `notret3-themes`: the five t3code palettes as NOTREcode themes
+- `notret3-prompt-links`: links that open a new thread with a drafted prompt,
+  never sent on their own
 
-It disables no plugin yet; the NOTREcode-only plugins the pack turns off come
-from the gap audit.
+It sets `project-scripts` to read a project's `t3.json` actions next to its
+NOTREcode scripts, paints the web UI with the Chat theme (`web.theme`), and
+picks the t3code layout (`web.layoutPreset`) and key bindings
+(`web.keymapActive`). Removing the pack puts each of these settings back as it
+was.
+
+It turns off the NOTREcode plugins t3code has no equivalent of: the multi-user
+and federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the
+fleet and compute plugins, the chat bridges, the planning and memory extras
+(`plans`, `backlog`, `memory`, `spaces`…) and
+NOTREcode's developer tools (`watchtower`, `evals`, `ui-kit`…).
+`notre packs preview packs/notret3` lists every plugin it changes. Turn any of
+them back on with `notre plugins enable <id>`.
 
 ## Preview, install and leave
 
