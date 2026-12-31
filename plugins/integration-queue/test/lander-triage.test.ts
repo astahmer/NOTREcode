@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
+import { LanderTestLog } from '../src/lander-test-log.ts'
 import { LanderTriage } from '../src/lander-triage.ts'
 import { callLander } from './call-program.ts'
 
@@ -20,6 +21,17 @@ const answered = ({ stdout, code }: { readonly stdout: string; readonly code: nu
 const lander = (args: ReadonlyArray<string>) => Effect.map(callLander(args), answered)
 
 describe('LanderTriage', () => {
+  it('currently counts a later failure in the same test as already red on main', () => {
+    const id = 'apps/queue.test.ts > queue > displays the next entry'
+    const log = (error: string) => `⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  system  ${id}\n${error}\n Test Files  1 failed (1)\n`
+    const mainReds = LanderTestLog.failingIds(log('TimeoutError: waiting for the queue panel to appear'))
+    const failing = LanderTestLog.failingIds(log('AssertionError: expected 1 queue entry, received 0'))
+
+    assert.deepStrictEqual(mainReds, [id])
+    assert.deepStrictEqual(failing, [id])
+    assert.deepStrictEqual(LanderTriage.newReds({ failing, mainReds }), [])
+  })
+
   it('keeps the failing ids main does not already fail, in their order', () => {
     assert.deepStrictEqual(LanderTriage.newReds({ failing: [real, known, flake], mainReds: [known] }), [real, flake])
     assert.deepStrictEqual(LanderTriage.newReds({ failing: [real], mainReds: [] }), [real])
