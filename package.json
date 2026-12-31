@@ -19,7 +19,7 @@
     "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "node tooling/typecheck/tsc.ts",
     "lint": "node tooling/lint-all/main.ts",
-    "lint:boundaries": "vitest run --project unit tooling/plugin-boundaries/test tooling/tree-rules/test",
+    "lint:boundaries": "vitest run --project unit --maxWorkers=2 tooling/plugin-boundaries/test tooling/tree-rules/test",
     "lint:changed": "node tooling/lint-changed/main.ts",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
     "lint:unused": "node tooling/knip/main.ts",

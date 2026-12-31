@@ -66,8 +66,8 @@ reads.
 
 ## Running them
 
-Both checks are unit tests and run in `node --run lint` as `lint:boundaries` (`vitest run --project unit
-tooling/plugin-boundaries/test`). On their own:
+Both checks are unit tests and run in `node --run lint` as `lint:boundaries`, together with the tests of
+`tooling/tree-rules` and on two workers ([why](../tree-rules/parse.ts)). On their own:
 
 ```sh
 pnpm exec vitest run --project unit tooling/plugin-boundaries/test

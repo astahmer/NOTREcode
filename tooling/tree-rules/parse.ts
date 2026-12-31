@@ -4,6 +4,10 @@ import { parseSync, type ParseResult, type ParserOptions, rawTransferSupported }
  * The syntax tree is read from the parser's own memory instead of a JSON text: turning that text into objects was about
  * half of what reading the repository cost. The parser calls the option experimental and has it on 64-bit Node only;
  * without it the same tree comes as JSON. Its declared options leave this one out, so it is named here.
+ *
+ * Each thread that parses reserves 6 GiB of addresses, and Linux joins the blocks of one process into one. Starting a
+ * child process fails with ENOMEM once that block is larger than the machine's memory and swap, however little of it is
+ * used, so `lint:boundaries` runs two workers: four reserved 24 GiB and a 16 GiB GitHub runner refused `git init`.
  */
 const options: ParserOptions & { readonly experimentalRawTransfer: boolean } = { experimentalRawTransfer: rawTransferSupported() }
 
