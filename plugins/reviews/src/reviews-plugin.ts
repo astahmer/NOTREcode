@@ -6,7 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { configResolve, type ResolvedSetting, resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { runsSignal, runsWatch } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -71,6 +71,30 @@ const openStatuses: ReadonlyArray<ReviewStatus> = ['reviewing', 'pending']
 const reviewEvent = (reviewId: string) => `review:${reviewId}`
 
 const decodeMode = Schema.decodeUnknownOption(ReviewMode)
+
+/** The review rules as the current configuration holds them, so a run pinned to an older plugin generation still applies today's settings. */
+const liveRules = Effect.fn('live review rules')(function* (options: ReviewsSettings) {
+  const modes = Schema.Record(Schema.String, ReviewMode)
+  const [mode, agents, projects, triggers, delegated] = yield* Effect.all(
+    [
+      resolveSetting({ key: 'reviews.mode', schema: ReviewMode }),
+      resolveSetting({ key: 'reviews.agents', schema: modes }),
+      resolveSetting({ key: 'reviews.projects', schema: modes }),
+      resolveSetting({ key: 'reviews.triggers', schema: modes }),
+      resolveSetting({ key: 'reviews.delegated', schema: ReviewMode }),
+    ],
+    { concurrency: 'unbounded' },
+  )
+
+  return {
+    ...options,
+    ...(Option.isSome(mode) ? { mode: mode.value } : {}),
+    ...(Option.isSome(agents) ? { agents: agents.value } : {}),
+    ...(Option.isSome(projects) ? { projects: projects.value } : {}),
+    ...(Option.isSome(triggers) ? { triggers: triggers.value } : {}),
+    ...(Option.isSome(delegated) ? { delegated: delegated.value } : {}),
+  }
+})
 
 const summarize = (review: Review): ReviewSummary => ({
   id: review.id,
@@ -794,14 +818,16 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           name: 'rules',
           strength: 'default',
           run: input =>
-            Effect.map(threadMode(input.threadId), thread => ({
-              mode: resolveMode(options, {
-                threadMode: Option.getOrUndefined(thread),
-                agent: input.agent,
-                startedBy: input.startedBy,
-                project: input.project,
-              }),
-            })),
+            Effect.flatMap(liveRules(options), settings =>
+              Effect.map(threadMode(input.threadId), thread => ({
+                mode: resolveMode(settings, {
+                  threadMode: Option.getOrUndefined(thread),
+                  agent: input.agent,
+                  startedBy: input.startedBy,
+                  project: input.project,
+                }),
+              })),
+            ),
         }),
         contribute(reviewsDecision).impl({ name: 'store', run: input => Effect.map(load(input.reviewId), review => ({ status: review.status })) }),
         contribute(reviewsChanges).impl({

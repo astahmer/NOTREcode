@@ -11,6 +11,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { envelopesPlugin, type ReviewsPluginOptions, reviewsPlugin } from '../src/index.ts'
+import { ReviewsSettings } from '../src/settings.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -92,7 +93,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
             id: 'reviews',
             description: 'Review gates and approval envelopes.',
             enabledByDefault: true,
-            config: NoConfig,
+            config: ReviewsSettings,
             plugins: () => [reviewsPlugin(reviews ?? {}), envelopesPlugin],
           }),
         ]),
