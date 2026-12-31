@@ -111,6 +111,7 @@ const webSettings = [
   'threads.newPageHeading',
   'threads.newPageQuestion',
   'web.railKinds',
+  'web.railPlace',
   'web.panelNames',
   'web.regions',
   'web.phoneBar',
@@ -176,6 +177,8 @@ describe('the NOTREcodex pack', () => {
         'threads.newPageHeading': true,
         'threads.newPageQuestion': 'What should we build in {project}?',
         'web.railKinds': ['discover', 'triggers', 'skills'],
+        // The app's one sidebar of rows: the rail's views as rows over the thread list.
+        'web.railPlace': 'sidebar',
         'web.panelNames': { discover: 'Plugins', triggers: 'Automations' },
         'web.regions': {
           'thread.composer.start': { hidden: ['core:quota'] },

@@ -142,9 +142,11 @@ It lays out the web shell like the Codex desktop app, as `web.*` settings: the
 light or dark, your messages untinted, a new thread headed "What should we build
 in <project>?" (`threads.newPageHeading`, `threads.newPageQuestion`) over a
 message box that reads "Ask NOTREcodex anything, @ to use plugins or use
-files" (`web.composerPlaceholder`), a left rail of Threads, Plugins,
-Automations and Skills only (`web.railKinds`, with `discover` named Plugins
-and `triggers` named Automations through `web.panelNames`), no usage meter,
+files" (`web.composerPlaceholder`), one sidebar of rows like the app's: Threads,
+Plugins, Automations and Skills only (`web.railKinds`, with `discover` named
+Plugins and `triggers` named Automations through `web.panelNames`) drawn as rows
+over the thread list, Settings and the other foot icons under it
+(`web.railPlace: sidebar`), no usage meter,
 context ring, context column or status row (`web.regions`), no line under a
 turn and no time beside a tool row (`agent-loop.turnSummary`), no tabs, view
 header, row marks, model chip, share button, turn rail, date dividers, answer

@@ -42,6 +42,11 @@ const contextColumnStartsFolded = followWebSettings(['web.contextColumnStartsFol
   Stream.map(([folded]) => ShellMessage.ReceivedContextColumnStartsFolded({ folded: folded === true })),
 )
 
+/** Where the left rail draws (`web.railPlace`), followed live: `column` unless the setting says `sidebar`. */
+const railPlace = followWebSettings(['web.railPlace']).pipe(
+  Stream.map(([place]) => ShellMessage.ReceivedRailPlace({ place: place === 'sidebar' ? 'sidebar' : 'column' })),
+)
+
 /**
  * `web.floatingPhoneLook`, followed live. The look's chunk loads before the shell draws its dock, so the bar never shows
  * without its rules; a load that failed keeps today's look. A browser that wore the look last loads it at once.
@@ -138,6 +143,7 @@ const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient
   settingsPlacement,
   reloadOnUpdate,
   contextColumnStartsFolded,
+  railPlace,
   phoneLook,
   density,
   clockStyle,

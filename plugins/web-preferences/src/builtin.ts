@@ -272,6 +272,13 @@ const WebConfig = Schema.Struct({
         "The panel kinds a device's left rail is offered beside Threads, top to bottom (`plugins`, `triggers`, `skills`…; page.state lists the kinds), for a distribution that draws its own rail. Unset, every plugin view that asks for a place joins it. Each is offered once per device, so one the person closes stays closed; a kind no enabled plugin registers is skipped.",
     }),
   ),
+  railPlace: Schema.optionalKey(
+    Schema.Literals(['column', 'sidebar']).annotate({
+      description:
+        "Where the left rail's views draw while the sidebar is open: `column`, the labelled icons in their own column beside the thread list, or `sidebar`, one row each (icon and name) across the top of the list with the foot's icons under it, as one sidebar of rows. A folded sidebar keeps the column. Every open page follows a change.",
+      default: 'column',
+    }),
+  ),
   panelNames: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))).annotate({
       description:
@@ -380,6 +387,7 @@ export const webBuiltin = {
     'setupOpens',
     'regions',
     'railKinds',
+    'railPlace',
     'panelNames',
     'documentWidth',
     'statusChips',

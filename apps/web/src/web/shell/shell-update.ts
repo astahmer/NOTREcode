@@ -1615,6 +1615,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ToggledStatusMenu: (message): ShellStep => step({ ...model, statusMenu: message.open }),
       ReceivedContextColumnStartsFolded: (message): ShellStep =>
         step({ ...model, contextColumnStartsFolded: message.folded }, [RememberContextColumnStartsFolded.make({ folded: message.folded })]),
+      ReceivedRailPlace: (message): ShellStep => step({ ...model, railPlace: message.place }),
       ToggledContextColumn: (message): ShellStep => {
         const contextColumn = { ...model.contextColumn, open: message.open }
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
@@ -2280,6 +2281,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       partMenu: null,
       contextColumn: ContextColumnStore.read(),
       contextColumnStartsFolded: ContextColumnStore.startsFolded(),
+      railPlace: 'column',
       sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',

@@ -277,6 +277,8 @@ export const ShellModel = Schema.Struct({
   contextColumn: ContextColumnState,
   /** `web.contextColumnStartsFolded`: a device that kept no open or fold (`open: null`) starts the column folded. */
   contextColumnStartsFolded: Schema.Boolean,
+  /** `web.railPlace`: the left rail as its own column, or as rows across the top of the open sidebar. */
+  railPlace: Schema.Literals(['column', 'sidebar']),
   /** The side chats open beside their threads on this device, and the column's width (`page.thread.side`). */
   sideChats: SideChatColumn,
   /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
@@ -486,6 +488,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedReloadOnUpdate: { on: Schema.Boolean },
   /** `web.contextColumnStartsFolded`, followed live. */
   ReceivedContextColumnStartsFolded: { folded: Schema.Boolean },
+  /** `web.railPlace`, followed live. */
+  ReceivedRailPlace: { place: Schema.Literals(['column', 'sidebar']) },
   /** `serve.hot`, followed live. */
   ReceivedHot: { hot: Schema.NullOr(HotUpdate) },
   /** The waiting reload would lose something the person has, or never found a quiet moment: the card offers it instead. */

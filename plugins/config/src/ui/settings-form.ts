@@ -862,6 +862,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.statusChips', label: 'Status bar chips' },
       { key: 'web.documentWidth', label: 'Panel widths' },
       { key: 'web.railKinds', label: 'Rail views' },
+      { key: 'web.railPlace', label: 'Where the rail draws' },
       { key: 'web.subagentsShown', label: 'Subagents shown' },
       { key: 'web.subagentsMore', label: 'Subagents per Show more' },
     ],
