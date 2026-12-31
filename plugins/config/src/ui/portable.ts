@@ -63,6 +63,7 @@ const SettingChange = Schema.Struct({
   key: Schema.String,
   scope: Schema.String,
   action: Schema.Literals(['set', 'unset', 'unchanged']),
+  from: Schema.NullOr(Schema.Json),
   to: Schema.NullOr(Schema.Json),
 })
 const SectionChange = Schema.Struct({
@@ -77,7 +78,7 @@ export const Preview = Schema.Struct({
   changes: Schema.Array(SettingChange),
   sections: Schema.Array(SectionChange),
   unknownPlugins: Schema.Array(Schema.Struct({ id: Schema.String, hint: Schema.String })),
-  pendingGrants: Schema.Array(Schema.Struct({ id: Schema.String, hint: Schema.String })),
+  pendingGrants: Schema.Array(Schema.Struct({ id: Schema.String, permissions: Schema.Array(Schema.String) })),
   missingSecrets: Schema.Array(Schema.String),
   hint: Schema.String,
 })
@@ -360,7 +361,7 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
   const settings = preview.changes.filter(change => change.action !== 'unchanged')
   const notes = [
     ...preview.unknownPlugins.map(plugin => plugin.hint),
-    ...preview.pendingGrants.map(grant => grant.hint),
+    ...preview.pendingGrants.map(grant => `Review ${grant.permissions.join(', ')} in Plugins → ${grant.id} → Permissions. Importing does not grant access.`),
     ...preview.missingSecrets.map(alias => `Provide NOTRECODE_SECRET_${alias}: the import names secret:${alias}.`),
   ]
   const writes =
@@ -382,7 +383,7 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
           .class(styles.changes)
           .children(
             ...settings.map(change =>
-              h.li.key(`${change.scope}:${change.key}`).children(`${change.action} ${change.key} = ${show(change.to)} [${change.scope}]`),
+              h.li.key(`${change.scope}:${change.key}`).children(`${change.key} [${change.scope}] ${show(change.from)} → ${change.action === 'unset' ? 'Not set' : show(change.to)}`),
             ),
           ),
       ...sectionsIn(preview).map(section =>

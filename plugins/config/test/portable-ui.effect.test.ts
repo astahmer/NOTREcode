@@ -4,9 +4,9 @@ import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
-import { Effect, type Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SceneKernel } from '@notrecode/ui-scenes/kernel'
-import { CopyShare, type Exported, ExportSetup, ImportSetup, Portable, PortableMessage, PortableNoDeps, type Preview } from '../src/ui/portable.ts'
+import { CopyShare, type Exported, ExportSetup, ImportSetup, Portable, PortableMessage, PortableNoDeps, Preview } from '../src/ui/portable.ts'
 
 /**
  * Settings › Export and import as scenes: Export asks for exactly the ticked parts, then offers the file and the share
@@ -29,7 +29,7 @@ const exported: Exported = {
 
 const preview: Preview = {
   applied: false,
-  changes: [{ key: 'server.port', scope: 'installation', action: 'set', to: 8080 }],
+  changes: [{ key: 'server.port', scope: 'installation', action: 'set', from: 3000, to: 8080 }],
   sections: [
     { section: 'layouts', item: 'Review', action: 'set', hint: null },
     { section: 'skills', item: 'checklist', action: 'set', hint: null },
@@ -73,7 +73,7 @@ describe('Export and import on Effect UI', () => {
         .expectExact(ImportSetup.make({ text: 'notre1.abc', apply: false, sections: null }))
         .resolve(ImportSetup, PortableMessage.Previewed({ preview }))
         .expect(byId('portable-preview-settings'))
-        .toHaveText('set server.port = 8080 [installation]')
+        .toHaveText('server.port [installation] 3000 → 8080')
         .expect(byId('portable-preview-notes'))
         .toHaveText('acme is not installed here: install it.Provide NOTRECODE_SECRET_CLI_TOKEN: the import names secret:CLI_TOKEN.')
         .expect(byId('portable-apply'))
@@ -94,6 +94,26 @@ describe('Export and import on Effect UI', () => {
         .toBeAbsent()
         .expect(byId('portable-import-hint'))
         .toHaveText('Wrote 2 changes.')
+    }),
+  )
+
+  it.effect('a reset shows the old value and pending grants point to Permissions without the CLI hint', () =>
+    Effect.gen(function* () {
+      const reset = yield* Schema.decodeUnknownEffect(Preview)({
+        ...preview,
+        changes: [{ key: 'demo.enabled', scope: 'project', action: 'unset', from: false, to: null }],
+        pendingGrants: [{ id: 'demo', permissions: ['read', 'write'], hint: 'notre plugins enable demo --grant read --grant write' }],
+        unknownPlugins: [],
+        missingSecrets: [],
+      })
+      const s = yield* HtmlScene.make(PortableNoDeps, {})
+      s.type(byId('portable-import-text'), 'notre1.abc')
+        .click(byId('portable-preview-run'))
+        .resolve(ImportSetup, PortableMessage.Previewed({ preview: reset }))
+        .expect(byId('portable-preview-settings'))
+        .toHaveText('demo.enabled [project] false → Not set')
+        .expect(byId('portable-preview-notes'))
+        .toHaveText('Review read, write in Plugins → demo → Permissions. Importing does not grant access.')
     }),
   )
 
