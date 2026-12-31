@@ -395,7 +395,7 @@ describe('AGENTS.md checks', () => {
         const root = path.resolve(import.meta.dirname, '../../..')
         // DESIGN.md holds the design rules, and a vendored skill's sibling LESSONS.md holds the lessons it may not edit:
         // both are read by the skills that route that work, so a dead link in either is as stale as one in AGENTS.md.
-        const files = ['AGENTS.md', 'PRINCIPLES.md', 'apps/web/DESIGN.md']
+        const files = ['AGENTS.md', 'PRINCIPLES.md', 'GLOSSARY.md', 'apps/web/DESIGN.md']
         for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
           if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
         }

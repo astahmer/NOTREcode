@@ -54,9 +54,8 @@ const authored: ReadonlyArray<readonly [string, string]> = [['plugins/workstream
 
 /** Keep the Never cell intact. Only its code spans are unconditional bans. Plain words can be
  * the preferred term for another concept, and the same cell can also explain exceptions. */
-const glossaryOf = (principles: string) => {
-  const section = principles.split('### One word per concept')[1]?.split('\n## ')[0] ?? ''
-  const rows = section.split('\n').filter(line => line.startsWith('|') && !line.startsWith('| --'))
+const glossaryOf = (glossary: string) => {
+  const rows = glossary.split('\n').filter(line => line.startsWith('|') && !line.startsWith('| --'))
 
   return rows.slice(1).map(row => {
     const [, concept = '', say = '', never = ''] = row.split('|').map(cell => cell.trim())
@@ -126,21 +125,19 @@ const reach: TreeVerdict = {
 
 const vocabulary: TreeVerdict = {
   id: 'vocabulary',
-  title: 'no label or description says a word PRINCIPLES.md bans',
+  title: 'no label or description says a word GLOSSARY.md bans',
   judge: Effect.fn('vocabulary judge')(function* ({ root, tree }) {
-    const glossary = glossaryOf(yield* readText(root, 'PRINCIPLES.md'))
+    const glossary = glossaryOf(yield* readText(root, 'GLOSSARY.md'))
     const banned = glossary.flatMap(row => row.entries.flatMap(entry => (entry.kind === 'ban' ? [entry.text] : [])))
     const lost = ['conversation', 'diffs', 'change set'].filter(word => !banned.includes(word))
-    if (!Array.isReadonlyArrayEmpty(lost)) return [{ file: 'PRINCIPLES.md', message: `the glossary table no longer parses: it lost ${lost.join(', ')}` }]
+    if (!Array.isReadonlyArrayEmpty(lost)) return [{ file: 'GLOSSARY.md', message: `the glossary table no longer parses: it lost ${lost.join(', ')}` }]
     const pattern = new RegExp(`\\b(${banned.map(word => word.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})\\b`, 'iu')
 
     return [...tree.factsOf(labels)].flatMap(([file, found]) =>
       found.flatMap(label => {
         if (authored.some(([where, text]) => where === file && text === label)) return []
         const word = pattern.exec(label.replaceAll(/`[^`]*`/gu, ''))?.[1]
-        return word === undefined
-          ? []
-          : [{ file, message: `"${word}" in ${JSON.stringify(label.slice(0, 120))}: say the canonical word from PRINCIPLES.md § One word per concept` }]
+        return word === undefined ? [] : [{ file, message: `"${word}" in ${JSON.stringify(label.slice(0, 120))}: say the canonical word from GLOSSARY.md` }]
       }),
     )
   }),

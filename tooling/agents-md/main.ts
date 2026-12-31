@@ -31,7 +31,7 @@ const MentionBaseline = Schema.Struct({
 const agentFiles = Effect.fn('agents-md files')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const files = ['AGENTS.md', 'PRINCIPLES.md', 'apps/web/DESIGN.md']
+  const files = ['AGENTS.md', 'PRINCIPLES.md', 'GLOSSARY.md', 'apps/web/DESIGN.md']
   for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
     if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
   }
