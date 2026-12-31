@@ -54,10 +54,7 @@
     {
       "id": "project-scripts",
       "config": {
-        "sources": [
-          "notrecode",
-          "t3json"
-        ]
+        "sources": ["notrecode", "t3json"]
       }
     },
     {
@@ -376,11 +373,29 @@
   ],
   "settings": {
     "threads.snoozePresets": [
-      { "kind": "after", "minutes": 60 },
-      { "kind": "after", "minutes": 180 },
-      { "kind": "at", "day": "today", "time": "18:00" },
-      { "kind": "at", "day": "tomorrow", "time": "09:00" },
-      { "kind": "at", "day": "monday", "time": "09:00" }
+      {
+        "kind": "after",
+        "minutes": 60
+      },
+      {
+        "kind": "after",
+        "minutes": 180
+      },
+      {
+        "kind": "at",
+        "day": "today",
+        "time": "18:00"
+      },
+      {
+        "kind": "at",
+        "day": "tomorrow",
+        "time": "09:00"
+      },
+      {
+        "kind": "at",
+        "day": "monday",
+        "time": "09:00"
+      }
     ],
     "web.theme": {
       "mode": "system",

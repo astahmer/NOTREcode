@@ -9,6 +9,7 @@ import {
   KeymapPreset,
   normalizeWebKey,
   resolveKeymap,
+  t3codeKeymapPreset,
   webKeyChordProblem,
   whenHolds,
 } from '../src/keymap.ts'
@@ -59,7 +60,7 @@ describe('keymap presets', () => {
       ],
     }
     const resolved = resolveKeymap({
-      presets: [...builtinKeymapPresets.slice(0, 1), custom],
+      presets: [t3codeKeymapPreset, custom],
       active: { web: 'custom', tui: 'custom' },
       overrides: [
         { key: 'mod+shift+b', command: 'page.sidebar.collapse', surface: 'web' },

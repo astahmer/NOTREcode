@@ -285,17 +285,17 @@ export const presetById = (presets: ReadonlyArray<KeymapPreset>, id: string | un
 /** A keymap preset decoded from a setting value, when it decodes. */
 export const decodeKeymapPreset = (value: unknown): KeymapPreset | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(KeymapPreset)(value))
 
-const decodePresetsOption = Schema.decodeUnknownOption(Schema.Array(KeymapPreset))
-const decodeBindingsOption = Schema.decodeUnknownOption(Schema.Array(KeymapBinding))
+const decodePresetList = Schema.decodeUnknownOption(Schema.Array(KeymapPreset))
+const decodeBindingList = Schema.decodeUnknownOption(Schema.Array(KeymapBinding))
 
 /** The keymap presets a setting declares, dropping a value that does not decode. */
-export const decodeKeymapPresets = (value: unknown): ReadonlyArray<KeymapPreset> => Option.getOrElse(decodePresetsOption(value ?? []), () => [])
+export const decodeKeymapPresets = (value: unknown): ReadonlyArray<KeymapPreset> => Option.getOrElse(decodePresetList(value ?? []), () => [])
 
 /** The active-preset setting decoded, empty when it does not decode. */
 export const decodeKeymapActive = (value: unknown): KeymapActive => Option.getOrElse(Schema.decodeUnknownOption(KeymapActive)(value ?? {}), () => ({}))
 
 /** The user's own bindings decoded, none when the value does not decode. */
-export const decodeKeymapBindings = (value: unknown): ReadonlyArray<KeymapBinding> => Option.getOrElse(decodeBindingsOption(value ?? []), () => [])
+export const decodeKeymapBindings = (value: unknown): ReadonlyArray<KeymapBinding> => Option.getOrElse(decodeBindingList(value ?? []), () => [])
 
 /**
  * The first built-in keymap preset, available without declaring it in `web.keymapPresets`: the default shell keys a person
