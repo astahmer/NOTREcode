@@ -3,6 +3,9 @@ import { assert, beforeAll, beforeEach, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
+import { ThreadPictures } from '../src/ui/thread-pictures.ts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { earlyDrops } from '@notrecode/threads/web/attachments'
@@ -1380,6 +1383,48 @@ describe('thread view attachments', () => {
       [['CopyImage', { src: whole }]],
     )
   })
+
+  it.effect('Copy reads the stored bytes even when the gallery already has a remote address', () =>
+    Effect.gen(function* () {
+      const { client } = yield* SceneKernel.make({ scene: 'remote-picture-copy', fixtures: [] })
+      const base = viewer.artifactBase
+      const reads = attachmentReads.of()
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          viewer.artifactBase = base
+          attachmentReads.provide(reads)
+        }),
+      )
+      viewer.artifactBase = 'https://pictures.example'
+      const uri = `artifact:sha256:${'c'.repeat(64)}`
+      const address = 'https://pictures.example/artifacts/shot?token=1.a'
+      attachmentReads.provide({
+        ...reads,
+        get: (_client, { include }) =>
+          Effect.succeed({
+            artifact: { size: 5, mediaType: 'image/png', name: 'shot.png' },
+            handle: { path: '/artifacts/shot?token=1.a' },
+            base64: include === 'base64' ? 'd2hvbGU=' : null,
+            thumbnail: null,
+          }),
+      })
+      const shot: ThreadMessage = { ...message(1), parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'shot.png', size: 5 }] }
+      const arrived = send(threadViewInitial('t1', 'x'), received({ _tag: 'Delta', message: shot, cursor: 1 }))
+      const shown = send(arrived.model, { _tag: 'LoadedThumb', uri, dataUrl: `${address}&size=preview` })
+      const opened = send(shown.model, { _tag: 'OpenedImage', uri })
+      const gallery = send(opened.model, yield* ThreadPictures.full(client, { uri, threadId: 't1', after: '' }))
+      assert.strictEqual(gallery.model.full[uri], address)
+      const copy = send(gallery.model, { _tag: 'ActedOnImage', uri, action: 'copy' })
+      const input = { uri, threadId: 't1', after: 'copy' } as const
+      assert.deepStrictEqual(argsOf(copy.commands.find(command => command.name === 'LoadFull')), input)
+      const copied = send(copy.model, yield* ThreadPictures.full(client, input))
+      assert.deepStrictEqual(
+        copied.commands.map(command => [command.name, argsOf(command)]),
+        [['CopyImage', { src: 'data:image/png;base64,d2hvbGU=' }]],
+      )
+      assert.strictEqual(copied.model.full[uri], address)
+    }).pipe(Effect.scoped),
+  )
 
   it('removing a pending file drops only that one', () => {
     const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
