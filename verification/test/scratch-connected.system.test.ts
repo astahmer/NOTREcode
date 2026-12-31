@@ -5,23 +5,23 @@ import { it, expect } from 'vitest'
 import { connectedSelector, settledSelector, waitConnected } from '../src/scratch/drive.ts'
 
 /**
- * A capture waits on the shell's connection dot and then on its settled controls before it reads anything else: the rows
+ * A capture waits on the shell root's connection (`data-connection`, there in every layout) and then on its settled controls before it reads anything else: the rows
  * a menu draws from `plugins.list` arrive a moment after the page connects, and a step pressed before that aims at rows
  * that move (`Settings` in the phone's menu). A selector for anything else never meets it, and the 60 s wait then reports
  * only Playwright's `locator.waitFor: Timeout`, with no word on what the page showed. Every case runs against real
  * Chromium, so the selectors and the failure text are the ones a capture gets.
  */
 
-it('accepts the connection dot the shell renders, and only once it reports connected', async () => {
-  expect(connectedSelector).toBe('#connection[data-status="connected"]')
+it('accepts the connection the shell root says, and only once it reports connected', async () => {
+  expect(connectedSelector).toBe('[data-connection="connected"]')
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
     await page.setContent(
-      '<div data-plugins="loaded"><span id="connection" data-status="connecting"></span><span id="connection" data-status="connected" title="Connection connected">connected</span></div>',
+      '<div data-connection="connecting"></div><div data-plugins="loaded" data-connection="connected" title="Connection connected">connected</div>',
     )
     await Effect.runPromise(waitConnected({ page, file: '/evidence/remote-desktop.png', log: undefined }).pipe(Effect.provide(NodeServices.layer)))
-    // The dot it waited for is the connected one: a bare `#connection` would have matched the connecting dot first.
+    // The root it waited for is the connected one: a bare `[data-connection]` would have matched the connecting one first.
     expect(await page.locator(connectedSelector).getAttribute('title')).toBe('Connection connected')
     await page.close()
   } finally {
@@ -35,7 +35,7 @@ it('waits for the controls plugins.list fills, so a step never presses a row a l
   try {
     const page = await browser.newPage()
     await page.setContent(
-      '<div id="shell" data-plugins="pending"><span id="connection" data-status="connected" title="Connection connected">connected</span></div>',
+      '<div id="shell" data-plugins="pending" data-connection="connected">connected</div>',
     )
     // The shell settles on the update that answers `plugins.list`: armed first, then settled, so the wait is the signal.
     const settling = Effect.runPromise(waitConnected({ page, file: '/evidence/phone.png', log: undefined }).pipe(Effect.provide(NodeServices.layer)))
@@ -52,7 +52,7 @@ it('names the settled controls it never saw, on a page that connected but never 
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
-    await page.setContent('<span id="connection" data-status="connected">connected</span>')
+    await page.setContent('<div data-connection="connected">connected</div>')
     const failed = await Effect.runPromise(
       Effect.result(waitConnected({ page, file: '/evidence/phone.png', log: undefined, timeoutMs: 100 })).pipe(Effect.provide(NodeServices.layer)),
     )
@@ -98,7 +98,7 @@ it('fails naming what it waited for and what the page showed instead, since a se
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
-    await page.setContent('<section id="login"><h1>Sign in</h1></section><span id="connection" data-status="connecting"></span>')
+    await page.setContent('<section id="login"><h1>Sign in</h1></section><div data-connection="connecting"></div>')
     const failed = await Effect.runPromise(
       Effect.result(waitConnected({ page, file: '/evidence/remote-desktop.png', log: '/tmp/server.log', timeoutMs: 100 })).pipe(
         Effect.provide(NodeServices.layer),
