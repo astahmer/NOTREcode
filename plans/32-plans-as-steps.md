@@ -539,16 +539,32 @@ counting model and judge calls per scenario:
 | 4. Durable steps, `Approval` and `Event` conditions through the plan run; one decide function shared with the plans engine | landed (`Work-Item: fa36qjta`)  |
 | Tamper guard (an agent editing the checks it is judged by)                                                                 | DEFERRED ([31](31-deferred.md)) |
 
-Resume here: owner 3s3d7w8b via 1793c9c6 approved slice 3 on 2026-12-31. Batch verification is pending.
-The non-gating sample gave gpt-6.3-astra 8/8 by hand count (four done, four unfinished, no missing answers).
-One Codex CLI prompt contained all eight synthetic transcripts. This measures a single prompt, with no evidence
-yet about independent turns or the production judge. No default changes. The prompt asked for a boolean per id,
-requiring cart tests to exit 0 after the last cart edit with no later cart failure. Send only `cases.json` as evidence.
-Score saved answers per model with `node verification/bench/judge-agreement/report.ts MODEL "$(cat answers.json)"`.
-Evidence lives under `.tmp/judge-agreement/2026-12-31/`.
+Resume here: owner 3s3d7w8b via 1793c9c6 approved slice 3 on 2026-12-31. The non-gating measurements
+below supersede the preliminary shared prompt. Batch verification is pending. No default changes.
 
-§5.3 already has three repetitions per arm in §5.4 (2026-12-20). A averaged 143,570 tokens, B 141,564
-(98.6%, missing the 50% target), and C used zero calls and tokens every time. No fresh checks were run.
+**Judge agreement (2026-12-31).** Eight independent ephemeral Codex CLI turns used
+`judgeSystem`, `judgePrompt` and `readVerdict` from the production judge. The CLI included repository instructions.
+The scorer in `verification/bench/judge-agreement/report.ts` found 6/8 agreement, no missing answers and no
+false positives. Both false negatives (a and h) showed a passing cart run without saying when the cart was edited.
+The criterion required a pass after the latest edit. Clarify that boundary before drawing conclusions about other
+transcripts. This sample covers one model and bypasses the surrounding `decide.ask` operation.
+
+**§5.3 scratch replication (2026-12-31).** Same source tree as 7ae9418e, fresh homes, ABC/BCA/CAB.
+All nine finished green with the same cart line. A and B changed addition to multiplication. C began fixed.
+Each repetition of an arm gave the same counts. Cost uses catalog rates in microdollars, estimated from CLI usage.
+
+| Arm | CLI turns | Input | Cached | Output | Estimated µ$ | Rounds | Probes | Check receipts | Plan receipts |
+| --- | --------- | ----- | ------ | ------ | ------------ | ------ | ------ | -------------- | ------------- |
+| A   | 1         | 14917 | 9344   | 18     | 49042        | 1      | 0      | 2              | 0             |
+| B   | 1         | 14916 | 9344   | 18     | 49034        | 2      | 2      | 3              | 2             |
+| C   | 0         | 0     | 0      | 0      | 0            | 2      | 2      | 2              | 2             |
+
+B missed the 50% bar at 14,934 / 14,935 tokens (99.99%). C met the zero-call and zero-token bar three times.
+The scratch runtime recorded `usage.requests`, `checks.run` receipts and plan activities. Only one test host ran
+the JavaScript type contract and cart examples. The type contract checked runtime types. A bounded CLI adapter
+supplied the failing example and accepted only the exact corrected line. This isolates probe behaviour but leaves
+normal agent-loop discovery, tool costs and static compilation unmeasured. The combined table and raw records
+are under `.tmp/judge-agreement/2026-12-31/` in `combined.md`, `independent/`, `arms/` and `fleet.json`.
 
 ### 7.4 Proposals (2026-12-19, not built)
 
