@@ -198,7 +198,7 @@ describe('questions (ask the user)', () => {
         assert.strictEqual(answered.status, 'answered')
         const outcome = yield* Fiber.join(asking)
         assert.deepStrictEqual([outcome.status, outcome.selected, outcome.custom], ['answered', ['Postgres'], 'with the docker compose file'])
-        assert.strictEqual(outcome.note, 'The user answered: Postgres (“with the docker compose file”).')
+        assert.strictEqual(outcome.note, 'The person answered: Postgres (“with the docker compose file”).')
         assert.deepStrictEqual(yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), [], 'nothing open any more')
 
         // The same call asked again (a resumed turn re-runs it) gets the stored answer instead of a second question.
@@ -281,7 +281,7 @@ describe('questions (ask the user)', () => {
         const pending = yield* pendingOf(kernel)
         yield* kernel.invoke(questionsAnswer, { id: pending.id }).pipe(withInvocation(alice))
         const skipped = yield* Fiber.join(asking)
-        assert.deepStrictEqual([skipped.status, skipped.note], ['skipped', 'The user skipped the question: continue without it and do not ask it again.'])
+        assert.deepStrictEqual([skipped.status, skipped.note], ['skipped', 'The person skipped the question: continue without it and do not ask it again.'])
 
         const expired = yield* kernel
           .invoke(questionsAsk, { questions: [{ question: 'Anyone there?' }], timeoutSeconds: 1 })

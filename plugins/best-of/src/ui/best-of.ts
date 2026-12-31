@@ -510,7 +510,7 @@ export const BestOfNoDeps = BestOfDef.make({
           kind: 'discard',
           batch: opened.id,
           keep: index,
-          title: `Keep candidate ${index + 1} and remove the others?`,
+          title: `Keep candidate ${index + 1} and delete the others?`,
           body:
             losers.length === 0
               ? 'Nothing else is removed.'
@@ -518,7 +518,7 @@ export const BestOfNoDeps = BestOfDef.make({
                   `${TextKit.plural({ count: losers.length, one: 'workspace' })} go, and cannot be recovered here:`,
                   ...losers.map(loser => `${loser.index + 1}. ${holdsWhat(loser)}`),
                 ].join('\n'),
-          confirmLabel: 'Discard the others',
+          confirmLabel: 'Delete the others',
         }),
       )
     },

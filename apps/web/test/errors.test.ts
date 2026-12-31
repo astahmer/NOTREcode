@@ -111,7 +111,7 @@ describe('describeError', () => {
 
   it('asks for a retry, not for a permission, when a busy connection refused the call', () => {
     const denied = (by: string) => describeError(wire({ _tag: 'OperationDenied', by, reason: 'The server is busy and did not take this' }))
-    assert.strictEqual(denied('transport/limits'), 'The server is busy and did not take this — try again in a moment')
+    assert.strictEqual(denied('transport/limits'), 'The server is busy and did not take this — retry in a moment')
     assert.include(denied('transport/session'), 'reload the page to sign in again')
     assert.include(denied('transport'), 'this install does not allow it')
   })

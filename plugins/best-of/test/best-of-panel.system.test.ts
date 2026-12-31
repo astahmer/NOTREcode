@@ -145,7 +145,7 @@ describe('Best-of panel', () => {
             for (const loser of loses) assert.include(loser, 'thread-', `the question names the workspace path that goes (${loser})`)
             yield* paths.shoot(page, `${viewport.name}-best-of-03-confirm.png`)
 
-            // Answering Discard the others is what removes them, and each outcome is drawn.
+            // Answering Delete the others is what removes them, and each outcome is drawn.
             yield* clickOn(page, '#page-dialog-confirm')
             yield* seeVisible(page, '#best-of-notice', 60_000)
             const notice = yield* textOf(page, '#best-of-notice')

@@ -6,7 +6,7 @@
 │ │ ⏎                   History                                              │ │
 │ │ e                   Enable twice                                         │ │
 │ │ d                   Disable twice                                        │ │
-│ │ f                   Fire twice                                           │ │
+│ │ f                   Run now twice                                        │ │
 │ │ p                   Preview                                              │ │
 │ │ x                   Remove twice                                         │ │
 │ │ ctrl+p              palette: actions and every exposed operation         │ │

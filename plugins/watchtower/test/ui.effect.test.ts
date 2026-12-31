@@ -86,7 +86,7 @@ describe('the Watchtower panel', () => {
         id: 'watchtower',
         title: 'Watchtower',
         category: 'system',
-        description: 'What competing harnesses shipped lately.',
+        description: 'What competing agent tools shipped lately.',
         icon: 'eye',
         // Two panels are useful side by side (the gaps and the sources), each with its own scroll.
         multiple: true,

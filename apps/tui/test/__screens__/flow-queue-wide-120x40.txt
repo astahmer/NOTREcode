@@ -11,9 +11,9 @@
 │              ┌─ Landing queue · beta#main · 3 ────────────────────────────────────────────────────────┐              │
 │              │   ✓ 6b1d0f2a landed                             queued Jan 1 · attempt 1               │              │
 │              │   ◌ aa11bb22 queued                             queued Jan 1                           │              │
-│              │ › ! d21b3e44 parked: no-bad failed · blamed by… bad.txt is in the stacked tree · queu… │              │
+│              │ › ! d21b3e44 not landed: no-bad failed · blame… bad.txt is in the stacked tree · queu… │              │
 │              │                                                                                        │              │
-│              │ [t] Cancel the entry twice  [esc] close                                                │              │
+│              │ [t] Remove the entry twice  [esc] close                                                │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section · enter open · t Cancel the entry twice
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section · enter open · t Remove the entry twice

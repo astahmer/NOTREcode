@@ -99,7 +99,7 @@ describe('notre setup: a real first run', () => {
         assert.strictEqual(modelSource?.optional, false, 'required: nothing answers a turn without a model (the offline demo is a test model)')
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
         assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `notre serve`')
-        // The first task (owner round 37): Explain this repo, one command that opens the thread and asks the account.
+        // The first task (owner round 37): Explain this project, one command that opens the thread and asks the account.
         const firstThread = fresh.steps.find((step: Step) => step.id === 'first-thread')
         assert.strictEqual(firstThread?.action?.operation, 'onboarding.explainRepo')
         assert.strictEqual(firstThread?.command, 'notre onboarding explain-repo', 'no account to name yet: the command asks what new threads start with')
@@ -133,7 +133,7 @@ describe('notre setup: a real first run', () => {
         assert.strictEqual(statusOf(unattended.report.steps)['harness/model-account'], 'done', 'a subscription answers: no API key is asked for')
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
-        assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: opencode-default; agent runtimes turned on')
+        assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt sign-ins: opencode-default; agent CLIs enabled')
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
         // The first task offers the adopted subscription, never a paid API model.
         assert.include(messages['harness/first-thread'] ?? '', '--route opencode')
@@ -309,7 +309,7 @@ describe('notre setup: a real first run', () => {
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup'] })
         assert.isFalse(listed.success, listed.output)
         assert.strictEqual(listed.exitCode, 1, listed.output)
-        assert.include(listed.stdout, 'blocking    harness/model-source\tConnect a model', listed.output)
+        assert.include(listed.stdout, 'blocking    harness/model-source\tAdd an account', listed.output)
         assert.include(listed.stdout, 'next: notre accounts adopt', listed.output)
         // The second blocking step, by name and by the command that settles it.
         assert.include(listed.stdout, 'blocking    harness/approvals\tChoose what agents may do unasked', listed.output)
@@ -341,7 +341,7 @@ describe('notre setup: a real first run', () => {
         assert.notInclude(listed.stdout, 'setup complete', 'a skipped required step is still owed')
         assert.isFalse(listed.success, 'so an installer still sees a failure')
         assert.strictEqual(listed.exitCode, 1, listed.output)
-        assert.include(listed.stdout, 'blocking    harness/model-source\tConnect a model (skipped)', 'the step that is owed, marked as stopped asking')
+        assert.include(listed.stdout, 'blocking    harness/model-source\tAdd an account (skipped)', 'the step that is owed, marked as stopped asking')
         assert.include(listed.failure?.hint ?? '', 'notre setup --unskip harness/model-source', 'the one action that offers it again')
         assert.include(listed.failure?.hint ?? '', 'notre accounts adopt', 'and the step’s own action')
         assert.isFalse((yield* notre('--json', 'setup')).success, 'the JSON run exits non-zero too')

@@ -69,7 +69,7 @@ describe('Settings’ left list order', () => {
     assert.deepStrictEqual(headings(), [
       ['General', ['General', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
       ['People & sharing', ['You', 'Members', 'Sharing', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
-      ['Agents & models', ['Accounts', 'Models', 'Agent directory', 'Harnesses', 'MCP servers', 'Secrets', 'Profiles', 'Export and import']],
+      ['Agents & models', ['Accounts', 'Models', 'Agent list', 'Agent CLIs', 'MCP servers', 'Secrets', 'Profiles', 'Export and import']],
     ])
   })
 

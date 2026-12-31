@@ -3,10 +3,10 @@
 │ no threads yet       ││                                                      │
 │ ┌─ Setup · installation · 8 ───────────────────────────────────────────────┐ │
 │ │ › ! needs setup Trust this project      harness · notre trust            │ │
-│ │   ! needs setup Connect a model         harness · notre accounts adopt   │ │
+│ │   ! needs setup Add an account          harness · notre accounts adopt   │ │
 │ │   · unavailable Choose what agents may… harness · notre config set appr… │ │
 │ │   ! needs setup Recommended plugins     harness · optional · Enable wit… │ │
-│ │   ! needs setup Explain this repo       harness · optional · notre onbo… │ │
+│ │   ! needs setup Explain this project    harness · optional · notre onbo… │ │
 │ │   ✓ done Network for isolated plugins   harness · notre plugins enable … │ │
 │ │   ! needs setup Add an API-key model a… harness · optional · notre acco… │ │
 │ │   · unavailable Serve this installatio… harness · optional · notre serve │ │

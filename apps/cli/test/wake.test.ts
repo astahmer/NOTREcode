@@ -50,7 +50,7 @@ describe('notre wake / notre triggers', () => {
         const timerId = /(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
 
         const pr = yield* notre('wake', thread, 'on', 'pr', 'astahmer/notrecode#12', '--event', 'merged')
-        assert.match(pr.stdout, /^source\s+github\.pr · PR astahmer\/notrecode#12 merged \(once\)$/m)
+        assert.match(pr.stdout, /^source\s+github\.pr · Pull request astahmer\/notrecode#12 merged \(once\)$/m)
         const checks = yield* notre('wake', thread, 'on', 'script', './check.sh')
         assert.match(checks.stdout, /^source\s+script · script \.\/check\.sh$/m)
         const hook = yield* notre('wake', thread, 'on', 'webhook', 'github', '--secret', 'secret:GH_HOOK', '--event', 'pull_request.closed')
@@ -63,10 +63,10 @@ describe('notre wake / notre triggers', () => {
 
         const listed = yield* notre('triggers', 'list')
         assert.lengthOf(listed.stdout.trim().split('\n'), 5, 'a header and one row per trigger')
-        assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+FIRES\s+WHAT FIRES IT$/m)
+        assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+RUNS\s+WHAT RUNS IT$/m)
 
         const dry = yield* notre('triggers', 'fire', timerId, '--dry-run')
-        assert.match(dry.stdout, /^dryRun · trg_\w+ · would fire on timer: test fire$/m)
+        assert.match(dry.stdout, /^dryRun · trg_\w+ · would run on timer: test fire$/m)
         const fired = yield* notre('triggers', 'fire', timerId, '--summary', 'manual check')
         assert.match(fired.stdout, /^fired · trg_\w+ · timer: manual check$/m)
 
@@ -86,13 +86,13 @@ describe('notre wake / notre triggers', () => {
         assert.match(fireLine, new RegExp(`✓ fired ${quickId} · timer: 200 ms elapsed`))
 
         const history = yield* notre('triggers', 'history')
-        assert.match(history.stdout, /^FIRED\s+OUTCOME\s+TRIGGER\s+WHY$/m)
+        assert.match(history.stdout, /^RAN\s+OUTCOME\s+TRIGGER\s+WHY$/m)
         assert.match(history.stdout, /fired/)
         const messages = yield* notre('threads', 'messages', thread)
         assert.match(messages.output, /automation:trigger:trg_\w+\tCheck the deploy\./, 'the wake message is posted by the trigger')
         assert.match(messages.output, /On it: the deploy check is green\./, 'and the agent answered it')
         const sources = yield* notre('triggers', 'sources')
-        assert.match(sources.stdout, /^SOURCE\s+WHAT FIRES IT$/m)
+        assert.match(sources.stdout, /^SOURCE\s+WHAT RUNS IT$/m)
         assert.match(sources.stdout, /^timer {2,}\S/m)
         assert.match(sources.stdout, /^github\.pr {2,}\S/m)
 
@@ -154,18 +154,18 @@ describe('notre wake / notre triggers', () => {
         assert.notStrictEqual(trigger, '', woke.output)
 
         const sources = yield* notre('triggers', 'sources')
-        assert.match(sources.stdout, /^SOURCE\s+WHAT FIRES IT$/m)
+        assert.match(sources.stdout, /^SOURCE\s+WHAT RUNS IT$/m)
         assert.notMatch(sources.stdout, /\t/u, 'a value is never separated by a tab')
         assert.deepStrictEqual(overWide(sources.stdout), [], 'every source description fits the terminal it is drawn for')
         assert.isAtLeast(linesOf(sources.stdout).length, 3)
 
         const listed = yield* notre('triggers', 'list')
-        assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+FIRES\s+WHAT FIRES IT$/m)
+        assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+RUNS\s+WHAT RUNS IT$/m)
         assert.deepStrictEqual(overWide(listed.stdout), [])
 
         // The trigger was created and never fired: the history is empty, and says what would fill it.
         const empty = yield* notre('triggers', 'history', trigger)
-        assert.strictEqual(empty.stdout, `nothing has fired yet; next: notre triggers fire ${trigger} --dry-run\n`)
+        assert.strictEqual(empty.stdout, `nothing has run yet; next: notre triggers fire ${trigger} --dry-run\n`)
 
         const draft = yield* notre('drafts', 'create', '--title', 'Release notes', '--text', 'Ship the release notes.\n')
         assert.isTrue(draft.success, draft.output)

@@ -257,9 +257,9 @@ describe('Best-of on Effect UI', () => {
             kind: 'discard',
             batch: 'b-0001',
             keep: 0,
-            title: 'Keep candidate 1 and discard the others?',
+            title: 'Keep candidate 1 and delete the others?',
             body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.notrecode/workspaces/t-attempt-1\n3. /repo/.notrecode/workspaces/t-attempt-2',
-            confirmLabel: 'Discard the others',
+            confirmLabel: 'Delete the others',
           }),
         )
         .resolve(AskBestOf, BestOfMessage.ClickedDiscard({ batch: 'b-0001', keep: 0 }))
@@ -320,18 +320,18 @@ describe('Best-of on Effect UI', () => {
             kind: 'cancel',
             batch: 'b-0001',
             keep: 0,
-            title: 'Cancel 1 attempt?',
+            title: 'Stop 1 attempt?',
             body: 'They stop now; their threads, runs and workspaces stay as evidence:\n1. t-attempt-0',
-            confirmLabel: 'Cancel the attempts',
+            confirmLabel: 'Stop the attempts',
           }),
         )
         .resolve(AskBestOf, BestOfMessage.ClickedStop({ batch: 'b-0001' }))
         .expectExact(CancelBatch.make({ batch: 'b-0001' }))
         .resolve(CancelBatch, BestOfMessage.Cancelled({ batch: batch({ cancelledAt: 1_767_229_200_000 }), cancelled: ['r-0'] }))
         .expect(Locator.attr('id', 'best-of-notice'))
-        .toHaveText('Cancelled 1 attempt: their threads and workspaces stay as evidence.')
+        .toHaveText('Stopped 1 attempt: their threads and workspaces stay as evidence.')
         .expect(Locator.attr('data-best-of-cancelled', ''))
-        .toHaveText('Cancelled 2026-01-01 01:00: nothing of this batch still runs.')
+        .toHaveText('Stopped 2026-01-01 01:00: nothing of this batch still runs.')
         .expect(Locator.attr('data-best-of-action', 'cancel'))
         .toBeAbsent()
     }),
@@ -347,9 +347,9 @@ describe('Best-of on Effect UI', () => {
           kind: 'discard',
           batch: 'b-0001',
           keep: 0,
-          title: 'Keep candidate 1 and discard the others?',
+          title: 'Keep candidate 1 and delete the others?',
           body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.notrecode/workspaces/t-attempt-1\n3. /repo/.notrecode/workspaces/t-attempt-2',
-          confirmLabel: 'Discard the others',
+          confirmLabel: 'Delete the others',
         }),
       )
       two.expectNone()
@@ -358,9 +358,9 @@ describe('Best-of on Effect UI', () => {
           kind: 'discard',
           batch: 'b-0001',
           keep: 2,
-          title: 'Keep candidate 3 and discard the others?',
+          title: 'Keep candidate 3 and delete the others?',
           body: '2 workspaces go, and cannot be recovered here:\n1. /repo/.notrecode/workspaces/t-attempt-0\n2. /repo/.notrecode/workspaces/t-attempt-1',
-          confirmLabel: 'Discard the others',
+          confirmLabel: 'Delete the others',
         }),
       )
       one.resolve(AskBestOf, BestOfMessage.ClickedAbort())

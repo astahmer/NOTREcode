@@ -40,7 +40,7 @@ describe('the shared gh runner', () => {
       assert.strictEqual(failure.detail, 'denied for [token] at https://example.test/repo')
       assert.strictEqual(
         failure.hint,
-        'Run `gh auth status`: it must show a login with access to the repository. Then run the same gh command in a terminal to see what GitHub says.',
+        'Run `gh auth status`: it must show a signed-in account with access to the repository. Then run the same gh command in a terminal to see what GitHub says.',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -71,7 +71,7 @@ describe('the shared gh runner', () => {
       assert.strictEqual(failure.reason, 'DidNotFinish')
       assert.isUndefined(failure.exitCode)
       assert.strictEqual(failure.message, 'gh pr view did not finish within 60 s')
-      assert.strictEqual(failure.hint, 'Check the network and `gh auth status`, then try again.')
+      assert.strictEqual(failure.hint, 'Check the network and `gh auth status`, then retry.')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

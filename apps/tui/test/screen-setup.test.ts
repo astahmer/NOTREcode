@@ -102,7 +102,7 @@ describe('the setup screen', () => {
         // The installation's own steps come first, each with the shared status words and its next move.
         assert.include(shown.text, 'Setup ·', 'the header counts the steps this checklist holds')
         assert.include(shown.text, '! needs setup Trust this project', 'an untrusted project is the first step it asks')
-        assert.include(shown.text, 'Explain this repo', 'the checklist ends with the first task')
+        assert.include(shown.text, 'Explain this project', 'the checklist ends with the first task')
         assert.include(shown.text, '! needs setup Add an API-key model a', 'the model account it could add')
         assert.include(shown.text, 'harness · notre trust', "a row names the step's own plugin and the command that finishes it")
         assert.include(shown.text, '[⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close', 'every key the screen answers is in the footer')
@@ -125,7 +125,7 @@ describe('the setup screen', () => {
         yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
         const afterTrust = yield* open
         assert.include(afterTrust.text, '✓ done Trust this project', 'the step it ran is done')
-        assert.include(afterTrust.text, '! needs setup Explain this repo')
+        assert.include(afterTrust.text, '! needs setup Explain this project')
 
         // `s` leaves a step alone: one press, and the row says so; `onboarding.skip` is what recorded it.
         yield* select('harness/model-account')
@@ -150,7 +150,7 @@ describe('the setup screen', () => {
         yield* snapshot(dirs.root, 'setup-left', left)
         // The picked step's own command is in that list: `first-thread` is the sixth of eight, so read to the end.
         yield* term.press('end')
-        // The first task's command runs it from a terminal: Explain this repo (owner round 37).
+        // The first task's command runs it from a terminal: Explain this project (owner round 37).
         const end = yield* frameMatching(frames, seen => seen.text.includes('next: notre onboarding explain-repo'), "the picked step's command")
         assert.include(end.text, 'changes nothing', 'the hint says the first task is read-only')
 

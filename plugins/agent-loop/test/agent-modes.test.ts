@@ -133,7 +133,7 @@ describe('agent modes, prompt prefix and context inspector', () => {
             assert.strictEqual(approved.run.state, 'completed')
             const refused = resultsOf(yield* messagesOf(threadId)).find(result => result.callId === 'write-1')
             assert.isTrue(refused?.isError)
-            assert.include(JSON.stringify(refused?.output), 'plan mode is read-only')
+            assert.include(JSON.stringify(refused?.output), 'plan mode only reads')
             assert.strictEqual(yield* dirs.read('a.txt'), 'alpha\n', 'the refused write never ran')
           }),
         )

@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
-│ │ › ● post     timer · after 1 hour · 1 fire · last just now               │ │
+│ │ › ● post     timer · after 1 hour · 1 run · last just now                │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Run now twice  [p… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

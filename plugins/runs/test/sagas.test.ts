@@ -535,7 +535,7 @@ describe('nested runs', () => {
             const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'parent-2' })
             assert.strictEqual(cancelled.run.state, 'cancelled')
             const child = yield* session.kernel.invoke(runsGet, { runId: 'parent-2/child:1' })
-            assert.deepStrictEqual([child.state, child.reason], ['cancelled', 'parent parent-2 was cancelled'])
+            assert.deepStrictEqual([child.state, child.reason], ['cancelled', 'parent parent-2 was stopped'])
 
             const parent = yield* session.kernel.invoke(runsStart, { kind: 'fixture.saga-parent', input: { path: file, lines: ['S'] }, runId: 'parent-3' })
             assert.strictEqual(parent.state, 'completed')
