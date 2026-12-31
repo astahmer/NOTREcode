@@ -40,7 +40,7 @@ provides. A plugin imports these, and the installation answers each with the cop
 the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, every `@notrecode/kernel/*` subpath (`operation`, `contribution`, `plugin`, …; there is no root),
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
 `@notrecode/docklayout/contracts` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `ui-host`, `http-streams`, `page-commands`,
-`redacted-string`, `secrets`, `services`, `shared-panels` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
+`redacted-string`, `secrets`, `services`, `shared-panels`, `wall-clock` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
 beside itself. Import them by package name, never by a path or a `file:` URL into a checkout: under
 `plugins.imports: 'closure'` a path makes the whole package part of your plugin, a second copy that every save loads again
 (about 2 seconds instead of 50 ms).

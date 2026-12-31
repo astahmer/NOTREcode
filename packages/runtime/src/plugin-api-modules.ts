@@ -68,6 +68,8 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/runtime-contracts/secrets', load: () => import('@notrecode/runtime-contracts/secrets') },
   { specifier: '@notrecode/runtime-contracts/services', load: () => import('@notrecode/runtime-contracts/services') },
   { specifier: '@notrecode/runtime-contracts/shared-panels', load: () => import('@notrecode/runtime-contracts/shared-panels') },
+  // The one sync clock and id source (`WallClock`): 44 plugins read it, so a plugin moved out of this repository does too.
+  { specifier: '@notrecode/runtime-contracts/wall-clock', load: () => import('@notrecode/runtime-contracts/wall-clock') },
   // A plugin file declares and publishes its notification kinds as a built-in does (M65): one `NotificationKinds`.
   { specifier: '@notrecode/runtime-contracts/notifications', load: () => import('@notrecode/runtime-contracts/notifications') },
 ]
