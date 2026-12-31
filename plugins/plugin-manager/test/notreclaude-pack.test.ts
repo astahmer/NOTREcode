@@ -43,6 +43,7 @@ const enabledIds = [
   'thread-titles',
   'artifacts',
   'doctor',
+  'decide',
 ]
 
 /** Built-ins the pack leaves as they are: the boot and the web UI, which stands for Claude Code's desktop and web apps. */
@@ -129,7 +130,7 @@ describe('NOTREclaude pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add approvals.cycle', 'add tui.look', 'add cli.defaultInterface'],
+              ['add web.theme', 'add approvals.cycle', 'add tui.look', 'add cli.defaultInterface', 'add approvals.autoReview.enabled'],
             )
             assert.strictEqual(plan.readme, document.readme)
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'output-styles' })).status, 'disabled', 'preview changes nothing')
@@ -158,10 +159,10 @@ describe('NOTREclaude pack', () => {
             assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, {
               theme: { mode: 'dark', name: 'notreclaude-dark' },
             })
-            assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'auto-review', 'full-access'] })
+            assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'full-access', 'auto-review'], autoReview: { enabled: true } })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
-            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle', 'tui.look', 'cli.defaultInterface'])
+            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle', 'tui.look', 'cli.defaultInterface', 'approvals.autoReview.enabled'])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)
