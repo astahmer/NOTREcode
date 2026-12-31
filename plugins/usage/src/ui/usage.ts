@@ -1,7 +1,7 @@
 import { Component, Subscription } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { runsWatchLifecycle } from '@notrecode/runs/contracts'
-import { Stream } from 'effect'
+import { Option, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -27,6 +27,7 @@ import {
   type UsageModel,
   type UsageMsg,
   UsageShape,
+  UsageShowChoice,
   type UsageSortTable,
   type UsageSorts,
   type UsageTab,
@@ -39,6 +40,7 @@ import { overview, runsCard } from './usage-overview.ts'
 import { UsageSort } from './usage-sort.ts'
 import { quotaForecastView } from './usage-forecast.ts'
 import { UsageTabs } from './usage-tabs.ts'
+import { usageShowEvent } from '../ui-metadata.ts'
 
 /**
  * Usage, the usage plugin's panel kind and Settings section (`ui-metadata.ts`), after dshfiles' Usage page (owner round
@@ -64,6 +66,13 @@ export {
 
 /** What the island tells the page: a thread row opens the thread, the empty state starts one (`RunCommand`). */
 export const UsageEvents = IslandEvents
+
+const ShowDetail = Schema.Struct({ panel: Schema.String, choice: UsageShowChoice })
+
+/** `page.usage.show`'s page event: each Usage page hears it, and the one in the named panel acts. */
+const heard = HtmlSubscription.onCustomEvent(usageShowEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(ShowDetail)(detail), decoded => UsageMessage.Heard(decoded))),
+)
 
 const UsageDef = Html.component({ name: 'Usage', model: UsageShape, message: UsageMessage, events: UsageEvents })
 
@@ -107,6 +116,18 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   forecastError: '',
 })
 
+/** A change of tab: the URL names it, and the tab's reads start. */
+const toTab = (model: UsageModel, tab: UsageTab) => ({
+  fields: pending(tab, model.filters, model.requestFilters),
+  loads: [
+    UsageUrl.save({ tab, filters: model.filters, requests: model.requestFilters, sorts: UsageUrl.sortsOf(model), mode: 'push' }),
+    ...loadsOf(tab, model.filters, model.requestFilters, !hasTitles(model)),
+  ],
+})
+
+/** The window each period chord of `page.usage.show` picks. */
+const periodRanges = { day: 'today', week: '7d', month: '30d', quarter: '90d' } as const
+
 /** A new filter set: written to the URL; the fields to reset and the reads the tab on screen starts again. */
 const refilter = (options: {
   readonly model: UsageModel
@@ -126,6 +147,15 @@ const refilter = (options: {
     fields: pending(options.model.tab, options.filters, options.requests),
     loads: [save, ...loadsOf(options.model.tab, options.filters, options.requests, !hasTitles(options.model))],
   }
+}
+
+/** A change of window. Custom opens on the span the preset on screen covers: no clock is read, so no day can be the epoch's. */
+const toRange = (model: UsageModel, range: UsageFilters['range']) => {
+  const current = model.filters
+  const seeded = range === 'custom' && current.range !== 'custom' && current.last === '' && (current.from === '' || current.to === '')
+  const filters: UsageFilters = seeded ? { ...current, range, last: UsageUrl.presetSpans[current.range] } : { ...current, range }
+
+  return refilter({ model, filters, requests: model.requestFilters })
 }
 
 /** The model fields one table's order lives in. */
@@ -307,11 +337,11 @@ export const UsageNoDeps = UsageDef.make({
         ? $.evolve(orders)
         : $.evolve({ ...pending(tab, filters, requests), ...orders }).run(...loadsOf(tab, filters, requests, !hasTitles($.model)))
     },
-    ChoseTab: ($, { tab }) =>
-      $.evolve(pending(tab, $.model.filters, $.model.requestFilters)).run(
-        UsageUrl.save({ tab, filters: $.model.filters, requests: $.model.requestFilters, sorts: UsageUrl.sortsOf($.model), mode: 'push' }),
-        ...loadsOf(tab, $.model.filters, $.model.requestFilters, !hasTitles($.model)),
-      ),
+    ChoseTab: ($, { tab }) => {
+      const change = toTab($.model, tab)
+
+      return $.evolve(change.fields).run(...change.loads)
+    },
     ChoseSort: ($, { table, column }) => {
       const sort = UsageSort.toggled({ sort: $.model[sortFieldOf[table]], columns: sortColumnsOf(table), column })
       // A column this table does not draw keeps the order it has: a hand-edited link never blanks a table.
@@ -324,11 +354,8 @@ export const UsageNoDeps = UsageDef.make({
       return $.evolve({ quotaSort: sort }).run(write)
     },
     ChoseRange: ($, { range }) => {
-      // Custom opens on the span the preset on screen covers: no clock is read, so no day can be the epoch's.
-      const current = $.model.filters
-      const seeded = range === 'custom' && current.range !== 'custom' && current.last === '' && (current.from === '' || current.to === '')
-      const filters: UsageFilters = seeded ? { ...current, range, last: UsageUrl.presetSpans[current.range] } : { ...current, range }
-      const change = refilter({ model: $.model, filters, requests: $.model.requestFilters })
+      const change = toRange($.model, range)
+
       return $.evolve(change.fields).run(...change.loads)
     },
     ChoseCustomKind: ($, { kind }) => {
@@ -385,6 +412,19 @@ export const UsageNoDeps = UsageDef.make({
       return $.evolve(change.fields).run(...change.loads)
     },
     ChoseMetric: ($, { metric }) => $.evolve({ metric }),
+    // The t3code keymap's usage chords: c and t measure the overview, l shows the limits, the period chords pick a window.
+    Heard: ($, { panel, choice }) => {
+      if ($.model.scope !== '' && $.model.scope !== UsageUrl.scopeOf(panel)) return $
+      if (choice === 'cost' || choice === 'tokens') {
+        if ($.model.tab === 'overview') return $.evolve({ metric: choice })
+        const change = toTab($.model, 'overview')
+
+        return $.evolve({ ...change.fields, metric: choice }).run(...change.loads)
+      }
+      const change = choice === 'limits' ? toTab($.model, 'quota') : toRange($.model, periodRanges[choice])
+
+      return $.evolve(change.fields).run(...change.loads)
+    },
     ChoseShare: ($, { share }) => $.evolve({ share }),
     ChoseCacheGroup: ($, { group }) => $.evolve({ cacheGroup: group }),
     ToggledMoreNumbers: $ => $.evolve({ moreNumbers: !$.model.moreNumbers }),
@@ -447,6 +487,7 @@ export const UsageNoDeps = UsageDef.make({
     },
   },
   subscriptions: () => [
+    heard,
     // The filters live in the URL, so Back and Forward are the same choices again.
     Subscription.make('usageUrl', usageUrl.changes.pipe(Stream.map(values => UsageMessage.UrlState(UsageUrl.viewOf(values))))),
     Subscription.make(

@@ -309,6 +309,8 @@ describe('the web command catalog', () => {
       'tab.pin',
       'tab.rename',
       'tab.reopen',
+      // Ctrl+Alt+PageDown / PageUp (the t3code keymap's next and previous tab): it only changes the shown tab.
+      'tab.step',
       'thread.copy',
       'thread.find',
       // A plain chat's folder, picked once it needs one: it sends nothing.

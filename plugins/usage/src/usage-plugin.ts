@@ -51,7 +51,7 @@ import { cacheAlertPass } from './usage-cache-alert.ts'
 import { expiredDays, judgeCacheFalls } from './usage-cache-falls.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
-import { threadMeter, usageCommand, usagePanel, usagePhonePlace, usageSettingsLink } from './ui-metadata.ts'
+import { threadMeter, usageCommand, usagePanel, usagePhonePlace, usageSettingsLink, usageShowCommand } from './ui-metadata.ts'
 import { type UsageCall, type UsageSpeedSums, UsageStore, type UsageTimingSums } from './usage-store.ts'
 import { UsageThreadSums } from './usage-thread-sums.ts'
 import { type TurnTimes, UsageTurns } from './usage-turns.ts'
@@ -735,7 +735,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         // Its own store keeps no copies: the plugins that do correct theirs in a `finalize`.
         contribute(usageCopyRows).impl({ name: 'none', run: () => Effect.succeed({ rows: 0 }) }),
         contribute(usageCorrectCopies).impl({ name: 'none', run: correction => Effect.succeed(correction) }),
-        contributeUi({ plugin: 'usage', entries: [usagePanel, usagePhonePlace, usageSettingsLink, threadMeter, usageCommand] }),
+        contributeUi({ plugin: 'usage', entries: [usagePanel, usagePhonePlace, usageSettingsLink, threadMeter, usageCommand, usageShowCommand] }),
       ]
     }),
   })

@@ -305,3 +305,24 @@ export const projectImage = {
   authority: 'human',
   run: { _tag: 'Operation', operation: 'projects.setImage', input: { path: '{input.path}', image: '{input.image}' } },
 } satisfies UiContribution
+
+/** The page event `page.threads.startmenu` sends: the new-thread page's start bar in the named panel hears it. */
+export const startMenuEvent = 'notre:threads.startmenu'
+
+/**
+ * `page.threads.startmenu { menu }`: opens one menu of the new-thread page's start bar, as a click on its chip does, so
+ * a key can reach it (the t3code keymap's host, workspace and branch chords). `host` opens Runs on, `workspace` and
+ * `branch` open the works menu, whose search lists the worktrees and branches. Opens a menu only: nothing is chosen.
+ */
+export const startMenuCommand = {
+  _tag: 'PageCommand',
+  plugin: 'threads',
+  id: 'page.threads.startmenu',
+  title: "Open the new thread's start menu",
+  description:
+    "Opens a menu of the focused new-thread page's start bar: `host` the machine it runs on, `workspace` or `branch` where it works (worktrees and branches). Only opens the menu; the choice is the person's.",
+  input: PageCommands.input(Schema.Struct({ menu: Schema.Literals(['host', 'workspace', 'branch']) })),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'PageEvent', event: startMenuEvent, input: { panel: '{panel}', menu: '{input.menu}' } },
+} satisfies UiContribution

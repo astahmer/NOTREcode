@@ -3094,6 +3094,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Reopen closed tab', keywords: 'restore last tab', input: empty, onQuery: true }],
   }),
   action({
+    name: 'tab.step',
+    affects: [WebPaths.tabs, 'layout.panels'],
+    webmcpLocal: true,
+    title: 'Show the next or previous tab',
+    description:
+      "Shows the next (`step: 1`) or previous (`step: -1`) tab of the focused group, wrapping at the ends, as Ctrl+Alt+PageDown / PageUp do (VS Code's next editor in group). In the terminal's group it moves between terminals.",
+    input: Schema.Struct({ step: Schema.Literals([1, -1]) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: call.input.step === 1 ? 'nextTab' : 'previousTab' }) })],
+    palette: () => [
+      { key: 'next', label: 'Show the next tab', keywords: 'next tab cycle terminal', input: { step: 1 as const }, onQuery: true },
+      { key: 'previous', label: 'Show the previous tab', keywords: 'previous tab cycle terminal', input: { step: -1 as const }, onQuery: true },
+    ],
+  }),
+  action({
     name: 'tab.close',
     affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
@@ -3387,11 +3401,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Show or hide the bottom panel',
     description:
-      "Shows or hides the bottom panel under the stage, as its Hide button, its status chip and Ctrl+Alt+J do (the `t3code` keymap preset binds Mod+J for the terminal drawer): its views stay mounted while hidden, so a terminal keeps its process and scrollback.",
+      'Shows or hides the bottom panel under the stage, as its Hide button, its status chip and Ctrl+Alt+J do (the `t3code` keymap preset binds Mod+J for the terminal drawer): its views stay mounted while hidden, so a terminal keeps its process and scrollback.',
     input: noInput,
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledBottom() })],
     palette: () => [
-      { label: 'Show or hide the bottom panel', icon: 'terminal', keywords: 'terminal drawer bottom panel console hide show toggle', input: empty, onQuery: true },
+      {
+        label: 'Show or hide the bottom panel',
+        icon: 'terminal',
+        keywords: 'terminal drawer bottom panel console hide show toggle',
+        input: empty,
+        onQuery: true,
+      },
     ],
   }),
   action({

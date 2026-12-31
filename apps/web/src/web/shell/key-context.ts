@@ -35,7 +35,8 @@ export const webKeyContext = (model: ShellModel, target?: EventTarget | null | u
   const panel = model.threads[model.currentPanel]
   const draft = panel?.threadView.draft ?? ''
   const turnRunning = panel?.threadView.busy === true || (panel?.runControl.runId ?? '') !== ''
-  const focused = targetContext(target)
+  // A key resolved again in the update (no event at hand) reads the focus where it is now.
+  const focused = targetContext(target ?? (typeof document === 'undefined' ? null : document.activeElement))
   return {
     isMac: WebKeys.appleKeyboard(),
     isWeb: true,

@@ -341,6 +341,12 @@ const keyOutcome = (event: KeyboardEvent, open: KeyListenerState, registry: Shel
         stopPropagation: true,
       }
   }
+  // A keymap binding may name a bare letter or digit (t3code's C, T, L on the usage page): only outside a text field.
+  const bare = WebKeys.bareKeyOf(event)
+  if (bare !== undefined && !event.defaultPrevented && !typing) {
+    const custom = keymapEntryFor(open.keymap, bare, { ...open.context, ...webKeyTargetContext(event.target) }) !== undefined
+    if (custom) return { message: ShellMessage.PressedShortcut({ keys: bare, from: event.target instanceof HTMLElement ? event.target.id : '' }), prevent: true }
+  }
   return undefined
 }
 

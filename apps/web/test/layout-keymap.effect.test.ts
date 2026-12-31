@@ -78,7 +78,7 @@ describe('layout presets and keymaps in the shell', () => {
     assert.notMatch(t3codeLayoutPreset.name, /T3|t3code/iu)
     const declared = new Set(WebCommands.of(pageActions()).map(command => command.id))
     // A plugin's own command is declared only while its plugin is loaded; the t3code preset may name one.
-    const pluginDeclared = new Set(['page.notret3stash.stash'])
+    const pluginDeclared = new Set(['page.notret3stash.stash', 'page.threads.startmenu', 'page.usage.show'])
     for (const binding of t3codeKeymapPreset.bindings) {
       if (binding.command.startsWith('page.'))
         assert.isTrue(declared.has(binding.command) || pluginDeclared.has(binding.command), `${binding.command} is a declared page command`)
@@ -129,6 +129,44 @@ describe('layout presets and keymaps in the shell', () => {
     assert.strictEqual(WebKeys.chordOf({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'BracketLeft' }), 'Mod+Shift+[')
     assert.strictEqual(WebKeys.chordOf({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: false, code: 'KeyB' }), 'Mod+Alt+B')
     assert.strictEqual(model.currentPanel, 'p1')
+  })
+
+  it('binds the composer, terminal and usage chords by context, and reads Enter and bare letters from physical keys', () => {
+    const keymap = t3codeKeymapPreset.bindings
+    const run = (keys: string, context: Readonly<Record<string, boolean>>) => keymapCommandOf({ keys, keymap, threadId: 'thr-1', context })
+    assert.deepStrictEqual(run('Mod+Shift+G', {}), { id: 'page.threads.startmenu', input: { menu: 'branch' } })
+    assert.isUndefined(run('Mod+Shift+G', { terminalFocus: true }))
+    assert.deepStrictEqual(run('Mod+Enter', { composerFocus: true, turnRunning: true }), { id: 'page.composer.sendnow', input: {} })
+    assert.isUndefined(run('Mod+Enter', { composerFocus: true, turnRunning: false }))
+    assert.deepStrictEqual(run('Mod+N', { terminalFocus: true }), { id: 'page.panel.open', input: { kind: 'terminal', to: 'bottom' } })
+    assert.deepStrictEqual(run('Mod+W', { terminalFocus: true }), { id: 'page.tab.close', input: {} })
+    assert.deepStrictEqual(run('Mod+Shift+]', { terminalFocus: true, isMac: true }), { id: 'page.tab.step', input: { step: 1 } })
+    assert.deepStrictEqual(run('Mod+Alt+[', { terminalFocus: true, isMac: false }), { id: 'page.tab.step', input: { step: -1 } })
+    assert.deepStrictEqual(run('L', { usagePageOpen: true }), { id: 'page.usage.show', input: { choice: 'limits' } })
+    assert.isUndefined(run('L', { usagePageOpen: true, editableFocus: true }))
+    assert.isUndefined(run('L', {}))
+    assert.deepStrictEqual(run('Mod+Shift+4', { usagePageOpen: true, isMac: false }), { id: 'page.usage.show', input: { choice: 'quarter' } })
+    assert.deepStrictEqual(run('Mod+Alt+4', { usagePageOpen: true, isMac: true }), { id: 'page.usage.show', input: { choice: 'quarter' } })
+    assert.strictEqual(WebKeys.chordOf({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, code: 'Enter' }), 'Mod+Shift+Enter')
+    assert.strictEqual(WebKeys.chordOf({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, code: 'NumpadEnter' }), 'Mod+Enter')
+    assert.strictEqual(WebKeys.bareKeyOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyT' }), 'T')
+    assert.isUndefined(WebKeys.bareKeyOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, code: 'KeyT' }))
+    assert.isUndefined(WebKeys.bareKeyOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, code: 'Enter' }))
+  })
+
+  it('steps to the next and the previous tab of the focused group with page.tab.step', async () => {
+    const shell = await shellFor()
+    const started = shell.init('').model
+    const layout = { ...custom.layout, groups: { ...custom.layout.groups, g1: { id: 'g1', panels: ['p1', 'p4'] as const, active: 'p1' } } }
+    const two = { ...started, panels: { ...started.panels, layout } }
+    const activeOf = (model: { readonly panels: typeof started.panels }) => {
+      const group = model.panels.layout.active
+      return group === null ? undefined : model.panels.layout.groups[group]?.active
+    }
+    const next = shell.update(two, ShellMessage.RanStatusMenu({ command: { id: 'page.tab.step', input: { step: 1 } } })).model
+    assert.strictEqual(activeOf(next), 'p4')
+    const back = shell.update(next, ShellMessage.RanStatusMenu({ command: { id: 'page.tab.step', input: { step: -1 } } })).model
+    assert.strictEqual(activeOf(back), 'p1')
   })
 
   it('uses web.layoutPreset as the layout a new shell starts on and Restore default layout returns to', async () => {
