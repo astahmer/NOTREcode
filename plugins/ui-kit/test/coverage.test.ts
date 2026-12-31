@@ -23,6 +23,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/browser-device': "this browser's device id in localStorage",
     '@notrecode/web-plugin/gallery-keys': 'the keys of an open image viewer, read on the window',
     '@notrecode/web-plugin/density': 'the page density: a root attribute and the size variables',
+    '@notrecode/web-plugin/hidden-parts': 'the page parts a setting hides: a root attribute and one rule per part',
     '@notrecode/web-plugin/module': 'module loading',
     '@notrecode/web-plugin/module-schema': "the whole of Effect's Schema a plugin module gets",
     '@notrecode/web-plugin/errors': 'error wording',
