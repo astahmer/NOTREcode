@@ -8,7 +8,7 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { mcpPlugin } from '../../../plugins/mcp/src/plugin.ts'
 import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
-import { triggersCreate, triggersDisable, triggersFire, triggersHistory, triggersList } from '../../../plugins/triggers/src/contracts.ts'
+import { triggersCreate, triggersDisable, triggersRunNow, triggersHistory, triggersList } from '../../../plugins/triggers/src/contracts.ts'
 import { triggersPlugin } from '../../../plugins/triggers/src/plugin.ts'
 import { layerEnvSecrets } from '../../../packages/runtime/src/secrets.ts'
 import { type Fire } from '../../../plugins/triggers/src/contracts.ts'
@@ -223,7 +223,7 @@ describe('the hosted CircleCI throttle', () => {
           assert.deepStrictEqual(timer.source.config, { every: '15 minutes' })
           assert.deepStrictEqual(timer.action, { _tag: 'Invoke', operation: TICK_OPERATION_ID, input: {} }, 'the exact capability, no input')
 
-          const first = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const first = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           assert.strictEqual(first.outcome, 'fired', first.reason)
           const tick = tickOf(first)
           assert.strictEqual(tick.decision, 'started', tick.reason)
@@ -241,7 +241,7 @@ describe('the hosted CircleCI throttle', () => {
           // A landing moves the tip: the next tick is refused by the dispatch interval, not by "nothing new".
           const moved = yield* advanceMain(work)
           assert.notStrictEqual(moved, work.main)
-          const second = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const second = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           assert.strictEqual(second.outcome, 'fired', second.reason)
           const again = tickOf(second)
           assert.strictEqual(again.decision, 'skipped', again.reason)
@@ -265,14 +265,14 @@ describe('the hosted CircleCI throttle', () => {
           Effect.gen(function* () {
             const kernel = yield* boot(work, standIn, TOKEN)
             const timer = yield* createdTimer(kernel)
-            const fired = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+            const fired = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
             assert.strictEqual(tickOf(fired).decision, 'started')
           }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
         )
         const again = yield* boot(work, standIn, TOKEN)
         const timers = (yield* ownerCall(again.invoke(triggersList, {}))).filter(trigger => trigger.name === timerName)
         assert.lengthOf(timers, 1, 'the timer the owner created is the one the restarted store holds')
-        const fired = yield* ownerCall(again.invoke(triggersFire, { id: timers[0]?.id ?? 'missing' }))
+        const fired = yield* ownerCall(again.invoke(triggersRunNow, { id: timers[0]?.id ?? 'missing' }))
         assert.strictEqual(fired.outcome, 'fired', fired.reason)
         const tick = tickOf(fired)
         assert.strictEqual(tick.decision, 'skipped')
@@ -291,7 +291,7 @@ describe('the hosted CircleCI throttle', () => {
           const standIn = yield* wire({ insights: 'refused' })
           const kernel = yield* boot(work, standIn, TOKEN)
           const timer = yield* createdTimer(kernel)
-          const fired = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const fired = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           const tick = tickOf(fired)
           assert.strictEqual(tick.decision, 'held')
           assert.include(tick.reason, 'unread budget')
@@ -313,7 +313,7 @@ describe('the hosted CircleCI throttle', () => {
           const standIn = yield* wire({})
           const kernel = yield* boot(work, standIn, null)
           const timer = yield* createdTimer(kernel)
-          const fired = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const fired = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           const tick = tickOf(fired)
           assert.strictEqual(tick.decision, 'held')
           assert.include(tick.reason, 'secret:CIRCLECI_TOKEN')
@@ -345,7 +345,7 @@ describe('the hosted CircleCI throttle', () => {
           )
           const kernel = yield* boot(work, standIn, TOKEN)
           const timer = yield* createdTimer(kernel)
-          const fired = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const fired = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           const tick = tickOf(fired)
           assert.strictEqual(tick.decision, 'held', tick.reason)
           assert.include(tick.reason, 'unconfirmed')
@@ -370,7 +370,7 @@ describe('the hosted CircleCI throttle', () => {
           // Revoked: the owner disabled the capability, so a fire reaches no action at all.
           yield* ownerCall(kernel.invoke(triggersDisable, { id: timer.id }))
           // A test fire still reaches the action; the tick’s own gate reads the timer and holds a disabled one.
-          const revoked = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const revoked = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           assert.strictEqual(revoked.outcome, 'fired', revoked.reason)
           assert.strictEqual(tickOf(revoked).decision, 'held')
           assert.include(tickOf(revoked).reason, 'disabled')
@@ -378,7 +378,7 @@ describe('the hosted CircleCI throttle', () => {
 
           // Mis-provisioned: a timer at another cadence is not the approved capability.
           const fast = yield* ownerCall(kernel.invoke(triggersCreate, { ...timerSpec({ every: '5 minutes' }), name: 'ci throttle fast' }))
-          const misprovisioned = yield* ownerCall(kernel.invoke(triggersFire, { id: fast.id }))
+          const misprovisioned = yield* ownerCall(kernel.invoke(triggersRunNow, { id: fast.id }))
           assert.strictEqual(misprovisioned.outcome, 'fired', misprovisioned.reason)
           assert.strictEqual(tickOf(misprovisioned).decision, 'held', 'a 5-minute timer is held, not obeyed')
           assert.include(tickOf(misprovisioned).reason, '15 minutes')
@@ -433,7 +433,7 @@ describe('the hosted CircleCI throttle', () => {
 
           const kernel = yield* boot(work, standIn, TOKEN)
           const timer = yield* createdTimer(kernel)
-          const fired = yield* ownerCall(kernel.invoke(triggersFire, { id: timer.id }))
+          const fired = yield* ownerCall(kernel.invoke(triggersRunNow, { id: timer.id }))
           const tick = tickOf(fired)
           assert.strictEqual(tick.decision, 'skipped', tick.reason)
           assert.strictEqual(tick.observedTip, work.main, 'the timer read the receipt --once wrote')

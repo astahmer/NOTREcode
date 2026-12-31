@@ -41,7 +41,7 @@ const programs = new Set<Schema.Json>([
   'terminal.open',
   'terminal.run',
   'triggers.enable',
-  'triggers.fire',
+  'triggers.runNow',
   'workers.remote.run',
 ])
 /** The operations that make the call their input names. */

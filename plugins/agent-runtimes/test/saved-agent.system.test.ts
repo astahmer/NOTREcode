@@ -137,7 +137,7 @@ describe('a wake or mail on a thread with a saved agent', () => {
             const trigger = decodeTrigger(made)
             assert.isTrue(trigger._tag === 'Some')
             if (trigger._tag !== 'Some') return
-            yield* kernel.invokeEncoded('triggers.fire', { id: trigger.value.trigger.id, summary: 'test wake' })
+            yield* kernel.invokeEncoded('triggers.runNow', { id: trigger.value.trigger.id, summary: 'test wake' })
             const wokenLaunches = yield* launchedAtLeast(claude, 2)
             const wake = wokenLaunches[1]
             assert.strictEqual(wake?.thread, woken.id)
@@ -482,7 +482,7 @@ describe('a refusal loses nothing', () => {
             if (trigger._tag !== 'Some') return
             const notStarted = `Not started: ${refusedMessage('gone-agent')}. ${refusedHint}`
             const fire = (key: string) =>
-              kernel.invokeEncoded('triggers.fire', { id: trigger.value.trigger.id, key, summary: 'test wake' }).pipe(Effect.map(decodeFire))
+              kernel.invokeEncoded('triggers.runNow', { id: trigger.value.trigger.id, key, summary: 'test wake' }).pipe(Effect.map(decodeFire))
 
             const firstFire = yield* fire('wake-retry')
             assert.isTrue(firstFire._tag === 'Some')

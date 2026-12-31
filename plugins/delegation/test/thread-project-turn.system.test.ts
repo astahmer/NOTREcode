@@ -11,7 +11,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { triggersFire, triggersPlugin, wakeMe } from '@notrecode/triggers'
+import { triggersRunNow, triggersPlugin, wakeMe } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
@@ -61,7 +61,7 @@ describe('thread projects before a turn', () => {
                       context: 'fresh',
                       message: 'read marker',
                     })
-                    const fire = yield* kernel.invoke(triggersFire, { id: armed.trigger.id })
+                    const fire = yield* kernel.invoke(triggersRunNow, { id: armed.trigger.id })
                     assert.strictEqual(fire.outcome, 'fired', fire.reason ?? '')
                     return Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result).runId
                   }

@@ -23,7 +23,7 @@ import {
   triggersCreate,
   triggersDisable,
   triggersEnable,
-  triggersFire,
+  triggersRunNow,
   triggersList,
   triggersPlugin,
   triggersRun,
@@ -681,7 +681,7 @@ describe('wake', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'wake an absent agent' })
           const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', agent: 'ghost', message: 'Check the deploy.' })
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'failed')
           assert.include(fire.reason, 'the Wake action failed')
           const page = yield* kernel.invoke(messagesList, { thread: thread.id })
@@ -708,7 +708,7 @@ describe('wake', () => {
           assert.include(refused.message, 'names no agent or model')
           assert.include(refused.hint, "pick a model in that thread's composer")
           const named = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', model: 'scripted/default', message: 'Check it.' })
-          const fire = yield* kernel.invoke(triggersFire, { id: named.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: named.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', 'a wake that names its model runs on it')
         }),
       )
@@ -902,7 +902,7 @@ describe('wake', () => {
             .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
           assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'beta' })
           yield* TestClock.adjust('1 second')
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
@@ -934,7 +934,7 @@ describe('wake', () => {
           yield* TestClock.adjust('1 second')
           // A person picked alpha in the composer after the beta turn: the change is written to the thread's route.
           yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: routeOn('alpha/x'), scope: 'thread', thread: thread.id })
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
@@ -966,7 +966,7 @@ describe('wake', () => {
           yield* TestClock.adjust('1 second')
           yield* kernel.invoke(runsStart, { kind: 'agent.external.alpha', input: { agent: 'alpha', model: 'alpha/x' }, threadId: thread.id })
           yield* TestClock.adjust('1 second')
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
@@ -996,7 +996,7 @@ describe('wake', () => {
             .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
           yield* TestClock.adjust('1 second')
           // The account rules of agent.run decide, as they do for a person naming beta: the fire is refused, and no other CLI takes the turn.
-          const settled = yield* Effect.result(kernel.invoke(triggersFire, { id: woken.trigger.id }))
+          const settled = yield* Effect.result(kernel.invoke(triggersRunNow, { id: woken.trigger.id }))
           assert.notStrictEqual(settled._tag === 'Success' ? settled.success.outcome : 'refused', 'fired')
           const runs = yield* kernel.invoke(runsList, { threadId: thread.id, limit: 20 })
           assert.notInclude(
@@ -1035,7 +1035,7 @@ describe('wake', () => {
             { discard: true },
           )
           yield* TestClock.adjust('1 second')
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
@@ -1064,7 +1064,7 @@ describe('wake', () => {
             .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
             .pipe(withInvocation(agent('beta', { scope: { thread: thread.id } })))
           yield* TestClock.adjust('1 second')
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const { runId } = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = JSON.stringify((yield* kernel.invoke(runsGet, { runId })).input)
@@ -1091,7 +1091,7 @@ describe('wake', () => {
           // Incident 2026-12-23: the wake kept naming the first CLI, which refused the new runtime's model at every fire.
           const route = { model: 'scripted/b', account: null, effort: null }
           yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired', fire.reason)
           const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: started.runId })).input), '"model":"scripted/b"')
@@ -1240,7 +1240,7 @@ describe('wake', () => {
           const route = { model: 'scripted/b', account: null, effort: null }
           yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
           const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           assert.strictEqual(fire.outcome, 'fired')
           const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
@@ -1383,7 +1383,7 @@ describe('wake', () => {
           // Owner 2026-12-15: the thread's agent is a wake's only agent unless the wake names one; a pick made since wins.
           yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
           const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
-          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
           const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
           assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: started.runId })).input), '"agent":"writer"')
         }),

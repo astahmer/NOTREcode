@@ -249,8 +249,8 @@ export const triggersRemove = defineOperation({
   error: TriggerError,
 })
 
-export const triggersFire = defineOperation({
-  id: 'triggers.fire',
+export const triggersRunNow = defineOperation({
+  id: 'triggers.runNow',
   kind: 'mutation',
   exposure: ['admin'],
   description:
@@ -443,7 +443,7 @@ export const operations = [
   triggersEnable,
   triggersDisable,
   triggersRemove,
-  triggersFire,
+  triggersRunNow,
   triggersHistory,
   triggersSources,
   triggersSource,

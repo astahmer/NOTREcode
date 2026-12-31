@@ -7,7 +7,7 @@ import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersFire, triggersGet } from '@notrecode/triggers/contracts'
+import { triggersRunNow, triggersGet } from '@notrecode/triggers/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { decide, prStewardCheck, prStewardList, prStewardMerge, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
@@ -268,7 +268,7 @@ describe('pr-steward', () => {
               mergeStateStatus: 'BEHIND',
               reviews: [{ author: { login: 'bob' }, state: 'CHANGES_REQUESTED', body: 'Please journal the compensation.' }],
             })
-            const fire = yield* kernel.invoke(triggersFire, { id: 'pr-steward-acme-app-12', summary: 'PR acme/app#12 review' })
+            const fire = yield* kernel.invoke(triggersRunNow, { id: 'pr-steward-acme-app-12', summary: 'PR acme/app#12 review' })
             assert.strictEqual(fire.outcome, 'fired')
             const replied = yield* replies(2)
             const reviewReply = replied[1]

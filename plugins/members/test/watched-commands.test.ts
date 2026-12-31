@@ -60,7 +60,7 @@ describe('the command a trigger runs', () => {
         }).pipe(Effect.flatMap(decodeId))
         for (const id of [poll.id, script.id, named]) {
           yield* read(root, 'triggers.disable', { id })
-          yield* read(root, 'triggers.fire', { id, dryRun: true, summary: `${command} changed`, data: { value: 'swept' } })
+          yield* read(root, 'triggers.runNow', { id, dryRun: true, summary: `${command} changed`, data: { value: 'swept' } })
         }
         for (const [name, who, whole] of people)
           for (const [operation, input] of [
@@ -130,7 +130,7 @@ describe('the command a trigger runs', () => {
         ]
         for (const [field, source, action] of runs) {
           const { id } = yield* read(root, 'triggers.create', { name: `Runs ${field}`, enabled: false, source, action }).pipe(Effect.flatMap(decodeId))
-          yield* read(root, 'triggers.fire', { id, dryRun: true, summary: 'the hall changed', data: { value: 'swept' } })
+          yield* read(root, 'triggers.runNow', { id, dryRun: true, summary: 'the hall changed', data: { value: 'swept' } })
           for (const [name, who, whole] of people)
             for (const [operation, input] of [
               ['triggers.get', { id }],
@@ -189,7 +189,7 @@ describe('the command a trigger runs', () => {
         for (const [operation, input] of [
           ['triggers.disable', { id: trigger.id }],
           ['triggers.update', { id: trigger.id, once: true }],
-          ['triggers.fire', { id: trigger.id, dryRun: true, summary: `${command} changed` }],
+          ['triggers.runNow', { id: trigger.id, dryRun: true, summary: `${command} changed` }],
           ['triggers.remove', { id: trigger.id, confirm: true }],
         ] as const) {
           const answer = yield* said(bob, operation, input)
@@ -337,7 +337,7 @@ describe('the command a trigger runs', () => {
           yield* make(daily, steps('envelopes.invoke', { operationId: 'terminal.run', input: { thread: shared.id, text: command } })),
           yield* make(daily, steps('tools.call', { operation: 'terminal.run', input: { thread: shared.id, text: command } })),
           // It has another trigger do it, or starts a run of a kind that does.
-          yield* make(daily, steps('triggers.fire', { id: templated, data: '{{event.data}}' })),
+          yield* make(daily, steps('triggers.runNow', { id: templated, data: '{{event.data}}' })),
           yield* make(daily, steps('triggers.enable', { id: templated })),
           yield* make(daily, steps('runs.start', { kind: '{{event.data.due}}', input: '{{event.data}}' })),
           yield* make(daily, { _tag: 'Steps', steps: [wake, { _tag: 'StartRun', kind: 'federation.spread', input: '{{event.data}}' }] }),
@@ -350,7 +350,7 @@ describe('the command a trigger runs', () => {
         for (const who of [bob, agentOf(bob)]) {
           for (const id of acting) {
             for (const [operation, input] of [
-              ['triggers.fire', { id, data }],
+              ['triggers.runNow', { id, data }],
               ['triggers.enable', { id }],
               ['triggers.update', { id, where: [{ path: 'data.due', op: 'contains', value: 'a' }] }],
               ['triggers.update', { id, dedupKey: '{{event.data.due}}' }],
@@ -364,21 +364,21 @@ describe('the command a trigger runs', () => {
         }
         // A dry run fills nothing in, and a fire does not run what the source runs.
         for (const who of [bob, agentOf(bob)]) {
-          const dry = yield* said(who, 'triggers.fire', { id: templated, data, summary: 'swept', dryRun: true })
+          const dry = yield* said(who, 'triggers.runNow', { id: templated, data, summary: 'swept', dryRun: true })
           assert.include(dry, '"dryRun"')
           assert.notInclude(dry, 'swept')
         }
-        assert.include(yield* said(bob, 'triggers.fire', { id: watching, data }), watching)
+        assert.include(yield* said(bob, 'triggers.runNow', { id: watching, data }), watching)
         assert.include(yield* said(bob, 'triggers.enable', { id: plain }), '"enabled":true')
         // Whoever may approve there switches it on, and whoever may steer still switches it off.
         for (const id of [...acting, watching]) {
           assert.include(yield* said(dave, 'triggers.enable', { id }), '"enabled":true')
           assert.include(yield* said(bob, 'triggers.disable', { id }), '"enabled":false')
         }
-        for (const who of [dave, alice, root]) assert.notStrictEqual(yield* said(who, 'triggers.fire', { id: watching, data }), 'OperationDenied')
+        for (const who of [dave, alice, root]) assert.notStrictEqual(yield* said(who, 'triggers.runNow', { id: watching, data }), 'OperationDenied')
         // One that names no thread is an admin's, and a job for nobody goes on.
         const none = yield* make(daily, { _tag: 'Invoke', operation: 'shell.run', input: { command } })
-        for (const operation of ['triggers.enable', 'triggers.fire']) assert.strictEqual(yield* said(dave, operation, { id: none }), 'OperationDenied')
+        for (const operation of ['triggers.enable', 'triggers.runNow']) assert.strictEqual(yield* said(dave, operation, { id: none }), 'OperationDenied')
         for (const who of [root, job]) assert.include(yield* said(who, 'triggers.enable', { id: none }), '"enabled":true')
       }),
     ),

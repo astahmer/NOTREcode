@@ -963,7 +963,7 @@
     "traces.list",
     "traces.stops",
     "triggers.create",
-    "triggers.fire",
+    "triggers.runNow",
     "triggers.remove",
     "triggers.update",
     "trust.grant",

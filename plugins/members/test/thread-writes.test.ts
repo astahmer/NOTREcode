@@ -53,7 +53,7 @@ const steering = ({ id, trigger, ask }: On): ReadonlyArray<Call> => [
   ['triggers.update', { id: trigger, name: 'Renamed' }],
   ['triggers.disable', { id: trigger }],
   ['triggers.enable', { id: trigger }],
-  ['triggers.fire', { id: trigger, dryRun: true }],
+  ['triggers.runNow', { id: trigger, dryRun: true }],
   ['workspaces.create', { thread: id }],
   ['workspaces.snapshot', { thread: id, message: 'chore: keep' }],
   ['workspaces.repairBase', { thread: id }],

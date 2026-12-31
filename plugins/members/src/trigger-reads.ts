@@ -199,7 +199,7 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     ...['triggers.get', 'triggers.update', 'triggers.enable', 'triggers.disable', 'triggers.remove'].map(operation =>
       narrowed(options, operation, Schema.Unknown, TriggerRow, shownTrigger),
     ),
-    narrowed(options, 'triggers.fire', Schema.Unknown, FireRow, fire =>
+    narrowed(options, 'triggers.runNow', Schema.Unknown, FireRow, fire =>
       Effect.map(shownFires([fire]), ([shown = WatchedCommands.hideInFire(fire, undefined)]) => shown),
     ),
     // A thread's clean-up names the triggers that wake it.

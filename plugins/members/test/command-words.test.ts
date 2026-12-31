@@ -90,7 +90,7 @@ describe('a wake that was given no message', () => {
         source,
         action: { _tag: 'Wake', threadId, ...action },
       }).pipe(Effect.flatMap(decodeId))
-      yield* read(root, 'triggers.fire', { id, ...event })
+      yield* read(root, 'triggers.runNow', { id, ...event })
 
       return id
     })

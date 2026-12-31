@@ -7,7 +7,7 @@ import {
   hmacHex,
   macLayer,
   triggersCreate,
-  triggersFire,
+  triggersRunNow,
   triggersGet,
   triggersHistory,
   triggersList,
@@ -275,7 +275,7 @@ describe('triggers', () => {
         }),
       )
       assert.deepInclude(trigger, { summary: 'every 1 hour', once: false, enabled: true, createdBy: 'alice' })
-      const fire = (order: number, dryRun = false) => kernel.invoke(triggersFire, { id: trigger.id, data: { order }, key: `order:${order}`, dryRun })
+      const fire = (order: number, dryRun = false) => kernel.invoke(triggersRunNow, { id: trigger.id, data: { order }, key: `order:${order}`, dryRun })
       assert.strictEqual((yield* fire(1, true)).outcome, 'dryRun')
       assert.strictEqual((yield* fire(1)).outcome, 'fired')
       const again = yield* fire(1)
@@ -316,7 +316,7 @@ describe('triggers', () => {
       const mine = yield* wake('mine')
       const theirs = yield* wake('theirs')
       const unrelated = yield* as(kernel.invoke(triggersCreate, { name: 'record', source: { type: 'timer', config: { every: '1h' } }, action: recordAction() }))
-      for (const id of [mine.trigger.id, theirs.trigger.id, unrelated.id]) yield* kernel.invoke(triggersFire, { id, dryRun: true })
+      for (const id of [mine.trigger.id, theirs.trigger.id, unrelated.id]) yield* kernel.invoke(triggersRunNow, { id, dryRun: true })
 
       const fires = yield* kernel.invoke(triggersHistory, { threadId: mine.thread.id })
       assert.deepStrictEqual(
@@ -440,7 +440,7 @@ describe('triggers', () => {
           action: recordAction('{{event.data.due}}'),
         }),
       )
-      const fire = yield* kernel.invoke(triggersFire, { id: trigger.id })
+      const fire = yield* kernel.invoke(triggersRunNow, { id: trigger.id })
       assert.strictEqual(fire.outcome, 'failed')
       assert.match(fire.reason, /event\.data\.due/, 'the reason names the path the event did not have')
       assert.match(fire.reason, /event\.data\.firedAt/, 'the reason lists the paths a timer event carries')

@@ -1,4 +1,4 @@
 $ notre triggers list --thread <id> --enabled
-ID            STATE  SOURCE  FIRES  WHAT FIRES IT
-<trg>  on     timer   0      after 30 minutes
+ID            STATE  SOURCE  RUNS  WHAT RUNS IT
+<trg>  on     timer   0     after 30 minutes
 

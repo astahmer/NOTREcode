@@ -123,7 +123,7 @@ export const calls = Effect.gen(function* () {
       const wake = yield* read(who, 'wake.me', { threadId: id, on: 'timer', every: '2h', message: `${title} wake` }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Created)),
       )
-      yield* read(root, 'triggers.fire', { id: wake.trigger.id, dryRun: true, summary: `${title} fire` })
+      yield* read(root, 'triggers.runNow', { id: wake.trigger.id, dryRun: true, summary: `${title} fire` })
 
       return { id, trigger: wake.trigger.id }
     })

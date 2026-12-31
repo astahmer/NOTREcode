@@ -13,7 +13,7 @@ import { type Message, messagesList, threadsCreate, threadsList } from '@notreco
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersFire, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
+import { expandWake, type Fire, triggersRunNow, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
 
 /** Handed to the runtime below with settings of its own. */
 const ownPlugins = new Set(['triggers'])
@@ -160,7 +160,7 @@ describe('wake context', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'agent only' })
             yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
             const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', context: 'fresh', message: 'Check the deploy.' })
-            const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+            const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
             const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
             const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
 
@@ -192,7 +192,7 @@ describe('wake context', () => {
               thread: thread.id,
             })
             const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', context: 'fresh', message: 'Check the deploy.' })
-            const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+            const fire = yield* kernel.invoke(triggersRunNow, { id: woken.trigger.id })
             const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
             const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
 

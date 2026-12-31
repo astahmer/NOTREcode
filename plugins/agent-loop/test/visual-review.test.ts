@@ -544,7 +544,7 @@ describe('a visual review', () => {
             Stored,
           )
 
-          return JSON.stringify(yield* kernel.invokeEncoded('triggers.fire', { id: trigger.id }))
+          return JSON.stringify(yield* kernel.invokeEncoded('triggers.runNow', { id: trigger.id }))
         })
         // The trigger's history keeps a refusal's hint.
         const refusal = 'Answer it in the thread'

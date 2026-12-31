@@ -115,7 +115,7 @@ export const cases: ReadonlyArray<ToolSearchCase> = [
     expect: ['triggers.create'],
     note: 'A schedule described as a habit: no `cron`, no `trigger`.',
   },
-  { query: 'fire that trigger by hand now', expect: ['triggers.fire'], note: 'Baseline for the trigger family.' },
+  { query: 'fire that trigger by hand now', expect: ['triggers.runNow'], note: 'Baseline for the trigger family.' },
   {
     query: 'what is waiting for me in my inbox',
     expect: ['inbox.list', 'inbox.counts'],

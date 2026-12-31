@@ -24,7 +24,7 @@ const reminder = (input: { readonly id: string; readonly title: string; readonly
 })
 
 describe('the Automations card', () => {
-  it('decodes as UI contributions, and its row actions name page commands that run triggers.fire and triggers.disable', () => {
+  it('decodes as UI contributions, and its row actions name page commands that run triggers.runNow and triggers.disable', () => {
     for (const entry of [threadAutomationsCard, runTriggerCommand, cancelTriggerCommand, remindCommand]) {
       assert.isTrue(Schema.is(UiContribution)(entry), entry._tag)
     }
@@ -33,7 +33,7 @@ describe('the Automations card', () => {
     assert.deepStrictEqual(
       [runTriggerCommand.run, cancelTriggerCommand.run],
       [
-        { _tag: 'Operation', operation: 'triggers.fire', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
+        { _tag: 'Operation', operation: 'triggers.runNow', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
         { _tag: 'Operation', operation: 'triggers.disable', input: { id: '{input.triggerId}' } },
       ],
     )

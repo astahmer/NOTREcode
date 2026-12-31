@@ -17,7 +17,7 @@ const aliceToken = 'alice-token-4d2a'
 const ownerWrites = [
   'triggers.create',
   'triggers.update',
-  'triggers.fire',
+  'triggers.runNow',
   'integrations.enqueue',
   'integrations.cancel',
   'integrations.retry',

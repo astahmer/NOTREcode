@@ -7,7 +7,7 @@ import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, messagesWatch, type Message, threadsCreate } from '@notrecode/threads/contracts'
-import { type Fire, triggersFire, triggersHistory, triggersRun, wakeMe } from '@notrecode/triggers/contracts'
+import { type Fire, triggersRunNow, triggersHistory, triggersRun, wakeMe } from '@notrecode/triggers/contracts'
 import { Effect, Option, Queue, Stream } from 'effect'
 import { budgetsGet, budgetsOverride, budgetsSet, budgetsStatus } from '../src/index.ts'
 import { alice, session } from './harness.ts'
@@ -354,7 +354,7 @@ describe('budgets', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'quiet' })
           const wake = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'event', target: 'deploy', agent: 'worker' })
-          const fire = yield* kernel.invoke(triggersFire, { id: wake.trigger.id, summary: 'deploy finished' })
+          const fire = yield* kernel.invoke(triggersRunNow, { id: wake.trigger.id, summary: 'deploy finished' })
           assert.strictEqual(fire.outcome, 'skipped')
           assert.include(fire.reason, `skipped: budget no-triggers (trigger ${wake.trigger.id}): 0 calls of 0 calls spent in this day`)
           const history = yield* kernel.invoke(triggersHistory, { id: wake.trigger.id })

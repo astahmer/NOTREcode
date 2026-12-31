@@ -48,10 +48,10 @@ ID            STATE  SOURCE     FIRES  WHAT FIRES IT
 <trigger-2>  on     github.pr  0      PR astahmer/notrecode#12 merged
 <trigger-1>  on     timer      0      after 30 minutes
 
-$ notre triggers fire <trigger-1> --dry-run
+$ notre triggers run-now <trigger-1> --dry-run
 dryRun · <trigger-1> · would fire on timer: test fire
 
-$ notre triggers fire <trigger-1> --summary 'manual check'
+$ notre triggers run-now <trigger-1> --summary 'manual check'
 fired · <trigger-1> · timer: manual check
 
 $ notre wake <thread> on timer 200ms --message 'Second look.'

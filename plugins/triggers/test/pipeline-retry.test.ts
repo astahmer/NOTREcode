@@ -11,7 +11,7 @@ import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
-import { triggersCreate, triggersFire, triggersHistory, triggersPlugin } from '../src/index.ts'
+import { triggersCreate, triggersRunNow, triggersHistory, triggersPlugin } from '../src/index.ts'
 import { as, scratch } from './harness.ts'
 
 class FlakyStepFailed extends Schema.TaggedError<FlakyStepFailed>()('FlakyStepFailed', { message: Schema.String }) {}
@@ -111,11 +111,11 @@ describe('steps: a retry resumes the firing instead of replaying it', () => {
         }),
       )
 
-      const first = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
+      const first = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
       assert.strictEqual(first.outcome, 'failed')
       assert.deepStrictEqual(yield* Ref.get(ran), ['first', 'flaky'], 'the first attempt ran both steps in order')
 
-      const retry = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
+      const retry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
       assert.strictEqual(retry.outcome, 'fired')
       assert.deepStrictEqual(yield* Ref.get(ran), ['first', 'flaky', 'flaky'], 'the retry ran step 1 once and step 2 twice')
       assert.match(retry.reason, /step 1 skipped \(done in attempt 1\)/)
@@ -142,8 +142,8 @@ describe('steps: a retry resumes the firing instead of replaying it', () => {
           action: twoSteps(),
         }),
       )
-      yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-2' })
-      const retry = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-2' })
+      yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-2' })
+      const retry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-2' })
       const history = yield* kernel.invoke(triggersHistory, { id: trigger.id, limit: 10 })
       const recorded = history.find(fire => fire.id === retry.id)
       assert.isDefined(recorded)
@@ -169,8 +169,8 @@ describe('steps: a retry resumes the firing instead of replaying it', () => {
           action: twoSteps(),
         }),
       )
-      yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-3' })
-      const other = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-4' })
+      yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-3' })
+      const other = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-4' })
       assert.strictEqual(other.outcome, 'fired')
       assert.deepStrictEqual(yield* Ref.get(ran), ['first', 'flaky', 'first', 'flaky'], 'a different firing runs every step')
       assert.deepStrictEqual(other.result, {

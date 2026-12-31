@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase, withDatabaseFile } from '@notrecode/storage-test/database'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Layer, PubSub, Ref, Schema, Stream } from 'effect'
-import { triggersCheck, triggersCreate, triggersFire, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
+import { triggersCheck, triggersCreate, triggersRunNow, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
 import { as } from './harness.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
@@ -277,7 +277,7 @@ describe('the plugin source', () => {
 
         yield* publish(host, createdAt + 10, reverted('the process that saw it first', ['@notrecode/web']))
         const handled = at(yield* collect(first, { on: ['Reverted'] }, { cursor: null, createdAt }, 1), 0)
-        const fired = yield* as(first.invoke(triggersFire, { id: trigger.id, key: keyOf(handled) }))
+        const fired = yield* as(first.invoke(triggersRunNow, { id: trigger.id, key: keyOf(handled) }))
         assert.strictEqual(fired.outcome, 'fired', 'the first process fires the outcome it saw')
 
         // A restart: the outcome numbering starts over while the history entry keeps climbing, so the same sequence
@@ -287,7 +287,7 @@ describe('the plugin source', () => {
         yield* publish(host, createdAt + 20, reverted('the process after the restart', ['@notrecode/web']))
         const event = at(yield* collect(next, { on: ['Reverted'] }, { cursor: handled.cursor ?? null, createdAt }, 1), 0)
         assert.notStrictEqual(keyOf(event), keyOf(handled))
-        const again = yield* as(next.invoke(triggersFire, { id: trigger.id, key: keyOf(event) }))
+        const again = yield* as(next.invoke(triggersRunNow, { id: trigger.id, key: keyOf(event) }))
         assert.strictEqual(again.outcome, 'fired', 'a new process fires its outcome instead of deduping it against the old one')
       }),
     ),

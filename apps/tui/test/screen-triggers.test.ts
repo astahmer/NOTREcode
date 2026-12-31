@@ -10,7 +10,7 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * The Triggers screen (`/triggers`, the TUI half of the channel-parity rank the web covers in Settings › Triggers):
  * every trigger with the source it watches and when it last fired, Enter for its history (`triggers.history`), `e`/`d`
- * for enable/disable, `f` to fire one now (`triggers.fire`) and `x` to remove it — each after a second press. Nothing is
+ * for enable/disable, `f` to fire one now (`triggers.runNow`) and `x` to remove it — each after a second press. Nothing is
  * mocked: the real triggers plugin creates the triggers below and records the fires its pipeline runs, so the row's fire
  * count and the history are the store's own.
  */
@@ -62,7 +62,7 @@ describe('the triggers screen', () => {
         // The encoded answer is JSON; the test decodes the one id its keys act on.
         const tick = Schema.decodeUnknownSync(Created)(yield* connection.invokeEncoded('triggers.create', timerTrigger('tick', { every: '30m' }, true)))
         // One real fire before the screen opens: the row's fire count and the history are what the store recorded.
-        yield* connection.invokeEncoded('triggers.fire', { id: tick.id })
+        yield* connection.invokeEncoded('triggers.runNow', { id: tick.id })
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const frames = yield* makeFrames
@@ -125,12 +125,12 @@ describe('the triggers screen', () => {
         yield* term.type('e')
         yield* frameMatching(frames, seen => listed(seen, tick.id) && seen.text.includes('● tick'), 'the enabled trigger again')
 
-        // `f` fires it now through `triggers.fire`: the answer is the fire the pipeline recorded.
+        // `f` fires it now through `triggers.runNow`: the answer is the fire the pipeline recorded.
         yield* term.type('f')
         yield* frameMatching(frames, seen => armedWith(seen, 'f'), 'the armed fire')
         yield* term.type('f')
         const fired = yield* frameMatching(frames, seen => shows(seen, 'fired · timer: test fire'), 'the test fire')
-        assert.include(fired.text, 'triggers.fire')
+        assert.include(fired.text, 'triggers.runNow')
         yield* snapshot('triggers-fired', fired)
 
         // Back on the list, the row counts the second fire too.

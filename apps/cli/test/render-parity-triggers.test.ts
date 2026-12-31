@@ -60,7 +60,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('triggers-show', ['triggers', 'show', trigger])
         yield* check('triggers-disable', ['triggers', 'disable', trigger])
         yield* check('triggers-enable', ['triggers', 'enable', trigger])
-        yield* check('triggers-fire-dry', ['triggers', 'fire', trigger, '--dry-run', '--data', '{"ref":"main"}'])
+        yield* check('triggers-fire-dry', ['triggers', 'run-now', trigger, '--dry-run', '--data', '{"ref":"main"}'])
         yield* check('triggers-history', ['triggers', 'history', trigger])
         yield* check('triggers-history-all', ['triggers', 'history', '--limit', '5'])
         yield* check('triggers-show-missing', ['triggers', 'show', 'trg_missing'])

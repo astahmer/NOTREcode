@@ -597,12 +597,12 @@ triggers.check
 triggers.create
 triggers.disable
 triggers.enable
-triggers.fire
 triggers.get
 triggers.history
 triggers.list
 triggers.remove
 triggers.run
+triggers.runNow
 triggers.source
 triggers.sources
 triggers.update

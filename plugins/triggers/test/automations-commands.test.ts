@@ -9,14 +9,14 @@ import { cancelTriggerCommand, remindCommand, runTriggerCommand } from '../src/u
  */
 
 describe('the thread automations page commands', () => {
-  it('decode as UI contributions and run triggers.fire and triggers.disable', () => {
+  it('decode as UI contributions and run triggers.runNow and triggers.disable', () => {
     for (const entry of [runTriggerCommand, cancelTriggerCommand, remindCommand]) {
       assert.isTrue(Schema.is(UiContribution)(entry), entry._tag)
     }
     assert.deepStrictEqual(
       [runTriggerCommand.run, cancelTriggerCommand.run],
       [
-        { _tag: 'Operation', operation: 'triggers.fire', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
+        { _tag: 'Operation', operation: 'triggers.runNow', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
         { _tag: 'Operation', operation: 'triggers.disable', input: { id: '{input.triggerId}' } },
       ],
     )
