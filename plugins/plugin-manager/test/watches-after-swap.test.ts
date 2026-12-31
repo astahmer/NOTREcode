@@ -25,12 +25,14 @@ const worker = definePlugin({
 
 const WithId = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
 
-/** A checkout with one commit, for the watch that follows it. */
-const checkoutIn = Effect.fn('checkout in')(function* (root: string) {
+/**
+ * A checkout with one commit, for the watch that follows it. Outside this repository: inside it, jj finds this repository
+ * above the checkout, and the landing queue then read main's newest commit as the line to land.
+ */
+const checkoutIn = Effect.fn('checkout in')(function* () {
   const fs = yield* FileSystem.FileSystem
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const directory = `${root}/checkout`
-  yield* fs.makeDirectory(directory)
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-watched-' })
   yield* fs.writeFileString(`${directory}/kept.txt`, 'kept\n')
   const git = (...args: ReadonlyArray<string>) =>
     spawner.string(
@@ -69,7 +71,7 @@ describe('live views after the plugins were replaced', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
-        const checkout = yield* checkoutIn(dirs.root)
+        const checkout = yield* checkoutIn()
         const settings = {
           'integration-queue': { enabled: true, config: { paused: true } },
           'keep-awake': {
