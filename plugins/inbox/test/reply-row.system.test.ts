@@ -13,27 +13,29 @@ const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 }))
 
-/** Whether the message's row sits inside its thread's scroller, as the person sees it. */
-const inView = (page: Page, messageId: string) =>
-  Effect.promise(() =>
-    page
-      .waitForFunction(
-        id => {
-          const row = document.querySelector(`[data-message-id="${CSS.escape(id)}"]`)
-          const scroller = row?.closest('[data-part="thread-scroll"]')
-          if (row === null || row === undefined || scroller === null || scroller === undefined) return false
-          const box = row.getBoundingClientRect()
-          const pane = scroller.getBoundingClientRect()
-          return box.top < pane.bottom && box.bottom > pane.top
-        },
-        messageId,
-        { timeout: 20_000 },
-      )
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
+/** Distinguish opening the wrong panel, a missing row and a row drawn outside the scroll pane. */
+const waitForAnchor = (page: Page, thread: string, messageId: string) =>
+  Effect.promise(async () => {
+    const panel = page.locator(`[data-thread-panel="${thread}"]`)
+    await panel.waitFor({ state: 'visible', timeout: 30_000 })
+    const pane = panel.locator('[data-part="thread-scroll"]')
+    await pane.waitFor({ state: 'visible', timeout: 20_000 })
+    await pane.locator(`[data-message-id="${messageId}"]`).waitFor({ state: 'visible', timeout: 20_000 })
+    // Playwright considers a row below the fold visible. Require overlap without scrolling it into view ourselves.
+    await page.waitForFunction(
+      ({ target, id }) => {
+        const panel = document.querySelector(`[data-thread-panel="${CSS.escape(target)}"]`)
+        const scroller = panel?.querySelector('[data-part="thread-scroll"]')
+        const row = scroller?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)
+        if (!row || !scroller) return false
+        const box = row.getBoundingClientRect()
+        const pane = scroller.getBoundingClientRect()
+        return box.height > 0 && pane.height > 0 && box.top < pane.bottom && box.bottom > pane.top
+      },
+      { target: thread, id: messageId },
+      { timeout: 20_000 },
+    )
+  })
 
 describe('web: a reply in a comment discussion', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -77,8 +79,7 @@ describe('web: a reply in a comment discussion', () => {
           const row = sam.locator('[data-inbox-popover] [data-inbox-row]', { hasText: 'Mate replied to your comment' })
           yield* Effect.promise(() => row.first().waitFor({ state: 'visible', timeout: 30_000 }))
           yield* Effect.promise(() => row.first().click())
-          yield* Effect.promise(() => sam.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
-          assert.isTrue(yield* inView(sam, first), 'the message the discussion hangs on is in view')
+          yield* waitForAnchor(sam, thread, first)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // A whole web build, a real `notre serve` and one Chromium context.
