@@ -357,7 +357,49 @@ export const membersInvite = defineOperation({
       description: 'How long the invitation itself may be used, 1 hour to 30 days; default members.invitationTtlMs (7 days).',
     }),
   }),
-  output: Schema.Struct({ invitation: Invitation, code: Schema.String }),
+  output: Schema.Struct({
+    invitation: Invitation,
+    code: Schema.String,
+    /** The web link of the invitation (`<origin>/#login=<code>`), when the web sign-in plugin is on and the caller owns the installation. */
+    link: Schema.optionalKey(Schema.String),
+  }),
+  error: MembersFailure,
+})
+
+/** One browser waiting to join through an invitation's web link, as the owner sees it: never a request id or an address. */
+export const MemberJoin = Schema.Struct({
+  id: Schema.String,
+  invitation: Schema.String,
+  matchCode: Schema.String,
+  device: Schema.NullOr(Schema.String),
+  createdAt: Schema.Number,
+  expiresAt: Schema.Number,
+})
+export type MemberJoin = typeof MemberJoin.Type
+
+export const membersJoins = defineOperation({
+  id: 'members.joins',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The browsers waiting to join this installation through an invitation link, with the two match words each one shows. Installation owner only; empty when the web sign-in plugin is off.',
+  input: Schema.Struct({}),
+  output: Schema.Array(MemberJoin),
+  error: MembersFailure,
+})
+
+export const membersJoinDecide = defineOperation({
+  id: 'members.joinDecide',
+  kind: 'mutation',
+  asksAs: 'lets a person join',
+  exposure: ['default'],
+  description:
+    'Lets one browser waiting on an invitation link join (approve), or turns it away (deny), by the match words it shows or its id: check the words with the person first. An approved browser joins as a new person with the invitation role. Installation owner only. Runs only when the person asked.',
+  input: Schema.Struct({
+    code: Schema.NonEmptyString.annotate({ description: 'The two match words the waiting page shows (or its request id).' }),
+    decision: Schema.Literals(['approve', 'deny']),
+  }),
+  output: Schema.Struct({ join: MemberJoin, decision: Schema.Literals(['approve', 'deny']) }),
   error: MembersFailure,
 })
 
@@ -848,6 +890,8 @@ export const operations = [
   membersUninvite,
   membersAccept,
   membersAdmit,
+  membersJoins,
+  membersJoinDecide,
   membersMe,
   membersCandidates,
   orgsJoinPolicyGet,

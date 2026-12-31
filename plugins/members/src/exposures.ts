@@ -2,14 +2,18 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   membersAccept,
   membersAdd,
+  membersAdmit,
   membersCandidates,
   membersInvitations,
   membersInvite,
+  membersJoinDecide,
+  membersJoins,
   membersList,
   membersMe,
   membersRemove,
   membersUninvite,
   membersUpdate,
+  orgsBootstrap,
   orgsCreate,
   orgsGet,
   orgsList,
@@ -190,7 +194,8 @@ export const exposures = exposeTools({
         lines: [
           'invitation to {invitation.org} as {invitation.role}, valid until {invitation.expiresAt|time}:',
           '{code}',
-          { status: 'The code is shown once. The invitee runs: notre members accept <code>' },
+          '[[link for a browser: {link}]]',
+          { status: 'The code and the link are shown once. The invitee opens the link, or runs: notre members accept <code>' },
         ],
       },
     },
@@ -224,6 +229,40 @@ export const exposures = exposeTools({
           'revoked the invitation to {invitation.org} as {invitation.role}: {invitation.id}',
           'removed {removed} membership(s) that joined through it',
           { status: 'The code stops working now; `notre members invite <org>` mints a new one.' },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersJoins.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'match words', value: '{matchCode}' },
+          { label: 'invitation', value: '{invitation}' },
+          { label: 'device', value: '{device|default:-}' },
+          { label: 'expires', value: '{expiresAt|time}' },
+        ],
+        empty: 'nobody is waiting to join',
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersJoinDecide.id,
+      cli: { positional: ['code'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{decision} the browser showing {join.matchCode} (invitation {join.invitation})'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsBootstrap.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{created|yes:membership is on: created {org.name}}{created|no:nothing changed}',
+          '[[{losing.length} known participant(s) lose access]]',
+          { status: '{created|no:Run again with --confirm to turn membership on.}' },
         ],
       },
     },
@@ -322,6 +361,12 @@ export const exposures = exposeTools({
     // Plugin seams, never a tool: a person or an agent that could call them would add or drop an organization's
     // members by hand, past the team's signed roster, or list who manages a thread they may not see (PR #82 review,
     // must-fix 4: they had no entry at all, so nothing said they stay off every channel).
+    {
+      _tag: 'Internal',
+      operation: membersAdmit.id,
+      reason:
+        'plugin seam: the web sign-in plugin admits a person the installation owner let in through an invitation link; a caller with it could spend an invitation for anyone',
+    },
     {
       _tag: 'Internal',
       operation: orgsTeamsRecord.id,

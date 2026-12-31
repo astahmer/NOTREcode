@@ -635,6 +635,72 @@ export const webGuestCode = defineOperation({
   error: WebFailure,
 })
 
+/** The members invitation id a member link names: what `members.invite` mints and `members.admit` reads. */
+const MemberInvitation = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u, { message: 'a members invitation id (see notre members invitations <org>)' }),
+)
+
+/** The participant prefix a member invitation's links and waiting browsers are filed under. */
+export const memberPrefixOf = (invitation: string) => `member:${invitation}`
+
+/** A members invitation's link: each browser waits for the installation owner, then joins as a new person. Internal. */
+export const webMemberSignIn = defineOperation({
+  id: 'web.memberSignIn',
+  kind: 'mutation',
+  description:
+    "Mint the browser link of one members invitation: each browser that opens it waits with two match words until the installation owner approves it, then joins as a new person:<id> through members.admit and gets that person's session. members.invite calls it; the code is stored only as a hash. Runs only when the person asked.",
+  input: Schema.Struct({
+    invitation: MemberInvitation,
+    /** How many browsers may ask to join through it (1–10), like the invitation's uses. */
+    maxUses: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })),
+    /** How long the link stays redeemable (1 hour to 30 days), like the invitation. */
+    ttlSeconds: Schema.Int.check(Schema.isBetween({ minimum: 3600, maximum: 2_592_000 })),
+    origin: Schema.optionalKey(WebUrl),
+    /** Who invited, by display name, for the waiting page. */
+    sharer: Schema.optionalKey(Bounded(100)),
+  }),
+  output: Schema.Struct({
+    /** `<origin>/#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    link: Schema.String,
+    expiresAt: Millis,
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
+/** The browsers waiting to join through members invitations. Installation owner only; members.joins reads it. */
+export const webMemberRequests = defineOperation({
+  id: 'web.memberRequests',
+  kind: 'query',
+  description:
+    'The browsers waiting to join through members invitation links: the match words, a device summary and the expiry, with the invitation in `prefix` (member:<invitation>). Never a request id or an address. Installation owner only; members.joins reads it.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ requests: Schema.Array(GuestJoin) }),
+  error: WebFailure,
+})
+
+/** Let one waiting browser join, or turn it away. A person who owns the installation only; members.joinDecide calls it. */
+export const webMemberDecide = defineOperation({
+  id: 'web.memberDecide',
+  kind: 'mutation',
+  description:
+    'Approve or deny one browser waiting to join through a members invitation link, by its id or match words: only a pending, unexpired request changes. It answers only a person who owns the installation; members.joinDecide calls it. Runs only when the person asked.',
+  input: Schema.Struct({ id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
+  output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
+  error: WebFailure,
+})
+
+/** Stop a members invitation's link and its waiting browsers. members.uninvite calls it. */
+export const webMemberRevoke = defineOperation({
+  id: 'web.memberRevoke',
+  kind: 'mutation',
+  description:
+    "End a members invitation's unused link and turn away the browsers still waiting on it; people who already joined keep their sessions (members.uninvite with removeJoined signs them out). members.uninvite calls it. Runs only when the person asked.",
+  input: Schema.Struct({ invitation: MemberInvitation }),
+  output: Schema.Struct({ logins: Schema.Int }),
+  error: WebFailure,
+})
+
 /** Sign one person out everywhere. The members plugin calls it when that person no longer belongs anywhere. */
 export const webParticipantRevoke = defineOperation({
   id: 'web.participantRevoke',
@@ -839,6 +905,10 @@ export const operations = [
   webGuestDecide,
   webGuestCode,
   webParticipantRevoke,
+  webMemberSignIn,
+  webMemberRequests,
+  webMemberDecide,
+  webMemberRevoke,
   webRequestAccess,
   webRequestStatus,
   webAccessRequests,

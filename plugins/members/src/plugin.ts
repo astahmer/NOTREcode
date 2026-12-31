@@ -26,6 +26,9 @@ import {
   membersAccept,
   membersAdmit,
   membersAdd,
+  membersJoinDecide,
+  membersJoins,
+  type MemberJoin,
   membersCandidates,
   membersInvitations,
   membersInvite,
@@ -135,6 +138,26 @@ const requireHuman = (options: { readonly participant: Participant; readonly act
 
 const DeviceList = Schema.Struct({ devices: Schema.Array(Schema.Struct({ did: Schema.String, name: Schema.String, revokedAt: Schema.NullOr(Schema.Number) })) })
 const ShareList = Schema.Array(Schema.Struct({ grantee: Schema.String, revoked: Schema.Boolean }))
+const WebJoin = Schema.Struct({
+  id: Schema.String,
+  prefix: Schema.String,
+  matchCode: Schema.String,
+  device: Schema.NullOr(Schema.String),
+  createdAt: Schema.Number,
+  expiresAt: Schema.Number,
+})
+const decodeLink = Schema.decodeUnknownOption(Schema.Struct({ link: Schema.String }))
+const decodeRequests = Schema.decodeUnknownOption(Schema.Struct({ requests: Schema.Array(WebJoin) }))
+const decodeDecided = Schema.decodeUnknownOption(Schema.Struct({ request: WebJoin }))
+/** A waiting browser as the members plugin names it: the web plugin's `member:<invitation>` prefix becomes the invitation id. */
+const joinOf = (join: typeof WebJoin.Type): MemberJoin => ({
+  id: join.id,
+  invitation: join.prefix.startsWith('member:') ? join.prefix.slice('member:'.length) : join.prefix,
+  matchCode: join.matchCode,
+  device: join.device,
+  createdAt: join.createdAt,
+  expiresAt: join.expiresAt,
+})
 
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
@@ -562,6 +585,40 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        * removal whose sign-out failed finishes it, and removing someone who never belonged to the organization signs nobody
        * out. The installation owner is never signed out, and an installation without web-auth has nothing to end.
        */
+      /**
+       * The web link of a fresh invitation, minted by the web sign-in plugin when it is on: null when it is off or refuses
+       * (an admin who does not own the installation gets the code alone, which members.accept still takes).
+       */
+      const memberLink = (invitation: Invitation) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('web.memberSignIn')))) return null
+          const at = yield* now
+          const minted = yield* kernel
+            .invokeEncoded('web.memberSignIn', {
+              invitation: invitation.id,
+              maxUses: invitation.maxUses,
+              ttlSeconds: Math.max(3600, Math.min(2_592_000, Math.floor((invitation.expiresAt - at) / 1000))),
+            })
+            .pipe(Effect.option)
+          if (Option.isNone(minted)) return null
+          const decoded = decodeLink(minted.value)
+
+          return Option.isSome(decoded) ? decoded.value.link : null
+        }).pipe(Effect.orElseSucceed(() => null))
+
+      /**
+       * Stops an invitation's web link and its waiting browsers; nothing to stop when the web sign-in plugin is off. Only
+       * the installation owner may stop a link, so an admin's revoke leaves it running: harmless, since a browser that
+       * reaches it is refused where it would join (`members.admit` takes only an open invitation).
+       */
+      const stopMemberLink = (invitation: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('web.memberRevoke')))) return
+          yield* Effect.ignore(kernel.invokeEncoded('web.memberRevoke', { invitation }))
+        }).pipe(Effect.withSpan('members link stop', { attributes: { invitation } }))
+
       const signOutIfGone = (options: { readonly org: string; readonly participant: string }) =>
         Effect.gen(function* () {
           if (!(yield* store.signOutPending(options))) return
@@ -1274,7 +1331,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
                 return { invitation, code }
               }),
-            ),
+            ).pipe(Effect.flatMap(minted => Effect.map(memberLink(minted.invitation), link => (link === null ? minted : { ...minted, link })))),
         }),
         contribute(membersInvitations).impl({
           name: 'sqlite',
@@ -1302,6 +1359,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireAdmin(snapshot, invitation.org, who.subject.id)
                 const at = yield* now
                 yield* store.revokeInvitation({ id: invitation.id, at })
+                yield* stopMemberLink(invitation.id)
                 const rows = input.removeJoined === true ? yield* store.removeMembershipsOf(invitation.id) : []
                 const people = [...new Map(rows.map(row => [JSON.stringify([row.org, row.participant]), row])).values()]
                 yield* Effect.forEach(people, row => signOutIfGone({ org: row.org, participant: row.participant }), { discard: true })
@@ -1367,6 +1425,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   'Ask the person who invited you for a new invitation (notre members invite <org>).',
                 )
                 if (invitation === undefined) return yield* unusable
+                // A retried join poll admits once: the person already holds what this invitation gives.
+                const held = (yield* fresh).memberships.filter(row => row.participant === input.participant && row.invitation === invitation.id)
+                if (held.length > 0) return held
                 const at = yield* now
                 const memberships = membershipsOfInvitation({
                   invitation,
@@ -1387,6 +1448,55 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 return memberships
               }),
             ),
+        }),
+        contribute(membersJoins).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              if (!installationOwners.has(who.subject.id))
+                return yield* failure(
+                  'forbidden',
+                  `${who.subject.id} may not see who waits to join`,
+                  'Ask the installation owner to run `notre members joins`.',
+                )
+              const kernel = yield* Kernel
+              if (Option.isNone(yield* Effect.option(kernel.operation('web.memberRequests')))) return []
+              const answer = yield* kernel
+                .invokeEncoded('web.memberRequests', {})
+                .pipe(Effect.mapError(() => failure('storage', 'the waiting browsers could not be read', 'Retry `notre members joins`.')))
+              const decoded = decodeRequests(answer)
+
+              return Option.isSome(decoded) ? decoded.value.requests.map(joinOf) : []
+            }),
+        }),
+        contribute(membersJoinDecide).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              yield* requireHuman({
+                participant: who.participant,
+                action: 'let someone join this installation',
+                hint: `Ask the installation owner to run \`notre members join-decide '${input.code}' --decision ${input.decision}\` themselves.`,
+              })
+              if (!installationOwners.has(who.subject.id))
+                return yield* failure('forbidden', `${who.subject.id} may not let someone join this installation`, 'Ask the installation owner to decide it.')
+              const kernel = yield* Kernel
+              const none = failure(
+                'not-found',
+                `no browser is waiting to join with ${input.code}`,
+                'List who waits with `notre members joins`; a request expires after ten minutes.',
+              )
+              if (Option.isNone(yield* Effect.option(kernel.operation('web.memberDecide')))) return yield* none
+              const answer = yield* kernel.invokeEncoded('web.memberDecide', { id: input.code, decision: input.decision }).pipe(Effect.mapError(() => none))
+              const decoded = decodeDecided(answer)
+              if (Option.isNone(decoded)) return yield* none
+
+              return { join: joinOf(decoded.value.request), decision: input.decision }
+            }),
         }),
         contribute(membersMe).impl({
           name: 'sqlite',

@@ -35,6 +35,11 @@ import {
   webGuestRequests,
   webGuestRevoke,
   webParticipantRevoke,
+  memberPrefixOf,
+  webMemberDecide,
+  webMemberSignIn,
+  webMemberRequests,
+  webMemberRevoke,
   webGuestSessions,
   webSignIn,
   webRedeem,
@@ -63,7 +68,7 @@ import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessReque
 import { makePasskeys } from './passkey.ts'
 import { makePhonePins } from './phone-pin.ts'
 import { deviceOf } from './device.ts'
-import { makeGuestJoinStore } from './guest-joins.ts'
+import { joinParticipantOf, makeGuestJoinStore } from './guest-joins.ts'
 import { makeGuestLinkStore } from './guest-links.ts'
 import { callerIsOwner, callerMayShare, callersLinks } from './thread-sharer.ts'
 import { type Consumed, makeWebStore, migrationLedger, migrations } from './store.ts'
@@ -136,6 +141,11 @@ const accessCode = (bytes: Uint8Array): string => {
   const chars = [...bytes].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0')
   return `${chars.slice(0, 5).join('')}-${chars.slice(5).join('')}`
 }
+
+/** Lowercase hex: a `person:` id takes only `[a-z0-9_-]`, which Base64Url's capitals break. */
+const hex = (bytes: Uint8Array): string => [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+
+const isMemberPrefix = (prefix: string | null): boolean => prefix !== null && prefix.startsWith(memberPrefixOf(''))
 
 const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
 
@@ -517,6 +527,14 @@ const exposures = exposeTools({
       operation: webParticipantRevoke.id,
       reason: 'member plumbing: members.remove signs out a person who no longer belongs anywhere; in-process only',
     },
+    { _tag: 'Internal', operation: webMemberSignIn.id, reason: 'member plumbing: members.invite mints the link of its invitation; in-process only' },
+    { _tag: 'Internal', operation: webMemberRequests.id, reason: 'member plumbing: members.joins reads the browsers waiting to join; in-process only' },
+    {
+      _tag: 'Internal',
+      operation: webMemberDecide.id,
+      reason: 'member plumbing: members.joinDecide calls it, and it checks the installation owner itself; in-process only',
+    },
+    { _tag: 'Internal', operation: webMemberRevoke.id, reason: 'member plumbing: members.uninvite stops the link of its invitation; in-process only' },
   ],
 })
 
@@ -556,6 +574,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webGuestDecide,
       webGuestCode,
       webParticipantRevoke,
+      webMemberSignIn,
+      webMemberRequests,
+      webMemberDecide,
+      webMemberRevoke,
       webRequestAccess,
       webRequestStatus,
       webAccessRequests,
@@ -877,6 +899,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.gen(function* () {
           const { consumed, input, at } = options
           const prefix = consumed.prefix ?? ''
+          const member = isMemberPrefix(prefix)
           const requestId = yield* randomToken(32)
           const id = accessCode(yield* random.randomBytes(10))
           const matchCode = wordCode(yield* random.randomBytes(3))
@@ -887,7 +910,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             browserHash: input.browser === undefined ? null : yield* hash(input.browser),
             requestHash: yield* hash(requestId),
             prefix,
-            participant: consumed.participant,
+            // A member join becomes a new person, never a numbered guest: the id is fixed now, so a retried poll admits one person.
+            participant: member ? { id: `person:${hex(yield* random.randomBytes(12))}`, kind: 'human' } : consumed.participant,
             ceiling: consumed.ceiling,
             sessionDays: consumed.sessionDays,
             matchCode,
@@ -902,9 +926,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (expiresAt === undefined) return yield* invalidCode()
           const kernel = yield* Kernel
           // Best effort: the sharer also finds the row in Share and `notre invites pending`, so a missing notice never fails the guest.
-          yield* kernel
-            .invokeEncoded('invites.joinRequested', { prefix, id, matchCode, expiresAt, device: deviceOf(input.userAgent ?? null) })
-            .pipe(Effect.catchCause(cause => Effect.logDebug('web-auth: the sharer was not notified of a waiting guest', { cause: String(cause) })))
+          // A member join has no invitation in the invites plugin: the owner finds it in `notre members joins`.
+          if (!member)
+            yield* kernel
+              .invokeEncoded('invites.joinRequested', { prefix, id, matchCode, expiresAt, device: deviceOf(input.userAgent ?? null) })
+              .pipe(Effect.catchCause(cause => Effect.logDebug('web-auth: the sharer was not notified of a waiting guest', { cause: String(cause) })))
 
           const sharer = consumed.sharer ?? 'the person who shared it'
 
@@ -1200,6 +1226,110 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           Effect.withSpan('web participant revoke', { attributes: { participant: input.participant } }),
         )
 
+      /**
+       * A members invitation's link: like a named guest link, every browser waits with two match words, but the one who
+       * lets it in is the installation owner and what it becomes is a new `person:<id>`, admitted by `members.admit`.
+       */
+      const mintMemberLink = (input: typeof webMemberSignIn.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsOwner))
+            return yield* failure(
+              'only the installation owner mints a link that joins this installation',
+              'Ask the owner to invite them (`notre members invite`).',
+            )
+          const at = yield* now
+          const resolved = yield* originOf(input)
+          const expiresAt = at + input.ttlSeconds * 1000
+          const code = yield* randomToken(32)
+          const prefix = memberPrefixOf(input.invitation)
+          yield* store.pruneLogins(at)
+          yield* store.insertLogin({
+            codeHash: yield* hash(code),
+            // The prefix stands in for the person until the waiting browser is given its own id.
+            participant: { id: prefix, kind: 'human' },
+            sessionDays: settings.sessionDays,
+            createdAt: at,
+            expiresAt,
+            participantPrefix: prefix,
+            ceiling: null,
+            maxUses: input.maxUses,
+            approval: true,
+            shared: input.maxUses > 1,
+            sharer: input.sharer ?? null,
+            thread: null,
+            deviceDays: null,
+            mintedBy: null,
+            host: new URL(resolved.origin).host,
+          })
+
+          return { link: `${resolved.origin}/#login=${code}`, expiresAt, warnings: [...resolved.warnings] }
+        }).pipe(Effect.withSpan('web member login'))
+
+      const ownerOnly = (action: string) => failure(`only a person who owns this installation may ${action}`, 'Ask the installation owner to open Members.')
+
+      const listMemberRequests = () =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsOwner)) return yield* ownerOnly('see who waits to join')
+          const at = yield* now
+
+          return { requests: yield* joins.pendingMembers({ prefix: memberPrefixOf(''), at }) }
+        }).pipe(Effect.withSpan('web member requests'))
+
+      const decideMember = (input: typeof webMemberDecide.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsPerson) || !(yield* callerIsOwner)) return yield* ownerOnly('let someone join')
+          const at = yield* now
+          const notWaiting = failure(
+            `no browser is waiting to join with ${input.id}`,
+            'It may have been decided already, or expired after ten minutes: ask them to open their link again.',
+          )
+          const waiting = yield* joins.waitingMember({ prefix: memberPrefixOf(''), idOrCode: input.id, at })
+          if (waiting === null) return yield* notWaiting
+          const decided = yield* joins.decide({ prefix: waiting.prefix, id: waiting.id, decision: input.decision, at })
+          if (decided === null) return yield* notWaiting
+
+          return { request: decided, decision: input.decision }
+        }).pipe(Effect.withSpan('web member decide'))
+
+      const revokeMemberLink = (input: typeof webMemberRevoke.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsOwner)) return yield* ownerOnly('stop an invitation link')
+          const at = yield* now
+          const prefix = memberPrefixOf(input.invitation)
+
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const ended = yield* store.revokeGuests({ prefix, at, stopOnly: true })
+                yield* joins.revoke({ prefix, at })
+
+                return { logins: ended.logins }
+              }),
+            )
+            .pipe(Effect.catchTag('SqlError', cause => Effect.fail(failure(cause.message, 'Try stopping the invitation again.'))))
+        }).pipe(Effect.withSpan('web member revoke'))
+
+      /**
+       * An approved member join: the person is admitted first, as the installation owner (`members.admit` is idempotent
+       * for one person and invitation, so a retried poll admits once), then the join is claimed for its one session.
+       */
+      const admitMember = (input: { readonly prefix: string; readonly participant: string }) =>
+        Effect.gen(function* () {
+          const owner = options.ownerParticipant
+          const cannot = (why: string) =>
+            failure(
+              `you could not be added to this installation: ${why}`,
+              'Reload the page; if it happens again, ask the person who invited you for a new link.',
+            )
+          if (owner === undefined) return yield* cannot('no owner is configured on this server')
+          const kernel = yield* Kernel
+          yield* kernel.invokeEncoded('members.admit', { invitation: input.prefix.slice(memberPrefixOf('').length), participant: input.participant }).pipe(
+            withInvocation({ participant: owner, scope: {}, correlationId: 'web-member-join' }),
+            Effect.provideService(CallerGrant, undefined),
+            Effect.mapError(cause => cannot(cause instanceof Error ? cause.message : 'the invitation was refused')),
+          )
+        })
+
       /** In-process, as the kind's registered producer: the center accepts `web.access-request` from nobody else. */
       const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
@@ -1403,24 +1533,35 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const joinStatus = (input: {
         readonly requestHash: string
         readonly at: number
-        readonly join: { readonly row: { readonly sharer: string | null; readonly match_code: string; readonly expires_at: number }; readonly status: string }
+        readonly join: {
+          readonly row: {
+            readonly sharer: string | null
+            readonly match_code: string
+            readonly expires_at: number
+            readonly prefix: string
+            readonly participant: string
+          }
+          readonly status: string
+        }
       }) =>
         Effect.gen(function* () {
           const sharer = input.join.row.sharer ?? 'the person who shared it'
           const { status, row } = input.join
+          const member = isMemberPrefix(row.prefix)
           if (status === 'pending')
             return {
               _tag: 'Pending' as const,
               matchCode: row.match_code,
               host: sharer,
               expiresAt: row.expires_at,
-              approveCommand: `notre invites approve ${row.match_code}`,
+              approveCommand: member ? `notre members join-decide '${row.match_code}' --decision approve` : `notre invites approve ${row.match_code}`,
               otherHome: false,
               sharer,
             }
           if (status === 'denied') return { _tag: 'Denied' as const, sharer }
           if (status === 'expired') return { _tag: 'Expired' as const, sharer }
           if (status === 'used') return { _tag: 'Used' as const }
+          if (member) yield* admitMember({ prefix: row.prefix, participant: (yield* joinParticipantOf(row)).id })
           const claimed = yield* sql
             .withTransaction(
               Effect.gen(function* () {
@@ -1636,6 +1777,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             ),
         }),
         contribute(webGuestSignIn).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
+        contribute(webMemberSignIn).impl({ name: 'web', strength: 'default', run: mintMemberLink }),
+        contribute(webMemberRequests).impl({ name: 'web', strength: 'default', run: listMemberRequests }),
+        contribute(webMemberDecide).impl({ name: 'web', strength: 'default', run: decideMember }),
+        contribute(webMemberRevoke).impl({ name: 'web', strength: 'default', run: revokeMemberLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
         contribute(webGuestRemove).impl({ name: 'sqlite', strength: 'default', run: removeOneGuest }),

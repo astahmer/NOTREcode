@@ -106,6 +106,9 @@ const joinStatusOf = (row: JoinRow, at: number): 'pending' | 'approved' | 'denie
   return row.status === 'approved' ? 'approved' : 'pending'
 }
 
+/** Who a join's approval signs in: a numbered guest, or the new person a member join was given. */
+export const joinParticipantOf = (row: { readonly participant: string }) => decodeParticipant(row.participant).pipe(Effect.mapError(storageFailure))
+
 export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
   const columns = sql.literal(joinColumns)
 
@@ -178,6 +181,30 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
     )
   }
 
+  /** The pending, unexpired joins of every prefix that starts with `prefix` (`member:`): the browsers waiting to join. */
+  const pendingMembers = (input: { readonly prefix: string; readonly at: number }) =>
+    sql`SELECT ${columns} FROM web_guest_joins
+      WHERE substr(prefix, 1, ${input.prefix.length}) = ${input.prefix} AND status = 'pending' AND expires_at > ${input.at}
+      ORDER BY created_at, rowid LIMIT 200`.pipe(
+      Effect.flatMap(getJoins),
+      Effect.map(rows => rows.map(joinOf)),
+      Effect.mapError(storageFailure),
+    )
+
+  /** The newest pending, unexpired join an id or match code names among the prefixes that start with `prefix`. */
+  const waitingMember = (input: { readonly prefix: string; readonly idOrCode: string; readonly at: number }) => {
+    const trimmed = input.idOrCode.trim()
+
+    return sql`SELECT ${columns} FROM web_guest_joins
+      WHERE substr(prefix, 1, ${input.prefix.length}) = ${input.prefix} AND status = 'pending' AND expires_at > ${input.at}
+        AND (id = ${trimmed.toUpperCase()} OR match_code = ${trimmed.toLowerCase()})
+      ORDER BY created_at DESC LIMIT 1`.pipe(
+      Effect.flatMap(getJoins),
+      Effect.map(rows => (rows[0] === undefined ? null : { id: rows[0].id, prefix: rows[0].prefix })),
+      Effect.mapError(storageFailure),
+    )
+  }
+
   /**
    * One decision, as one conditional UPDATE on a pending, unexpired join of that prefix, by its id: a
    * decided or expired join changes no row however many sharers click.
@@ -218,5 +245,5 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
       SELECT rowid FROM web_guest_joins WHERE expires_at <= ${at - 24 * 60 * 60 * 1000} LIMIT 500
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  return { insert, byHash, pending, waiting, decide, claim, revoke, prune }
+  return { insert, byHash, pending, pendingMembers, waiting, waitingMember, decide, claim, revoke, prune }
 }

@@ -289,6 +289,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "members.hire",
   "members.invitations",
   "members.invite",
+  "members.joinDecide",
+  "members.joins",
   "members.list",
   "members.me",
   "members.remove",
@@ -351,6 +353,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "operations.explain",
   "operations.list",
   "operations.options",
+  "orgs.bootstrap",
   "orgs.create",
   "orgs.get",
   "orgs.hiring.get",
@@ -927,6 +930,7 @@ export type McpServersRestoreInput = { readonly name: string; readonly confirm?:
 export type MembersAcceptOutput = { readonly org: string; readonly participant: string; readonly name: string | null; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly role: string; readonly project: string | null; readonly reportsTo: string | null; readonly addedBy: string; readonly addedAt: number; readonly expiresAt?: number; readonly invitation?: string }
 export type Request = { readonly id: string; readonly org: string; readonly participant: string; readonly installation: string | null; readonly kind: "join" | "hire"; readonly note: string | null; readonly role: string | null; readonly requestedBy: string | null; readonly state: "pending" | "allowed" | "refused" | "withdrawn"; readonly createdAt: number; readonly decidedBy: string | null; readonly decidedAt: number | null }
 export type MembersInvitationsOutputItem = { readonly id: string; readonly org: string; readonly role: string; readonly projects: ReadonlyArray<string>; readonly maxUses: number; readonly uses: number; readonly accessTtlMs: number | null; readonly createdBy: string; readonly createdAt: number; readonly expiresAt: number; readonly acceptedBy: string | null; readonly acceptedAt: number | null; readonly revokedAt: number | null }
+export type Join = { readonly id: string; readonly invitation: string; readonly matchCode: string; readonly device: string | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly expiresAt: number | "Infinity" | "-Infinity" | "NaN" }
 export type BeforeItem = { readonly id: string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly scope: "personal" | "project" | "team" | string; readonly text: string; readonly hash?: string }
 export type EvidenceItem = { readonly path: string; readonly sha256: string }
 export type ItemsItem = { readonly id: string; readonly action: "archive" | "rewrite" | "shorten" | "merge" | "distill"; readonly before: ReadonlyArray<BeforeItem>; readonly text: string | null; readonly reason: string; readonly state: "pending" | "applied" | "skipped" | "stale"; readonly result: string | null; readonly decidedAt: number | null; readonly evidence?: ReadonlyArray<EvidenceItem>; readonly path?: string; readonly destination?: "agents-rule" | "docs" | "skill" | "test" | "lint-rule" | "keep" | "drop"; readonly widens?: boolean }
@@ -952,7 +956,7 @@ export type LabelsItem = { readonly value: string; readonly label: string; reado
 export type PromptsItem = { readonly key: string; readonly label: string; readonly default: string | null; readonly choices: ReadonlyArray<string>; readonly multiple: boolean; readonly labels: ReadonlyArray<LabelsItem> }
 export type Action = { readonly operation: string; readonly input: unknown; readonly label: string; readonly prompts: ReadonlyArray<PromptsItem> }
 export type StepsItem3 = { readonly plugin: string; readonly id: string; readonly title: string; readonly status: "done" | "todo" | "unavailable" | "skipped"; readonly optional: boolean; readonly unattended: "run" | "leave"; readonly hint: string; readonly command: string | null; readonly run?: Run; readonly note?: string; readonly observed?: Observed; readonly action: Action | null }
-export type OrgsCreateOutput = { readonly id: string; readonly name: string; readonly isDefault: boolean; readonly createdBy: string; readonly createdAt: number; readonly team?: string }
+export type Org = { readonly id: string; readonly name: string; readonly isDefault: boolean; readonly createdBy: string; readonly createdAt: number; readonly team?: string }
 export type RolesItem = { readonly name: string; readonly builtin: boolean; readonly operations: ReadonlyArray<string> }
 export type OrgsHiringGetOutput = { readonly org: string; readonly policy: "open" | "approval" }
 export type OrgsJoinPolicyGetOutput = { readonly org: string; readonly policy: "invite" | "request" | "open" }
@@ -1524,7 +1528,9 @@ export interface ExposedOperations {
   readonly "members.decide": { readonly kind: "mutation"; readonly input: { readonly request: string; readonly allow: boolean; readonly confirm: true }; readonly output: { readonly request: Request; readonly membership: MembersAcceptOutput | null } }
   readonly "members.hire": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly participant: string; readonly role: string; readonly note?: string }; readonly output: Request }
   readonly "members.invitations": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: ReadonlyArray<MembersInvitationsOutputItem> }
-  readonly "members.invite": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly role?: string; readonly projects?: ReadonlyArray<string>; readonly maxUses?: number; readonly accessTtlMs?: 86400000 | 604800000 | 2592000000; readonly ttlMs?: number }; readonly output: { readonly invitation: MembersInvitationsOutputItem; readonly code: string } }
+  readonly "members.invite": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly role?: string; readonly projects?: ReadonlyArray<string>; readonly maxUses?: number; readonly accessTtlMs?: 86400000 | 604800000 | 2592000000; readonly ttlMs?: number }; readonly output: { readonly invitation: MembersInvitationsOutputItem; readonly code: string; readonly link?: string } }
+  readonly "members.joinDecide": { readonly kind: "mutation"; readonly input: { readonly code: string; readonly decision: "approve" | "deny" }; readonly output: { readonly join: Join; readonly decision: "approve" | "deny" } }
+  readonly "members.joins": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<Join> }
   readonly "members.list": { readonly kind: "query"; readonly input: { readonly org: string; readonly project?: string }; readonly output: ReadonlyArray<MembersAcceptOutput> }
   readonly "members.me": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly participant: string; readonly subject: string; readonly installationOwner: boolean; readonly enforced: boolean; readonly memberships: ReadonlyArray<MembersAcceptOutput> } }
   readonly "members.remove": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly participant: string; readonly project?: string; readonly confirm: true }; readonly output: { readonly org: string; readonly participant: string; readonly removed: boolean } }
@@ -1587,8 +1593,9 @@ export interface ExposedOperations {
   readonly "operations.explain": { readonly kind: "query"; readonly input: Step; readonly output: { readonly operationId: string; readonly generation: number | "Infinity" | "-Infinity" | "NaN"; readonly planHash: string; readonly direct: boolean; readonly steps: ReadonlyArray<{ readonly contribution: string; readonly plugin: string; readonly phase: string; readonly scope: string; readonly band?: string; readonly placedBy: ReadonlyArray<string> }>; readonly impl: { readonly winner: string; readonly previous?: string; readonly shadowed: ReadonlyArray<{ readonly contribution: string; readonly lostBecause: string }> }; readonly skipped: ReadonlyArray<SkippedItem> } }
   readonly "operations.list": { readonly kind: "query"; readonly input: { readonly prefix?: string; readonly kind?: "query" | "mutation" | "stream" | "subscription" }; readonly output: { readonly generation: number | "Infinity" | "-Infinity" | "NaN"; readonly operations: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly description: string; readonly approval: boolean; readonly seam: boolean; readonly implementedBy: string | null; readonly contributions: number; readonly direct: boolean; readonly unresolved: string | null }> } }
   readonly "operations.options": { readonly kind: "query"; readonly input: { readonly operation: string }; readonly output: { readonly operation: string; readonly options: { readonly [key: string]: FieldsValue } } }
-  readonly "orgs.create": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly name?: string }; readonly output: OrgsCreateOutput }
-  readonly "orgs.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: { readonly org: OrgsCreateOutput; readonly members: ReadonlyArray<MembersAcceptOutput>; readonly projects: ReadonlyArray<string>; readonly roles: ReadonlyArray<RolesItem> } }
+  readonly "orgs.bootstrap": { readonly kind: "mutation"; readonly input: { readonly name?: string; readonly keep?: ReadonlyArray<string>; readonly confirm?: true }; readonly output: { readonly created: boolean; readonly org: Org | null; readonly losing: ReadonlyArray<{ readonly participant: string; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly name: string | null }> } }
+  readonly "orgs.create": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly name?: string }; readonly output: Org }
+  readonly "orgs.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: { readonly org: Org; readonly members: ReadonlyArray<MembersAcceptOutput>; readonly projects: ReadonlyArray<string>; readonly roles: ReadonlyArray<RolesItem> } }
   readonly "orgs.hiring.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: OrgsHiringGetOutput }
   readonly "orgs.hiring.set": { readonly kind: "mutation"; readonly input: OrgsHiringGetOutput; readonly output: OrgsHiringGetOutput }
   readonly "orgs.joinPolicy.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: OrgsJoinPolicyGetOutput }
