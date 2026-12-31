@@ -64,7 +64,7 @@
           "triggers.history",
           "triggers.enable",
           "triggers.disable",
-          "triggers.fire",
+          "triggers.runNow",
           "triggers.remove"
         ]
       }

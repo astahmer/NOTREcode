@@ -546,11 +546,11 @@ tools.surface
 triggers.create
 triggers.disable
 triggers.enable
-triggers.fire
 triggers.get
 triggers.history
 triggers.list
 triggers.remove
+triggers.runNow
 triggers.sources
 triggers.update
 trust.grant

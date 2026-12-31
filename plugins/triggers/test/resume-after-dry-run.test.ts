@@ -11,7 +11,7 @@ import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
-import { triggersCreate, triggersFire, triggersHistory, triggersPlugin } from '../src/index.ts'
+import { triggersCreate, triggersRunNow, triggersHistory, triggersPlugin } from '../src/index.ts'
 import { as, scratch } from './harness.ts'
 
 class FlakyStepFailed extends Schema.TaggedError<FlakyStepFailed>()('FlakyStepFailed', { message: Schema.String }) {}
@@ -111,12 +111,12 @@ describe('a settle before the claim is a fire of its own', () => {
         }),
       )
 
-      const first = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
+      const first = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
       assert.strictEqual(first.outcome, 'failed')
       assert.deepStrictEqual(yield* Ref.get(ran), ['first', 'flaky'], 'the first attempt ran both steps in order')
 
-      // The user tries the same event out before fixing the step: a dry run of the same key, as `triggers.fire` does.
-      const dry = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook', dryRun: true })
+      // The user tries the same event out before fixing the step: a dry run of the same key, as `triggers.runNow` does.
+      const dry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook', dryRun: true })
       assert.strictEqual(dry.outcome, 'dryRun')
       assert.notStrictEqual(dry.id, first.id, 'the dry run is a fire of its own, not the failed firing rewritten')
       const afterDry = yield* kernel.invoke(triggersHistory, { id: trigger.id, limit: 10 })
@@ -127,7 +127,7 @@ describe('a settle before the claim is a fire of its own', () => {
       )
 
       // The step is fixed; the delivery arrives again.
-      const retry = yield* kernel.invoke(triggersFire, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
+      const retry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, key: 'delivery-1', summary: 'a redelivered webhook' })
       assert.strictEqual(retry.outcome, 'fired')
       assert.strictEqual(retry.id, first.id, 'the retry continues the failed firing')
       assert.deepStrictEqual(yield* Ref.get(ran), ['first', 'flaky', 'flaky'], 'step 1 ran once in total, step 2 twice')

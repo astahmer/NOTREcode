@@ -222,7 +222,7 @@ export const defaultOperationRights = {
   'triggers.enable': 'steer',
   'triggers.disable': 'steer',
   'triggers.remove': 'steer',
-  'triggers.fire': 'steer',
+  'triggers.runNow': 'steer',
   'wake.me': 'steer',
   'workspaces.create': 'steer',
   'workspaces.snapshot': 'steer',

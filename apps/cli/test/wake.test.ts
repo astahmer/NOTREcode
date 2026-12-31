@@ -65,9 +65,9 @@ describe('notre wake / notre triggers', () => {
         assert.lengthOf(listed.stdout.trim().split('\n'), 5, 'a header and one row per trigger')
         assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+RUNS\s+WHAT RUNS IT$/m)
 
-        const dry = yield* notre('triggers', 'fire', timerId, '--dry-run')
+        const dry = yield* notre('triggers', 'run-now', timerId, '--dry-run')
         assert.match(dry.stdout, /^dryRun · trg_\w+ · would run on timer: test fire$/m)
-        const fired = yield* notre('triggers', 'fire', timerId, '--summary', 'manual check')
+        const fired = yield* notre('triggers', 'run-now', timerId, '--summary', 'manual check')
         assert.match(fired.stdout, /^fired · trg_\w+ · timer: manual check$/m)
 
         const quick = yield* notre('wake', thread, 'on', 'timer', '200ms', '--message', 'Second look.')
@@ -165,7 +165,7 @@ describe('notre wake / notre triggers', () => {
 
         // The trigger was created and never fired: the history is empty, and says what would fill it.
         const empty = yield* notre('triggers', 'history', trigger)
-        assert.strictEqual(empty.stdout, `nothing has run yet; next: notre triggers fire ${trigger} --dry-run\n`)
+        assert.strictEqual(empty.stdout, `nothing has run yet; next: notre triggers run-now ${trigger} --dry-run\n`)
 
         const draft = yield* notre('drafts', 'create', '--title', 'Release notes', '--text', 'Ship the release notes.\n')
         assert.isTrue(draft.success, draft.output)

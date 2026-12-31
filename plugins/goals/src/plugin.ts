@@ -13,7 +13,7 @@ import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/de
 import { runsGet, type RunState } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesList, threadsArchiveHolds, threadsGet } from '@notrecode/threads/contracts'
-import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire, triggersList } from '@notrecode/triggers/contracts'
+import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersRunNow, triggersList } from '@notrecode/triggers/contracts'
 import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { publishStoppedGoal } from './notification.ts'
@@ -569,7 +569,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const kick = (goal: Goal, summary: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          yield* kernel.invoke(triggersFire, { id: goal.triggerId, summary, data: { runId: null, state: 'kick' } })
+          yield* kernel.invoke(triggersRunNow, { id: goal.triggerId, summary, data: { runId: null, state: 'kick' } })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`goal ${goal.id}: the first round did not start; resume the goal to retry`, cause)))
 
       /** The plan holding a goal's waits, started on its thread; null when `doneWhen` has none. */
@@ -1077,7 +1077,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 if (now - last < staleAfter * 60_000) return null
                 if (Option.isSome(yield* activeTurn(goal.threadId))) return null
                 const fired = yield* kernel
-                  .invoke(triggersFire, {
+                  .invoke(triggersRunNow, {
                     id: goal.triggerId,
                     summary: `goal ${goal.id.slice(0, 8)} stale: no round for ${Math.floor((now - last) / 60_000)} min`,
                     key: `stale:${goal.id}:${last}`,

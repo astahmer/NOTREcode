@@ -4,7 +4,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Ref, type Schema } from 'effect'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { SqlClient } from 'effect/sql'
-import { triggersCreate, triggersFire, triggersGet, triggersList } from '../src/index.ts'
+import { triggersCreate, triggersRunNow, triggersGet, triggersList } from '../src/index.ts'
 import { Template } from '../src/template.ts'
 import { as, boot, type Recorded, scratch } from './harness.ts'
 
@@ -103,7 +103,7 @@ describe('steps: one fire, several actions in order', () => {
           },
         }),
       )
-      const fire = yield* kernel.invoke(triggersFire, { id: trigger.id })
+      const fire = yield* kernel.invoke(triggersRunNow, { id: trigger.id })
       assert.strictEqual(fire.outcome, 'fired')
       assert.deepStrictEqual(
         (yield* Ref.get(calls)).map(call => call.note),
@@ -138,7 +138,7 @@ describe('steps: one fire, several actions in order', () => {
           },
         }),
       )
-      const fire = yield* kernel.invoke(triggersFire, { id: trigger.id })
+      const fire = yield* kernel.invoke(triggersRunNow, { id: trigger.id })
       assert.strictEqual(fire.outcome, 'failed')
       assert.match(fire.reason, /step 2 \(Invoke\) failed/)
       assert.match(fire.reason, /step 1 already ran/)
@@ -176,9 +176,9 @@ describe('steps: one fire, several actions in order', () => {
       )
       const stored = yield* kernel.invoke(triggersGet, { id: trigger.id })
       assert.deepStrictEqual(stored.where, where, 'the conditions decode back out of SQLite')
-      const dry = yield* kernel.invoke(triggersFire, { id: trigger.id, data: { branch: 'main', state: 'passed' }, dryRun: true })
+      const dry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, data: { branch: 'main', state: 'passed' }, dryRun: true })
       assert.match(dry.reason, /where would skip it: data\.branch: not \(equals: main\) failed/)
-      const fire = yield* kernel.invoke(triggersFire, { id: trigger.id, data: { branch: 'dev', state: 'failed' } })
+      const fire = yield* kernel.invoke(triggersRunNow, { id: trigger.id, data: { branch: 'dev', state: 'failed' } })
       assert.strictEqual(fire.outcome, 'fired')
       assert.deepStrictEqual(
         (yield* Ref.get(calls)).map(call => call.note),
@@ -207,7 +207,7 @@ describe('steps: one fire, several actions in order', () => {
       yield* Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`UPDATE triggers SET conditions = ${saved} WHERE id = ${trigger.id}`).pipe(
         Effect.provide(SqlitePlatform.node({ filename: db })),
       )
-      const dry = yield* kernel.invoke(triggersFire, { id: trigger.id, data: { title: 'draft: x' }, dryRun: true })
+      const dry = yield* kernel.invoke(triggersRunNow, { id: trigger.id, data: { title: 'draft: x' }, dryRun: true })
       assert.match(dry.reason, /where would skip it: data\.title: .*looks ahead or behind/u)
       const triggers = yield* kernel.invoke(triggersList, {})
       assert.deepStrictEqual(

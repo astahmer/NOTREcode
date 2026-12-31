@@ -141,7 +141,7 @@ const lookedUpWrites = [
   'triggers.enable',
   'triggers.disable',
   'triggers.remove',
-  'triggers.fire',
+  'triggers.runNow',
   'wake.me',
   'workspaces.stack',
   'integrations.cancel',

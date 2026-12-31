@@ -96,7 +96,7 @@ describe('the trigger choice lives in the address bar', () => {
               }),
             )
             // One fire in its history, so the open row has something to show: a dry run records why it would have run.
-            yield* call('triggers.fire', { id: created.id, summary: 'a nightly check', dryRun: true })
+            yield* call('triggers.runNow', { id: created.id, summary: 'a nightly check', dryRun: true })
 
             yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'triggers' } })
             yield* seeFirst(page, '#triggers-panel', 30_000)

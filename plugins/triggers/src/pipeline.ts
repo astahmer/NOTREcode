@@ -545,7 +545,7 @@ export const makePipeline = (options: {
       Effect.withSpan('trigger fire', { attributes: { triggerId: input.trigger.id, source: input.trigger.source.type } }),
       Effect.catchCause(cause =>
         Effect.as(
-          Effect.logWarning(`trigger ${input.trigger.id} could not record a fire; check the database, then triggers.fire it again`, cause),
+          Effect.logWarning(`trigger ${input.trigger.id} could not record a fire; check the database, then triggers.runNow it again`, cause),
           Option.none(),
         ),
       ),

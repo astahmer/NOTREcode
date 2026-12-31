@@ -3,7 +3,7 @@ import {
   triggersCreate,
   triggersDisable,
   triggersEnable,
-  triggersFire,
+  triggersRunNow,
   triggersGet,
   triggersHistory,
   triggersList,
@@ -63,7 +63,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
         { label: 'TRIGGER', value: '{triggerId}' },
         { label: 'WHY', value: '{reason}' },
       ],
-      empty: 'nothing has run yet; next: notre triggers fire {@input.id|default:<id>} --dry-run',
+      empty: 'nothing has run yet; next: notre triggers run-now {@input.id|default:<id>} --dry-run',
     },
   },
   {
@@ -82,7 +82,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: triggersUpdate.id },
   { _tag: 'Tool', operation: triggersEnable.id, cli: { capabilities: [] }, render: { _tag: 'Text', lines: [triggerLine] } },
   { _tag: 'Tool', operation: triggersDisable.id, cli: { capabilities: [] }, render: { _tag: 'Text', lines: [triggerLine] } },
-  { _tag: 'Tool', operation: triggersFire.id, render: { _tag: 'Text', lines: [fireLine] } },
+  { _tag: 'Tool', operation: triggersRunNow.id, render: { _tag: 'Text', lines: [fireLine] } },
   { _tag: 'Tool', operation: wakeMe.id },
   {
     _tag: 'Tool',

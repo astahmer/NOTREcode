@@ -15,13 +15,13 @@ import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText 
 import { staleLine } from '@notrecode/web-plugin/stale-line'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Schema, Stream } from 'effect'
-import { triggersDisable, triggersEnable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
+import { triggersDisable, triggersEnable, triggersRunNow, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
 
 /**
  * The thread's automations, the triggers plugin's slot item of `thread.composer.dock` (DSH's thread automations), under
  * the goal (200) and above the queue: every trigger armed for this thread (`triggers.list`, enabled only), reminders and
  * recurring prompts alike. Each row says what will happen (its own prompt, or the trigger's title) and when it next
- * fires (`nextText`, falling back to the source's own description), with how often it fired, Run now (`triggers.fire`)
+ * fires (`nextText`, falling back to the source's own description), with how often it fired, Run now (`triggers.runNow`)
  * and Cancel (`triggers.disable`). + Remind arms another wake-up (`wake.me` on a timer: 30 minutes, 2 hours, tomorrow)
  * and reads the list again, as does one armed, fired or cancelled anywhere else (`triggers.watch`) and a connection that
  * is back; the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws nothing. Folded (owner 2026-12-17: the rows took too much of the stack) it is one line: how many, and the one that
@@ -217,7 +217,7 @@ export class CancelReminder extends Command.Service<CancelReminder>()('thread-re
       // `now`: Run now fires it once (its own checks apply) and keeps it armed; otherwise Cancel disarms it.
       return ({ id, now }) =>
         (now === true
-          ? Effect.asVoid(client.invoke(triggersFire, { id, summary: 'run now from the thread' }))
+          ? Effect.asVoid(client.invoke(triggersRunNow, { id, summary: 'run now from the thread' }))
           : Effect.asVoid(client.invoke(triggersDisable, { id }))
         ).pipe(
           Effect.as(ThreadRemindersMessage.Acted()),

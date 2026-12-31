@@ -99,7 +99,7 @@ const boot = (db: string) =>
 
 type Kernel = Effect.Success<ReturnType<typeof boot>>
 
-/** Runs the supervisor (`triggers.run`) and hands out its fires one by one: nothing here calls `triggers.fire`. */
+/** Runs the supervisor (`triggers.run`) and hands out its fires one by one: nothing here calls `triggers.runNow`. */
 const supervise = (kernel: Kernel) =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<Fire>()

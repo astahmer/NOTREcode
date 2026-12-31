@@ -225,8 +225,8 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
     ...['triggers.update', 'triggers.disable', 'triggers.remove'].map(changesTrigger),
     guarded('triggers.enable', Named, ({ id }, who) => runsStored('triggers.enable', id, who, WatchedCommands.runsIn)),
     // A fire fills the action in with what the caller gives it; a dry run fills nothing in.
-    guarded('triggers.fire', Fired, ({ id, dryRun }, who) =>
-      runsStored('triggers.fire', id, who, trigger => dryRun !== true && WatchedCommands.runsInAction(trigger)),
+    guarded('triggers.runNow', Fired, ({ id, dryRun }, who) =>
+      runsStored('triggers.runNow', id, who, trigger => dryRun !== true && WatchedCommands.runsInAction(trigger)),
     ),
     guarded('wake.me', Wake, ({ threadId, on, target }, who) => {
       const woken = threadId ?? who.invocation.scope.thread

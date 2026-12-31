@@ -119,7 +119,7 @@ export const unasked = {
     'triggers.create',
     'triggers.disable',
     'triggers.enable',
-    'triggers.fire',
+    'triggers.runNow',
     'triggers.remove',
     'triggers.update',
     'tui.call',

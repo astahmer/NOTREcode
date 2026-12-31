@@ -11,7 +11,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * Previewing a fire from the Triggers screen (EE17): one `p` press asks `triggers.fire` with `dryRun: true`, which runs
+ * Previewing a fire from the Triggers screen (EE17): one `p` press asks `triggers.runNow` with `dryRun: true`, which runs
  * the filter, loop, dedup and rate-limit checks and records what would happen without running the trigger's action. A dry
  * run changes nothing, so it asks nothing first. The result view names the outcome and the reason, the history keeps the
  * `dryRun` row, the action never ran, and `f` twice still fires for real. Nothing is mocked: the trigger is a real one whose action invokes a counting operation, and the
@@ -140,14 +140,14 @@ describe('previewing a trigger fire from the triggers screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 1, 'the row again')
 
-        // `p` previews in one press: `triggers.fire` with `dryRun: true`, which records what would happen.
+        // `p` previews in one press: `triggers.runNow` with `dryRun: true`, which records what would happen.
         yield* term.type('p')
         const preview = yield* frameMatching(frames, seen => shows(seen, 'dryRun'), 'the preview result')
-        assert.include(preview.text, 'triggers.fire', 'the result names the operation it ran')
+        assert.include(preview.text, 'triggers.runNow', 'the result names the operation it ran')
         assert.include(preview.text, 'preview · dryRun', 'the outcome is named as a preview, not as a fire that ran')
         assert.include(preview.text, 'would run on timer: test fire', 'and the pipeline says what it would have done')
         assert.include(preview.text, 'test fire', 'with the event summary it was given')
-        yield* snapshot('triggers-preview', 'p once: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun', preview)
+        yield* snapshot('triggers-preview', 'p once: triggers.runNow with dryRun: true answers the outcome and the reason, the action unrun', preview)
 
         // The action never ran: the counter the trigger's own action increments is still zero.
         const afterPreview = yield* connection.invoke(ranCount, {})

@@ -1,4 +1,4 @@
 $ notre triggers history --limit 5
-FIRED                     OUTCOME  TRIGGER       WHY
-<time>  dryRun   <trg>  would fire on timer: test fire
+RAN                       OUTCOME  TRIGGER       WHY
+<time>  dryRun   <trg>  would run on timer: test fire
 

@@ -299,7 +299,7 @@ describe('server profile over loopback', () => {
               'threads.purge',
               'toolchain.upgrade',
               'triggers.create',
-              'triggers.fire',
+              'triggers.runNow',
               'triggers.remove',
               'triggers.update',
               'trust.grant',

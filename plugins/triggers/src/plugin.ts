@@ -40,7 +40,7 @@ import {
   triggersCreate,
   triggersDisable,
   triggersEnable,
-  triggersFire,
+  triggersRunNow,
   triggersGet,
   triggersHistory,
   triggersList,
@@ -1213,7 +1213,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               return existing.trigger
             }),
         }),
-        contribute(triggersFire).impl({
+        contribute(triggersRunNow).impl({
           name: 'pipeline',
           run: input =>
             Effect.gen(function* () {

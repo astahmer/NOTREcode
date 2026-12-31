@@ -13,7 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
-import { Fire, ListedTrigger, triggersDisable, triggersFire, triggersHistory, triggersList } from '../contracts.ts'
+import { Fire, ListedTrigger, triggersDisable, triggersRunNow, triggersHistory, triggersList } from '../contracts.ts'
 import { AutomationLines } from './automation-lines.ts'
 
 /**
@@ -99,7 +99,7 @@ export class LoadAutomations extends Command.Service<LoadAutomations>()('automat
   )
 }
 
-/** Run now fires it once and keeps it armed (`triggers.fire`); Cancel disarms it (`triggers.disable`). Then reads again. */
+/** Run now fires it once and keeps it armed (`triggers.runNow`); Cancel disarms it (`triggers.disable`). Then reads again. */
 export class ActOnAutomation extends Command.Service<ActOnAutomation>()('automations-card/Act', {
   args: { threadId: Schema.String, id: Schema.String, act: Schema.Literals(['run', 'cancel']) },
   success: AutomationsCardMessage,
@@ -110,7 +110,7 @@ export class ActOnAutomation extends Command.Service<ActOnAutomation>()('automat
 
       return ({ threadId, id, act }) =>
         (act === 'run'
-          ? Effect.asVoid(client.invoke(triggersFire, { id, summary: 'run now from the thread' }))
+          ? Effect.asVoid(client.invoke(triggersRunNow, { id, summary: 'run now from the thread' }))
           : Effect.asVoid(client.invoke(triggersDisable, { id }))
         ).pipe(
           Effect.andThen(load(client, threadId)),

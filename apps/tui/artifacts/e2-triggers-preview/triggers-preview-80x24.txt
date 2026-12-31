@@ -1,7 +1,7 @@
-$ p once: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun
+$ p once: triggers.runNow with dryRun: true answers the outcome and the reason, the action unrun
 
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ triggers.fire ──────────────────────────────────────────────────────────┐ │
+│/┌─ triggers.runNow ──────────────────────────────────────────────────────────┐ │
 │ │ preview · dryRun · would fire on timer: test fire                        │ │
 │ │   test fire                                                              │ │
 │ │                                                                          │ │

@@ -41,10 +41,10 @@ export const runTriggerCommand = {
   id: 'page.triggers.run',
   title: 'Run a trigger now',
   description:
-    'Runs the trigger `triggerId` now (`triggers.fire`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the person asked.',
+    'Runs the trigger `triggerId` now (`triggers.runNow`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the person asked.',
   input: PageCommands.input(TriggerIdInput),
   authority: 'human',
-  run: { _tag: 'Operation', operation: 'triggers.fire', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
+  run: { _tag: 'Operation', operation: 'triggers.runNow', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
 } satisfies UiContribution
 
 /** Cancel on a thread's automation: disarms the trigger without deleting it or its history (`triggers.enable` reverses it). */
@@ -183,7 +183,7 @@ export const triggerFireCard = {
   _tag: 'SlotItem',
   plugin: 'triggers',
   slot: 'timeline.part:trigger.fire',
-  id: 'triggers.fire-card',
+  id: 'triggers.runNow-card',
   title: 'Trigger wake-up',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/trigger-card' },
 } satisfies UiContribution

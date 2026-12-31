@@ -253,7 +253,7 @@ describe('tracker auto-start', () => {
               action: { _tag: 'Invoke', operation: 'backlog.sync', input: { source: 'lin' } },
             }),
           )
-          const fire = yield* decodeFire(yield* kernel.invokeEncoded('triggers.fire', { id: trigger.id, data: { action: 'labeled' } }))
+          const fire = yield* decodeFire(yield* kernel.invokeEncoded('triggers.runNow', { id: trigger.id, data: { action: 'labeled' } }))
           assert.strictEqual(fire.outcome, 'fired')
           const item = itemIdOf((yield* kernel.invoke(backlogList, {})).items, 'ENG-9')
           yield* untilItem(item, each => each.status === 'review')
