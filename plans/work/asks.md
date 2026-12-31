@@ -15,7 +15,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 
 - [ ] Open-where menu with a chevron beside each panel icon, and the header panel-icon column ^ask00001 state:landed seen:#43179 rev:954da03ac8 owner:agent
 - [ ] Review panel TRASH to a GitHub-style view, syntax colour, and status meters off by default ^ask00002 state:landed seen:#43179 rev:954da03ac8 owner:agent
-- [ ] The comment popover idea is loved but its layout feels weird ^ask00003 state:closed-by-owner seen:#42033 answer:#42067 rev:5676b538 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] The comment popover idea is loved but its layout feels weird (closed by owner) ^ask00003 state:closed-by-owner seen:#42033 answer:#42067 rev:5676b538 owner:person reason:"all 3 already landed, tick its box for me this time"
 - [ ] Reveal in Finder and open in editor from Files ^ask00004 state:landed seen:#42851 rev:ae2d2fb9c4 owner:agent
 - [ ] An image link with a brace path hangs on Reading the image ^ask00005 state:answered seen:#42851 owner:agent
 - [ ] Multiplayer comments on diffs and messages, and annotations by role ^ask00006 state:answered seen:#43179 owner:agent
@@ -24,14 +24,14 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] A disabled plugin settings collapsed with Enable, and the filter field over the section list ^ask00009 state:decided owner:agent
 - [ ] Wider or narrower Settings content ^ask00010 state:landed seen:#41828 rev:b898e968d6 owner:agent
 - [ ] Compare dshfiles always-visible tools such as render HTML ^ask00011 state:answered seen:#41828 owner:agent
-- [ ] Remember where each panel kind was last placed ^ask00012 state:closed-by-owner rev:13f8aad2c5 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] Remember where each panel kind was last placed (closed by owner) ^ask00012 state:closed-by-owner rev:13f8aad2c5 owner:person reason:"all 3 already landed, tick its box for me this time"
   - question: Where does a plain click open a panel?
   - option A: Where that panel kind was last placed, remembered per device, with a reset in the chevron
   - option B: At the view's declared default every time, with the chevron for the five places
   - option C: One shared last place for every panel kind, not per kind
   - recommended: A
   - decision: A by owner on 2026-12-08
-- [ ] Round 33 questions: minimise the bottom panel, and a right split counts as docked right ^ask00013 state:closed-by-owner rev:754cfab312 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] Round 33 questions: minimise the bottom panel, and a right split counts as docked right (closed by owner) ^ask00013 state:closed-by-owner rev:754cfab312 owner:person reason:"all 3 already landed, tick its box for me this time"
   - question: What do the bottom panel's controls do?
   - option A: Keep the shipped Maximize/Restore and Hide (VS Code's Panel)
   - option B: Minimise to its strip, then a tab click restores it (JetBrains' stripe)
@@ -94,7 +94,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Fewer questions from the page to the server per press: each about 50 ms of waiting on the terminal list, measured on m1; waits because the press path was left for later; starts again when a press is profiled and its calls counted ^pressqry
 - [ ] Find why a new terminal process once needed 2.6 s to come up: seen once, not reproduced on m1; waits because it did not happen again; starts again when the supervisor timings show it in a press or a start ^start26s
 - [ ] Once the lead reopens m1 for measurements, repeat the Run in terminal benchmark there for ask 1twjhxft. Add the m1 results to verification/bench/terminal-press/README.md. Keep the Linux test host comparison separate. It showed no clear gain on a busy machine with the supervisor already running. ^pressm1a
-- [ ] Remove the result cache plugin, since it barely pays off ^f5t7tjn4 state:open seen:#1797466895000
+- [x] Remove the result cache plugin, since it barely pays off (landed 6e58c7625a90) ^f5t7tjn4 state:open seen:#1797466895000
 - [ ] Move test:remote and the land queue onto the server fleet (SSH compute) if that is better long term ^y7d9an7r state:open seen:#1797466895000
 - [ ] Prompt cache hit at least as good as dshfiles per model, benchmarked, root cause fixed ^t13bqr5w state:open seen:#1797467405000
 - [ ] Add diri to the watchtower, compare its HMR and Claude driving with ours, and plan what to replicate ^hrwtabxj state:open seen:#1797467405000
@@ -163,7 +163,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Backlog always keeps the composer at the bottom to add more quickly ^ask00048 state:landed rev:131d7fe8d13a owner:agent
 - [ ] Right-click permanent delete on multi-selected backlog items does nothing and the dialog closes too quickly ^ask00049 state:landed rev:132849dabfbf owner:agent
 - [ ] When a thread workspace was removed, open the jj graph on the project instead of the removed workspace folder ^ask00050 state:landed rev:719d46269ad2 owner:agent
-- [ ] Collapsed sidebar shows active threads and threads needing attention ^ask00051 state:built rev:bfae3fe2ab1e owner:agent
+- [x] Collapsed sidebar shows active threads and threads needing attention (landed d6d864e32989) ^ask00051 state:built rev:bfae3fe2ab1e owner:agent
 - [ ] /settle command in the chat thread composer, and a settle entry in the context menu ^ask00052 state:landed rev:5ec4ad6612b1 owner:agent
 - [ ] Resize the content width to whatever the person wants ^ask00053 state:open owner:agent
 - [ ] Backlog item replies accept images, including an image-only reply ^ask00054 state:landed rev:b8c801d4e26c owner:agent
@@ -175,7 +175,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Board view of the thread list modeled on the backlog board ^ask00060 state:open owner:agent
 - [ ] Creating a thread from a backlog item does not open the new tab or redirect unless configured to (default no) ^ask00061 state:landed rev:99674a7f794d owner:agent
 - [ ] Number hints on backlog tabs while holding Cmd ^ask00062 state:landed rev:97160a59f42f owner:agent
-- [ ] Horizontally stacked thread navigation icons in the collapsed sidebar ^ask00063 state:built rev:bfae3fe2ab1e owner:agent
+- [x] Horizontally stacked thread navigation icons in the collapsed sidebar (landed d6d864e32989) ^ask00063 state:built rev:bfae3fe2ab1e owner:agent
 - [x] Bound browser memory: cap resident per-session state in the browser tab ([180 visits](../../verification/bench/tab-memory/README.md), eve 597046eaac7bd81e, 204 tests 95ef78f0a90c8c40) ^ask00064 state:built owner:agent
 - [ ] Diffmap-style design reviews for agent changes ^ask00065 state:open owner:agent
 - [ ] Let agents send documents to an inbox for async review ^ask00066 state:open owner:agent
@@ -187,7 +187,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] A More actions list for the selected palette result ^ask00072 state:landed rev:a13a1feb028c owner:agent
 - [ ] Background compaction weaker than t3code and opencode: compact in bounded-concurrency chunks and compare model-driven in-place compaction with context compaction ^ask00073 state:open owner:agent
 - [ ] Test important skills in fresh sessions ^ask00074 state:built rev:d85d0a5db0cd owner:agent
-- [ ] Contributor avatars on the revision graph ^ask00075 state:built rev:2d141ad471fd owner:agent
+- [x] Contributor avatars on the revision graph (landed d53aa8ae9712) ^ask00075 state:built rev:2d141ad471fd owner:agent
 - [ ] Drag selection with stacked delete and undo animation ^ask00076 state:built rev:25ab40f0097f owner:agent
 - [ ] Allow attachments in question answers (mentions already work in the lent composer) ^ask00077 state:landed rev:9e05f1efcad1 owner:agent
 - [ ] Policy editor with conditions, effects and an impact preview ^ask00078 state:open owner:agent
