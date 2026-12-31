@@ -179,6 +179,8 @@ export const triggersWatch = defineOperation({
   input: triggersList.input,
   output: Schema.Struct({ count: Schema.Number }),
   error: TriggerError,
+  // It opens with the count, so a watch started over on the new plugins tells the view where things stand.
+  onGenerationChange: 'restart',
 })
 
 export const triggersGet = defineOperation({

@@ -276,6 +276,8 @@ export const annotationsWatch = defineOperation({
   input: Schema.Struct({ threadId: ThreadId }),
   output: AnnotationEvent,
   error: AnnotationStorageFailure,
+  // It opens with the drafts, so a watch started over on the new plugins sends them again and misses nothing.
+  onGenerationChange: 'restart',
 })
 
 export const operations = [

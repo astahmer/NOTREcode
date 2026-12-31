@@ -58,6 +58,8 @@ const plugins = [
   'watchtower',
   'agent-mail',
   'plugin-manager',
+  'triggers',
+  'annotations',
 ]
 
 /**
@@ -123,6 +125,22 @@ describe('live views after the plugins were replaced', () => {
             { id: 'watchtower.watch', change: call('watchtower.scan', {}) },
             { id: 'agents.mail.watch', change: Effect.suspend(() => call('agents.send', { to: 'human:local', body: next() })) },
             { id: 'installation.watch', change: Effect.andThen(checkout.edit, call('installation.dropLocalChanges', { confirm: true })) },
+            {
+              id: 'triggers.watch',
+              change: Effect.suspend(() =>
+                call('triggers.create', {
+                  name: `Trigger ${next()}`,
+                  enabled: false,
+                  source: { type: 'timer', config: { after: '1h' } },
+                  action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
+                }),
+              ),
+            },
+            {
+              id: 'annotations.watch',
+              input: { threadId: thread },
+              change: Effect.suspend(() => call('annotations.add', { threadId: thread, text: `Quoted ${next()}`, attachments: [] })),
+            },
           ]
           const opened = yield* Effect.forEach(watches, watch =>
             Effect.gen(function* () {

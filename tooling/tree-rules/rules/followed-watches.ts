@@ -61,7 +61,6 @@ export const silentWatches = (facts: ReadonlyMap<string, FollowedWatches>) => {
  */
 const leftToDecide: ReadonlySet<string> = new Set([
   'agent.events',
-  'annotations.watch',
   'config.changes',
   'delegation.subagentsWatch',
   'federation.agents.remote.events',
@@ -87,7 +86,6 @@ const leftToDecide: ReadonlySet<string> = new Set([
   'threads.countsWatch',
   'triggers.run',
   'triggers.source',
-  'triggers.watch',
   'tui.offers',
   'viewer.watch',
   'web.serverTurns',
