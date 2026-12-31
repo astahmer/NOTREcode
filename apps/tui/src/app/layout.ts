@@ -43,9 +43,10 @@ const aboveHeight = (model: Model) => {
 /** The card's box: the reason it needs the person, its first rows and a line of keyed actions. */
 const cardHeight = (card: ContextCardView | null) => (card === null ? 0 : 2 + 1 + Math.min(cardRows, card.rows.length) + (card.actions.length > 0 ? 1 : 0))
 
-/** Whether the `menu` approval holds the screen: in the column frame it takes the composer's and the footer's rows, as a prompt does. */
+/** Whether the `menu` approval or the short model list holds the screen: in the column frame it takes the composer's and the footer's rows, as a prompt does. */
 const menuOpen = (model: Model): boolean =>
-  model.pending !== null && Look.column(model.look) && Look.menu(model.look) && ApprovalAnswers.pending(model) === undefined
+  Look.column(model.look) &&
+  (model.overlay._tag === 'ModelMenu' || (model.pending !== null && Look.menu(model.look) && ApprovalAnswers.pending(model) === undefined))
 
 /** The frame with the transcript down to the last row and no composer or status line drawn. */
 const withoutComposer = (frame: PaneFrame): PaneFrame =>

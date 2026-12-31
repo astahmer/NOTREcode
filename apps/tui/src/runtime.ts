@@ -14,7 +14,7 @@ import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { type TuiAction, TuiActions } from './app/actions.ts'
 import { TuiStatusLine } from './app/status-line.ts'
-import { monoTheme, themeFor, type Theme } from './app/theme.ts'
+import { monoTheme, themeFor, type Theme, withPalette } from './app/theme.ts'
 import { TuiControl } from './app/ui-control.ts'
 import type { Next } from './app/update.ts'
 import type { EditorOutcome } from './editor.ts'
@@ -52,6 +52,10 @@ export interface TuiOptions {
   readonly look?: TuiLook
   /** The project folder the terminal acts on, when the entry knows it. */
   readonly project?: string | null
+  /** The person's home folder: the welcome block writes a project under it as `~/…`. */
+  readonly home?: string | null
+  /** The `notre` build running this terminal, which the welcome block names. */
+  readonly version?: string
   /** `tui.composer.vim`: start with modal Vim editing in the composer; `/vim` toggles it live. */
   readonly vim?: boolean
   /**
@@ -124,7 +128,9 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const terminal = yield* Terminal.Terminal
       const connection = options.connection
       const mouse = options.mouse ?? true
-      const theme = options.theme ?? (options.color === 'none' ? monoTheme : themeFor({ scheme: 'dark', depth: options.color }))
+      const theme =
+        options.theme ??
+        (options.color === 'none' ? monoTheme : withPalette(themeFor({ scheme: 'dark', depth: options.color }), options.look?.palette))
       // Bounded: a flood of deltas makes producers wait for the loop (which drains everything per frame) instead of growing memory.
       const inbox = yield* Queue.bounded<Msg>(4096)
       /** Queues one message, reporting its origin first so a recording writes it ahead of what it triggers. */
@@ -166,6 +172,8 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         look: options.look ?? {},
         panes: { intent: options.look?.startPane === 'transcript' ? 'transcript' : 'auto' },
         project: options.project ?? null,
+        home: options.home ?? null,
+        version: options.version ?? '',
       }
 
       yield* Effect.acquireRelease(terminal.display(Paint.enter({ mouse })).pipe(Effect.ignore), () =>

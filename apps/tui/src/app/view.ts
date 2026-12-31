@@ -350,6 +350,13 @@ const drawPromptComposer = (screen: Screen, rect: Rect, model: Model, theme: The
   Canvas.put(screen, rect.x, rect.y + rect.height - 1, rule, theme.faint, rect.x + rect.width)
   const vim = vimLabel(model)
   if (vim !== '') Canvas.put(screen, rect.x + rect.width - Text.width(vim) - 2, rect.y, ` ${vim} `, theme.muted, rect.x + rect.width)
+  // The effort the next turn thinks with, right-aligned above the composer until the thread has a message
+  // (`tui.look.effortRow`), as the empty row there holds nothing else.
+  const effort = model.statusFacts.effort
+  if (model.look.effortRow === true && effort !== null && model.messages.length === 0 && rect.y > 0) {
+    const text = `${Look.effortGlyph(effort)} ${effort} · /effort`
+    Canvas.put(screen, Math.max(rect.x, rect.x + rect.width - Text.width(text) - 2), rect.y - 1, text, theme.muted, rect.x + rect.width)
+  }
   const prompt = Look.prompt(model.look)
   const margin = Text.width(prompt)
   const width = Math.max(1, rect.width - margin)
@@ -363,6 +370,9 @@ const drawPromptComposer = (screen: Screen, rect: Rect, model: Model, theme: The
     const x = rect.x + margin
     hits.push({ rect: { x, y, width, height: 1 }, target: { _tag: 'ComposerLine', x, offsets: view.offsets(index) } })
     if (index === 0) Canvas.put(screen, rect.x, y, prompt, theme.text, rect.x + rect.width)
+    // An empty composer shows the look's example prompt (`tui.look.placeholder`), faint, where the text will go.
+    if (index === 0 && model.composer.text === '' && model.look.placeholder !== undefined)
+      Canvas.put(screen, x, y, Text.truncate(model.look.placeholder, width), theme.faint, rect.x + rect.width)
     const row = view.rows[index]
     if (row === undefined) continue
     const block = view.blocks.find(entry => index >= entry.row && index <= entry.endRow)
@@ -618,6 +628,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
   const overlay = model.overlay
   return Match.valueTags(overlay, {
     None: (): OverlayDraw => ({ cursor: undefined, rect: null }),
+    // The short model list draws in the transcript, where the card goes (`Timeline`), never over it.
+    ModelMenu: (): OverlayDraw => ({ cursor: undefined, rect: null }),
     Palette: (overlay): OverlayDraw =>
       drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.palette(model, overlay.query.text), title: 'palette' }),
     Picker: (overlay): OverlayDraw =>

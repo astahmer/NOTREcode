@@ -225,6 +225,7 @@ const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
 const overlayHints = (model: Model): ReadonlyArray<KeyHint> =>
   Match.valueTags(model.overlay, {
     None: (): ReadonlyArray<KeyHint> => [],
+    ModelMenu: () => [hint(keys.escape, 'cancel'), hint(keys.enter, 'save'), hint(keys.upDown, 'move'), hint(keys.leftRight, 'effort')],
     Palette: () => [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
     Picker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
     StatusLinePicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'save'), hint('space', 'toggle'), hint(keys.upDown, 'move')],

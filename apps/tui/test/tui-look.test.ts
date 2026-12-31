@@ -62,7 +62,8 @@ const drive = (start: Model) => {
     },
     commands,
     press: (text: string) => send({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text } } }),
-    key: (id: 'up' | 'down' | 'return' | 'escape') => send({ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } }),
+    send,
+    key: (id: 'up' | 'down' | 'left' | 'right' | 'return' | 'escape' | 'shift+tab') => send({ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } }),
   }
 }
 
@@ -117,5 +118,113 @@ describe('tui.look', () => {
     assert.strictEqual(Look.summary(look, ['shell.run', 'fs.read', 'shell.run']), 'Ran 2 shell commands, read 1 file')
     assert.strictEqual(Look.summary({}, ['x.y']), 'Called 1 tool')
     assert.strictEqual(Look.argument({ command: 'touch  hello.txt', timeout: 5 }), 'touch hello.txt')
+  })
+
+  const claude: TuiLook = {
+    ...look,
+    keys: { 'shift+tab': { operation: 'approvals.cycleMode', input: { thread: '{thread}' } } },
+    approvalRows: [
+      { label: "Yes, and don't ask again for {tool} commands in this thread", remember: 'thread' },
+      { label: 'Yes, and switch to auto mode', mode: 'auto-review' },
+    ],
+    approvalHint: 'esc to cancel',
+    modelPicker: 'inline',
+    placeholder: 'Try "fix lint errors"',
+    turnVerbs: ['Cogitated'],
+    welcome: true,
+  }
+
+  it('answers the look’s extra approval rows: remember for the thread, or switch the thread’s mode', () => {
+    const remember = drive(waiting(claude))
+    assert.include(remember.screen, "   2. Yes, and don't ask again for Bash commands in this thread")
+    assert.include(remember.screen, '   3. Yes, and switch to auto mode')
+    assert.include(remember.screen, '   4. No')
+    remember.press('2')
+    assert.deepStrictEqual(remember.commands, [{ _tag: 'Approve', runId: 'r1', key: 'approval:shell:1', request: 'd-1', remember: 'thread' }])
+    const auto = drive(waiting(claude))
+    auto.press('3')
+    assert.deepStrictEqual(auto.commands, [
+      { _tag: 'Approve', runId: 'r1', key: 'approval:shell:1', request: 'd-1', switchMode: { thread: 't1', mode: 'auto-review' } },
+    ])
+  })
+
+  it('runs the operation a look binds to a key, with the open thread filled in', () => {
+    const tui = drive({ ...ready(claude), focus: 'composer' })
+    tui.key('shift+tab')
+    assert.deepStrictEqual(tui.commands, [{ _tag: 'RunBound', operation: 'approvals.cycleMode', input: { thread: 't1' } }])
+    const draft = drive({ ...ready(claude), selected: null, focus: 'composer' })
+    draft.key('shift+tab')
+    assert.deepStrictEqual(draft.commands, [])
+    assert.include(draft.model.notice, 'needs an open thread')
+  })
+
+  it('shows the placeholder in an empty composer and the welcome folder under ~', () => {
+    const tui = drive({ ...ready(claude), selected: null, home: '/home/me', project: '/home/me/code/app', version: '0.0.2' })
+    assert.include(tui.screen, '❯ Try "fix lint errors"')
+    assert.include(tui.screen, 'NOTREcode v0.0.2')
+    assert.include(tui.screen, '~/code/app')
+  })
+
+  it('draws /model as a short list under the transcript; Esc keeps the model and leaves the command in the transcript', () => {
+    const start: Model = {
+      ...ready(claude),
+      focus: 'composer',
+      agents: [
+        {
+          id: 'default',
+          description: '',
+          model: 'anthropic/claude-opus-5-6',
+          systemPrompt: '',
+          tools: [],
+          approvalMode: 'ask',
+          maxSteps: null,
+          isDefault: true,
+        },
+      ],
+      pickers: [
+        {
+          feature: 'models',
+          rows: [
+            { id: 'anthropic/claude-opus-5-6', label: 'model', detail: 'anthropic', available: true, description: 'For complex work' },
+            { id: 'anthropic/claude-haiku-5-5', label: 'model', detail: 'anthropic', available: true, description: 'Fastest' },
+          ],
+        },
+      ],
+    }
+    const tui = drive(start)
+    for (const char of '/model') tui.press(char)
+    tui.key('return')
+    assert.strictEqual(tui.model.overlay._tag, 'ModelMenu', tui.model.notice)
+    const screen = tui.screen
+    assert.include(screen, '  Select model')
+    assert.include(screen, '  ❯ 1.  Default (recommended) ✔')
+    assert.include(screen, 'Opus 5.6 · For complex work')
+    assert.include(screen, '3.  Haiku 5.5')
+    assert.include(screen, '▸   More models')
+    assert.include(screen, '←/→ to adjust')
+    assert.notInclude(screen, '⏸ manual mode on', 'the list takes the composer and the footer')
+    tui.key('escape')
+    assert.strictEqual(tui.model.overlay._tag, 'None')
+    assert.include(tui.screen, '❯ /model')
+    assert.include(tui.screen, '⎿  Kept model as Opus 5.6 (default)')
+  })
+
+  it('ends a finished turn with its verb, its length and the time it ended', () => {
+    const at = new Date(2026, 11, 31, 11, 54, 0).getTime()
+    const message = (id: string, seq: number, kind: 'human' | 'agent', text: string, when: number): Model['messages'][number] => ({
+      id,
+      thread: 't1',
+      seq,
+      parts: [{ _tag: 'Text', text }],
+      author: { kind, id: kind === 'human' ? 'local' : 'default', installation: null },
+      onBehalfOf: null,
+      correlationId: 'c',
+      at: when,
+    })
+    const tui = drive({ ...ready(claude), messages: [message('m1', 1, 'human', 'touch it', at - 3000), message('m2', 2, 'agent', 'Created it.', at)] })
+    assert.include(tui.screen, '✻ Cogitated for 3s · done 11:54')
+    assert.strictEqual(Look.duration(400), '1s')
+    assert.strictEqual(Look.duration(65_000), '1m 5s')
+    assert.strictEqual(Look.turnVerb(claude, 'any'), 'Cogitated')
   })
 })

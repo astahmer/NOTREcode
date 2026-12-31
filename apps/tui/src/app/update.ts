@@ -18,7 +18,7 @@ import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
 import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
-import { Look } from './look.ts'
+import { Look, type MenuAnswer } from './look.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import { type MentionRow, MentionsMenu } from './mentions.ts'
 import {
@@ -197,6 +197,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     composer: arriving === undefined ? emptyField : { text: arriving.text, caret: Math.min(arriving.caret, arriving.text.length) },
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
+    echoes: id === model.selected ? model.echoes : [],
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
     earlier: null,
@@ -315,7 +316,7 @@ const cycleFocus = (model: Model, delta: number): Model => {
   return { ...model, focus: order[(index + delta + order.length) % order.length] ?? 'composer' }
 }
 
-const approve = (model: Model): Next =>
+const approve = (model: Model, answer?: MenuAnswer): Next =>
   model.pending === null
     ? stay(model)
     : run(
@@ -325,6 +326,8 @@ const approve = (model: Model): Next =>
           runId: model.pending.runId,
           key: model.pending.key,
           request: model.pending.request,
+          ...(answer?.remember === undefined ? {} : { remember: answer.remember }),
+          ...(answer?.mode === undefined || model.selected === null ? {} : { switchMode: { thread: model.selected, mode: answer.mode } }),
         },
       )
 
@@ -400,6 +403,67 @@ const openPicker = (model: Model, pending?: Extract<Overlay, { _tag: 'Picker' }>
   const missing = offered(model, 'picker-source').filter(feature => !read.has(feature))
   if (missing.length > 0) commands.push(...missing.map(feature => ({ _tag: 'LoadPicker', feature }) as const))
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0, pending } }, ...commands)
+}
+
+/**
+ * What the welcome block names (`tui.look.welcome`): the default agent's model, in the words the model list gives it.
+ * Read once at connect, so the first frame after it says which model the next turn runs on.
+ */
+const welcomeReads = (model: Model): ReadonlyArray<Command> => {
+  if (model.look.welcome !== true) return []
+  const agents: ReadonlyArray<Command> = model.agents.length === 0 && !model.unavailable.includes('agents') ? [{ _tag: 'LoadAgents' }] : []
+  return [...agents, ...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker' as const, feature }))]
+}
+
+/** The efforts ←/→ step through in the short model list, least first. */
+const menuEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** `/model` as a short list under the transcript (`tui.look.modelPicker: inline`), reading the models it lists first. */
+const openModelMenu = (model: Model): Next => {
+  const opened = openPicker(model)
+  return run({ ...opened.model, overlay: { _tag: 'ModelMenu', index: 0, effort: model.statusFacts.effort } }, ...opened.commands)
+}
+
+/** The model the next turn runs on, as the short list's answer names it. */
+const keptModel = (model: Model): string => {
+  const chosen = model.choice.model
+  if (chosen !== null && chosen !== undefined) return Lists.modelName(model, chosen)
+  const fallback = model.agents.find(agent => agent.isDefault)?.model
+  return fallback === null || fallback === undefined ? 'the default' : `${Lists.modelName(model, fallback)} (default)`
+}
+
+/** Closes the short model list, the transcript keeping `/model` and what it did, as a command line and its answer do. */
+const closeModelMenu = (model: Model, answer: string): Model => ({
+  ...model,
+  overlay: { _tag: 'None' },
+  echoes: [...model.echoes, { key: `echo:${model.echoes.length}`, command: '/model', answer }],
+})
+
+/** Keys in the short model list: ↑↓ and digits mark a row, ←/→ the effort, Enter saves, Esc keeps what was. */
+const updateModelMenu = (model: Model, overlay: Extract<Overlay, { _tag: 'ModelMenu' }>, key: KeyPress): Next => {
+  const rows = Lists.modelMenu(model)
+  if (key.id === 'escape') return stay(closeModelMenu(model, `Kept model as ${keptModel(model)}`))
+  if (key.id === 'up' || key.id === 'down')
+    return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, key.id === 'up' ? -1 : 1, rows.length) } })
+  if (key.id === 'left' || key.id === 'right') {
+    const at = menuEfforts.findIndex(level => level === overlay.effort)
+    const next = menuEfforts[Math.max(0, Math.min(menuEfforts.length - 1, (at === -1 ? 1 : at) + (key.id === 'left' ? -1 : 1)))] ?? null
+    return stay({ ...model, overlay: { ...overlay, effort: next } })
+  }
+  const digit = key.id === 'char' && /^[1-9]$/u.test(key.text) ? Number(key.text) - 1 : -1
+  const index = key.id === 'return' ? overlay.index : digit
+  const row = rows[index]
+  if (row === undefined) return stay(model)
+  if (row.more) return openPicker({ ...model, overlay: { _tag: 'None' } })
+  const effort = overlay.effort !== null && overlay.effort !== model.statusFacts.effort ? overlay.effort : null
+  const picked = runPicker(model, row.model === null ? { _tag: 'Defaults' } : { _tag: 'Model', id: row.model })
+  const said = `Set model to ${row.model === null ? keptModel({ ...picked.model, choice: { agent: null, model: null } }) : row.label}${effort === null ? '' : ` with ${effort} effort`}`
+  const target = model.selected === null ? { _tag: 'Installation' as const } : { _tag: 'Thread' as const, thread: model.selected }
+  return run(
+    { ...closeModelMenu(picked.model, said), notice: '' },
+    ...picked.commands,
+    ...(effort === null ? [] : [{ _tag: 'RunBound' as const, operation: 'models.route.set', input: { target, effort } }]),
+  )
 }
 
 /**
@@ -778,6 +842,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     }
     case 'model':
     case 'agent': {
+      if (argument === '' && action.name === 'model' && model.look.modelPicker === 'inline') return openModelMenu(model)
       if (argument === '') {
         const opened = openPicker(model)
         const query = `${action.name} `
@@ -1053,6 +1118,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   // A screen's filter line takes the escape while it is being typed in: a mistyped query is one key from the whole list,
   // and the next escape is the one that closes the screen.
   if (key.id === 'escape' && overlay._tag === 'Screen' && overlay.filtering) return narrowScreen(model, overlay, emptyField, false)
+  if (overlay._tag === 'ModelMenu') return updateModelMenu(model, overlay, key)
   // A result or a screen's keys opened from a screen go back to that screen, reloaded where it was; every other overlay
   // just closes.
   if (key.id === 'escape') {
@@ -1422,12 +1488,15 @@ const updateCard = (model: Model, key: KeyPress): Next => {
     const pressed = answers.find(each => each.key === letter)
     if (pressed !== undefined) return pressAnswer(model, pressed.answer)
   } else if (model.pending !== null && Look.menu(model.look)) {
-    // The numbered menu: a digit answers its row, ↑↓ move the mark, Enter answers the marked row (0 Yes, 1 No), and
-    // Esc cancels the call as the menu's last line says.
-    const marked = key.id === 'return' ? model.menuPick : -1
-    if (letter === '1' || letter === 'y' || marked === 0) return approve({ ...model, menuPick: 0 })
-    if (letter === '2' || letter === 'n' || marked === 1 || key.id === 'escape') return reject({ ...model, menuPick: 0 })
-    if (key.id === 'up' || key.id === 'down') return stay({ ...model, menuPick: key.id === 'up' ? 0 : 1 })
+    // The numbered menu: a digit answers its row, ↑↓ move the mark, Enter answers the marked row, `y` and `n` the first
+    // and the last, and Esc cancels the call as the menu's last line says.
+    const answers = Look.menuAnswers(model.look, Look.toolWords(model.look, model.pending.tool ?? 'tool').name)
+    const picked = key.id === 'return' ? model.menuPick : menuRow(letter, answers.length)
+    const answer = answers[picked]
+    if (key.id === 'escape' || answer?.reject === true) return reject({ ...model, menuPick: 0 })
+    if (answer !== undefined) return approve({ ...model, menuPick: 0 }, answer)
+    if (key.id === 'up' || key.id === 'down')
+      return stay({ ...model, menuPick: Math.max(0, Math.min(answers.length - 1, model.menuPick + (key.id === 'up' ? -1 : 1))) })
   } else if (model.pending !== null) {
     if (letter === 'a' || letter === 'y') return approve(model)
     if (letter === 'r' || letter === 'n') return reject(model)
@@ -1522,7 +1591,26 @@ const copyComposer = (model: Model): Next | undefined => {
   return { model, commands: [], copy: { _tag: 'Text', text } }
 }
 
+/** The row a letter answers in the numbered menu: a digit its row, `y` the first, `n` the last, anything else none (-1). */
+const menuRow = (letter: string, rows: number): number => {
+  if (letter === 'y') return 0
+  if (letter === 'n') return rows - 1
+  return /^[1-9]$/u.test(letter) ? Number(letter) - 1 : -1
+}
+
+/** A key `tui.look.keys` binds to an operation: it wins over the built-in key, and needs an open thread when its input names one. */
+const boundKey = (model: Model, key: KeyPress): Next | undefined => {
+  const binding = model.look.keys?.[key.id]
+  if (binding === undefined) return undefined
+  const input = binding.input ?? {}
+  const needsThread = JSON.stringify(input).includes('"{thread}"')
+  if (needsThread && model.selected === null) return stay({ ...model, notice: `${key.id} needs an open thread: send a message first` })
+  return run(model, { _tag: 'RunBound', operation: binding.operation, input: Look.boundInput(input, model.selected ?? '') })
+}
+
 const globalKey = (model: Model, key: KeyPress): Next | undefined => {
+  const bound = boundKey(model, key)
+  if (bound !== undefined) return bound
   switch (key.id) {
     case 'ctrl+q':
       return stay({ ...model, quit: true })
@@ -1894,6 +1982,7 @@ const update = (model: Model, msg: Msg): Next => {
         { _tag: 'LoadAliases' },
         ...paired,
         ...statusLineCommands(connected),
+        ...welcomeReads(connected),
       )
     },
     ConnectFailed: (msg): Next => stay({ ...model, connection: 'failed', error: msg.message }),
@@ -2225,6 +2314,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(next, ...(TuiStatusLine.needsFacts(next) ? [{ _tag: 'LoadStatusLineFacts' as const, thread: next.selected }] : []))
     },
     StatusLineCommand: (msg): Next => stay({ ...model, statusLineResult: msg.result }),
+    StatusFactsStale: (): Next => run(model, ...statusLineCommands(model).filter(command => command._tag === 'LoadStatusLineFacts')),
     StatusLineFactsLoaded: (msg): Next => {
       const next: Model = { ...model, statusFacts: msg.facts }
       return run(next, ...statusLineCommands(next).filter(command => command._tag === 'RunStatusLine'))

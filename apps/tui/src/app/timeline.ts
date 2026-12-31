@@ -16,6 +16,7 @@ import { Match, Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { FeatureRegistry } from './features/index.ts'
+import { Lists } from './lists.ts'
 import { markdownLines, type Line, type Span } from './markdown.ts'
 import type { Model } from './model.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -55,6 +56,8 @@ export type Item =
       readonly status: ToolStatus
     }
   | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
+  /** A finished turn (`tui.look.turnVerbs`): how long it took from the person's message to the agent's last one, and when it ended. */
+  | { readonly _tag: 'Turn'; readonly key: string; readonly ms: number; readonly at: number }
   | {
       /** A turn that ended failed: the reason the run recorded, and the recovery hint it carries when it carries one. */
       readonly _tag: 'Failure'
@@ -87,6 +90,8 @@ export interface TimelineInput {
   readonly names?: ReadonlyMap<string, string>
   /** The outcome of the run that ended last: a failed one is drawn as the transcript's own row. */
   readonly lastRun?: Model['lastRun'] | undefined
+  /** Whether each finished turn ends with a `Turn` item instead of the model receipt (`tui.look.turnVerbs`). */
+  readonly turns?: boolean
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -159,9 +164,13 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
   const items: Array<Item> = []
   /** The first answer's receipt, held until its turn ends (the next message a person sends, or the transcript's end), as the web draws it. */
   let receipt: Item | undefined
+  /** The person's message the open turn started at, and the agent's last message in it. */
+  let turn: { readonly key: string; readonly at: number; end: number | undefined } | undefined
   const settle = () => {
     if (receipt !== undefined) items.push(receipt)
     receipt = undefined
+    if (turn?.end !== undefined) items.push({ _tag: 'Turn', key: `${turn.key}:turn`, ms: Math.max(0, turn.end - turn.at), at: turn.end })
+    turn = undefined
   }
   for (const message of input.messages) {
     // What a subagent asks this thread's agent reads the same whoever posted it.
@@ -172,6 +181,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
     }
     if (message.author.kind === 'human') {
       settle()
+      if (input.turns === true) turn = { key: message.id, at: message.at, end: undefined }
       const text = TerminalMessages.answers(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
@@ -181,6 +191,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       continue
     }
     const author = nameOf(message.author.id, input.names)
+    if (turn !== undefined) turn.end = message.at
     // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
     const reminder = TerminalMessages.notice(message.parts)
     if (reminder !== undefined) {
@@ -204,7 +215,8 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
         const change = ModelChanges.decode(part.data)
         const first = change === undefined ? undefined : ModelChanges.receipt(change)
-        if (first !== undefined) receipt = { _tag: 'Notice', key: `${message.id}:receipt`, text: first }
+        // A look that ends turns with their time says no receipt: the footer and the welcome already name the model.
+        if (first !== undefined) receipt = input.turns === true ? undefined : { _tag: 'Notice', key: `${message.id}:receipt`, text: first }
         else if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
       }
       if (part._tag === 'Extension' && part.kind === cutOffPartKind) items.push({ _tag: 'Notice', key, text: cutOffLine })
@@ -228,6 +240,8 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       }
     })
   }
+  // A turn still running has no time yet.
+  if (input.busy) turn = undefined
   settle()
   const failed = failedTurnOf(input.lastRun)
   if (failed !== undefined) items.push(failed)
@@ -384,8 +398,17 @@ const itemRows = (
         const indent = ' '.repeat(Text.width(prompt))
         for (const file of item.files) rows.push({ spans: [{ text: indent, style: theme.text }, { text: fileChip(file), style: theme.codeLabel }] })
         const text = item.steer === undefined ? item.text : `${item.text} (steer · ${item.steer.state})`
-        for (const [index, row] of Text.wrap(text, Math.max(1, width - Text.width(prompt))).entries())
-          rows.push({ spans: [{ text: index === 0 ? prompt : indent, style: theme.muted }, { text: row, style: theme.muted }] })
+        // A theme that shades the person's rows (`promptRow` has a background) draws them on that shade, the text in full.
+        const shaded = theme.promptRow.bg !== undefined
+        const body = shaded ? theme.promptRow : theme.muted
+        const mark = shaded ? { ...theme.promptRow, fg: theme.muted.fg } : theme.muted
+        for (const [index, row] of Text.wrap(text, Math.max(1, width - Text.width(prompt) - 1)).entries())
+          rows.push({
+            spans: [
+              { text: index === 0 ? prompt : indent, style: mark },
+              { text: shaded ? `${row} ` : row, style: body },
+            ],
+          })
         previous.speaker = 'user'
         return rows
       }
@@ -447,7 +470,17 @@ const itemRows = (
         if (above && previous.speaker !== 'tool') rows.push({ spans: [] })
         previous.speaker = 'tool'
         if (group !== undefined) rows.push({ spans: [{ text: `${selected ? '›' : ' '} ${group}`, style: item.status === 'failed' ? theme.error : theme.muted }] })
-        else {
+        else if (Look.described(item.input) !== '' && Look.toolWords(look, item.tool).prefix !== undefined) {
+          // A call that says what it does reads as that sentence, its command under it after the tool's prefix (`⎿  $ touch a`).
+          const prefix = Look.toolWords(look, item.tool).prefix ?? ''
+          rows.push({ spans: [{ text: `  ${Text.truncate(Look.described(item.input), Math.max(1, width - 2))}`, style: theme.text }] })
+          rows.push({
+            spans: [
+              { text: '  ⎿  ', style: theme.faint },
+              { text: Text.truncate(`${prefix}${Look.argument(item.input)}`, Math.max(1, width - 5)), style: theme.muted },
+            ],
+          })
+        } else {
           const words = Look.toolWords(look, item.tool)
           const head = `${words.name}(`
           const room = Math.max(0, width - Text.width(head) - 4)
@@ -503,6 +536,15 @@ const itemRows = (
       for (const row of Text.wrap(`── ${item.text} ──`, Math.max(1, width - 2))) rows.push({ spans: [{ text: `  ${row}`, style: theme.faint }] })
       return rows
     },
+    Turn: item => {
+      if (above) rows.push({ spans: [] })
+      const verb = Look.turnVerb(look, item.key)
+      const done = new Date(item.at)
+      const clock = `${String(done.getHours()).padStart(2, '0')}:${String(done.getMinutes()).padStart(2, '0')}`
+      rows.push({ spans: [{ text: Text.truncate(`✻ ${verb} for ${Look.duration(item.ms)} · done ${clock}`, Math.max(1, width - 1)), style: theme.faint }] })
+      previous.speaker = 'notice'
+      return rows
+    },
     Failure: item => {
       if (above) rows.push({ spans: [] })
       for (const [index, row] of Text.wrap(item.reason, Math.max(1, width - 5)).entries())
@@ -525,8 +567,6 @@ const itemRows = (
   })
 }
 
-/** The answers the `menu` approval offers, in the order its digits press them. */
-const menuAnswers = ['Yes', 'No'] as const
 
 /**
  * A parked approval as the `menu` approval draws it (`tui.look`): a rule, the tool's title and the call's description, the request between two dashed
@@ -541,10 +581,19 @@ const menuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
   const request = call?._tag === 'Tool' ? Look.argument(call.input) : pending.reason
   // The call's own words for what it does (a `description` field, as shell calls carry), never the generic reason.
   const input = call?._tag === 'Tool' ? call.input : undefined
-  const described = typeof input === 'object' && input !== null && 'description' in input && typeof input.description === 'string' ? input.description : ''
+  const described = input === undefined ? '' : Look.described(input)
   const row = (text: string, style: Style): TimelineRow => ({ spans: [{ text, style }], card: 'body' })
   const wrapped = (text: string, style: Style) => Text.wrap(text, Math.max(1, width - 2)).map(line => row(` ${line}`, style))
-  const pick = Math.min(model.menuPick, menuAnswers.length - 1)
+  const answers = Look.menuAnswers(model.look, words.name)
+  const pick = Math.min(model.menuPick, answers.length - 1)
+  // A label too long for one row wraps under its own text, after the digit, as a terminal menu does.
+  const answerRows = answers.flatMap((answer, index) => {
+    const head = `${index === pick ? ' ❯ ' : '   '}${index + 1}. `
+    const style = index === pick ? theme.accent : theme.text
+    return Text.wrap(answer.label, Math.max(1, width - Text.width(head))).map((line, at) =>
+      row(`${at === 0 ? head : ' '.repeat(Text.width(head))}${line}`, style),
+    )
+  })
   return [
     row('─'.repeat(Math.max(0, width)), theme.accent),
     row(` ${words.title}`, { ...theme.accent, bold: true }),
@@ -555,10 +604,61 @@ const menuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
     row('╌'.repeat(Math.max(0, width)), theme.faint),
     { spans: [] },
     row(' Do you want to proceed?', theme.text),
-    ...menuAnswers.map((answer, index) => row(`${index === pick ? ' ❯ ' : '   '}${index + 1}. ${answer}`, index === pick ? theme.accent : theme.text)),
+    ...answerRows,
     { spans: [] },
-    { spans: [{ text: ' esc to cancel', style: theme.faint }], card: 'buttons' },
+    { spans: [{ text: ` ${model.look.approvalHint ?? 'esc to cancel'}`, style: theme.faint }], card: 'buttons' },
   ]
+}
+
+/**
+ * `/model` as a short list under the transcript (`tui.look.modelPicker: inline`): a rule, its title, the numbered rows with
+ * the current one ticked, "More models", the effort ←/→ sets and the keys. Rows line up their detail in one column.
+ */
+const modelMenuRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
+  if (model.overlay._tag !== 'ModelMenu') return []
+  const overlay = model.overlay
+  const rows = Lists.modelMenu(model)
+  const row = (text: string, style: Style): TimelineRow => ({ spans: [{ text: Text.truncate(text, Math.max(1, width)), style }], card: 'body' })
+  const labels = rows.map(each => `${each.label}${each.current ? ' ✔' : ''}`)
+  const column = Math.max(...labels.map(label => Text.width(label))) + 2
+  const listed = rows.map((each, index): TimelineRow => {
+    const marked = index === overlay.index
+    const head = `${marked ? '  ❯ ' : '    '}${each.more ? '▸ ' : `${index + 1}.`}  `
+    const label = labels[index] ?? each.label
+    const text = each.more ? `${head}${each.label}` : `${head}${label}${' '.repeat(Math.max(1, column - Text.width(label)))}${each.detail}`
+    return row(text, marked ? theme.accent : each.more ? theme.muted : theme.text)
+  })
+  const effort = overlay.effort ?? 'medium'
+  const named = `${effort.charAt(0).toUpperCase()}${effort.slice(1)} effort${effort === model.statusFacts.effort || overlay.effort === null ? ' (default)' : ''}`
+  return [
+    row('▔'.repeat(Math.max(0, width)), theme.accent),
+    row('  Select model', { ...theme.accent, bold: true }),
+    row('  Your pick is the default for new turns here. For another agent or model, use ctrl+p.', theme.muted),
+    { spans: [] },
+    ...listed,
+    { spans: [] },
+    { spans: [{ text: `  ${Look.effortGlyph(overlay.effort)} `, style: theme.accent }, { text: named, style: theme.text }, { text: ' ←/→ to adjust', style: theme.faint }], card: 'body' },
+    { spans: [] },
+    { spans: [{ text: '  ↑/↓ to navigate · enter to save · esc to cancel', style: theme.faint }], card: 'buttons' },
+  ]
+}
+
+/** A local command and its answer, kept in the transcript as a terminal keeps a command line: `❯ /model` and `⎿ Kept model as …`. */
+const echoRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
+  const prompt = Look.prompt(model.look)
+  const shaded = theme.promptRow.bg !== undefined
+  return model.echoes.flatMap((echo): ReadonlyArray<TimelineRow> => [
+    { spans: [] },
+    {
+      spans: [
+        { text: prompt, style: shaded ? { ...theme.promptRow, fg: theme.muted.fg } : theme.muted },
+        { text: shaded ? `${echo.command} ` : echo.command, style: shaded ? theme.promptRow : theme.muted },
+      ],
+    },
+    ...Text.wrap(echo.answer, Math.max(1, width - 5)).map((line, index): TimelineRow => ({
+      spans: [{ text: index === 0 ? '  ⎿  ' : '     ', style: theme.faint }, { text: line, style: theme.muted }],
+    })),
+  ])
 }
 
 /** The inline card under the transcript: the agent's question, else a parked approval. */
@@ -576,6 +676,7 @@ const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
     fill: theme.card,
     card: 'buttons',
   })
+  if (model.overlay._tag === 'ModelMenu') return modelMenuRows(model, width, theme)
   if (model.question !== null)
     return [
       title('❓ Agent asks'),
@@ -606,36 +707,42 @@ const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
   return []
 }
 
-/** A path that fits `width`: its tail after `…/` when the whole does not. */
-const pathTail = (path: string, width: number): string => {
-  if (Text.width(path) <= width) return path
-  const parts = path.split('/')
+/** A path that fits `width`: under the home folder it starts `~`, and when the whole does not fit, its tail after `…/`. */
+const pathTail = (path: string, width: number, home: string | null): string => {
+  const homed = home !== null && home !== '' && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path
+  if (Text.width(homed) <= width) return homed
+  const lead = homed.startsWith('~/') ? '~/' : ''
+  const parts = homed.slice(lead.length).split('/')
   for (let start = 1; start < parts.length; start++) {
-    const tail = `…/${parts.slice(start).join('/')}`
+    const tail = `${lead}…/${parts.slice(start).join('/')}`
     if (Text.width(tail) <= width) return tail
   }
-  return Text.truncate(parts.at(-1) ?? path, width)
+  return Text.truncate(parts.at(-1) ?? homed, width)
 }
 
 /**
- * The welcome block the look draws at the top of the transcript (`tui.look.welcome`): the name, the agent and model the
- * next turn runs on, and the folder, between two blank rows. It scrolls away with the transcript, as a terminal's first lines do.
+ * The welcome block the look draws at the top of the transcript (`tui.look.welcome`): the name and version, the model the
+ * next turn runs on with its agent, and the folder, between two blank rows. It scrolls away with the transcript, as a
+ * terminal's first lines do.
  */
 const welcomeRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
   if (model.look.welcome !== true) return []
   const session = TuiStatusLine.session(model)
   const agent = session.agent ?? 'default'
-  const line = (mark: string, text: string, style: Style): TimelineRow => ({
-    spans: [
-      { text: mark, style: theme.accent },
-      { text: Text.truncate(text, Math.max(1, width - Text.width(mark))), style },
-    ],
+  // The bare id: the session's label also carries the effort, which the effort row shows.
+  const modelId = model.choice.model ?? ModelChanges.currentOf(model.messages)?.model ?? model.agents.find(each => each.isDefault)?.model ?? null
+  const room = Math.max(1, width - 3)
+  const line = (mark: string, spans: ReadonlyArray<{ readonly text: string; readonly style: Style }>): TimelineRow => ({
+    spans: [{ text: mark, style: theme.accent }, ...spans],
   })
   return [
     { spans: [] },
-    line(' ✻ ', 'NOTREcode', theme.heading),
-    line('   ', session.model === null ? agent : `${agent} · ${session.model}`, theme.muted),
-    ...(session.project == null ? [] : [line('   ', pathTail(session.project, Math.max(1, width - 3)), theme.muted)]),
+    line(' ✻ ', [
+      { text: 'NOTREcode', style: { ...theme.text, bold: true } },
+      ...(model.version === '' ? [] : [{ text: ` v${model.version}`, style: theme.muted }]),
+    ]),
+    line('   ', [{ text: Text.truncate(modelId === null ? agent : `${Lists.modelName(model, modelId)} · ${agent}`, room), style: theme.muted }]),
+    ...(session.project == null ? [] : [line('   ', [{ text: pathTail(session.project, room, model.home), style: theme.muted }])]),
     { spans: [] },
   ]
 }
@@ -646,6 +753,9 @@ const aliasesOf = (item: Item): ReadonlyArray<string> => (item._tag === 'Tool' &
 /** The rows the error banner takes above the transcript, at `width` columns. */
 const bannerRows = (model: Model, width: number): number => (model.error === '' ? 0 : Text.wrap(`! ${model.error}`, Math.max(1, width - 1)).length)
 
+/** Whether the look ends each turn with its time (`turnVerbs` with `marks`). */
+const turnsOf = (model: Model): boolean => Look.marks(model.look) && (model.look.turnVerbs?.length ?? 0) > 0
+
 /** What the timeline reads from a model, which is also what a posted half is valid for. */
 const inputOf = (model: Model): TimelineInput => ({
   messages: model.messages,
@@ -655,7 +765,9 @@ const inputOf = (model: Model): TimelineInput => ({
   busy: model.run !== null,
   steers: model.steers,
   lastRun: model.lastRun,
+  turns: turnsOf(model),
 })
+
 
 /** What the thread's own messages say, before any width or theme: read once, whatever the frame draws it with. */
 interface History {
@@ -676,7 +788,8 @@ const historyOf = (model: Model): History => {
     history.input.steers === model.steers &&
     history.input.me === model.me &&
     history.input.busy === (model.run !== null) &&
-    history.input.lastRun === model.lastRun
+    history.input.lastRun === model.lastRun &&
+    history.input.turns === turnsOf(model)
   )
     return history
   const input = inputOf(model)
@@ -754,6 +867,7 @@ const sameItem = (left: Item, right: Item): boolean => {
       left.result?.isError === right.result?.isError
     )
   if (left._tag === 'Notice') return right._tag === 'Notice' && left.text === right.text
+  if (left._tag === 'Turn') return right._tag === 'Turn' && left.ms === right.ms && left.at === right.at
   return right._tag === 'Failure' && left.reason === right.reason && left.hint === right.hint
 }
 
@@ -854,6 +968,10 @@ interface Drawn {
   /** The welcome block's text: it reads the model and folder, which the posted half does not. */
   readonly welcome: string
   readonly approvalViews: Model['approvalViews']
+  /** The short model list draws as the card does, from the overlay and the effort read. */
+  readonly overlay: Model['overlay']
+  readonly echoes: Model['echoes']
+  readonly statusFacts: Model['statusFacts']
   readonly error: string
   readonly transcript: Transcript
 }
@@ -883,6 +1001,9 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     drawn.pending === model.pending &&
     drawn.menuPick === model.menuPick &&
     drawn.approvalViews === model.approvalViews &&
+    drawn.overlay === model.overlay &&
+    drawn.echoes === model.echoes &&
+    drawn.statusFacts === model.statusFacts &&
     drawn.error === model.error
   )
     return drawn.transcript
@@ -909,6 +1030,18 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     rows.push(...built.lines)
     blocks.push(built.block)
   }
+  const echoes = echoRows(model, width, theme)
+  if (echoes.length > 0) {
+    const block = rows.length > 0 ? echoes : echoes.slice(1)
+    rows.push(...block)
+    blocks.push({
+      itemKey: 'echoes',
+      aliases: [],
+      sourceOffset: 0,
+      rows: block.map((_, row) => ({ itemKey: 'echoes', sourceOffset: row, aliases: [], selectable: false })),
+      selectable: false,
+    })
+  }
   const card = cardRows(model, width, theme)
   if (card.length > 0) {
     // The blank row above the card belongs to the card's block, so the rows and the blocks stay one list.
@@ -933,6 +1066,9 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     menuPick: model.menuPick,
     welcome: welcomeText,
     approvalViews: model.approvalViews,
+    overlay: model.overlay,
+    echoes: model.echoes,
+    statusFacts: model.statusFacts,
     error: model.error,
     transcript,
   }

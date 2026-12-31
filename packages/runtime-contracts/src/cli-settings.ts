@@ -106,9 +106,56 @@ export const TuiLook = Schema.Struct({
         verb: Schema.optionalKey(Schema.String),
         noun: Schema.optionalKey(Schema.String),
         nouns: Schema.optionalKey(Schema.String),
+        /** What a running or waiting call's command line starts with under its description, such as `$ ` (`⎿  $ touch a`). */
+        prefix: Schema.optionalKey(Schema.String),
       }),
     ),
   ),
+  /**
+   * Keys bound to an operation, by key id (`shift+tab`): `input` is sent as given, with `"{thread}"` replaced by the open
+   * thread's id. A bound key wins over the built-in one; after the call the footer reads its facts again.
+   */
+  keys: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }),
+    ),
+  ),
+  /** What an empty composer shows in the `column` frame, such as `Try "fix lint errors"`; unset shows nothing. */
+  placeholder: Schema.optionalKey(Schema.String),
+  /** The reasoning effort right-aligned above the composer (`◐ medium · /effort`) in the `column` frame. Off by default. */
+  effortRow: Schema.optionalKey(Schema.Boolean),
+  /**
+   * After a finished turn with `marks`, one faint line `✻ <verb> for 3s · done 11:54`, its verb picked from this list by
+   * the turn; unset or empty keeps the model receipt line instead.
+   */
+  turnVerbs: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The approval menu's rows between `Yes` and `No`: `remember: "thread"` also lets the same tool run unasked in this
+   * thread, `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
+   * a notice). `{tool}` in a label is the tool's name.
+   */
+  approvalRows: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        label: Schema.String,
+        remember: Schema.optionalKey(Schema.Literal('thread')),
+        mode: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
+  /** The words under the approval menu, such as `esc to cancel`; unset draws the menu's keys. */
+  approvalHint: Schema.optionalKey(Schema.String),
+  /**
+   * `overlay` (default): `/model` opens the agent and model picker over the screen. `inline`: the models open under the
+   * composer as a numbered list with the effort (`←/→`), the default first; `More models` opens the full picker.
+   */
+  modelPicker: Schema.optionalKey(Schema.Literals(['overlay', 'inline'])),
+  /**
+   * Colours by theme role (`muted`, `faint`, `accent`, `warn`, `user`…) as `#rrggbb`, and `promptRow` for the
+   * background behind the person's messages in the `column` frame; a role with no entry keeps the theme's colour.
+   */
+  palette: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 export type TuiLook = typeof TuiLook.Type
 
