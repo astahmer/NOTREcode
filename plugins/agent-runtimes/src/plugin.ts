@@ -712,7 +712,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         watching.add(file)
         const quiet = wake.taskIds.length === 0
         const replaced = Deferred.makeUnsafe<void>()
+        let released = false
+        /** Once: a later follow of the same file, armed after this one let it go, keeps it. */
         const release = Effect.sync(() => {
+          if (released) return
+          released = true
           watching.delete(file)
           working.delete(file)
           if (watches.get(wake.keeperId) === replaced) watches.delete(wake.keeperId)
@@ -959,7 +963,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 .pipe(AskedAddress.partOf(runsStart.id, wake.turn.threadId), Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
 
               return !woken
-            }).pipe(Effect.ensuring(settled))
+            }).pipe(
+              // A refused wake stays on disk for the next recovery pass: it is let go before the background run's last
+              // report, which can take long, so the re-arm at that pass's start does not skip it as still followed and leave
+              // it to the pass's end, hours later when the pass rides adopted turns (plans/17 AWK1).
+              Effect.tap(left => (left ? release : Effect.void)),
+              Effect.ensuring(settled),
+            )
             if (!leftOnDisk) yield* dropWake(file)
           }).pipe(
             Effect.catchCause(followFailed),

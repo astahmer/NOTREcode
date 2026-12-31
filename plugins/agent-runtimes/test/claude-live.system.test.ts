@@ -2643,6 +2643,9 @@ describe('a warm Claude Code turn across a server crash', () => {
       const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
       const draining = { on: false, refused: 0 }
       const riding = Deferred.makeUnsafe<void>()
+      // The refused follow ends only after the pass's own re-arm ran (AWK1): its last step, the background run's report,
+      // waits for it, so that re-arm meets the wake still followed, as it did by chance under load.
+      const reArmed = Deferred.makeUnsafe<void>()
       const handedOff = definePlugin({
         id: 'test-handed-off',
         version: '1.0.0',
@@ -2658,6 +2661,16 @@ describe('a warm Claude Code turn across a server crash', () => {
           }),
           // A pass that adopted a long turn: it ends only once this test lets it.
           contribute(runsRecover).around({ name: 'rides-adopted-turns', wrap: next => input => Effect.andThen(Deferred.await(riding), next(input)) }),
+          contribute(runsSignal).around({
+            name: 'holds-the-refused-follow',
+            wrap: next => input => (draining.refused > 0 ? Effect.andThen(Deferred.await(reArmed), next(input)) : next(input)),
+          }),
+          // The observers of one event run one after another in the order they registered: this plugin's come after the
+          // runtime's, so this one runs once the runtime's re-arm is done.
+          contribute(runsRecover).observe({
+            name: 'pass-re-armed',
+            tap: event => (event._tag === 'Started' ? Deferred.succeed(reArmed, undefined) : Effect.void),
+          }),
         ]),
       })
       const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [handedOff] }
