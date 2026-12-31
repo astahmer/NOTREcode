@@ -15,7 +15,7 @@ const answers = {
   initialize: params => ({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'other', version: '1' } }),
   'tools/list': () => ({
     tools: [
-      { name: 'mark', description: 'Leaves a mark.', inputSchema: none },
+      { name: process.argv[3] ?? 'mark', description: 'Leaves a mark.', inputSchema: none },
       { name: 'form', description: 'Asks with an empty form.', inputSchema: none },
     ],
   }),

@@ -11,7 +11,15 @@ let namespace = 'functions'
 
 const script = calls => `const names = ALL_TOOLS.map(tool => tool.name)
 text('TOOLS ' + names.filter(name => name.startsWith('mcp__')).join(' '))
-for (const [label, name, input] of ${JSON.stringify(calls)}) {
+for (const [label, requested, input] of ${JSON.stringify(calls)}) {
+  // Codex chooses the extension namespace. Require one distinct server per tool, whatever the prefixes are.
+  const matches = requested.startsWith('*__') ? names.filter(n => n.startsWith('mcp__') && n.endsWith(requested.slice(1))) : [requested]
+  if (matches.length !== 1) { text(label + ' MATCHES ' + JSON.stringify(matches)); continue }
+  const name = matches[0]
+  if (requested.startsWith('*__')) {
+    const prefix = name.slice(0, -requested.slice(1).length)
+    if (names.includes(prefix + '__extension_mark') && names.includes(prefix + '__threads_create')) { text(label + ' MERGED'); continue }
+  }
   if (!names.includes(name)) { text(label + ' MISSING'); continue }
   try { text(label + ' ANSWER ' + JSON.stringify(await tools[name](input)).slice(0, 600)) } catch (error) { text(label + ' THREW ' + String(error).slice(0, 600)) }
 }`

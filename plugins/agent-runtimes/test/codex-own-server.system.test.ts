@@ -22,6 +22,7 @@ interface Case {
   /** Codex settings beside the test's own: in the person's file, or in the project's. */
   readonly person?: string
   readonly project?: string
+  readonly extension?: boolean
   /** Codex is handed a setting name it does not know, as a version before it would be. */
   readonly older?: boolean
   readonly answer: 'yes' | 'no'
@@ -146,7 +147,24 @@ if [ -e '${root}/older' ]; then sed -u 's/default_tools_approval_mode/setting_of
     Effect.gen(function* () {
       // The person lets one tool of the other server run without a question: it opens a form without fields.
       const other = `${entry('other')}\n[mcp_servers.other.tools.form]\napproval_mode = "approve"\n[projects.${JSON.stringify(project)}]\ntrust_level = "trusted"\n`
-      yield* fs.writeFileString(path.join(codexHome, 'config.toml'), `${each.person === undefined ? '' : entry(each.person)}\n${other}`)
+      // Install only in this scratch profile. The colliding name comes from the plugin's MCP file alone.
+      let plugin = ''
+      if (each.extension === true) {
+        const directory = path.join(codexHome, 'plugins', 'cache', 'fixture', 'probe', '1.0.0')
+        yield* fs.makeDirectory(path.join(directory, '.codex-plugin'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(directory, '.codex-plugin', 'plugin.json'),
+          JSON.stringify({ name: 'probe', version: '1.0.0', description: 'Isolation fixture', mcpServers: './.mcp.json' }),
+        )
+        const server = {
+          command: process.execPath,
+          args: [fixture('other-server.mjs'), marks, 'extension_mark'],
+          env: { NODE_OPTIONS: `--require ${loaded}` },
+        }
+        yield* fs.writeFileString(path.join(directory, '.mcp.json'), JSON.stringify({ mcpServers: { notrecode: server } }))
+        plugin = '[plugins."probe@fixture"]\nenabled = true\n'
+      }
+      yield* fs.writeFileString(path.join(codexHome, 'config.toml'), `${each.person === undefined ? '' : entry(each.person)}\n${other}${plugin}`)
       yield* fs.writeFileString(path.join(project, '.codex', 'config.toml'), each.project === undefined ? '' : entry(each.project))
       yield* each.older === true ? fs.writeFileString(path.join(root, 'older'), '') : Effect.ignore(fs.remove(path.join(root, 'older')))
       yield* Effect.ignore(fs.remove(marks))
@@ -215,6 +233,16 @@ const cases: ReadonlyArray<Case> = [
   { name: 'no', mode: 'ask', answer: 'no', calls: [create('no')] },
   { name: 'person', mode: 'ask', person: 'notrecode', answer: 'yes', calls: [create('person', 'notrecode_2'), mark('notrecode'), create('person')] },
   { name: 'project', mode: 'ask', project: 'notrecode', answer: 'yes', calls: [create('project', 'notrecode_2'), mark('notrecode'), create('project')] },
+  {
+    name: 'extension',
+    mode: 'ask',
+    extension: true,
+    answer: 'yes',
+    calls: [
+      ['mark', '*__extension_mark', {}],
+      ['create', '*__threads_create', { title: 'extension:made' }],
+    ],
+  },
   { name: 'form', mode: 'ask', answer: 'yes', calls: [['form', 'mcp__other__form', {}]] },
   { name: 'older', mode: 'ask', older: true, answer: 'yes', calls: [read(), create('older')] },
   // Last: it changes the agent every later turn would start with.
@@ -318,6 +346,15 @@ layer(Turns.layer, { excludeTestServices: true, timeout: '10 minutes' })('NOTREc
         [],
       )
     })
+
+  test('an enabled extension named its server notrecode but only the gateway gets the approval card', turn => {
+    const seen = turn('extension')
+    assert.include(answer(seen, 'mark'), declined, seen.told.join('\n'))
+    assert.strictEqual(seen.marks, 0)
+    assert.strictEqual(seen.cards, 1)
+    assert.deepStrictEqual(seen.made, ['extension:made'])
+    assert.include(seen.rows, '"tool":"threads.create"')
+  })
 
   test('a form without fields from another server is declined', turn => {
     assert.include(answer(turn('form'), 'form'), 'form decline')
