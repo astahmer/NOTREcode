@@ -12,6 +12,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/notret3-stash": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",

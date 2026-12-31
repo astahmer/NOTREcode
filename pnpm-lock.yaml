@@ -8664,6 +8664,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
