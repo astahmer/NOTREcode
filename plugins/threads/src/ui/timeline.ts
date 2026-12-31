@@ -251,6 +251,8 @@ export const TimelineItem = Schema.Union([
     /** The folded calls' tool names in run order: the closed fold can say "Read 1 file and ran 1 command" from them. */
     tools: Schema.Array(Schema.String),
     ms: Schema.Number,
+    /** When the turn's last message came (epoch ms, 0 when unknown): the `ruled` work row (`web.workRow`) shows its time. */
+    end: Schema.Number,
     open: Schema.Boolean,
   }),
   /**
@@ -1169,6 +1171,7 @@ const foldWork = (input: {
       refused: count.refused,
       tools: count.tools,
       ms: span === undefined ? 0 : Math.max(0, span.end - span.start),
+      end: span?.end ?? 0,
       open,
     }
     return open ? [fold, item] : [fold]

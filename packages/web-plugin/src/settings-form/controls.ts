@@ -164,18 +164,23 @@ const control = <Msg>(
       const pick = (picked: string) => (picked === '' ? context.events.unset(path) : context.events.committed(path, picked))
       // Linear's and Raycast's settings: a few short choices are all on show as one segmented control; more, or longer
       // ones that would wrap in a group's column or on a phone, open a select.
-      if (choices.length <= limit && choices.reduce((sum, choice) => sum + choice.label.length, 0) <= segmentedLimit.characters)
-        return h.div
-          .attr('id', context.idOf(path))
-          .attr('data-setting-choice', context.key)
-          .children(PanelParts.segmented(h, { label, value: chosen, options: choices, onPick: pick, marker: 'data-setting-option' }))
-      return h.div.class(styles.select).children(
+      const select = (id: string) =>
         SelectField(h, {
-          key: context.idOf(path),
-          props: { id: context.idOf(path), label, value: chosen, placeholder: unset.label, wide: true, options: choices },
+          key: id,
+          props: { id, label, value: chosen, placeholder: unset.label, wide: true, options: choices },
           onEmit: event => pick(event.value),
-        }),
-      )
+        })
+      if (choices.length <= limit && choices.reduce((sum, choice) => sum + choice.label.length, 0) <= segmentedLimit.characters)
+        return h.span.class(styles.choiceWrap).children(
+          h.div
+            .class(styles.segmentedChoice)
+            .attr('id', context.idOf(path))
+            .attr('data-setting-choice', context.key)
+            .children(PanelParts.segmented(h, { label, value: chosen, options: choices, onPick: pick, marker: 'data-setting-option' })),
+          // `web.settingsControls: switches` (t3code's settings): the same choice as a select, the buttons hidden.
+          h.div.class(classes(styles.select, styles.selectChoice)).attr('data-setting-select', context.key).children(select(`${context.idOf(path)}-select`)),
+        )
+      return h.div.class(styles.select).children(select(context.idOf(path)))
     }
     case 'number': {
       const range = boundsText(shape)

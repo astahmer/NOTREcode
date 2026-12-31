@@ -165,6 +165,10 @@ export const styles = {
   unit: css.class({ position: 'absolute', right: '8px', color: 'fg-muted', fontSize: 'sm', pointerEvents: 'none' }),
   // A select's host: the field's width, the SelectField inside it as wide.
   select: css.class({ display: 'flex', minWidth: 0 }),
+  // A short choice is drawn twice, as buttons and as a select; `web.settingsControls` shows one (t3code's settings: selects).
+  choiceWrap: css.class({ display: 'contents' }),
+  segmentedChoice: css.class({ '[data-settings-controls="switches"] &': { display: 'none' } }),
+  selectChoice: css.class({ display: 'none', '[data-settings-controls="switches"] &': { display: 'flex' } }),
   hint: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   group: css.class({
     display: 'flex',

@@ -202,6 +202,55 @@ const WebConfig = Schema.Struct({
       default: 'full',
     }),
   ),
+  topBars: Schema.optionalKey(
+    Schema.Literals(['ruled', 'open']).annotate({
+      description:
+        'The bars at the top of the sidebar and the thread: `ruled` keeps them 36 to 44 px tall with a line under the sidebar\'s, `open` makes both 52 px tall with no line, the title row of a desktop app. Every open page follows a change.',
+      default: 'ruled',
+    }),
+  ),
+  threadStart: Schema.optionalKey(
+    Schema.Literals(['bottom', 'top']).annotate({
+      description:
+        'Where a thread shorter than the page sits: `bottom` keeps it at the foot, next to the message box, as a chat does; `top` starts it under the header, as a document does. A long thread fills the page either way. Every open page follows a change.',
+      default: 'bottom',
+    }),
+  ),
+  workRow: Schema.optionalKey(
+    Schema.Literals(['plain', 'ruled']).annotate({
+      description:
+        'A finished turn\'s "Worked for" row: `plain` is the line alone; `ruled` adds the time the turn ended at its end and a line under it. Every open page follows a change.',
+      default: 'plain',
+    }),
+  ),
+  settingsRows: Schema.optionalKey(
+    Schema.Literals(['sourced', 'bare']).annotate({
+      description:
+        'What a setting\'s row in Settings shows beside its control: `sourced` adds where its value comes from ("Set in … · default") and its Reset; `bare` keeps the name, its sentence and the control. Every open page follows a change.',
+      default: 'sourced',
+    }),
+  ),
+  settingsControls: Schema.optionalKey(
+    Schema.Literals(['buttons', 'switches']).annotate({
+      description:
+        'How Settings draws a choice: `buttons` shows every value as a row of buttons; `switches` draws an on/off choice as a switch and a longer list as a select. Every open page follows a change.',
+      default: 'buttons',
+    }),
+  ),
+  startHeading: Schema.optionalKey(
+    Schema.Literals(['bold', 'regular']).annotate({
+      description:
+        'The new-thread page\'s question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project\'s name alone in bold. On a phone `regular` also centres the question and the message box. Every open page follows a change.',
+      default: 'bold',
+    }),
+  ),
+  terminalChrome: Schema.optionalKey(
+    Schema.Literals(['tabs', 'floating']).annotate({
+      description:
+        'What the terminal draws around its screen: `tabs` gives it a tab row with its buttons; `floating` keeps the screen alone with a small cluster of split, new, close and hide buttons over its top right corner. Every open page follows a change.',
+      default: 'tabs',
+    }),
+  ),
   settingsNav: Schema.optionalKey(
     SettingsNav.annotate({
       description:
@@ -432,6 +481,13 @@ export const webBuiltin = {
     'composerFocus',
     'startRow',
     'modelNames',
+    'topBars',
+    'threadStart',
+    'workRow',
+    'settingsRows',
+    'settingsControls',
+    'startHeading',
+    'terminalChrome',
     'settingsNav',
     'pageFreezeRecorder',
     'reloadOnUpdate',

@@ -26,6 +26,20 @@ export const pageLooks = [
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */
   { key: 'web.modelNames', attribute: 'data-model-names', values: ['full', 'short'] },
+  /** The sidebar's and the thread's top bars (`web.topBars`): 36–44 px with a line under the sidebar's, or 52 px with none. */
+  { key: 'web.topBars', attribute: 'data-top-bars', values: ['ruled', 'open'] },
+  /** Where a short thread sits (`web.threadStart`): at the foot by the message box, or under the header. */
+  { key: 'web.threadStart', attribute: 'data-thread-start', values: ['bottom', 'top'] },
+  /** A finished turn's "Worked for" row (`web.workRow`): the line alone, or with its end time and a line under it. */
+  { key: 'web.workRow', attribute: 'data-work-row', values: ['plain', 'ruled'] },
+  /** A setting's row in Settings (`web.settingsRows`): with where its value comes from and its Reset, or without. */
+  { key: 'web.settingsRows', attribute: 'data-settings-rows', values: ['sourced', 'bare'] },
+  /** How Settings draws a choice (`web.settingsControls`): a row of buttons, or a switch and a select. */
+  { key: 'web.settingsControls', attribute: 'data-settings-controls', values: ['buttons', 'switches'] },
+  /** The new-thread question's weight (`web.startHeading`): semibold, or regular with the project in bold. */
+  { key: 'web.startHeading', attribute: 'data-start-heading', values: ['bold', 'regular'] },
+  /** The terminal's frame (`web.terminalChrome`): a tab row, or a small floating cluster of buttons. */
+  { key: 'web.terminalChrome', attribute: 'data-terminal-chrome', values: ['tabs', 'floating'] },
 ] as const
 
 export type PageLook = (typeof pageLooks)[number]

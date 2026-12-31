@@ -2105,7 +2105,21 @@ const styles = {
     backgroundColor: 'transparent',
     // t3code's head: "Worked for 0s ⌄", the chevron after the words.
     '[data-work-summary="actions"] &': { '& > [data-part="fold-chevron"]': { order: 1, transform: 'rotate(90deg)' } },
+    // The `ruled` work row (`web.workRow`): across the column, its end time at the end and a line under it, t3code's.
+    '[data-work-row="ruled"] &': {
+      alignSelf: 'stretch',
+      marginLeft: 0,
+      paddingInline: 0,
+      borderRadius: 0,
+      borderBottomWidth: '1px',
+      borderBottomStyle: 'solid',
+      borderBottomColor: 'border',
+      _hover: { backgroundColor: 'transparent' },
+      '& > [data-part="fold-end"]': { order: 2 },
+    },
   }),
+  /** The turn's end time, shown only by the `ruled` work row (`web.workRow`), at the row's end. */
+  foldEnd: css.class({ display: 'none', marginLeft: 'auto', paddingLeft: 2, color: 'fg-subtle', fontSize: 'xs', '[data-work-row="ruled"] &': { display: 'inline' } }),
   /** The head's call count; the `actions` work summary says it on the line under the head instead. */
   foldCalls: css.class({ whiteSpace: 'pre', '[data-work-summary="actions"] &': { display: 'none' } }),
   /** The closed turn's "Read 1 file and ran 1 command" line (t3code), shown only with the `actions` work summary. */
@@ -4512,6 +4526,8 @@ export const Timeline = TimelineDef.make({
                       ]),
                   ...(item.refused === 0 ? [] : [h.span.class(styles.foldRefused).attr('data-part', 'fold-refused').children(`${item.refused} refused`)]),
                   ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
+                  // The `ruled` work row (`web.workRow`, t3code's) ends with the time the turn ended.
+                  ...(item.end === 0 ? [] : [h.span.class(styles.foldEnd).attr('data-part', 'fold-end').children(TextKit.clock({ at: item.end, now: model.now }))]),
                 ),
               h.button
                 .attr('type', 'button')
