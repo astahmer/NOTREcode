@@ -34,11 +34,11 @@ The owner asked why Run doctor appeared to do nothing (ccjp7yv2) and how to star
 - [ ] For ccjp7yv2, group storage and retention only when both reports identify the same cause. Storage currently reports a threshold alone. Resume when the backup work supplies evidence for both reports. ^hth29sts
 - [ ] For ccjp7yv2, hold the clean-up action until the backup work can confirm a verified backup and enough free space. Explain any missing prerequisite and keep deletion under the person's control. ^hth29prn
 
-Resume with the visual review of the combined thread action.
+Every line left here waits on other work: the profile-edit rule (hth29acc), the backup work (hth29sts, hth29prn), a provider profile (rk7tx3a9) and a scratch keeper that survives a server restart (b8m3kj6v).
 
 ## Managed storage retention
 
 - [x] xjh739nn Build automatic clean-up and compress old transcripts through Leftovers. [Managed retention](../managed-retention.md) records 48 focused unit passes and m1 compile-cache.system.test.ts 262707f18fa4cad7 green. ^rtn7dk3m
 - [ ] rtn7dk3m Verify real managed Claude resume from a compressed transcript when an authorized disposable provider profile is available. ^rk7tx3a9
 - [ ] rtn7dk3m Restart and crash the scratch server with a surviving keeper and prove retention respects its lease. ^b8m3kj6v
-- [ ] rtn7dk3m Scratch on 4b1a4d95985d proved only that a pre-existing lock blocks acquisition (AlreadyExists) and keeps its inode. Still untested: interruption during temp write/sync, validation and metadata, before/after linking the archive, source removal and cleanup. Exercise each on scratch and prove stale reader and lock markers harmless or recover them under exclusive ownership. ^p9s6w4cz
+- [x] rtn7dk3m A process killed at any step of a transcript conversion no longer blocks the next resume or clean-up. A lock or reader marker records its owner's pid; a dead owner's lock is taken over under a second marker that rechecks it, a dead reader marker no longer blocks Leftovers, the lock holder removes a killed conversion's temporary link, and a resume keeps the plain copy when a kill left both. Before the fix, each of the four cases of `plugins/agent-runtimes/test/transcript-files.test.ts` ("a process killed at any step…") failed on main `f1760e239fe8`; after it, the file passed 5 of 5. Interruption before linking was already safe: the temporary folder is scoped and the source stays. ^p9s6w4cz

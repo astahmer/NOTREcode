@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversScan, leftoversReap, type Leftover } from '@notrecode/runtime-contracts/leftovers'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { expireTranscript, convertTranscript, lockProfile, managedProfile, transcriptFiles } from './transcript-files.ts'
+import { expireTranscript, convertTranscript, lockProfile, managedProfile, readerPrefix, staleMarker, transcriptFiles } from './transcript-files.ts'
 
 import { KeeperClient } from './keeper/client.ts'
 import type { TranscriptSettings } from './transcript-settings.ts'
@@ -102,7 +102,11 @@ export const visitTranscripts = Effect.fn('transcript profiles inspect')(functio
         if (selected) yield* lockProfile(profile)
         // Check after taking the same lock as launch. A keeper can replace its reader marker with a record.
         if (yield* busy(account.id)) return
-        if ((yield* fs.readDirectory(profile)).some(name => name.startsWith('.notre-reader-') || (!selected && name === '.notre-retention-lock'))) return
+        const markers = (yield* fs.readDirectory(profile)).filter(name => name.startsWith(readerPrefix) || (!selected && name === '.notre-retention-lock'))
+        // A launch killed while it read leaves its marker; once its process is gone the marker protects nothing.
+        const stale = yield* Effect.filter(markers, name => staleMarker(path.join(profile, name)))
+        if (stale.length < markers.length) return
+        if (selected) yield* Effect.forEach(stale, name => fs.remove(path.join(profile, name), { recursive: true }), { discard: true })
         const entries = yield* transcriptFiles(profile)
         const seen = new Set<string>()
         const ambiguous = new Set<string>()

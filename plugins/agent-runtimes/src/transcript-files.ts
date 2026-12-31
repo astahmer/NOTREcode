@@ -1,6 +1,7 @@
+import { Host } from '@notrecode/host/host'
 import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Sha256 } from '@notrecode/transport/sha256'
-import { Context, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 /** The free bytes a conversion leaves on the transcript's file system: 15 GiB, the retention plan's floor. A test sets its own. */
 export const TranscriptFreeFloor = Context.Reference<number>('@notrecode/agent-runtimes/TranscriptFreeFloor', { defaultValue: () => 15 * 1024 ** 3 })
@@ -14,6 +15,33 @@ const unsafe = () =>
   )
 const sessionName = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu
 const archiveName = /^(.+)\.jsonl\.notre-([0-9]+)-([a-f0-9]{64})\.gz$/u
+const lockName = '.notre-retention-lock'
+export const readerPrefix = '.notre-reader-'
+/** A conversion's temporary folder: a process killed after linking the archive leaves it holding a second link. */
+const tempPrefix = '.notre-convert-'
+/** Making a marker and writing its `owner` are two steps: one this old with no owner lost its process between them. */
+const ownerlessMs = 60_000
+
+/** Whether the process a lock or reader marker names is gone. Whatever cannot be read leaves the marker held. */
+export const staleMarker = Effect.fnUntraced(
+  function* (marker: string) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const owner = yield* fs.readFileString(path.join(marker, 'owner')).pipe(Effect.option)
+    if (Option.isSome(owner)) {
+      const pid = Number(owner.value)
+      return Number.isSafeInteger(pid) && pid > 0 && !(yield* (yield* Host).isAlive(pid))
+    }
+    const now = yield* Clock.currentTimeMillis
+
+    return Option.exists((yield* fs.stat(marker)).mtime, mtime => now - mtime.getTime() > ownerlessMs)
+  },
+  Effect.orElseSucceed(() => false),
+)
+
+const markOwner = Effect.fnUntraced(function* (marker: string) {
+  yield* (yield* FileSystem.FileSystem).writeFileString((yield* Path.Path).join(marker, 'owner'), String((yield* Host).pid))
+})
 
 export const managedProfile = Effect.fnUntraced(function* (home: string, profile: string) {
   const path = yield* Path.Path
@@ -145,7 +173,7 @@ export const convertTranscript = Effect.fn('transcript convert')(function* (entr
   const path = yield* Path.Path
   const dir = path.dirname(entry.file)
   if ((yield* freeDiskBytes(dir)) < (yield* TranscriptFreeFloor) + entry.originalSize + 1024 * 1024) return yield* unsafe()
-  const temp = yield* fs.makeTempFileScoped({ directory: dir })
+  const temp = yield* fs.makeTempFileScoped({ directory: dir, prefix: tempPrefix })
   const expected = entry.hash ?? (yield* fingerprint(entry.file))
   const output = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -173,17 +201,73 @@ export const convertTranscript = Effect.fn('transcript convert')(function* (entr
   )
 }, Effect.scoped)
 
+/**
+ * Removes a stale lock while holding a second marker, so two launches that both judged it stale cannot remove the lock
+ * the first of them took afterwards: the second judges it again under that marker and finds a living owner.
+ */
+const takeOver = Effect.fnUntraced(function* (lock: string) {
+  const fs = yield* FileSystem.FileSystem
+  const guard = lock + '.takeover'
+  if (yield* staleMarker(guard)) yield* fs.remove(guard, { recursive: true }).pipe(Effect.ignore)
+
+  return yield* Effect.acquireUseRelease(
+    fs.makeDirectory(guard),
+    () => Effect.tap(staleMarker(lock), gone => (gone ? fs.remove(lock, { recursive: true }) : Effect.void)),
+    () => fs.remove(guard).pipe(Effect.ignore),
+  ).pipe(Effect.orElseSucceed(() => false))
+})
+
+/** Takes the profile's retention lock, then removes what a conversion killed midway left: nobody else converts while it is held. */
 export const lockProfile = Effect.fnUntraced(function* (profile: string) {
   const fs = yield* FileSystem.FileSystem
-  const lock = (yield* Path.Path).join(profile, '.notre-retention-lock')
-  yield* Effect.acquireRelease(fs.makeDirectory(lock), () => fs.remove(lock).pipe(Effect.ignore))
+  const path = yield* Path.Path
+  const lock = path.join(profile, lockName)
+  const take = fs.makeDirectory(lock)
+  yield* Effect.acquireRelease(
+    take.pipe(
+      Effect.catch(error =>
+        error.reason._tag === 'AlreadyExists' ? Effect.flatMap(takeOver(lock), gone => (gone ? take : Effect.fail(error))) : Effect.fail(error),
+      ),
+    ),
+    () => fs.remove(lock, { recursive: true }).pipe(Effect.ignore),
+  )
+  yield* markOwner(lock)
+  const root = path.join(profile, 'projects')
+  for (const folder of yield* fs.readDirectory(root).pipe(Effect.orElseSucceed((): string[] => []))) {
+    const directory = path.join(root, folder)
+    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): string[] => []))
+    for (const name of names.filter(name => name.startsWith(tempPrefix))) yield* fs.remove(path.join(directory, name), { recursive: true }).pipe(Effect.ignore)
+  }
+})
+
+/**
+ * A conversion killed between linking the new copy and removing the old one leaves both. When the plain file holds exactly
+ * what the archive's name records, the archive is the redundant one.
+ */
+const settleDuplicate = Effect.fnUntraced(function* (matches: ReadonlyArray<Entry>) {
+  const path = yield* Path.Path
+  const plain = matches.find(entry => !entry.archive)
+  const archive = matches.find(entry => entry.archive)
+  if (
+    matches.length !== 2 ||
+    !plain ||
+    !archive?.hash ||
+    path.dirname(plain.file) !== path.dirname(archive.file) ||
+    plain.size !== archive.originalSize ||
+    (yield* fingerprint(plain.file)) !== archive.hash
+  )
+    return yield* unsafe()
+  yield* unchanged(archive)
+  yield* (yield* FileSystem.FileSystem).remove(archive.file)
+
+  return [plain]
 })
 
 export const holdTranscript = Effect.fn('transcript hold')(function* (home: string | null, profile: string | undefined, args: readonly string[]) {
   if (!home || !profile || !(yield* managedProfile(home, profile))) return
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const lease = path.join(profile, '.notre-reader-' + globalThis.crypto.randomUUID())
+  const lease = path.join(profile, readerPrefix + globalThis.crypto.randomUUID())
   const index = args.indexOf('--resume')
   const session = index < 0 ? undefined : args[index + 1]
   yield* Effect.acquireRelease(
@@ -191,13 +275,14 @@ export const holdTranscript = Effect.fn('transcript hold')(function* (home: stri
       Effect.gen(function* () {
         yield* lockProfile(profile)
         if (session && sessionName.test(session)) {
-          const matches = (yield* transcriptFiles(profile, session)).filter(entry => entry.session === session)
-          if (matches.length > 1) return yield* unsafe()
+          const found = (yield* transcriptFiles(profile, session)).filter(entry => entry.session === session)
+          const matches = found.length > 1 ? yield* settleDuplicate(found) : found
           if (matches[0]?.archive) yield* convertTranscript(matches[0])
         }
         yield* fs.makeDirectory(lease)
+        yield* markOwner(lease)
       }),
     ),
-    () => fs.remove(lease).pipe(Effect.ignore),
+    () => fs.remove(lease, { recursive: true }).pipe(Effect.ignore),
   )
 })
