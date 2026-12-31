@@ -2335,20 +2335,24 @@ const contextView = <M>(
   inputs: {
     readonly panel: string
     readonly part: 'meter' | 'plan' | 'plus' | 'quota'
+    /** The meter line's own seat: auto-retry can stand in the box's row and on the meter line at once. */
+    readonly onMeter?: boolean
     readonly wrap: (message: ThreadPanelMessage) => M
   },
-) =>
-  h.span
-    .key(`context:${inputs.part}:${inputs.panel}`)
+) => {
+  const key = `context:${inputs.part}${inputs.onMeter === true ? ':meter-line' : ''}:${inputs.panel}`
+  return h.span
+    .key(key)
     .class(styles.host)
     .attr('data-context-island', inputs.part)
     .children(
       pageThreadViews.of().context(h, {
-        key: `context:${inputs.part}:${inputs.panel}`,
+        key,
         props: { panel: inputs.panel, part: inputs.part },
         onEmit: event => inputs.wrap(headerAsked({ _tag: 'FollowRun', runId: event.runId })),
       }),
     )
+}
 
 /** Who each replay actor is, by name: the participants the page resolved, and the agents by `agent:<id>` (`agents.list`). */
 const replayNames = (view: ThreadViewModel) => ({
@@ -2949,7 +2953,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                 'core:folder': () =>
                                                   model.threadView.threadId === ''
                                                     ? null
-                                                    : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                                    : folderChip(h, model, { panel: inputs.panel, place: 'row', seat: styles.folderSeat, toThreadView }),
                                                 // Your messages, after the row's last control (owner, 2026-12-27): the icon and
                                                 // how many messages it holds, out in the margin where the pane has room for it
                                                 // (`your-messages-button.ts`). A thread the person never wrote in has none.
@@ -3042,7 +3046,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 inputs.region(ThreadRegions.start, {
                                   // Always in sight here: an open thread's chip is the one a tight pane or a phone folds into the composer's ⋯.
                                   'core:project': () =>
-                                    folderChip(h, model, { panel: inputs.panel, seat: styles.startFolderSeat, toThreadView, newPage: newPageChoosers }),
+                                    folderChip(h, model, { panel: inputs.panel, place: 'start', seat: styles.startFolderSeat, toThreadView, newPage: newPageChoosers }),
                                   'core:where': () => startBar(h, model, inputs.panel, toThreadView, newPageChoosers),
                                 }),
                               ),
@@ -3082,8 +3086,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   inputs.region(
                                     ThreadRegions.composerMeter,
                                     {
-                                      'core:folder': () => folderChip(h, model, { panel: inputs.panel, seat: styles.meterFolderSeat, toThreadView }),
-                                      'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
+                                      'core:folder': () => folderChip(h, model, { panel: inputs.panel, place: 'meter', seat: styles.meterFolderSeat, toThreadView }),
+                                      'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', onMeter: true, wrap: inputs.wrap }),
                                     },
                                     itemEvent,
                                   ),
@@ -3203,11 +3207,14 @@ const folderChip = <M>(
   model: ThreadPanelModel,
   {
     panel,
+    place,
     seat,
     toThreadView,
     newPage = false,
   }: {
     readonly panel: string
+    /** Which seat draws it: an open thread can draw the chip in the box's row and on the meter line at once. */
+    readonly place: 'row' | 'start' | 'meter'
     readonly seat: string
     readonly toThreadView: (message: ThreadViewMessage) => M
     /** A phone's New page with `newPageHeading` on: the chooser wears the project's picture and the bordered shape. */
@@ -3215,11 +3222,11 @@ const folderChip = <M>(
   },
 ) =>
   h.span
-    .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
+    .key(`folder:${panel}:${place}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
     .class(seat)
     .children(
       ProjectPicker(h, {
-        key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
+        key: `folder:${panel}:${place}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
         props: {
           id: scopedId('thread-folder'),
           openInitially: model.threadView.addProject === 'folder',
