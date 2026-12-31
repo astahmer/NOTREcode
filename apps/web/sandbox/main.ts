@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { sandboxIndex, buildSandbox } from './serve.ts'
+import { SandboxBuildFailed, sandboxIndex, buildSandbox } from './serve.ts'
 
 /**
  * `pnpm run sandbox` (`plans/sandbox.md` §4.5): the standalone viewer of every declared scene, built in memory and served
@@ -40,7 +40,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const index = yield* sandboxIndex()
-  const files = yield* buildSandbox(index)
+  const files = yield* SandboxBuildFailed.said(buildSandbox(index))
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   yield* server.serve(
     Effect.flatMap(HttpServerRequest.HttpServerRequest, request => {

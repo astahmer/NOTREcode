@@ -1,4 +1,4 @@
-import { Effect, Path, Schema } from 'effect'
+import { Console, Effect, Path, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { build } from 'vite'
 import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
@@ -12,12 +12,21 @@ import { sandboxViteConfig } from './vite-config.ts'
  */
 
 /** A viewer that could not be built: its own failure, named, instead of a script that dies with a stack. */
-class SandboxBuildFailed extends Schema.TaggedError<SandboxBuildFailed>()('SandboxBuildFailed', {
+export class SandboxBuildFailed extends Schema.TaggedError<SandboxBuildFailed>()('SandboxBuildFailed', {
   reason: Schema.String,
   hint: Schema.String,
 }) {
   override get message(): string {
     return `the scene viewer did not build: ${this.reason}`
+  }
+
+  /**
+   * A failed build said on stderr, reason and recovery, before the script exits with 1. `NodeRuntime.runMain` logs a
+   * failure on stdout, where a page test reads only the address line and drops the rest: a test that starts the viewer
+   * pipes its stderr, so this is the one line that reaches its log ("the scene viewer exited with 1" alone named no cause).
+   */
+  static said<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+    return Effect.tapError(effect, error => (error instanceof SandboxBuildFailed ? Console.error(`${error.message}\n${error.hint}`) : Effect.void))
   }
 }
 
