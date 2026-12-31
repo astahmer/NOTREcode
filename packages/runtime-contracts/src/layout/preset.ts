@@ -25,9 +25,10 @@ export const layoutPresetDocument = (presets: ReadonlyArray<LayoutPreset>, id: s
   return null
 }
 
+const decodePresetsOption = Schema.decodeUnknownOption(Schema.Array(LayoutPreset))
+
 /** The layout presets a setting declares, dropping a value that does not decode. */
-export const decodeLayoutPresets = (value: unknown): ReadonlyArray<LayoutPreset> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(LayoutPreset))(value ?? []), () => [])
+export const decodeLayoutPresets = (value: unknown): ReadonlyArray<LayoutPreset> => Option.getOrElse(decodePresetsOption(value ?? []), () => [])
 
 /**
  * The first built-in layout preset, available without declaring it in `web.layoutPresets`: a project/thread sidebar on

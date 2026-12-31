@@ -18,11 +18,11 @@ export type KeymapTargetSurface = typeof KeymapTargetSurface.Type
 export const KeymapBinding = Schema.Struct({
   key: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^\S+$/u)).annotate({
     title: 'Key',
-    description: "The chord: Mod+B or mod+b on the web (Mod is Cmd on Apple, Ctrl elsewhere), ctrl+s in the TUI. Case-insensitive on the web.",
+    description: 'The chord: Mod+B or mod+b on the web (Mod is Cmd on Apple, Ctrl elsewhere), ctrl+s in the TUI. Case-insensitive on the web.',
   }),
   command: Schema.NonEmptyString.annotate({
     title: 'Command',
-    description: "A typed command id: a page command (`page.sidebar.collapse`, `page.panel.open`) or an operation id.",
+    description: 'A typed command id: a page command (`page.sidebar.collapse`, `page.panel.open`) or an operation id.',
   }),
   when: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))).annotate({
     title: 'When',
@@ -48,7 +48,7 @@ export type KeymapBinding = typeof KeymapBinding.Type
 export const KeymapPreset = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u)).annotate({
     title: 'Id',
-    description: 'The stable id a pack selects with `web.keymapActive`.'
+    description: 'The stable id a pack selects with `web.keymapActive`.',
   }),
   name: Schema.NonEmptyString.annotate({ title: 'Name', description: 'What a person reads.' }),
   bindings: Schema.Array(KeymapBinding),
@@ -250,10 +250,8 @@ export const keymapEntryFor = (
 }
 
 /** A binding's input, with `{threadId}` filled in with the focused thread's id. */
-export const keymapInput = (
-  input: Readonly<Record<string, Schema.Json>> | undefined,
-  threadId: string,
-): Readonly<Record<string, Schema.Json>> => Record.map(input ?? {}, value => (value === '{threadId}' ? threadId : value))
+export const keymapInput = (input: Readonly<Record<string, Schema.Json>> | undefined, threadId: string): Readonly<Record<string, Schema.Json>> =>
+  Record.map(input ?? {}, value => (value === '{threadId}' ? threadId : value))
 
 /**
  * What one surface gets from the declared presets, the selected preset and the user's overrides:
@@ -287,16 +285,17 @@ export const presetById = (presets: ReadonlyArray<KeymapPreset>, id: string | un
 /** A keymap preset decoded from a setting value, when it decodes. */
 export const decodeKeymapPreset = (value: unknown): KeymapPreset | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(KeymapPreset)(value))
 
+const decodePresetsOption = Schema.decodeUnknownOption(Schema.Array(KeymapPreset))
+const decodeBindingsOption = Schema.decodeUnknownOption(Schema.Array(KeymapBinding))
+
 /** The keymap presets a setting declares, dropping a value that does not decode. */
-export const decodeKeymapPresets = (value: unknown): ReadonlyArray<KeymapPreset> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(KeymapPreset))(value ?? []), () => [])
+export const decodeKeymapPresets = (value: unknown): ReadonlyArray<KeymapPreset> => Option.getOrElse(decodePresetsOption(value ?? []), () => [])
 
 /** The active-preset setting decoded, empty when it does not decode. */
 export const decodeKeymapActive = (value: unknown): KeymapActive => Option.getOrElse(Schema.decodeUnknownOption(KeymapActive)(value ?? {}), () => ({}))
 
 /** The user's own bindings decoded, none when the value does not decode. */
-export const decodeKeymapBindings = (value: unknown): ReadonlyArray<KeymapBinding> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(KeymapBinding))(value ?? []), () => [])
+export const decodeKeymapBindings = (value: unknown): ReadonlyArray<KeymapBinding> => Option.getOrElse(decodeBindingsOption(value ?? []), () => [])
 
 /**
  * The first built-in keymap preset, available without declaring it in `web.keymapPresets`: the default shell keys a person

@@ -7,7 +7,7 @@ import { WebKeys } from '../ui-control/key-bindings.ts'
  * the focused element: `!terminalFocus`, `composerFocus && !terminalFocus`, `turnRunning`, `composerEmpty` and the rest
  * of the shell's own state. A name the page does not provide is false (`whenHolds`), so an unknown context binds nothing.
  */
-const targetContext = (target: EventTarget | null | undefined): Readonly<Record<string, boolean>> => {
+const targetContext = (target: EventTarget | null | undefined) => {
   const element = typeof HTMLElement !== 'undefined' && target instanceof HTMLElement ? target : null
   const editableFocus = element !== null && (element.isContentEditable || element.matches('input, textarea, select'))
   const inComposer = element?.closest('[data-part="composer-card"], [data-composer-island]') !== null && element !== null
@@ -17,10 +17,10 @@ const targetContext = (target: EventTarget | null | undefined): Readonly<Record<
 }
 
 /** The contexts from the focused element alone, for the key listener that reads the model once per update. */
-export const webKeyTargetContext = (target: EventTarget | null | undefined): Readonly<Record<string, boolean>> => targetContext(target)
+export const webKeyTargetContext = (target: EventTarget | null | undefined) => targetContext(target)
 
 /** Every context name the web shell provides for keymap `when` expressions. */
-export const webKeyContext = (model: ShellModel, target?: EventTarget | null | undefined): Readonly<Record<string, boolean>> => {
+export const webKeyContext = (model: ShellModel, target?: EventTarget | null | undefined) => {
   const layout = model.panels.layout
   const shown = Layouts.shownKinds(layout)
   const docks = Layouts.docksOf(layout)
@@ -30,8 +30,7 @@ export const webKeyContext = (model: ShellModel, target?: EventTarget | null | u
   const bottomGroup = bottom?.group ?? null
   const bottomPanels = bottomGroup === null ? [] : (layout.groups[bottomGroup]?.panels ?? []).map(id => layout.panels[id]?.kind)
   const terminalOpen =
-    shown.includes('terminal') ||
-    (bottom !== undefined && bottomGroup !== null && !bottom.collapsed && bottomPanels.some(kind => kind === 'terminal'))
+    shown.includes('terminal') || (bottom !== undefined && bottomGroup !== null && !bottom.collapsed && bottomPanels.some(kind => kind === 'terminal'))
   const previewOpen = shown.includes('agent-browser') || shown.includes('preview')
   const panel = model.threads[model.currentPanel]
   const draft = panel?.threadView.draft ?? ''

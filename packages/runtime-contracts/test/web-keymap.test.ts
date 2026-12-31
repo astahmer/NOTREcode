@@ -59,7 +59,7 @@ describe('keymap presets', () => {
       ],
     }
     const resolved = resolveKeymap({
-      presets: [builtinKeymapPresets[0] as KeymapPreset, custom],
+      presets: [...builtinKeymapPresets.slice(0, 1), custom],
       active: { web: 'custom', tui: 'custom' },
       overrides: [
         { key: 'mod+shift+b', command: 'page.sidebar.collapse', surface: 'web' },
@@ -106,9 +106,7 @@ describe('keymap presets', () => {
   })
 
   it('finds a binding by any key spelling only when its when holds', () => {
-    const keymap = [
-      { key: 'Mod+Shift+A', command: 'page.composer.where', when: 'composerFocus', surface: 'web' as const, input: { mode: 'folder' } },
-    ]
+    const keymap = [{ key: 'Mod+Shift+A', command: 'page.composer.where', when: 'composerFocus', surface: 'web' as const, input: { mode: 'folder' } }]
     assert.strictEqual(keymapEntryFor(keymap, 'mod+shift+a', { composerFocus: true })?.command, 'page.composer.where')
     assert.isUndefined(keymapEntryFor(keymap, 'mod+shift+a', { composerFocus: false }))
   })
