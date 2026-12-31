@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Schema } from 'effect'
-import { builtin, local, type ProfileOptions } from '../src/index.ts'
+import { builtin, InvalidConfig, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -73,6 +73,28 @@ describe('built-in config decode', () => {
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-label': { enabled: true, config: { label: 42 } } } } })
       const failure = yield* Effect.flip(session({ home: dirs.home, profile, use: Effect.map(Kernel, () => undefined) }))
       assert.include(String(failure), 'plugins.builtin.fixture-label.config is invalid')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an unknown nested setting names the plugin, the full key path and a command to fix it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // Reproduce a file written by a newer build without depending on which keys a real provider accepts today.
+      const entry = counted({
+        id: 'fixture-cli',
+        config: Schema.Struct({ cli: Schema.Struct({ claude: Schema.Struct({ binary: Schema.String }) }) }),
+        decodes: [],
+        enabledByDefault: true,
+      })
+      const profile = { project: dirs.project, pluginLoad: 'off', builtins: () => [entry] } as const
+      const config = { cli: { claude: { binary: 'claude', only: true } } }
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-cli': { config } } } })
+
+      const failure = yield* Effect.flip(session({ home: dirs.home, profile, use: Effect.void }))
+      assert.instanceOf(failure, InvalidConfig)
+      assert.include(failure.message, 'plugins.builtin.fixture-cli.config')
+      assert.include(failure.message, '["cli"]["claude"]["only"]')
+      assert.include(failure.hint, 'notre plugins configure fixture-cli')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
