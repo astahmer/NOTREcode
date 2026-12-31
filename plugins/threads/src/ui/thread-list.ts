@@ -6225,7 +6225,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             : state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn)
               ? 'Needs your answer'
               : glyphWords
-        const said = isHeld(thread.id) ? ThreadRow.heldWords : waitingWords
+        const said = isHeld(thread.id) ? ThreadRow.heldWords(model.facts[thread.id]?.heldUntrusted) : waitingWords
         return [
           h.span
             .attr('data-part', 'row-glyph')
@@ -6295,7 +6295,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (parked !== '') return parked
           const tool = facts?.waitingOn ?? ''
           if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
-          if (tool === 'held') return ThreadRow.heldWords
+          if (tool === 'held') return ThreadRow.heldWords(facts?.heldUntrusted)
           if (tool === reviewWait) return reviewWaitWords
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
           return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
@@ -6466,7 +6466,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const held = isHeld(thread.id)
         const chain = chainOf(thread)
         const words = held
-          ? [ThreadRow.heldWords]
+          ? [ThreadRow.heldWords(model.facts[thread.id]?.heldUntrusted)]
           : [chain === '' ? '' : SlotWords.shortened(parkedWords(thread.id)), isSubagent(thread) ? subagentWords(thread) : '', chain].filter(
               part => part !== '',
             )

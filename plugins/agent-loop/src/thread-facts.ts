@@ -237,7 +237,12 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
   // Any other wait in the row's name says why itself: the turn that waits, else a run beside it.
   const waitsBeside = [...(turnGoes ? [last] : []), ...going].find(run => run.state === 'waiting' && run.pendingWait?.reason !== undefined)
   const ownReason = asksPerson || placed.state !== 'waiting' ? '' : (waitsBeside?.pendingWait?.reason?.label ?? '')
-  const waits = { backgroundJobs: background.jobs, waitReason: background.reason || ownReason }
+  const held = placed.waitingOn === heldWait ? going.findLast(run => run.held?.needsYou)?.held : undefined
+  const waits = {
+    backgroundJobs: background.jobs,
+    waitReason: background.reason || ownReason,
+    ...(held?.untrusted ? { heldUntrusted: true as const } : {}),
+  }
   // Nobody has to act while the check is made again by itself: the row waits as one parked on a wake does.
   const wake = !asksPerson && last?.held !== undefined ? { wake: settingsCheck } : {}
   return { last, asksPerson, turnGoes, live, placed: { ...placed, ...wake }, line, quotaReset, waits }

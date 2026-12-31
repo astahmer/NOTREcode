@@ -82,7 +82,7 @@ const turnLine = (input: {
   // Its facts are not read yet, or their read failed: what it does is not known, and the card says so.
   if (input.facts === undefined) return line('idle', ['Not checked yet'])
   const state = input.facts?.state ?? 'idle'
-  if (state === 'waiting' && input.facts?.waitingOn === 'held') return line('waiting', [ThreadRow.heldWords, ...since])
+  if (state === 'waiting' && input.facts?.waitingOn === 'held') return line('waiting', [ThreadRow.heldWords(input.facts.heldUntrusted), ...since])
   if (ThreadSections.stalled({ state, facts: input.facts })) return line('failed', ['Stalled', ...doing(input.facts?.activity ?? ''), ...since])
   if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])
   // A wait counts from the end of the turn before it.

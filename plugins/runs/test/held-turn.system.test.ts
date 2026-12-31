@@ -85,7 +85,7 @@ describe("web: a turn held back for its project's own settings", () => {
             const other = yield* open(viewport)
             const shootOther = (what: string) => paths.shoot(other, `held-turn/${what}-${viewport.width}.png`)
             yield* openThreads(other, viewport)
-            yield* seeText(other, `[data-thread="${thread}"]`, 'Waits for you: run it in its project')
+            yield* seeText(other, `[data-thread="${thread}"]`, 'Waits for you: project not trusted')
             yield* shootOther('list')
             const inbox = viewport.name === 'phone' ? '#notification-inbox' : '[data-inbox-popover]'
             if (viewport.name === 'phone') yield* Effect.promise(() => other.goto(new URL('/', other.url()).href))

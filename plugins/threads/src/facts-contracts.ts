@@ -72,6 +72,7 @@ export const ThreadFacts = Schema.Struct({
    * spent plan's reset (`resumesAt`): the list groups the row under Needs you. `''` when no run waits on either.
    */
   waitingOn: Schema.String,
+  heldUntrusted: Schema.optionalKey(Schema.Literal(true)),
   /** Its turn waits for a free slot (`runs.maxRunningTurns`) and nothing else of it works: `activity` says its place. */
   inLine: Schema.Boolean,
   /** When a turn blocked on quota (`waitingOn: 'quota'`) runs again on its own: the reset it waits for; `null` otherwise. */
