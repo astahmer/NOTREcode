@@ -243,10 +243,6 @@
       "enabled": false
     },
     {
-      "id": "cache",
-      "enabled": false
-    },
-    {
       "id": "carrier-iroh",
       "enabled": false
     },
@@ -344,10 +340,6 @@
     },
     {
       "id": "drop",
-      "enabled": false
-    },
-    {
-      "id": "dsh-compat",
       "enabled": false
     },
     {
@@ -463,6 +455,14 @@
       "enabled": false
     },
     {
+      "id": "pr-cockpit-github",
+      "enabled": false
+    },
+    {
+      "id": "pull-requests-github",
+      "enabled": false
+    },
+    {
       "id": "presence",
       "enabled": false
     },
@@ -540,6 +540,10 @@
     },
     {
       "id": "timestamps",
+      "enabled": false
+    },
+    {
+      "id": "title-local",
       "enabled": false
     },
     {
