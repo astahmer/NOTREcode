@@ -31,7 +31,7 @@ const layoutOf = (options: { readonly collapsed: boolean; readonly rail?: boolea
   }
 }
 
-const host = () => {
+const host = (options: { readonly foot?: boolean } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
@@ -45,13 +45,17 @@ const host = () => {
       const next = part.layoutUpdate($.model, message)
       return $.set(next.model).run(...next.commands)
     },
-    view: (h, model) => view(h, model, { wrap: message => message }),
+    view: (h, model) =>
+      view(h, model, {
+        wrap: message => message,
+        ...(options.foot === true ? { railFoot: () => h.span.attr('data-host-foot', '').children('Settings') } : {}),
+      }),
   })
 }
 
-const resolve = (layout: Layout) =>
+const resolve = (layout: Layout, options: { readonly foot?: boolean } = {}) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(host(), {})
+    const s = yield* HtmlScene.make(host(options), {})
 
     return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
   })
@@ -71,6 +75,16 @@ describe('a layout without rail or tab strips', () => {
       const s = yield* resolve(layoutOf({ collapsed: false, rail: false }))
       s.expect(Locator.attr('data-wb-rail', 'left')).toBeAbsent()
       s.expect(Locator.attr('data-wb-dock-stack', 'left')).toExist()
+    }),
+  )
+
+  it.effect('`rail: false` keeps the host’s rail foot as a row under the open dock’s list, and the rail draws it otherwise', () =>
+    Effect.gen(function* () {
+      const flat = yield* resolve(layoutOf({ collapsed: false, rail: false }), { foot: true })
+      flat.expect(Locator.inside(Locator.attr('data-wb-dock-foot', 'left'), Locator.attr('data-host-foot'))).toExist()
+      const railed = yield* resolve(layoutOf({ collapsed: false }), { foot: true })
+      railed.expect(Locator.inside(Locator.attr('data-wb-rail', 'left'), Locator.attr('data-host-foot'))).toExist()
+      railed.expect(Locator.attr('data-wb-dock-foot')).toBeAbsent()
     }),
   )
 

@@ -651,6 +651,13 @@ const styles = {
     minHeight: 0,
     backgroundColor: 'bg-sidebar',
   }),
+  // A dock without a rail (`rail: false`) keeps the rail foot's controls (Settings, the theme, the launchers) as one row
+  // under its list, t3code's sidebar foot: the host's foot, laid flat.
+  dockFoot: css.class({
+    display: 'flex',
+    flex: 'none',
+    '& > *': { gridAutoFlow: 'column', gridTemplateColumns: 'none', justifyContent: 'start', width: '100%' },
+  }),
   dockHeader: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -2724,6 +2731,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             pane.top ? null : stackSplitter(side, split),
             dockPane({ side, ...pane, size: stacked ? (pane.top ? split : 1 - split) : 1, stacked, hideButton: pane.top && top === null }),
           ]),
+          railed === null && foot !== null && h.div.class(styles.dockFoot).attr('data-wb-dock-foot', side).children(foot),
         )
       const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
       const splitterView = h.div
