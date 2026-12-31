@@ -100,7 +100,7 @@ export const forkStatus = defineOperation({
   id: 'fork.status',
   kind: 'query',
   description:
-    'Whether the NOTREcode checkout this installation runs from is a fork, a clone of upstream or a local checkout; how far it is ahead of and behind upstream as last fetched; the releases and changes upstream landed since they met, grouped as a changelog; and whether now is a good time to sync (a release, a security fix, or enough user-visible changes). Never fetches. Changes nothing.',
+    'Whether the NOTREcode checkout this installation runs from is a fork, a clone of upstream or a local checkout; how far it is ahead of and behind upstream as last fetched; the releases and changes upstream landed since they met, grouped as a changelog; and whether now is a good time to sync (a release, a security fix, or enough changes a person can see). Never fetches. Changes nothing.',
   input: Schema.Struct({}),
   output: ForkStatus,
   error: ForkSyncFailed,
@@ -110,7 +110,7 @@ export const forkFetch = defineOperation({
   id: 'fork.fetch',
   kind: 'mutation',
   description:
-    'Fetch upstream notrecode into the checkout (adding the upstream remote from the configured URL when it has none), then answer what `fork.status` answers. Touches only remote refs, never the working copy. Runs only when the user asked.',
+    'Fetch upstream notrecode into the checkout (adding the upstream remote from the configured URL when it has none), then answer what `fork.status` answers. Touches only remote refs, never the working copy. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: ForkStatus,
   error: ForkSyncFailed,
@@ -130,7 +130,7 @@ export const forkSync = defineOperation({
   id: 'fork.sync',
   kind: 'mutation',
   description:
-    'Bring the fork up to date with the fetched upstream branch: a merge for a git checkout (a fast-forward when the fork has nothing of its own), a rebase of the working copy for a jj checkout. Refuses local edits and any conflict `fork.preview` finds, with the files and the commands to sync by hand. Pushes nothing and restarts nothing. Requires confirm: true. Only a person may sync; runs only when the user asked.',
+    'Bring the fork up to date with the fetched upstream branch: a merge for a git checkout (a fast-forward when the fork has nothing of its own), a rebase of the working copy for a jj checkout. Refuses local edits and any conflict `fork.preview` finds, with the files and the commands to sync by hand. Pushes nothing and restarts nothing. Requires confirm: true. Only a person may sync; runs only when the person asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true).annotate({ description: 'Must be true: the sync rewrites the checkout the server runs from.' }) }),
   output: SyncDone,
   error: ForkSyncFailed,

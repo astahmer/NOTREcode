@@ -226,7 +226,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
       return yield* invalid({
         key: misplaced[0] ?? null,
         message: `${misplaced.join(', ')} cannot be set by a ${options.scope}`,
-        hint: 'Set it at the installation scope: where data lives, who may connect and where secrets come from belong to the installation owner.',
+        hint: 'Set it at the installation layer: where data lives, who may connect and where secrets come from belong to the installation owner.',
       })
   }
   if (options.scope === 'thread') {
@@ -236,7 +236,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
       return yield* invalid({
         key: stray[0]?.join('.') ?? null,
         message: `${stray.map(path => path.join('.')).join(', ')} cannot be set per thread`,
-        hint: `Thread scope takes ${threadKeys.map(definition => definition.info.key).join(', ')}; set the others at the project or installation scope.`,
+        hint: `Thread layer takes ${threadKeys.map(definition => definition.info.key).join(', ')}; set the others at the project or installation layer.`,
       })
   }
   yield* decodeFile[options.scope](document, decodeOptions).pipe(
@@ -255,7 +255,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
       return yield* invalid({
         key: `plugins.builtin.${id}`,
         message: `plugins.builtin names an unknown plugin: ${id}`,
-        hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
+        hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin folder instead.`,
       })
     const config = isObject(entry) ? entry['config'] : undefined
     const schema = registry.builtinSchemas.get(id)

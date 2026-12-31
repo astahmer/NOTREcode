@@ -288,7 +288,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* failure(
           'agent-refused',
           `an agent may not send over the ${target.channel} channel`,
-          'Ask the user to send it (`notre drop send`), or drop it to the owner’s devices instead.',
+          'Ask the person to send it (`notre drop send`), or drop it to the owner’s devices instead.',
         )
       if (isGuestSubject(caller.id) || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
         return yield* forbidden(`only the installation owner may send over the ${target.channel} channel`, 'Ask the installation owner to send it.')
@@ -549,8 +549,8 @@ const makeDrop = (deps: DropPluginDeps) => {
                   )
                 if (input.approveSecret !== true && !(yield* callerIsPerson))
                   return yield* forbidden(
-                    'a stored secret sent by anyone but the user needs their explicit approval for that call',
-                    'Ask the user with a question, and pass `approveSecret: true` when they asked for this exact secret to be sent.',
+                    'a stored secret sent by anyone but the person needs their explicit permission for that call',
+                    'Ask the person with a question, and pass `approveSecret: true` when they asked for this exact secret to be sent.',
                   )
                 const recipientKey = yield* recipientKeyOf(resolved.recipient, resolved.recipientKind)
                 const value = yield* secrets
@@ -903,9 +903,9 @@ const secretGuardOf = (options: { readonly store: DropStore; readonly settings: 
       const found = yield* options.store.find(input.id).pipe(Effect.option)
 
       if (Option.isNone(found) || found.value === undefined)
-        return Verdict.deny('agent-refused: the drop could not be checked, so only a person may open it; ask the user to open it in the inbox')
+        return Verdict.deny('agent-refused: the drop could not be checked, so only a person may open it; ask the person to open it in the inbox')
       if (found.value.kind !== 'secret') return Verdict.allow
-      return Verdict.deny('agent-refused: a person opens a secret; ask the user to open it in the inbox, or enable drop.agentSecrets')
+      return Verdict.deny('agent-refused: a person opens a secret; ask the person to open it in the inbox, or enable drop.agentSecrets')
     })
   return guard
 }

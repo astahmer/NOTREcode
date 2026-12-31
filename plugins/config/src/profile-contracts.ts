@@ -83,7 +83,7 @@ export const profilesList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'User profiles: the built-in ones (minimal, full, team), those in the home and those committed in the project, each with the built-ins it turns on, and which one applies here and why (--profile, NOTRECODE_PROFILE, the installation default, the project suggestion).',
+    'Profiles: the built-in ones (minimal, full, team), those in the home and those committed in the project, each with the built-ins it turns on, and which one applies here and why (--profile, NOTRECODE_PROFILE, the installation default, the project suggestion).',
   input: Schema.Struct({ project: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
   output: ProfileList,
   error: Errors,
@@ -114,7 +114,7 @@ export const profilesGet = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'One user profile: its document, where it is stored, what it is composed from (`extends`/`use`), what each composed document contributed, its effective settings and every setting it changes against the defaults.',
+    'One profile: its document, where it is stored, what it is composed from (`extends`/`use`), what each composed document contributed, its effective settings and every setting it changes against the defaults.',
   input: Schema.Struct(NameInput),
   output: ProfileDetail,
   error: Errors,
@@ -123,7 +123,7 @@ export const profilesGet = defineOperation({
 export const profilesDiff = defineOperation({
   id: 'profiles.diff',
   kind: 'query',
-  description: 'What a user profile changes against the defaults, or against another profile (`against`), setting by setting.',
+  description: 'What a profile changes against the defaults, or against another profile (`against`), setting by setting.',
   input: Schema.Struct({ ...NameInput, against: Schema.optionalKey(ProfileName) }),
   output: ProfileDiff,
   error: Errors,
@@ -144,10 +144,10 @@ export type ProfileWritten = typeof ProfileWritten.Type
 export const profilesCreate = defineOperation({
   id: 'profiles.create',
   kind: 'mutation',
-  asksAs: 'creates a user profile',
+  asksAs: 'creates a profile',
   ownerOnly: true,
   description:
-    'Create a user profile in the project (`.notrecode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. `imports` embeds a profile of another installation by value — `"<origin>=<share>"`, the share `profiles.export` prints with `resolved` — and a `use` entry `"<origin>/<name>"` composes that pinned snapshot, so the boot needs no peer and no network. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
+    'Create a profile in the project (`.notrecode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. `imports` embeds a profile of another installation by value — `"<origin>=<share>"`, the share `profiles.export` prints with `resolved` — and a `use` entry `"<origin>/<name>"` composes that pinned snapshot, so the boot needs no other installation and no network. Refuses an existing name unless `overwrite`. Runs only when the person asked.',
   input: Schema.Struct({
     name: ProfileName,
     description: Schema.optionalKey(Schema.String),
@@ -191,7 +191,7 @@ export const profilesUse = defineOperation({
   personOnly: 'run `notre profiles use <name>`',
   exposure: ['admin'],
   description:
-    'Make a user profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. `minimal` is the solo set: as the installation default on a home that shares, it first goes back to solo (`sharing.stop`), refused while something is still shared. A profile that changes the approval mode is switched only by a person. Applies live. Runs only when the user asked.',
+    'Make a profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. `minimal` is the solo set: as the installation default on a home that shares, it first goes back to solo (`sharing.stop`), refused while something is still shared. A profile that changes the permission request mode is switched only by a person. Applies live. Runs only when the person asked.',
   input: Schema.Struct({
     name: Schema.optionalKey(ProfileName),
     thisProject: Schema.optionalKey(Schema.Boolean),
@@ -213,9 +213,9 @@ export const profilesUse = defineOperation({
 export const profilesUpdate = defineOperation({
   id: 'profiles.update',
   kind: 'mutation',
-  asksAs: 'changes a user profile',
+  asksAs: 'changes a profile',
   description:
-    'Edit a stored user profile where it lives (home or project): only the fields given change. `description`; `use` (its composition; `[]` drops it); `enable`/`disable` plugin switches, `inherit` takes a switch back out; `approvals` (`null` drops it); `rename` moves it and every installation choice that named it, so the active profile stays active. Built-in profiles cannot be edited: create one that uses them. Runs only when the user asked.',
+    'Edit a stored profile where it lives (home or project): only the fields given change. `description`; `use` (its composition; `[]` drops it); `enable`/`disable` plugin switches, `inherit` takes a switch back out; `approvals` (`null` drops it); `rename` moves it and every installation choice that named it, so the active profile stays active. Built-in profiles cannot be edited: create one that uses them. Runs only when the person asked.',
   input: Schema.Struct({
     name: ProfileName.annotate({ description: 'The profile to edit, as `notre profiles list` prints it.' }),
     project: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
@@ -234,7 +234,7 @@ export const profilesUpdate = defineOperation({
     /** Built-in plugins whose switch it drops, so the composition or the installation decides again. */
     inherit: Schema.optionalKey(Schema.Array(Schema.String)),
     approvals: Schema.optionalKey(Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'full-access']))).annotate({
-      description: 'The approval mode it sets: ask, auto-edit or full-access; `null` drops it.',
+      description: 'The permission request mode it sets: ask, auto-edit or full-access; `null` drops it.',
     }),
     place: Schema.optionalKey(ProfilePlace).annotate({
       description: 'Which copy to edit when the home and the project both have one: home or project (default: home).',
@@ -267,7 +267,7 @@ export const profilesExport = defineOperation({
   id: 'profiles.export',
   kind: 'query',
   description:
-    'A user profile as a shareable document and a short share string. It holds only settings, plugin switches and references (account names, secret:ALIAS); credentials are never part of a profile.',
+    'A profile as a shareable document and a short share string. It holds only settings, plugin switches and references (account names, secret:ALIAS); credentials are never part of a profile.',
   input: Schema.Struct({ ...NameInput, resolved: Schema.optionalKey(Schema.Boolean) }),
   output: ProfileExport,
   error: Errors,
@@ -276,9 +276,9 @@ export const profilesExport = defineOperation({
 export const profilesImport = defineOperation({
   id: 'profiles.import',
   kind: 'mutation',
-  asksAs: { does: 'imports a user profile', onlyWith: ['apply'] },
+  asksAs: { does: 'imports a profile', onlyWith: ['apply'] },
   description:
-    'Preview, then save, a user profile from a document or share string. Without apply nothing is written: it shows what the profile changes against the defaults, built-ins this installation does not have, and whether it replaces one. `apply: true` needs `confirm: true` and runs only when the user asked.',
+    'Preview, then save, a profile from a document or share string. Without apply nothing is written: it shows what the profile changes against the defaults, built-ins this installation does not have, and whether it replaces one. `apply: true` needs `confirm: true` and runs only when the person asked.',
   input: Schema.Struct({
     document: Schema.optionalKey(Schema.Json),
     share: Schema.optionalKey(Schema.String),
@@ -317,7 +317,7 @@ export const profilesRemove = defineOperation({
   kind: 'mutation',
   personOnly: 'run `notre profiles remove <name>`',
   description:
-    "Delete a stored user profile (built-ins cannot be removed). The installation's own choice of it (`profile.default`, `profile.projects`) is cleared too. Destructive: requires confirm: true. Runs only when the user asked.",
+    "Delete a stored profile (built-ins cannot be removed). The installation's own choice of it (`profile.default`, `profile.projects`) is cleared too. Destructive: requires confirm: true. Runs only when the person asked.",
   input: Schema.Struct({ ...NameInput, place: Schema.optionalKey(ProfilePlace), confirm: Schema.Literal(true) }),
   output: Schema.Struct({ name: Schema.String, file: Schema.String, cleared: Schema.Array(Schema.String), hint: Schema.String }),
   error: Errors,

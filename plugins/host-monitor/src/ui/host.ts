@@ -36,7 +36,7 @@ import { HostWatchFeed, type WholeReading } from '../watch-feed.ts'
 import { HostFormat } from './format.ts'
 
 /**
- * The Host panel (owner round 28 item 6; `plugins/host-monitor/README.md`). Stats' and btop's summary on
+ * The Machine panel (owner round 28 item 6; `plugins/host-monitor/README.md`). Stats' and btop's summary on
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. While open, drawn
@@ -807,11 +807,11 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
       ? h.button
           .attr('type', 'button')
           .attr('data-process-end', String(row.pid))
-          .attr('aria-label', `End ${row.name}`)
+          .attr('aria-label', `Stop ${row.name}`)
           .class(buttonClasses.dangerGhost)
           .disabled(model.busy)
           .on('click', () => HostMessage.ClickedEnd({ pid: row.pid }))
-          .children('End')
+          .children('Stop')
       : h.span
   return h.li
     .key(String(row.pid))
@@ -850,16 +850,16 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
         ? h.div
             .attr('data-left-alone', String(row.pid))
             .class(styles.leftAlone)
-            .children('End surplus leaves this one alone: an agent may be working in it. You can still end it here.')
+            .children('Stop surplus leaves this one alone: an agent may be working in it. You can still stop it here.')
         : [],
       model.confirming === row.pid
         ? h.div
             .attr('data-end-confirm', String(row.pid))
             .attr('role', 'alertdialog')
-            .attr('aria-label', `End ${row.name}?`)
+            .attr('aria-label', `Stop ${row.name}?`)
             .class(styles.confirm)
             .children(
-              h.span.class(styles.confirmText).children(`End ${row.name} (${row.pid})? It gets SIGTERM; unsaved work in it is lost.`),
+              h.span.class(styles.confirmText).children(`Stop ${row.name} (${row.pid})? It gets SIGTERM; unsaved work in it is lost.`),
               h.button
                 .attr('type', 'button')
                 .attr('data-end-cancel', '')
@@ -872,7 +872,7 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
                 .class(buttonClasses.danger)
                 .disabled(model.busy)
                 .on('click', () => HostMessage.ConfirmedEnd({ pid: row.pid }))
-                .children('End process'),
+                .children('Stop process'),
             )
         : [],
     )
@@ -903,11 +903,11 @@ const surplusView = HostDef.fragment((h, model: HostModel) => {
               : h.button
                   .attr('type', 'button')
                   .attr('data-surplus-end', status.command)
-                  .attr('aria-label', `End ${killable} surplus ${status.command}`)
+                  .attr('aria-label', `Stop ${killable} surplus ${status.command}`)
                   .class(buttonClasses.dangerGhost)
                   .disabled(model.busy || killable === 0)
                   .on('click', () => HostMessage.ClickedEndSurplus({ command: status.command }))
-                  .children(`End ${killable} surplus`),
+                  .children(`Stop ${killable} surplus`),
           )
       }),
     )
@@ -1165,7 +1165,7 @@ export const HostNoDeps = HostDef.make({
       .class(classes(panelClasses.page, phoneTargets))
       .children(
         PanelParts.header(h, {
-          title: 'Host',
+          title: 'Machine',
           subtitle: model.metrics === null ? undefined : `${model.metrics.host.name} · ${model.metrics.host.platform} · ${model.metrics.host.cores} cores`,
           actions: [
             pickerView(h, model),
@@ -1183,7 +1183,7 @@ export const HostNoDeps = HostDef.make({
           PanelParts.error(h, {
             id: 'host-error',
             message: "This device can no longer read this machine's numbers.",
-            recovery: 'Ask for a new pairing link with access to Host. Open the link, pair this device, then reopen the Host panel.',
+            recovery: 'Ask for a new pairing link with access to the Machine panel. Open the link, pair this device, then reopen the Machine panel.',
           }),
         typeof model.error !== 'string' || model.error === ''
           ? []
@@ -1195,7 +1195,7 @@ export const HostNoDeps = HostDef.make({
                 recovery:
                   target?._tag === 'Worker'
                     ? 'Check that the worker is connected (`notre fleet workers`), or pick This machine.'
-                    : 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
+                    : 'Check that it is online and still shares its machine readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
         model.error !== '' &&

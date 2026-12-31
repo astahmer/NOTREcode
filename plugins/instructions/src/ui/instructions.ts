@@ -371,7 +371,7 @@ export const InstructionsNoDeps = InstructionsDef.make({
             ? PanelParts.loading(h, { label: 'Reading instructions', marker: 'data-instructions-loading' })
             : []
           : model.project === null
-            ? h.p.attr('data-instructions-empty', '').class(settingsNote).children('No project open: instruction files belong to a directory.')
+            ? h.p.attr('data-instructions-empty', '').class(settingsNote).children('No project open: instruction files belong to a folder.')
             : [],
         model.project === null
           ? []

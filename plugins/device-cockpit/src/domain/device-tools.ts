@@ -107,7 +107,7 @@ export const deviceToolFailure = (tool: DeviceToolName, code: DeviceToolFailureC
         _tag: 'failed',
         code,
         message: `No network: ${label} could not be downloaded.`,
-        hint: 'Check this computer’s network connection, then press Install again. Nothing was installed.',
+        hint: 'Check this machine’s network connection, then press Install again. Nothing was installed.',
       }
     case 'no-npm':
       return {
@@ -121,20 +121,20 @@ export const deviceToolFailure = (tool: DeviceToolName, code: DeviceToolFailureC
         _tag: 'failed',
         code,
         message: `Not enough disk space to install ${label}.`,
-        hint: 'Free some space on this computer, then press Install again.',
+        hint: 'Free some space on this machine, then press Install again.',
       }
     case 'wrong-checksum':
       return {
         _tag: 'failed',
         code,
         message: `The download for ${label} did not match its checksum, so nothing was installed.`,
-        hint: 'Check this computer’s network connection and try again.',
+        hint: 'Check this machine’s network connection and retry.',
       }
     case 'cancelled':
       return {
         _tag: 'failed',
         code,
-        message: `Installing ${label} was cancelled.`,
+        message: `Installing ${label} was stopped.`,
         hint: 'Press Install again when you are ready.',
       }
     case 'other':

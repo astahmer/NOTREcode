@@ -426,7 +426,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
         Effect.flatMap(Kernel, kernel => kernel.invoke(healthList, { limit: 1 })).pipe(
           Effect.match({
             onSuccess: () => Verdict.allow,
-            onFailure: () => Verdict.deny('Cannot read Health. Check access to health.list and try again.'),
+            onFailure: () => Verdict.deny('Cannot read Health. Check access to health.list and retry.'),
           }),
         )
 

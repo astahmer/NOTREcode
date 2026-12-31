@@ -682,7 +682,7 @@ describe('export and import', () => {
 
       const newer = yield* Effect.flip(target.service.import({ document: { ...onlyRuns.document, version: 2 } }))
       assert.strictEqual(newer._tag, 'ConfigImportInvalid')
-      assert.include(newer.hint, 'Upgrade NOTREcode')
+      assert.include(newer.hint, 'Update NOTREcode')
       const garbled = yield* Effect.flip(target.service.import({ share: `${ConfigShare.prefix}not-gzip` }))
       assert.strictEqual(garbled._tag, 'ConfigImportInvalid')
     }),

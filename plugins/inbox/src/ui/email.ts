@@ -396,7 +396,7 @@ const issueOf = (model: EmailSettingsModel, field: FormField) => model.issues.fi
 const fieldPlaceholders = {
   host: 'smtp.example.com',
   port: 'usual for the security',
-  username: 'no login',
+  username: 'no username',
   from: 'notrecode <bot@example.com>',
   digestMinutes: '60',
   address: 'you@example.com',
@@ -508,7 +508,7 @@ export const EmailSettingsNoDeps = Definition.make({
     // Save `config.set` would refuse them.
     const fields = model.owner
       ? [
-          textField(h, model, { field: 'host', label: 'SMTP host', value: form.host }),
+          textField(h, model, { field: 'host', label: 'SMTP server', value: form.host }),
           textField(h, model, { field: 'port', label: 'Port', value: form.port, numeric: true }),
           h.div.class(styles.field).children(
             'Security',
@@ -519,7 +519,7 @@ export const EmailSettingsNoDeps = Definition.make({
             }),
           ),
           textField(h, model, { field: 'from', label: 'From', value: form.from }),
-          textField(h, model, { field: 'username', label: 'User', value: form.username }),
+          textField(h, model, { field: 'username', label: 'Username', value: form.username }),
           h.div.class(styles.field).children(
             'Password (from the secret store)',
             SelectField(h, {

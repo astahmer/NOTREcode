@@ -118,7 +118,7 @@ export const discoveryPublish = defineOperation({
   asksAs: 'publishes what this installation offers',
   exposure: ['default'],
   description:
-    'Publish one signed entry about what this installation offers (kind agent, skill, pack or compute) with a TTL. Nothing is published by default: the kind must be listed in federation-discovery.publish first, and every entry is signed with this installation’s Ed25519 key so peers can verify it and this installation can revoke it. Runs only when the user asked.',
+    'Publish one signed entry about what this installation offers (kind agent, skill, pack or compute) with a TTL. Nothing is published by default: the kind must be listed in federation-discovery.publish first, and every entry is signed with this installation’s Ed25519 key so other installations can verify it and this installation can revoke it. Runs only when the person asked.',
   input: Schema.Struct({
     kind: DiscoveredKind,
     name: Name,
@@ -155,7 +155,7 @@ export const discoverySearch = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Search this installation’s published entries and those of the peer installations named in federation-discovery.peers (or `peers`), over the signed federation channel. Every answer is verified here: an entry whose publisher signature, TTL or revocation fails is dropped, never shown. Runs only when the user asked (it makes network calls).',
+    'Search this installation’s published entries and those of the other installations named in federation-discovery.peers (or `peers`), over the signed federation channel. Every answer is verified here: an entry whose publisher signature, TTL or revocation fails is dropped, never shown. Runs only when the person asked (it makes network calls).',
   input: Schema.Struct({
     /** Case-insensitive; every word must appear in the entry’s name, description, ref, kind or tags. */
     query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
@@ -173,7 +173,7 @@ export const discoveryRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Sign and record a revocation for one entry this installation published, so peers drop it wherever they saw it. Destructive: takes `confirm: true` (CLI --yes). Runs only when the user asked.',
+    'Sign and record a revocation for one entry this installation published, so other installations drop it wherever they saw it. Destructive: takes `confirm: true` (CLI --yes). Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String,
     reason: Schema.optionalKey(Text),
@@ -191,7 +191,7 @@ export const discoveryPeerSearch = defineOperation({
   id: 'discovery.peerSearch',
   kind: 'query',
   description:
-    'Answers a peer with this installation’s published, unexpired entries and its signed revocations, filtered by query and kind. Internal: peers reach it through discovery.search, which verifies the answer.',
+    'Answers another installation with this installation’s published, unexpired entries and its signed revocations, filtered by query and kind. Internal: other installations reach it through discovery.search, which verifies the answer.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
     kinds: Schema.optionalKey(Schema.Array(DiscoveredKind)),

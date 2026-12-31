@@ -24,12 +24,12 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 const failed = (machineId: string, what: string) => (error: unknown) =>
   new ComputeFailure({
     message: `local machine ${machineId}: ${what}: ${describe(error)}`,
-    hint: 'Check that the machine directory (homeRoot) is writable and nodePath/workerMain point at a Node and a fleet checkout, then provision again.',
+    hint: 'Check that the machine folder (homeRoot) is writable and nodePath/workerMain point at a Node and a fleet checkout, then provision again.',
   })
 
 const info = (costMicrosPerHour: number): ProviderInfo => ({
   provider: 'local',
-  description: 'A fleet worker process on this machine, one directory per machine. Free capacity for tests and for a single-machine setup.',
+  description: 'A fleet worker process on this machine, one folder per machine. Free capacity for tests and for a single-machine setup.',
   configured: true,
   hint: null,
   costMicrosPerHour,
@@ -72,7 +72,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
         yield* fs.makeDirectory(home, { recursive: true })
 
         return home
-      }).pipe(Effect.mapError(failed(input.machineId, 'create its directory'))),
+      }).pipe(Effect.mapError(failed(input.machineId, 'create its folder'))),
     start: input =>
       Effect.gen(function* () {
         yield* stop(input.machineId)
@@ -86,7 +86,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
       Effect.gen(function* () {
         yield* stop(input.machineId)
         if (input.handle !== null) yield* fs.remove(input.handle, { recursive: true, force: true })
-      }).pipe(Effect.mapError(failed(input.machineId, 'remove its directory'))),
+      }).pipe(Effect.mapError(failed(input.machineId, 'remove its folder'))),
   }
   return adapter
 })

@@ -652,7 +652,7 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
         : PanelParts.error(h, {
             id: 'health-doctor-error',
             message: failure.message,
-            recovery: `Tried at ${TextKit.time({ at: failure.at })}. Press Run doctor to try again.`,
+            recovery: `Tried at ${TextKit.time({ at: failure.at })}. Press Run doctor to retry.`,
           }),
       // Flat on purpose: the scene walker reads each child as one node, so a nested list of nodes is not a child it can read.
       ...(answer === null

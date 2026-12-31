@@ -72,7 +72,7 @@ const parseInspect = (stdout: string): Inspected => {
 const missing = (inspected: Inspected) => [
   ...(inspected.busybox === undefined ? ['busybox (a static busybox, or recipe.busybox)'] : []),
   ...(inspected.node === undefined ? ['Node 22+ (node on PATH, or recipe.node)'] : []),
-  ...(inspected.mke2fs === undefined ? ['mke2fs 1.47+ (e2fsprogs; or the host’s buildTools.mke2fs)'] : []),
+  ...(inspected.mke2fs === undefined ? ['mke2fs 1.47+ (e2fsprogs; or the machine’s buildTools.mke2fs)'] : []),
 ]
 
 /**

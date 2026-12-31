@@ -218,7 +218,7 @@ export class WorkerHomeLease {
         })
       return new WorkerHomeLeaseError({
         message: `the worker home ${home} is leased by pid ${found.pid}, which is not running (${directory})`,
-        hint: `Inspect ${file} offline, confirm that process is gone (ps -p ${found.pid}), then remove ${directory} and run ${action} again: a crashed worker's children may still be reading the blobs under this home.`,
+        hint: `Inspect ${file} offline, confirm that process is gone (ps -p ${found.pid}), then remove ${directory} and run ${action} again: processes the worker started may still be reading the blobs under this home.`,
       })
     }
 
@@ -236,7 +236,7 @@ export class WorkerHomeLease {
         if (yield* publish) return held()
         return yield* Effect.fail(
           new WorkerHomeLeaseError({
-            message: `the worker home ${home} was taken by another process while its stale lease was resumed`,
+            message: `the worker home ${home} was taken by another process while its expired lease was resumed`,
             hint: `Run ${action} again with a different --home, or stop the process that owns this one (notre fleet workers lists it).`,
           }),
         )

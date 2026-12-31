@@ -201,7 +201,7 @@ describe('Landing queue on Effect UI', () => {
         .expect(Locator.inside(Locator.attr('data-queue-section', 'attention'), Locator.attr('data-queue-entry', blamed.id)))
         .toExist()
         .expect(inEntry(blamed.id, Locator.attr('data-queue-status', 'refused')))
-        .toHaveText('parked: no-bad failed · blamed by bisection')
+        .toHaveText('not landed: no-bad failed · blamed by bisection')
         .expect(inEntry(blamed.id, Locator.attr('data-queue-reason', 'true')))
         .toHaveText('no-bad failed in a batch of 3: bad.txt is in the stacked tree')
         // Done is history: folded behind its count until asked.

@@ -51,8 +51,8 @@ export const DiskThread = Schema.Struct({
   }),
   sizeBytes: Bytes,
   allocatedBytes: Bytes,
-  uniqueBytes: Bytes.annotate({ description: 'Bytes whose only holder is this root: what deleting it alone frees.' }),
-  sharedBytes: Bytes.annotate({ description: 'Bytes another root also holds; deleting this root alone frees none of them.' }),
+  uniqueBytes: Bytes.annotate({ description: 'Bytes whose only holder is this root: what reclaiming this root alone frees.' }),
+  sharedBytes: Bytes.annotate({ description: 'Bytes another root also holds; reclaiming this root alone frees none of them.' }),
   roles: RoleBytes,
   lastWriteAt: Schema.NullOr(Millis),
   complete: Schema.Boolean.annotate({
@@ -68,7 +68,7 @@ export const DiskStore = Schema.Struct({
   kind: Schema.Literals(['package-store', 'compile-cache', 'harness-cache']),
   sizeBytes: Bytes,
   reclaimableBytes: Schema.NullOr(Bytes).annotate({
-    description: 'What the store’s owner says its own cleanup would free; null when the owner cannot answer.',
+    description: 'What the store’s owner says its own clean-up would free; null when the owner cannot answer.',
   }),
   owner: Schema.String.annotate({ description: 'The command that cleans it, in a person’s words.' }),
   hint: Schema.String,
@@ -107,7 +107,7 @@ const VolumeShape = Schema.Struct({
   path: Schema.String,
   totalBytes: Bytes,
   availableBytes: Bytes,
-  floorBytes: Bytes.annotate({ description: 'Free space below which the warning fires.' }),
+  floorBytes: Bytes.annotate({ description: 'Free space below which the warning is raised.' }),
 })
 
 export const DiskUsage = Schema.Struct({
@@ -123,7 +123,7 @@ export const DiskUsage = Schema.Struct({
     }),
   ),
   gone: Schema.Array(Schema.Struct({ thread: Schema.String, title: Schema.String, path: Schema.String })).annotate({
-    description: 'Thread workspaces whose folder is gone: records that cost nothing on disk, for Leftovers to forget.',
+    description: 'Thread workspaces whose folder is gone: records that cost nothing on disk, for Leftovers to remove.',
   }),
   scan: DiskScan,
   ledger: Schema.Array(DiskLedgerRow).annotate({ description: 'The last reclaims: what was promised and what was freed.' }),
@@ -161,7 +161,7 @@ export const DiskReceipt = Schema.Struct({
   skipped: Schema.Array(DiskSkipped),
   uniqueBytes: Bytes,
   setBytes: Bytes,
-  staysSharedBytes: Bytes.annotate({ description: 'Bytes the selection holds but something else still holds too; removing it frees none of them.' }),
+  staysSharedBytes: Bytes.annotate({ description: 'Bytes the selection holds but something else still holds too; reclaiming it frees none of them.' }),
   expectedFreeBytes: Bytes.annotate({ description: 'What the person is told will be freed; the reclaim must carry it back unchanged.' }),
   permanent: Schema.Boolean,
   scannedAt: Schema.NullOr(Millis),
@@ -210,13 +210,13 @@ const DiskConfig = Schema.Struct({
   ).annotate({
     description: 'Extra folders to measure (one `path`, optional `label` and `kind` each), beside each thread’s workspace and the caches notrecode knows.',
   }),
-  floorBytes: Schema.optionalKey(Bytes).annotate({ description: 'Free space below which `disk.lowSpace` fires. Default 15 GiB.' }),
+  floorBytes: Schema.optionalKey(Bytes).annotate({ description: 'Free space below which `disk.lowSpace` is raised. Default 15 GiB.' }),
   percentFloor: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
-    description: 'Free space percentage below which the warning fires. Default 5.',
+    description: 'Free space percentage below which the warning is raised. Default 5.',
   }),
-  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notice when free space crosses the floor. Default on.' }),
+  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notification when free space crosses the floor. Default on.' }),
   scan: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Walk the roots in the background while somebody reads. Default on.' }),
-  staleAfterMs: Schema.optionalKey(Bytes).annotate({ description: 'Show the snapshot as stale after this long. Default 10 minutes.' }),
+  staleAfterMs: Schema.optionalKey(Bytes).annotate({ description: 'Show the snapshot as out of date after this long. Default 10 minutes.' }),
   liveWriteMs: Schema.optionalKey(Bytes).annotate({ description: 'A root written this recently counts as live. Default 10 minutes.' }),
   maxFiles: Schema.optionalKey(Bytes).annotate({
     description: 'Stop measuring one root after this many files and mark that root incomplete; every other root keeps its own budget. Default 2 000 000.',
@@ -309,7 +309,7 @@ export const diskReclaim = defineOperation({
   id: 'disk.reclaim',
   kind: 'mutation',
   description:
-    'Prunes the shared package store that a fresh `disk.preview` listed, through pnpm’s own prune: never more than the receipt named, never a workspace (Leftovers owns removing those). Needs `confirm: true` and the preview’s `expectedFreeBytes`; refusal returns a new preview and changes nothing. Only a person may run it. Runs only when the user asked.',
+    'Prunes the shared package store that a fresh `disk.preview` listed, through pnpm’s own prune: never more than the receipt named, never a workspace (Leftovers owns removing those). Needs `confirm: true` and the preview’s `expectedFreeBytes`; refusal returns a new preview and changes nothing. Only a person may run it. Runs only when the person asked.',
   input: Schema.Struct({
     kind: ReclaimKind,
     ids: Schema.Array(Schema.NonEmptyString).annotate({
@@ -332,7 +332,7 @@ export const diskHeadroom = defineOperation({
     fits: Schema.Boolean,
     availableBytes: Bytes,
     floorBytes: Bytes,
-    reclaimableBytes: Bytes.annotate({ description: 'What removing the thread copies Leftovers calls safe would free.' }),
+    reclaimableBytes: Bytes.annotate({ description: 'What removing the thread copies Leftovers calls quiet would free.' }),
     suggestion: Schema.NullOr(Schema.String).annotate({ description: 'The one reclaim that would make room, when one would.' }),
   }),
   error: DiskFailure,
@@ -353,7 +353,7 @@ export const diskRootAssign = defineOperation({
   kind: 'mutation',
   asksAs: 'adds a folder to the disk figures',
   description:
-    'Adds one folder to what `disk.usage` measures, with its label and kind, so the next walk attributes it. Configuration, not deletion. Runs only when the person asked.',
+    'Adds one folder to what `disk.usage` measures, with its label and kind, so the next walk attributes it. A settings change, not a deletion. Runs only when the person asked.',
   input: Schema.Struct({
     path: Schema.NonEmptyString.annotate({ description: 'Absolute path of the folder to measure on the next walk.' }),
     label: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'What to call the folder; the folder name by default.' }),

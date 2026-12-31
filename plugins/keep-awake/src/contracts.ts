@@ -54,7 +54,7 @@ export const keepAwakeWatch = defineOperation({
   onGenerationChange: 'restart',
   exposure: ['ui'],
   description:
-    'What `keepAwake.status` answers, once on subscribing and again each time the work holding this machine awake starts, ends or is let go: what a live view follows instead of reading the status on every run event. Read-only.',
+    'What `keepAwake.status` answers, once on subscribing and again each time the work holding this machine awake starts, ends or is let go: what a live reader follows instead of reading the status on every run event. Read-only.',
   input: Schema.Struct({}),
   output: KeepAwakeStatus,
 })
@@ -64,7 +64,7 @@ export const keepAwakeRelease = defineOperation({
   kind: 'mutation',
   idempotent: true,
   description:
-    'Lets this machine sleep now while the work in flight keeps going: the OS inhibitor is released and the work holding it stops holding it. Work that starts after this holds it again. Answers the status that follows; calling it with nothing held changes nothing. Runs only when the user asked.',
+    'Lets this machine sleep now while the work in flight keeps going: the OS inhibitor is released and the work holding it stops holding it. Work that starts after this holds it again. Answers the status that follows; calling it with nothing held changes nothing. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: KeepAwakeStatus,
 })

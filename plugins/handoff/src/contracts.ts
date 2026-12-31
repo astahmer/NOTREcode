@@ -63,7 +63,7 @@ export const threadsHandoff = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Hand a thread to another agent, runtime (claude-code, codex, …) or model. `continue`: the same thread and its history, the target answers from now on (later agent.run calls without an agent go to it); an agent hands over its own thread or one below it, and sends any other a message. `summarize`: a new linked thread whose first message is a compact brief of this one (deterministic digest; `modelSummary: true` adds a model-written summary). `run` (default true) starts the target agent at once. Reversible: hand off again; a summarize thread can be archived. Runs only when the user asked.',
+    'Hand a thread to another agent, agent CLI (claude-code, codex, …) or model. `continue`: the same thread and its history, the target answers from now on (later agent.run calls without an agent go to it); an agent hands over its own thread or one below it, and sends any other a message. `summarize`: a new linked thread whose first message is a compact brief of this one (deterministic digest; `modelSummary: true` adds a model-written summary). `run` (default true) starts the target agent at once. Reversible: hand off again; a summarize thread can be archived. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.String,
     to: HandoffTarget,

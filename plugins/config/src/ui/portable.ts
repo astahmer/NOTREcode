@@ -28,7 +28,7 @@ type Section = typeof Section.Type
 
 const partLabel = {
   plugins: 'Plugins and their settings',
-  layouts: 'Layout presets',
+  layouts: 'Layouts',
   skills: 'Your skills',
   packs: 'Packs',
   compositions: 'Operation compositions',

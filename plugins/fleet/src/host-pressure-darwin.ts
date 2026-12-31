@@ -228,7 +228,7 @@ export class HostPressure {
         admit: false,
         blocked: 'pressure',
         reason: `macOS reports critical memory pressure with ${sizeLabel(sample.memoryAvailableBytes)} free, so this machine takes no new work`,
-        hint: 'Let the work already running here finish, or free memory yourself: nothing on this machine is killed for you.',
+        hint: 'Let the work already running here finish, or free memory yourself: nothing on this machine is stopped for you.',
       }
     // Under a warning the reserve doubles, so a machine that is already reclaiming is asked for twice the room.
     const warning = sample.level === 'warning'

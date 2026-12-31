@@ -13,7 +13,7 @@ Answers `MUST` VT17 / L8 / L9 in [plans/14-gap-audit.md](../../plans/14-gap-audi
 | Id                          | Kind     | What                                                                                                                                                                                                                                                                           |
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `compute.providers`         | query    | Providers the loaded adapters offer: `configured` (or the `hint` that fixes it), cost per hour, spec fields honoured.                                                                                                                                                          |
-| `compute.provision`         | mutation | Create a machine, start its fleet worker with a one-time token, wait until it joined. Idempotent on `machineId`. Spends money: runs only when the user asked.                                                                                                                  |
+| `compute.provision`         | mutation | Create a machine, start its fleet worker with a one-time token, wait until it joined. Idempotent on `machineId`. Spends money: runs only when the person asked.                                                                                                                  |
 | `compute.list`              | query    | Machines, newest first, filterable by `states` and `provider`. Released and failed ones stay for the record.                                                                                                                                                                   |
 | `compute.get`               | query    | One machine: state, worker, provisioning run id, reason, accrued cost.                                                                                                                                                                                                         |
 | `compute.fork`              | mutation | Copy a ready machine `count` times (prepared tools, caches, checkouts). Each copy is a new machine with its own worker and token, enrolled by its own durable run (`create` is the adapter's `fork`). Only providers with the `fork` capability (`compute.providers` → `can`). |
@@ -64,9 +64,9 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 | Plugin                                             | Provider  | State                                                                                                                                                                                                                                                    |
 | -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@notrecode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`). Compute's own tests use an in-process worker instead (`test/in-process.ts`).                                                                                                           |
-| [`@notrecode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
+| [`@notrecode/compute-ssh`](../compute-ssh)         | `ssh`     | A folder and a worker on a configured machine, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
 | [`@notrecode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
-| [`@notrecode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
+| [`@notrecode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on machines you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
 
 A new provider is a plugin returning `registerAdapter(adapter)` with a `ComputeAdapter` (`info`, `create`, `start`,
 `destroy`); every step must be safe to repeat. `notConfigured(info)` makes a listed-but-refusing provider. An optional `fork` gives the adapter the `fork` capability (and `forkBatch` the `fork-batch` one); `create` and `fork` may answer `{ handle, isolation }` so the machine records what isolates it.
@@ -122,7 +122,7 @@ list | show | release` against `notre serve` ([recorded session](../../plugins/c
    bound to `m1` cannot enroll `intruder`.
 5. **On demand is off by default** (AGENTS.md writing plugins 1: it spends money); it is `compute.onDemand.enabled`, a
    separate switch from `compute.enabled`.
-6. **Not configured, not absent**: an installed provider that cannot provision yet (an ssh with no host)
+6. **Not configured, not absent**: an installed provider that cannot provision yet (an ssh with no machine)
    is listed by `compute.providers` with a recovery hint instead of an unknown-provider error.
 
 ## Tests
@@ -139,8 +139,8 @@ Run `pnpm run verify:periodic --only compute/docker-real` for Docker or `pnpm ru
    real check needs `NOTRECODE_VERIFY_SPEND=1` and a token. A hosted boat.dev client, a real Firecracker run (CP6) and other clouds (EC2, Fly) are
    not written ([plans/17](../../plans/17-verification-debt.md) CP3).
 2. **Images and bootstrap** are the operator's, except Firecracker rootfs images (`compute.microvm.image.build`): the
-   docker or OCI image or the ssh host must already have `notre` (or Node plus the fleet package); `installCommand` is a
+   docker or OCI image or the ssh machine must already have `notre` (or Node plus the fleet package); `installCommand` is a
    hook, not a managed bootstrap.
-3. **Cost is a flat rate** per provider (or per ssh host), not a provider bill.
+3. **Cost is a flat rate** per provider (or per ssh machine), not a provider bill.
 4. **No web UI yet**: the palette actions are generated; dedicated panels are listed in the wave report.
 5. **`tests.run` itself is not durable** (L10): provisioning survives a coordinator restart, a sharded run does not.

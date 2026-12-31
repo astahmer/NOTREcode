@@ -115,7 +115,7 @@ cost sums reported microdollars, and `by` counts answers by implementation. For 
 `reviewed` counts answers with a recorded choice. Divide `overruled` by `reviewed` for the override rate.
 Without a linked human choice, `overruled` is unknown (`null`).
 
-Memory cleanup links each judge-suggested archive to the proposal item it created. Applying it accepts the
+Memory clean-up links each judge-suggested archive to the proposal item it created. Applying it accepts the
 suggestion. Dismissing it overrides the suggestion. Neither action establishes whether the note was accurate.
 Only a person acting for themselves counts. A preview, stale item, automated change or retry adds no label.
 The time window selects the original calls, so later choices can update an earlier window while those calls

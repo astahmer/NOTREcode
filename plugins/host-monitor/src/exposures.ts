@@ -27,7 +27,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.metrics',
-    title: 'Host metrics',
+    title: 'Machine metrics',
     readOnly: true,
     cli: { path: ['host', 'metrics'] },
     render: {
@@ -52,7 +52,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.processes',
-    title: 'Host processes',
+    title: 'Machine processes',
     readOnly: true,
     cli: { path: ['host', 'processes'] },
     render: {
@@ -70,7 +70,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.targets',
-    title: 'Machines the Host panel can read',
+    title: 'Machines the panel can read',
     readOnly: true,
     cli: { path: ['host', 'targets'] },
     render: {
@@ -81,7 +81,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.kill',
-    title: 'End a notrecode process',
+    title: 'Stop a NOTREcode process',
     readOnly: false,
     destructive: true,
     cli: { path: ['host', 'kill'], positional: ['pid'] },
@@ -125,7 +125,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.endSurplus',
-    title: 'End surplus processes over a spawn limit',
+    title: 'Stop surplus processes over a spawn limit',
     readOnly: false,
     destructive: true,
     cli: { path: ['host', 'end-surplus'] },
@@ -141,12 +141,12 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Internal',
     operation: 'host.watch',
-    reason: 'the open Host panel’s push feed; host.metrics, host.processes and host.limits are the same reading as tools',
+    reason: 'the open Machine panel’s push feed; host.metrics, host.processes and host.limits are the same reading as tools',
   },
-  { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'peer seam: a paired installation answers host.metrics for its own machine' },
-  { _tag: 'Internal', operation: 'peers.host.processes', reason: 'peer seam: a paired installation answers host.processes for its own machine' },
+  { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'seam for another installation: a paired installation answers host.metrics for its own machine' },
+  { _tag: 'Internal', operation: 'peers.host.processes', reason: 'seam for another installation: a paired installation answers host.processes for its own machine' },
   { _tag: 'Internal', operation: 'host.programs', reason: 'read by tracing, which keeps the largest programs with each stop (traces.stops)' },
   // The runtime composition seam the dashboard attributes a claude or codex process to its thread with: each agent
   // runtime adds its own row, and nobody is offered it as a tool.
-  { _tag: 'Internal', operation: 'harness.processes', reason: 'composition seam: each agent runtime contributes the harness CLIs it runs; no tool' },
+  { _tag: 'Internal', operation: 'harness.processes', reason: 'composition seam: each agent CLI plugin adds the agent CLIs it runs; no tool' },
 ] as const satisfies ReadonlyArray<HostMonitorExposureEntry>

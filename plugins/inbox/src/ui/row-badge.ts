@@ -75,7 +75,7 @@ export const rowCounts = (threadId: string) =>
   Stream.unwrap(KernelClient.use(listCounts)).pipe(
     Stream.map(answer => {
       const badges = Option.getOrUndefined(badgesOf(answer))
-      if (badges === undefined) return RowBadgeMessage.Failed({ message: 'Notices unavailable; open the inbox to see them.' })
+      if (badges === undefined) return RowBadgeMessage.Failed({ message: 'Notifications unavailable; open the inbox to see them.' })
       return RowBadgeMessage.Received({ badge: badges.threads.find(badge => badge.thread === threadId) ?? { ...none, thread: threadId } })
     }),
   )
@@ -97,7 +97,7 @@ export class ReadThread extends Command.Service<ReadThread>()('inbox-row-badge/R
           }),
           Effect.match({
             onSuccess: () => RowBadgeMessage.MarkedRead(),
-            onFailure: error => RowBadgeMessage.Failed({ message: `Could not mark these notices read (${describeError(error)}); open the inbox to retry.` }),
+            onFailure: error => RowBadgeMessage.Failed({ message: `Could not mark these notifications read (${describeError(error)}); open the inbox to retry.` }),
           }),
         )
     }),

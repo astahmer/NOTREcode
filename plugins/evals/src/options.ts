@@ -135,12 +135,12 @@ export const EvalsOptions = Schema.Struct({
   }),
   /** Where runs make their scratch directories; default: the system temporary directory. */
   scratchRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description: 'The directory runs make their scratch homes and workspaces in. Default: the system temporary directory.',
+    description: 'The folder runs make their scratch homes and workspaces in. Default: the system temporary folder.',
   }),
   /** Names of more server variables a run and its command checks get. */
   environment: Schema.optionalKey(Schema.Array(VariableName)).annotate({
     description:
-      'More environment variables of the server, by name, that a run in a scratch home and the command checks get, such as `HTTPS_PROXY`. The agent under test can read them, so never name a key. Unset: only what a program needs to start (`PATH`, the language, the temporary directory).',
+      'More environment variables of the server, by name, that a run in a scratch home and the command checks get, such as `HTTPS_PROXY`. The agent under test can read them, so never name a key. Unset: only what a program needs to start (`PATH`, the language, the temporary folder).',
   }),
 })
 export type EvalsOptions = typeof EvalsOptions.Type

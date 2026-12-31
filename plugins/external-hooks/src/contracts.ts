@@ -26,7 +26,7 @@ export const ExternalHooksSettings = Schema.Struct({
    */
   hooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(HookGroup))).annotate({
     description:
-      "Handlers kept in the configuration itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve.",
+      "Handlers kept in the settings file itself, in the `hooks` shape of Claude Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack lands here). Like every file outside `<home>/hooks.json`, each waits for hooks.approve.",
   }),
 })
 export type ExternalHooksSettings = typeof ExternalHooksSettings.Type
@@ -55,7 +55,7 @@ export const hooksList = defineOperation({
   id: 'hooks.list',
   kind: 'query',
   description:
-    'Claude Code / Codex style hooks this installation reads (hooks.json, .claude/settings.json, .codex/hooks.json): each handler with its event, matcher, command, source, the phases and operations it runs on, and whether it is active, waiting for a person’s approval (hooks.approve), unsupported (with why) or in an untrusted project.',
+    'Claude Code / Codex style hooks this installation reads (hooks.json, .claude/settings.json, .codex/hooks.json): each handler with its event, matcher, command, source, the phases and operations it runs on, and whether it is active, waiting for a person to allow it (`hooks.approve`), unsupported (with why) or in an untrusted project.',
   input: Schema.Struct({ status: Schema.optionalKey(HookStatus) }),
   output: Schema.Struct({
     hooks: Schema.Array(HookRow),
@@ -70,7 +70,7 @@ export const hooksApprove = defineOperation({
   personOnly: 'run `notre hooks approve <id>`: a hook runs a shell command on every matching call',
   approval: true,
   description:
-    'Approves hook handlers by id so their commands run (a hook runs a shell command on every matching call). Approval is pinned to the handler’s content: an edited command needs approving again. Only a person may approve; requires confirm: true. Runs only when the user asked.',
+    'Approves hook handlers by id so their commands run (a hook runs a shell command on every matching call). The permission is pinned to the handler’s content: an edited command needs allowing again. Only a person may approve; requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ ids: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
   output: Schema.Struct({ approved: Schema.Array(Schema.String), generation: Schema.NullOr(Schema.Int) }),
   error: HooksFailure,
@@ -80,7 +80,7 @@ export const hooksRevoke = defineOperation({
   id: 'hooks.revoke',
   kind: 'mutation',
   personOnly: 'run `notre hooks revoke <id>`',
-  description: 'Withdraws the approval of hook handlers by id; they stop running at once (one new generation). Runs only when the user asked.',
+  description: 'Withdraws permission for hook handlers by id; they stop running at once (one new generation). Runs only when the person asked.',
   input: Schema.Struct({ ids: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ revoked: Schema.Array(Schema.String), generation: Schema.NullOr(Schema.Int) }),
   error: HooksFailure,

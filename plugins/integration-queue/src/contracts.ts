@@ -511,13 +511,13 @@ export const LandingFleet = Schema.Struct({
         ).annotate({
           format: 'secret-ref',
           [settingKindKey]: 'secret',
-          description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each host from its secrets store.',
+          description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each machine from its secrets store.',
           default: 'secret:LANDING_STORE_TOKEN',
         }),
       }),
     ]).annotate({
       description:
-        'Where fleet hosts take landing leases (`landing.claim`): `local` keeps them in `leases.json` beside the ledger; `{url, token}` uses the shared Cloudflare store. Absent: claims are refused and the central consumer alone lands.',
+        'Where fleet machines take landing leases (`landing.claim`): `local` keeps them in `leases.json` beside the ledger; `{url, token}` uses the shared Cloudflare store. Absent: claims are refused and the central consumer alone lands.',
     }),
   ),
 })
@@ -616,7 +616,7 @@ export const IntegrationQueueOptions = Schema.Struct({
   hostLockPath: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*$/u)).annotate({
       description:
-        'Absolute path of the host lock file, one same path per host across participating installations: held across staging, gates, publish and scratch drop. Off by default, and never inside the workspace or TMPDIR.',
+        'Absolute path of the machine lock file, one same path per machine across participating installations: held across staging, gates, publish and scratch drop. Off by default, and never inside the workspace or TMPDIR.',
     }),
   ),
   /**
@@ -665,7 +665,7 @@ const EnqueueDescription = Schema.optionalKey(
 const EnqueueExpectedSourceCommit = Schema.optionalKey(
   Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u)).annotate({
     description:
-      'The full commit id of the thread’s working copy that was reviewed and is what this landing may stage: a working copy found elsewhere parks the entry without running the checks on it. Default: no pin.',
+      'The full commit id of the thread’s working copy that was reviewed and is what this landing may stage: a working copy found elsewhere leaves the entry not landed without running the checks on it. Default: no pin.',
   }),
 )
 
@@ -696,7 +696,7 @@ export const integrationsEnqueue = defineOperation({
   asksAs: 'queues a workspace for landing',
   exposure: ['admin'],
   description:
-    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. A thread of the fleet repository (same origin as `integration-queue.fleet.repo`) skips this pump: its tip is pushed to `t-<thread8>` and queued in the fleet ledger, which gates and lands it, and the entry settles from the verdict of that seq. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
+    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved leaves the entry not landed without a gate, without a push and without the pin being refreshed. A conflict or a failing check leaves the entry not landed and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. A thread of the fleet repository (same origin as `integration-queue.fleet.repo`) skips this pump: its tip is pushed to `t-<thread8>` and queued in the fleet ledger, which gates and lands it, and the entry settles from the verdict of that seq. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the person asked.',
   input: Schema.Struct({
     thread: EnqueueThread,
     description: EnqueueDescription,
@@ -740,7 +740,7 @@ export const integrationsCancel = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the user asked.',
+    'Removes one queued integration or stops a running one, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is removed at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A finished entry cannot be removed; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
       description: 'The integration id `integrations.list` prints, or a unique prefix of at least 8 characters.',
@@ -778,7 +778,7 @@ export const integrationsRetry = defineOperation({
   asksAs: 'queues a workspace for landing',
   exposure: ['admin'],
   description:
-    'Queues a parked or cancelled integration again (by full id or a unique prefix of at least 8 characters): a new entry for the same thread, with the same description and reviewed-source pin, at the back of its line. A landed entry or one still in flight is refused. Idempotent like `integrations.enqueue`: a thread already queued returns that entry. Runs only when the user asked.',
+    'Queues an integration that is not landed or was cancelled again (by full id or a unique prefix of at least 8 characters): a new entry for the same thread, with the same description and reviewed-source pin, at the back of its line. A landed entry or one still in flight is refused. Idempotent like `integrations.enqueue`: a thread already queued returns that entry. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
       description: 'The integration id `integrations.list` prints, or a unique prefix of at least 8 characters.',
@@ -793,7 +793,7 @@ export const integrationsMove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Moves one queued integration within its target’s line: in front of the queued entry `before` names, or to the back when `before` is absent. Only queued entries move; one already landing keeps its batch. Answers the line in its new order. Runs only when the user asked.',
+    'Moves one queued integration within its target’s line: in front of the queued entry `before` names, or to the back when `before` is absent. Only queued entries move; one already landing keeps its batch. Answers the line in its new order. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
       description: 'The entry to move: its id or a unique 8+ character prefix.',
@@ -813,7 +813,7 @@ export const integrationsDismiss = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Dismisses the settled integrations of one thread (a failed, refused or conflicted landing the thread’s Landing card keeps showing): each stays in `integrations.list` and the queue history, only out of the card. A new enqueue of the thread dismisses them too. Answers the entries it dismissed. Runs only when the user asked.',
+    'Dismisses the settled integrations of one thread (a failed, refused or conflicted landing the thread’s Landing card keeps showing): each stays in `integrations.list` and the queue history, only out of the card. A new enqueue of the thread dismisses them too. Answers the entries it dismissed. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
   }),
@@ -966,7 +966,7 @@ export const landingEnqueue = defineOperation({
   // `server.expose` lists `@admin`, as every write that changes the line does.
   exposure: ['admin'],
   description:
-    'One landing request for a thread workspace or a fleet revision: `source: thread` (or `thread` alone) queues the thread in the integration queue, and `source: revision` (or the compatibility `{ id, bookmark }`) queues the commit `id` on fleet bookmark `bookmark` in the ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it. It answers the line it queued and how many the queue holds; `landing.queue` lists them all. A thread source is idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit; `expectedSourceCommit` pins the reviewed source. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. A revision is refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
+    'One landing request for a thread workspace or a fleet revision: `source: thread` (or `thread` alone) queues the thread in the integration queue, and `source: revision` (or the compatibility `{ id, bookmark }`) queues the commit `id` on fleet bookmark `bookmark` in the ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it. It answers the line it queued and how many the queue holds; `landing.queue` lists them all. A thread source is idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit; `expectedSourceCommit` pins the reviewed source. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. A revision is refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the person asked.',
   input: LandingEnqueueInput,
   output: LandingEnqueueOutput,
   error: LandingEnqueueError,
@@ -976,7 +976,7 @@ export const landingReorder = defineOperation({
   id: 'landing.reorder',
   kind: 'mutation',
   description:
-    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. A line the ledger alone holds (what `landing.enqueue` queues) moves by a `moved order=` ledger event the consumer takes it by; a running line cannot move. Runs only when the user asked.',
+    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. A line the ledger alone holds (what `landing.enqueue` queues) moves by a `moved order=` ledger event the consumer takes it by; a running line cannot move. Runs only when the person asked.',
   input: Schema.Struct({
     ...onQueue,
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to move, by its bookmark.' }),
@@ -1002,7 +1002,7 @@ export const landingDrop = defineOperation({
   id: 'landing.drop',
   kind: 'mutation',
   description:
-    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: no later gate takes it, a green gate lands it only when `withdraw` is `replaced`, and otherwise a gate with no other line in it is stopped, unless its push may have begun. Its commits stay listed as stopped and not on main (`landing.queue`, `open`) until main has them; `reason` gives them up instead. On a line its gate refused or a machine failed, there is only the work to give up, so `reason` is required. Runs only when the user asked.',
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: no later gate takes it, a green gate lands it only when `withdraw` is `replaced`, and otherwise a gate with no other line in it is stopped, unless its push may have begun. Its commits stay listed as stopped and not on main (`landing.queue`, `open`) until main has them; `reason` gives them up instead. On a line its gate refused or a machine failed, there is only the work to give up, so `reason` is required. Runs only when the person asked.',
   input: Schema.Struct({
     ...onQueue,
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The line to drop, by its bookmark.' }),
@@ -1079,7 +1079,7 @@ export const landingRequeue = defineOperation({
   kind: 'mutation',
   asksAs: 'queues work for landing',
   description:
-    'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the user asked.',
+    'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the person asked.',
   input: Schema.Struct({
     ...onQueue,
     bookmark: FleetBookmark.annotate({ description: 'The fleet branch to queue again, e.g. `l-r115-landq`.' }),
@@ -1119,13 +1119,13 @@ export const landingLog = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The refusal note and gate log a refused fleet line left on this host: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` directory the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
+    'The refusal note and gate log a refused fleet line left on this machine: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` folder the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
   input: Schema.Struct({
     ...onQueue,
     bookmark: FleetBookmark.annotate({ description: 'The fleet bookmark the refusal note and gate log are named for, e.g. `intake/pr-36`.' }),
     gate: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/u)).annotate({
-        description: 'The gate that failed (`lint`, `tests`, `fmt`…): its `<gate>.log` comes first when the directory holds it.',
+        description: 'The gate that failed (`lint`, `tests`, `fmt`…): its `<gate>.log` comes first when the folder holds it.',
       }),
     ),
   }),
@@ -1148,7 +1148,7 @@ export const landingUnlock = defineOperation({
   kind: 'mutation',
   asksAs: 'removes the lock of the landing queue',
   description:
-    'Removes the fleet consumer lock (`consumer.lock`) when its owner is gone, unreachable or silent past the stale limit, so the next consumer can take the lease; a live owner’s lock is left alone and named. Runs only when the user asked.',
+    'Removes the fleet consumer lock (`consumer.lock`) when its owner is gone, unreachable or silent past the expiry limit, so the next consumer can take the lease; a live owner’s lock is left alone and named. Runs only when the person asked.',
   input: Schema.Struct(onQueue),
   output: Schema.Union([Schema.TaggedStruct('Unlocked', {}), Schema.TaggedStruct('Alive', { owner: Schema.String })]),
   error: LandingError,
@@ -1170,7 +1170,7 @@ export const landingScripts = defineOperation({
   id: 'landing.scripts',
   kind: 'query',
   description:
-    'Each script the landing queue runs outside its checkout, compared by hash with the versioned one: the land script on every lander that may land, and the copy of `landq.sh` beside `landq.conf`. Says which host is out of date; asks the landers over ssh, so it can take some seconds. Read-only.',
+    'Each script the landing queue runs outside its checkout, compared by hash with the versioned one: the land script on every lander that may land, and the copy of `landq.sh` beside `landq.conf`. Says which machine is out of date; asks the landers over ssh, so it can take some seconds. Read-only.',
   input: Schema.Struct(onQueue),
   output: Schema.Array(LandingScript),
   error: LandingError,
@@ -1189,12 +1189,12 @@ export const landingInstallScripts = defineOperation({
   kind: 'mutation',
   asksAs: 'installs the landing scripts',
   description:
-    'Installs the versioned landing scripts wherever `landing.scripts` finds an old or missing copy, keeping each replaced file beside the new one as `.bak-<time>`. A lander with a gate running is left alone and named. The queue does the same by itself before each landing. Runs only when the user asked.',
+    'Installs the versioned landing scripts wherever `landing.scripts` finds an old or missing copy, keeping each replaced file beside the new one as `.bak-<time>`. A lander with a gate running is left alone and named. The queue does the same by itself before each landing. Runs only when the person asked.',
   input: Schema.Struct({
     ...onQueue,
     hosts: Schema.optionalKey(
       Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))).annotate({
-        description: 'Only these landers, by their name in `landq.conf`. Default: every lander, and the launcher on this host.',
+        description: 'Only these landers, by their name in `landq.conf`. Default: every lander, and the launcher on this machine.',
       }),
     ),
   }),
@@ -1206,7 +1206,7 @@ export const landingLanders = defineOperation({
   id: 'landing.landers',
   kind: 'query',
   description:
-    'The configured fleet landers from `landq.conf`, in candidate order, each with its host transport and what the ledger says it is doing now: `idle`, or `running` with the seq, bookmark and lane it holds. Read-only.',
+    'The configured fleet landers from `landq.conf`, in candidate order, each with its machine transport and what the ledger says it is doing now: `idle`, or `running` with the seq, bookmark and lane it holds. Read-only.',
   input: Schema.Struct(onQueue),
   output: Schema.Array(LandingLander),
   error: LandingError,
@@ -1233,7 +1233,7 @@ export const landingMain = defineOperation({
   id: 'landing.main',
   kind: 'query',
   description:
-    'Whether main is red: the newest landed commit, `red` with its failing tests and static findings, `green` when every check ran on it, or `unknown` while no whole check has. Reads the queue host’s own records; runs nothing. Read-only.',
+    'Whether main is red: the newest landed commit, `red` with its failing tests and static findings, `green` when every check ran on it, or `unknown` while no whole check has. Reads the queue machine’s own records; runs nothing. Read-only.',
   input: Schema.Struct(onQueue),
   output: LandingMain,
   error: LandingError,
@@ -1268,12 +1268,12 @@ export const landingPlace = defineOperation({
 })
 
 const leaseNote =
-  'A shared-store landing worker runs it (plans/work/shared-landing-store.md); refused unless the fleet setting `leases` is set. Runs only when the user or a landing worker asked.'
+  'A shared-store landing worker runs it (plans/work/shared-landing-store.md); refused unless the fleet setting `leases` is set. Runs only when the person or a landing worker asked.'
 
 export const landingClaim = defineOperation({
   id: 'landing.claim',
   kind: 'mutation',
-  description: `Claims up to \`max\` queued lines of the fleet landing queue for one host on a lease that lasts \`leaseMillis\` from the store's clock, marking them running in the ledger. With \`seqs\`, exactly the lines among them still queued, in queue order, never topped up. An expired lease's lines are queued again first. ${leaseNote}`,
+  description: `Claims up to \`max\` queued lines of the fleet landing queue for one machine on a lease that lasts \`leaseMillis\` from the store's clock, marking them running in the ledger. With \`seqs\`, exactly the lines among them still queued, in queue order, never topped up. An expired lease's lines are queued again first. ${leaseNote}`,
   input: Store.ClaimInput,
   output: Store.ClaimResult,
   error: LandingError,
@@ -1300,7 +1300,7 @@ export const landingPushTurn = defineOperation({
 export const landingSettle = defineOperation({
   id: 'landing.settle',
   kind: 'mutation',
-  description: `Ends a lease with the ledger rows of its lines, so a split batch can push some and refuse others: a line's last row decides it. \`pushed\` (needs the current fence) and \`refused\` end a line, \`host-failed\` queues it again, and so does a line without a row. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this host's. ${leaseNote}`,
+  description: `Ends a lease with the ledger rows of its lines, so a split batch can push some and refuse others: a line's last row decides it. \`pushed\` (needs the current fence) and \`refused\` end a line, \`host-failed\` queues it again, and so does a line without a row. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this machine's. ${leaseNote}`,
   input: Store.SettleInput,
   output: Store.SettleResult,
   error: LandingError,

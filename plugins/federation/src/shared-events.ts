@@ -284,7 +284,7 @@ const peersEventsWatch = defineOperation({
   id: 'peers.events.watch',
   kind: 'subscription',
   description:
-    'Streams the invalidations of one resource for the topics a peer subscribed to: `Snapshot` on subscribe, `Changed` per change and `Resync` when the reader must re-read. Internal: a peer calls it, and its grant is `peers.events.watch` on that exact resource, bundled with the read and watch verbs a reader re-reads with. It carries the resource id, the topic id and an optional cursor, never the values behind them.',
+    'Streams the invalidations of one resource for the topics another installation subscribed to: `Snapshot` on subscribe, `Changed` per change and `Resync` when the reader must re-read. Internal: another installation calls it, and its grant is `peers.events.watch` on that exact resource, bundled with the read and watch verbs a reader re-reads with. It carries the resource id, the topic id and an optional cursor, never the values behind them.',
   input: SharedSelector,
   output: SharedEvent,
   error: SharedEventFailure,
@@ -299,7 +299,7 @@ export const eventsSharedWatch = defineOperation({
   id: 'federation.events.watch',
   kind: 'subscription',
   description:
-    'Live invalidations for the topics of one shared resource: `Snapshot` on subscribe, `Changed` per change, `Resync` when a reader must re-read. Domain-neutral: each topic names a source registered at setup, and nothing but the resource id, the topic id and an optional cursor travels, so every value is re-read through the read operation that already authorizes it. Local calls watch this installation; a resource hosted elsewhere is watched through the peer holding the same grant.',
+    'Live invalidations for the topics of one shared resource: `Snapshot` on subscribe, `Changed` per change, `Resync` when a reader must re-read. Domain-neutral: each topic names a source registered at setup, and nothing but the resource id, the topic id and an optional cursor travels, so every value is re-read through the read operation that already authorizes it. Local calls watch this installation; a resource hosted elsewhere is watched through the other installation holding the same grant.',
   input: SharedSelector,
   output: SharedEvent,
   error: SharedEventFailure,

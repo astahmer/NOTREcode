@@ -51,7 +51,7 @@ export const followable = <Document extends Pick<InstructionDocument, 'tools'>>(
 ): ReadonlyArray<Document> => documents.filter(document => document.tools === undefined || document.tools.every(callable))
 
 export const ResolveInput = Schema.Struct({
-  cwd: Schema.String.annotate({ description: 'Absolute directory the work happens in.' }),
+  cwd: Schema.String.annotate({ description: 'Absolute folder the work happens in.' }),
   /** Files read or written so far, absolute or relative to `cwd`. They select nested instructions and `applyTo` rules. */
   paths: Schema.optionalKey(Schema.Array(Schema.String)),
   workspaceRoot: Schema.optionalKey(
@@ -61,7 +61,7 @@ export const ResolveInput = Schema.Struct({
   ),
   model: Schema.optionalKey(
     Schema.String.annotate({
-      description: "The `<provider>/<name>` a native turn runs on: adds that harness's own global rules file (CLAUDE.md, Codex or opencode AGENTS.md).",
+      description: "The `<provider>/<name>` a native turn runs on: adds that agent CLI's own global rules file (CLAUDE.md, Codex or opencode AGENTS.md).",
     }),
   ),
   reasoningEffort: Schema.optionalKey(ReasoningEffort).annotate({
@@ -76,7 +76,7 @@ const ResolveDocumentsInput = Schema.Struct({
   files: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'false answers only the documents plugins add, without looking for instruction files: for a harness that reads its files itself. `workspaceRoot` is then the one given, else `cwd`. Default true.',
+        'false answers only the documents plugins add, without looking for instruction files: for an agent CLI that reads its files itself. `workspaceRoot` is then the one given, else `cwd`. Default true.',
     }),
   ),
 })
@@ -131,7 +131,7 @@ export const instructionsResolve = defineOperation({
   exposure: ['admin'],
   version: '1',
   description:
-    'The instruction files (AGENTS.md, CLAUDE.md, rules) that apply to work in a directory and to the files touched so far, outermost first, with their content and why each loaded.',
+    'The instruction files (AGENTS.md, CLAUDE.md, rules) that apply to work in a folder and to the files touched so far, outermost first, with their content and why each loaded.',
   input: ResolveDocumentsInput,
   output: ResolveOutput,
   error: InstructionsError,
@@ -143,7 +143,7 @@ export const instructionsList = defineOperation({
   exposure: ['admin'],
   version: '1',
   description:
-    'Every instruction file considered for a directory and touched files, without content: loaded, filtered out by applyTo, or skipped with the reason and how to fix it.',
+    'Every instruction file considered for a folder and touched files, without content: loaded, filtered out by applyTo, or skipped with the reason and how to fix it.',
   input: ResolveInput,
   output: ListOutput,
   error: InstructionsError,

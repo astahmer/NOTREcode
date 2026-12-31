@@ -345,14 +345,14 @@ export default defineScenes({
     { id: 'fleet-hosts-loading', label: 'The roster is still being read', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'fleet-hosts-error',
-      label: 'This server hosts no coordinator',
+      label: 'This server has no fleet coordinator',
       state: 'error',
       viewport: 'desktop',
       fixtures: [{ operation: 'fleet.hosts', reply: { ok: false, error: 'FleetFailure: no coordinator runs on this server' } }],
     },
     {
       id: 'fleet-hosts-populated',
-      label: 'This machine, a busy host on a thread, a paused one with a note, and one named before it joined',
+      label: 'This machine, a busy machine on a thread, a paused one with a note, and one named before it joined',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [hosts(roster), tools, thread, ...readings],
@@ -392,6 +392,6 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [hosts(roster), toolsOf(updating), thread, ...readings],
     },
-    { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), tools, thread, ...readings] },
+    { id: 'fleet-hosts-phone', label: 'The same machines on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), tools, thread, ...readings] },
   ],
 })

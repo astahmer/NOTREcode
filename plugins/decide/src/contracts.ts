@@ -74,12 +74,12 @@ export const decideAsk = defineOperation({
   id: decisionAskId,
   kind: 'mutation',
   description:
-    'Asks a judge whether a question holds against written criteria and the evidence passed with it, and returns `verdict` (pass or fail) plus `reason`. The default judge is a separate model turn that reads only `question`, `criteria`, `evidence` and `images` — never the working thread — so whoever did the work cannot grade it; a plugin may replace it with another adapter (`decide.ask` is a seam, its implementations are contributions). It spends model tokens on the cheapest available model unless `model` names one. Runs only when the user asked or a plan step’s `Judge` condition calls for it.',
+    'Asks a judge whether a question holds against written criteria and the evidence passed with it, and returns `verdict` (pass or fail) plus `reason`. The default judge is a separate model turn that reads only `question`, `criteria`, `evidence` and `images` — never the working thread — so whoever did the work cannot grade it; a plugin may replace it with another adapter (`decide.ask` is a seam, its implementations are contributions). It spends model tokens on the cheapest available model unless `model` names one. Runs only when the person asked or a plan step’s `Judge` condition calls for it.',
   input: Schema.Struct({
     caller: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
     question: Statement(2_000).annotate({ description: 'What must be decided, in one question a yes or no answers.' }),
     criteria: Statement(4_000).annotate({ description: 'The conditions a pass requires, each concrete and checkable.' }),
-    evidence: Schema.optionalKey(Statement(20_000)).annotate({ description: 'What to judge: commands and their output, a diff, a receipt id.' }),
+    evidence: Schema.optionalKey(Statement(20_000)).annotate({ description: 'What to judge: commands and their output, changes, a receipt id.' }),
     images: Schema.optionalKey(Schema.Array(DecideImage).check(Schema.isMinLength(1), Schema.isMaxLength(8))).annotate({
       description:
         'Up to 8 images the judge looks at with the evidence (a screenshot, a rendered page). Jev and a vision judge model see them; a judge model without vision gets a note instead.',

@@ -24,11 +24,11 @@ const diskPanel = {
   // No declared params: the panel opens bare (palette, rail, link) and reads an optional `path` from `IslandParams`
   // when a Leftovers row links to it (`page.panel.open { kind: 'disk', params: { path: <root> } }`).
   params: [],
-  keywords: 'disk space storage cleanup reclaim prune workspace node_modules cache volume free space',
+  keywords: 'disk space storage clean-up reclaim prune workspace node_modules cache volume free space',
   // In its title row in the main area and in the sidebar's bar when docked, where the view's own header is hidden.
   actions: [
     { id: 'rescan', title: 'Rescan', icon: 'refresh', command: 'page.disk.rescan', input: { panel: '{panel}' } },
-    { id: 'reclaim-all', title: 'Reclaim all safe…', icon: 'trash', command: 'page.disk.reclaimall', input: { panel: '{panel}' }, primary: true },
+    { id: 'reclaim-all', title: 'Reclaim all reclaimable…', icon: 'trash', command: 'page.disk.reclaimall', input: { panel: '{panel}' }, primary: true },
   ],
   source: { _tag: 'Island', module: '@notrecode/disk/ui/panel' },
 } satisfies UiContribution
@@ -54,7 +54,7 @@ const rescanCommand = actionCommand({
 
 const reclaimAllCommand = actionCommand({
   id: 'page.disk.reclaimall',
-  title: 'Reclaim all safe storage',
+  title: 'Reclaim all reclaimable storage',
   description: 'Preview every shared cache and every thread copy holding no work in the Storage panel `panel`, then ask before removing them.',
   action: 'reclaim-all',
 })

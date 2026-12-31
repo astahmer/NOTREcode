@@ -91,7 +91,7 @@ export type SharedLedger = HostLedger & { readonly leases: SharedLeases; readonl
 
 const refused = (error: LandingStoreUnavailable | LandingQueueBusy) => new LandingQueueUnavailable({ message: error.message, hint: error.hint })
 const broken = (error: { readonly message: string }) =>
-  new LandingQueueUnavailable({ message: `the ledger's copy could not be written: ${error.message}`, hint: 'Check that this host can write the queue folder.' })
+  new LandingQueueUnavailable({ message: `the ledger's copy could not be written: ${error.message}`, hint: 'Check that this machine can write the queue folder.' })
 
 const isMark = (state: LandingStatus): state is (typeof MarkInput.Type)['state'] => state !== 'running' && state !== 'host-failed'
 const isSettled = (state: LandingStatus): state is Settled['state'] => state !== 'cancelled'
@@ -298,7 +298,7 @@ export const makeSharedLandingLedger = Effect.fnUntraced(function* (input: {
     if (result._tag === 'NotQueued') return { _tag: 'NotQueued', key } satisfies CancelResult
     if (result._tag === 'Running')
       return yield* new LandingQueueUnavailable({
-        message: `${key} is running its gate, and a queue shared by several hosts cannot withdraw a running line: a green gate still lands it`,
+        message: `${key} is running its gate, and a queue shared by several machines cannot withdraw a running line: a green gate still lands it`,
         hint: 'Wait for its verdict. A refused line can be dropped then; a landed one needs a revert.',
       })
     const found = Array.findFirst(yield* latest, row => row.seq === result.seq)

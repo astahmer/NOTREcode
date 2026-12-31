@@ -235,7 +235,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return Option.some(
       answer === 'lost'
         ? 'the lease of this batch in the shared store ended before its push'
-        : `the shared store gave no push turn within ${String(input.pushWaitSeconds ?? 120)}s: another host pushes, or the store did not answer`,
+        : `the shared store gave no push turn within ${String(input.pushWaitSeconds ?? 120)}s: another machine pushes, or the store did not answer`,
     )
   })
 

@@ -49,7 +49,7 @@ from one address, or a burst from everywhere, are refused (HTTP 429).
 
 No guest approves runs. `invites.create` refuses `approve: true`, and `threads.share` refuses `approve` or `manage`
 on any guest pattern. A joined guest's row reads "Ana · Guest · Safari on iPhone · joined 5 min ago" with Revoke: the sharer reads a
-browser-and-device summary of the user agent and the join time, never the raw string or an address.
+browser-and-device summary of the person agent and the join time, never the raw string or an address.
 
 ## The link origin
 

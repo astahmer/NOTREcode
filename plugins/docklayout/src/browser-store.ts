@@ -20,7 +20,7 @@ const storageFailure = (detail: string): Effect.Effect<never, LayoutStoreFailure
       Effect.fail(
         new module.LayoutStorageFailure({
           message: detail,
-          hint: 'Free space in this browser profile, or reload the page; the arrangement on screen stays, and it is saved again with your next change.',
+          hint: 'Free space in this browser profile, or reload the page; the layout shown stays, and it is saved again with your next change.',
         }),
       ),
     ),

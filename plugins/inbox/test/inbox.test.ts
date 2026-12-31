@@ -171,7 +171,7 @@ describe('attention inbox', () => {
         participant: aliceRef,
         needsYou: true,
         status: 'unread',
-        title: 'Approval needed: fixture.approval',
+        title: 'Needs you: fixture.approval',
         body: 'approve ship',
       })
 
@@ -293,7 +293,7 @@ describe('attention inbox', () => {
       yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id, runId: 'raced' })
       const waits = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
       assert.isTrue(yield* Ref.get(armed))
-      assert.deepInclude(waits.item, { id: 'other', needsYou: true, title: 'Approval needed: fixture.approval', body: 'approve ship' })
+      assert.deepInclude(waits.item, { id: 'other', needsYou: true, title: 'Needs you: fixture.approval', body: 'approve ship' })
     }).pipe(Effect.provide(database)),
   )
 

@@ -47,7 +47,7 @@ describe('device setup rules', () => {
     expect(setupIsNeeded(complete, installed)).toBe(false)
     expect(setupIsNeeded(complete, stateWithHub({ _tag: 'installing', step: 'Downloading packages', percent: 20 }))).toBe(false)
     expect(setupIsNeeded(complete, stateWithHub({ _tag: 'missing' }))).toBe(true)
-    expect(setupIsNeeded(complete, stateWithHub({ _tag: 'failed', code: 'no-network', message: 'No network.', hint: 'Try again.' }))).toBe(true)
+    expect(setupIsNeeded(complete, stateWithHub({ _tag: 'failed', code: 'no-network', message: 'No network.', hint: 'Retry.' }))).toBe(true)
     expect(setupIsNeeded(complete, stateWithHub({ _tag: 'missing' }, 'failed'))).toBe(true)
     expect(setupIsNeeded(complete, stateWithHub({ _tag: 'missing' }, 'starting'))).toBe(false)
     expect(setupIsNeeded(complete, stateWithHub({ _tag: 'missing' }, 'installing'))).toBe(false)

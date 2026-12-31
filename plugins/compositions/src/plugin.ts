@@ -498,7 +498,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
         Effect.map(Effect.service(CurrentInvocation), invocation =>
           Participants.actsAsPerson(invocation.participant)
             ? Verdict.allow
-            : Verdict.deny(`only a person may ${what}; ask the user to run it (notre compositions …)`),
+            : Verdict.deny(`only a person may ${what}; ask the person to run it (notre compositions …)`),
         )
 
       const personFirst = (reason: string) =>

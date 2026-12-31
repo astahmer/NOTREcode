@@ -61,12 +61,12 @@ export const FleetSettings = Schema.Struct({
   landers: Schema.optionalKey(
     Schema.Array(FleetHostName)
       .check(Schema.isMinLength(1), Schema.isMaxLength(64))
-      .annotate({ description: 'Candidate host names in order when `hosts` is unset or a subset is named; unset reads LANDQ_LANDERS or every host.' }),
+      .annotate({ description: 'Candidate machine names in order when `hosts` is unset or a subset is named; unset reads LANDQ_LANDERS or every machine.' }),
   ),
   never: Schema.optionalKey(
     Schema.Array(FleetHostName)
       .check(Schema.isMaxLength(64))
-      .annotate({ description: 'Hosts that never land (LANDQ_LANDERS_NEVER); unset reads the `never=` line of landq.conf.' }),
+      .annotate({ description: 'Machines that never land (LANDQ_LANDERS_NEVER); unset reads the `never=` line of landq.conf.' }),
   ),
   spare: Schema.optionalKey(
     Schema.Array(FleetHostName)

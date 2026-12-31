@@ -47,7 +47,7 @@ export const DiffEntry = Schema.Struct({ path: Schema.String, before: Schema.Jso
 const Provenanced = Schema.Struct({ value: Schema.Json, source: Schema.String })
 
 const configureDescription =
-  'Configures how operations compose, as data: enable or disable a contribution, move it (band, before, after), change an implementation’s strength, overrides or scope, or set an operation’s options. Every change is validated against the live registry, saved as a new composition version and applied as one make-before-break generation (a rejected one keeps the previous composition and fails with why). Returns each touched operation’s plan before and after. `dryRun: true` only previews. An agent’s call asks a person first; to suggest a change for later review use compositions.propose. Runs only when the user asked.'
+  'Configures how operations compose, as data: enable or disable a contribution, move it (band, before, after), change an implementation’s strength, overrides or scope, or set an operation’s options. Every change is validated against the live registry, saved as a new composition version and applied as one make-before-break generation (a rejected one keeps the previous composition and fails with why). Returns each touched operation’s plan before and after. `dryRun: true` only previews. An agent’s call asks a person first; to suggest a change for later review use compositions.propose. Runs only when the person asked.'
 
 export const operationsConfigure = defineOperation({
   id: 'operations.configure',
@@ -110,7 +110,7 @@ const VersionRow = Schema.Struct({ version: Schema.Int, author: Schema.String, m
 export const compositionsHistory = defineOperation({
   id: 'compositions.history',
   kind: 'query',
-  description: 'Stored composition versions, newest first, with who saved each and why. compositions.diff compares two; compositions.rollback restores one.',
+  description: 'Stored composition versions, newest first, with who saved each and why. Two versions compare with `compositions.diff` and one restores with `compositions.rollback`.',
   input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
   output: Schema.Struct({ active: Schema.NullOr(Schema.Int), versions: Schema.Array(VersionRow) }),
   error: Errors,
@@ -144,7 +144,7 @@ export const compositionsRollback = defineOperation({
   id: 'compositions.rollback',
   kind: 'mutation',
   description:
-    'Restores a stored composition version (`to`; 0 is the empty composition) as a new version (history is append-only) and applies it as one make-before-break generation. Changes which code runs: requires confirm: true. Runs only when the user asked.',
+    'Restores a stored composition version (`to`; 0 is the empty composition) as a new version (history is append-only) and applies it as one make-before-break generation. Changes which code runs: requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ to: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), confirm: Schema.Literal(true) }),
   output: Schema.Struct({ version: Schema.Int, restored: Schema.Int, generation: Schema.NullOr(Schema.Int), changes: Schema.Array(DiffEntry) }),
   error: Errors,
@@ -174,7 +174,7 @@ export const compositionsPropose = defineOperation({
   id: 'compositions.propose',
   kind: 'mutation',
   description:
-    'Proposes a composition change for a person to review: `changes` (as operations.configure takes them) or a whole `document`, with the `reason`. It is validated against the live registry and stored as pending with each touched operation’s plan before and after (operations.explain); nothing applies until a person runs compositions.approve. Agents use this instead of operations.configure. Runs only when the user asked.',
+    'Proposes a composition change for a person to review: `changes` (as operations.configure takes them) or a whole `document`, with the `reason`. It is validated against the live registry and stored as pending with each touched operation’s plan before and after (operations.explain); nothing applies until a person runs compositions.approve. Agents use this instead of operations.configure. Runs only when the person asked.',
   input: Schema.Struct({
     reason: Schema.NonEmptyString,
     changes: Schema.optionalKey(Schema.Array(ConfigureChange).check(Schema.isMinLength(1))),
@@ -187,7 +187,7 @@ export const compositionsPropose = defineOperation({
 export const compositionsProposals = defineOperation({
   id: 'compositions.proposals',
   kind: 'query',
-  description: 'Composition proposals, newest first (all, or one status), each with its before/after plans and field diff.',
+  description: 'Composition proposals, newest first (all, or one status), each with its before/after plans and field changes.',
   input: Schema.Struct({ status: Schema.optionalKey(ProposalStatus) }),
   output: Schema.Struct({ proposals: Schema.Array(Proposal) }),
   error: Errors,
@@ -199,7 +199,7 @@ export const compositionsApprove = defineOperation({
   personOnly: 'run `notre compositions approve <id>`',
   approval: true,
   description:
-    'Approves a pending composition proposal: re-validates it against the current registry, saves it as a new version and applies it. Only a person may approve; requires confirm: true. Runs only when the user asked.',
+    'Approves a pending composition proposal: re-validates it against the current registry, saves it as a new version and applies it. Only a person may approve; requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ proposal: Proposal, version: Schema.Int, generation: Schema.NullOr(Schema.Int) }),
   error: Errors,
@@ -208,7 +208,7 @@ export const compositionsApprove = defineOperation({
 export const compositionsReject = defineOperation({
   id: 'compositions.reject',
   kind: 'mutation',
-  description: 'Rejects a pending composition proposal with an optional reason; nothing applies. Only a person may reject. Runs only when the user asked.',
+  description: 'Rejects a pending composition proposal with an optional reason; nothing applies. Only a person may reject. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, reason: Schema.optionalKey(Schema.String) }),
   output: Proposal,
   error: Errors,

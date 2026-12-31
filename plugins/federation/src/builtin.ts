@@ -6,11 +6,11 @@ import { FederationSettings } from './settings.ts'
  */
 export const federationBuiltin = {
   id: 'federation',
-  description: "This installation's did:key identity, capabilities granted to other installations, and the peer-facing app they call.",
+  description: "This installation's did:key identity, capabilities granted to other installations, and the for other installations app they call.",
   enabledByDefault: false,
   config: FederationSettings,
   // Who this installation is to its peers: kept in the installation, never in a person's profile.
-  machineSettings: ['publicUrl', 'peerTimeoutMs', 'redaction'],
+  machineSettings: ['publicUrl', 'other installationTimeoutMs', 'redaction'],
   manifest: {
     tags: ['remote', 'security'] as const,
     area: 'advanced' as const,
@@ -24,7 +24,7 @@ export const federationBuiltin = {
         'resources.*',
         'hosting.*',
         'federation.*',
-        'peers.*',
+        'other installations.*',
         'workers.*',
         'shares.*',
         'redaction.*',

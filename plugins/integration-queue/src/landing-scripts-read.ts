@@ -56,7 +56,7 @@ const rowsOf = Effect.fnUntraced(function* (config: QueueConfig, hosts: Readonly
       state,
       detail,
     })
-    if (!LandingScripts.installs(host.command)) return row('own', `this host runs its own land command: ${host.command === '' ? 'none is set' : host.command}`)
+    if (!LandingScripts.installs(host.command)) return row('own', `this machine runs its own land command: ${host.command === '' ? 'none is set' : host.command}`)
     const reason = Option.flatMap(drift, found => Option.fromNullishOr(found.reasons.get(host.name)))
 
     return Option.match(reason, {
@@ -90,7 +90,7 @@ const installLauncherNow = Effect.fnUntraced(function* (config: QueueConfig) {
       error =>
         new LandingWriteFailed({
           message: `${copy.value.file} was not updated: ${error.message}`,
-          hint: 'Check that this host can write the folder of landq.conf.',
+          hint: 'Check that this machine can write the folder of landq.conf.',
         }),
     ),
   )

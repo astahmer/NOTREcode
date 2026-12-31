@@ -50,7 +50,7 @@ const tokenShape = /^[A-Za-z0-9_-]{16,512}$/
 
 const provider = 'microvm'
 const configHint =
-  'Turn on compute-microvm with { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a host with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
+  'Turn on compute-microvm with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a machine with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
 
 const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,
@@ -144,7 +144,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         }),
         ...exposures,
       ]
-      if (hosts.length === 0) return refuse(`no hosts are configured. ${configHint}`)
+      if (hosts.length === 0) return refuse(`no machines are configured. ${configHint}`)
       const sshHosts = hosts.filter(host => (host.transport ?? 'ssh') === 'ssh')
       if (sshHosts.length > 0 && (sshPath === undefined || !sshPath.startsWith('/')))
         return refuse(`sshPath must be an absolute path (got ${sshPath ?? 'nothing'}). ${configHint}`)
@@ -169,7 +169,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
 
       /** One script on a host: through ssh, or `/bin/sh -c` here for a local host. Secrets only ever travel on stdin. */
       const exec = (input: { readonly host: MicrovmHost; readonly script: string; readonly what: string; readonly stdin?: Redacted.Redacted<string> }) => {
-        const failureHint = `Look at the logs in the machine directory under ${input.host.homeRoot ?? '.notrecode-microvm'} on ${input.host.name} (firecracker.log, create.log), or \`docker logs\`.`
+        const failureHint = `Look at the logs in the machine folder under ${input.host.homeRoot ?? '.notrecode-microvm'} on ${input.host.name} (firecracker.log, create.log), or \`docker logs\`.`
         const target = input.host.target
         const run =
           (input.host.transport ?? 'ssh') === 'local' || target === undefined || sshPath === undefined
@@ -208,7 +208,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       }
       const probeHost = (host: MicrovmHost, image: string | undefined) =>
         Effect.gen(function* () {
-          const outcome = yield* exec({ host, script: MicrovmScripts.probe({ kvmDevice, host }), what: 'probe the host' })
+          const outcome = yield* exec({ host, script: MicrovmScripts.probe({ kvmDevice, host }), what: 'probe the machine' })
           const judged = judge(host, MicrovmScripts.parseProbe({ host, stdout: outcome.stdout }), image)
           yield* Effect.annotateCurrentSpan({ host: host.name, kvm: judged.result.kvm, engine: judged.result.engine ?? 'none' })
 
@@ -221,8 +221,8 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           onNone: () =>
             Effect.fail(
               new ComputeFailure({
-                message: `microVM host ${name} is no longer configured`,
-                hint: `Add ${name} back to compute-microvm.hosts, or remove the machine on that host by hand.`,
+                message: `microVM machine ${name} is no longer configured`,
+                hint: `Add ${name} back to compute-microvm.hosts, or remove the machine by hand.`,
               }),
             ),
           onSome: Effect.succeed,
@@ -237,7 +237,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         Option.match(Option.fromUndefinedOr(valueOf(stdout, 'home')), {
           onNone: () =>
             Effect.fail(
-              new ComputeFailure({ message: `${what} did not report the machine directory`, hint: 'Run the step by hand on the host to see its output.' }),
+              new ComputeFailure({ message: `${what} did not report the machine folder`, hint: 'Run the step by hand on the machine to see its output.' }),
             ),
           onSome: Effect.succeed,
         })
@@ -296,8 +296,8 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const host = candidates[0]
           if (host === undefined)
             return yield* new ComputeFailure({
-              message: `no microVM host in region ${input.spec.region ?? ''}`,
-              hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
+              message: `no microVM machine in region ${input.spec.region ?? ''}`,
+              hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a machine with that region.`,
             })
           const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const image = input.spec.image ?? host.image
@@ -352,11 +352,11 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const outcome = yield* exec({
             host,
             script: MicrovmScripts.createContainer({ homeRoot, machineId: input.machineId }),
-            what: 'create the machine directory',
+            what: 'create the machine folder',
           })
 
           return created(
-            { ...base, home: yield* homeFrom(outcome.stdout, 'creating the machine directory'), binary: binaries.docker ?? 'docker' },
+            { ...base, home: yield* homeFrom(outcome.stdout, 'creating the machine folder'), binary: binaries.docker ?? 'docker' },
             decision.isolation,
           )
         })
@@ -401,7 +401,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           if (parent.engine !== 'smolvm' && parent.engine !== 'microsandbox')
             return yield* new ComputeFailure({
               message: `machine ${input.from.machineId} runs on ${parent.engine}, which cannot fork`,
-              hint: `Fork machines on a Firecracker, smolvm or microsandbox host (notre compute microvm probe shows canFork), or provision a fresh machine instead.`,
+              hint: `Fork machines on a Firecracker, smolvm or microsandbox machine (notre compute microvm probe shows canFork), or provision a fresh machine instead.`,
             })
           const shared = { homeRoot, machineId: input.machineId, parent: parent.name, name }
           const script =
@@ -607,8 +607,8 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const selected = input.host === undefined ? hosts : hosts.filter(host => host.name === input.host)
           if (selected.length === 0)
             return yield* new ComputeFailure({
-              message: `no microVM host named ${input.host ?? ''}`,
-              hint: `Configured hosts: ${hosts.map(host => host.name).join(', ')}.`,
+              message: `no microVM machine named ${input.host ?? ''}`,
+              hint: `Configured machines: ${hosts.map(host => host.name).join(', ')}.`,
             })
           return yield* Effect.forEach(
             selected,
@@ -666,7 +666,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         Effect.gen(function* () {
           const host = input.host === undefined ? hosts[0] : hosts.find(candidate => candidate.name === input.host)
           if (host === undefined)
-            return yield* imageFailure(`no microVM host named ${input.host ?? ''}`, `Configured hosts: ${hosts.map(candidate => candidate.name).join(', ')}.`)
+            return yield* imageFailure(`no microVM machine named ${input.host ?? ''}`, `Configured machines: ${hosts.map(candidate => candidate.name).join(', ')}.`)
           const recipe = input.recipe ?? {}
           const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const fs = yield* FileSystem.FileSystem

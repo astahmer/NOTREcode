@@ -72,7 +72,7 @@ describe('LanderBudget', () => {
     )
     assert.strictEqual(
       LanderBudget.fullNote({ deferred: [], unknown: 'no-record', unknownCost: 25, budgetSeconds: '180' }),
-      "; no recorded seconds on this host: only the line's test files and the tree guards ran",
+      "; no recorded seconds on this machine: only the line's test files and the tree guards ran",
     )
     assert.strictEqual(LanderBudget.fullNote({ deferred: [], unknown: undefined, unknownCost: 25, budgetSeconds: '180' }), '')
   })

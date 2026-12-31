@@ -199,7 +199,7 @@ export class Write extends Command.Service<Write>()('notification-inbox/Write', 
         InboxRows.write(input).pipe(
           Effect.provideService(KernelClient, client),
           Effect.as(InboxMessage.Written()),
-          Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: `${describeError(error)} Try again.` }))),
+          Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: `${describeError(error)} Retry.` }))),
         ),
     ),
   )

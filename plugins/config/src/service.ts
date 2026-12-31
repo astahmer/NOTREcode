@@ -650,7 +650,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         return yield* new ConfigScopeRefused({
           key: definition.info.key,
           scope,
-          message: `${definition.info.key} cannot be set at the ${scope} scope`,
+          message: `${definition.info.key} cannot be set at the ${scope} layer`,
           hint: `It takes ${definition.info.scopes.join(', ')}.${definition.info.scopes.includes('installation') ? ' Drop --project/--thread to set it for the installation.' : definition.info.scopes.length === 1 && definition.info.scopes[0] === 'thread' ? ' Name the thread with --thread <id>.' : ''}`,
         })
       const key = definition?.info.key ?? scope
@@ -660,7 +660,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           return yield* new ConfigScopeRefused({
             key,
             scope,
-            message: 'the thread scope needs a thread id',
+            message: 'the thread layer needs a thread id',
             hint: 'Pass --thread <id> (or set NOTRE_THREAD_ID).',
           })
         return { scope, thread: where.thread } satisfies ConfigTarget
@@ -670,7 +670,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         return yield* new ConfigScopeRefused({
           key,
           scope,
-          message: 'the project scope needs a project',
+          message: 'the project layer needs a project',
           hint: 'Run it inside the project, or pass --project <dir>.',
         })
 

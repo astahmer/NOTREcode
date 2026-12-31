@@ -231,7 +231,7 @@ export const doctorPlugin = definePlugin({
       const writable = yield* fs.writeFileString(probe, 'doctor').pipe(Effect.andThen(fs.remove(probe)), Effect.as(true), probeFalse)
 
       if (writable) return ok('home', `${config.home} is writable`)
-      return fail('home', `${config.home} is not writable`, `Make ${config.home} writable or set NOTRECODE_HOME to a directory this user owns.`)
+      return fail('home', `${config.home} is not writable`, `Make ${config.home} writable or set NOTRECODE_HOME to a folder this user owns.`)
     })
 
     const databaseCheck = Effect.fn('doctor database')(function* () {
@@ -297,7 +297,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'plugins',
           `the plugins could not be listed: ${listed.detail}`,
-          'Run `notre plugins list`; if that fails too, check the plugin manager store under the data directory (`notre config get dataDir`), then run `notre doctor` again.',
+          'Run `notre plugins list`; if that fails too, check the plugin manager store under the data folder (`notre config get dataDir`), then run `notre doctor` again.',
         )
       const unmet = listed.unmet
       // A requirement an installation left unmet is a warning: the plugin still exists, something it needs is off. A
@@ -362,7 +362,7 @@ export const doctorPlugin = definePlugin({
         .pipe(Effect.catchTag('TrustError', error => Effect.succeed({ status: 'untrusted' as const, hint: error.hint })))
 
       if (report.status === 'trusted') return ok('trust', `${runtime.project} is trusted`)
-      return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`notre trust` in the project directory.')
+      return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`notre trust` in the project folder.')
     })
 
     const lkgCheck = Effect.fn('doctor lkg')(function* () {
@@ -392,7 +392,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'accounts',
           `the accounts could not be listed: ${listed.detail}`,
-          'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the directory) or disable the plugin with `notre plugins disable ai-accounts`.',
+          'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the folder) or disable the plugin with `notre plugins disable ai-accounts`.',
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
       const unknown = listed.accounts.filter(view => view.account.enabled && (view.auth == null || view.auth.state === 'unknown'))

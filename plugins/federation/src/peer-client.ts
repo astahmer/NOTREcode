@@ -69,7 +69,7 @@ const declaredBudgetMarginMs = 5_000
 const timedOut = (url: string, budgetMs: number) =>
   new HostUnreachable({
     url,
-    reason: `the peer did not answer within ${budgetMs} ms`,
+    reason: `the other installation did not answer within ${budgetMs} ms`,
     hint: `Is ${url} running \`notre serve\`? Raise plugins.builtin.federation.config.peerTimeoutMs for slow links.`,
   })
 
@@ -215,7 +215,7 @@ const prepared = Effect.fn('federation prepared')(function* (deps: FederationDep
   if (host.record.installation === deps.identity.did) {
     return yield* new UnknownResource({
       resource: options.resource,
-      reason: 'this installation hosts the resource; a peer call would loop back',
+      reason: 'this installation hosts the resource; a call to another installation would loop back',
       hint: 'call the operation locally with the same resource id',
     })
   }

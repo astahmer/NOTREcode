@@ -4,7 +4,7 @@ import { SshComputeOptions } from './options.ts'
 export const computeSshBuiltin = {
   id: 'compute-ssh',
   description:
-    'Lets the harness start temporary workers on machines you already reach over SSH, so jobs and tests can use your own hardware without a cloud account.',
+    'Lets NOTREcode start temporary workers on machines you already reach over SSH, so jobs and tests can use your own hardware without a cloud account.',
   enabledByDefault: false,
   profiles: ['server'] as const,
   config: SshComputeOptions,

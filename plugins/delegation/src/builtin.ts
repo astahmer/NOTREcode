@@ -5,27 +5,27 @@ const DelegationConfig = Schema.Struct({
   /** Draw the turn footer's subagent list and the results notice among the messages. Off: Status and the Subagents card keep every child. */
   inMessages: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Draw a turn’s subagent list under it and the subagent results notice among the messages. Off: neither is drawn among the messages, while Status and the Subagents context card keep every child, failed ones included. Stored messages do not change. Default true.',
+      'Draw a turn’s subagent list under it and the subagent results block among the messages. Off: neither is drawn among the messages, while Status and the Subagents context card keep every subagent, failed ones included. Stored messages do not change. Default true.',
     default: true,
   }),
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
-    description: "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",
+    description: "How deep delegation may nest: a coordinator's subagents are depth 1, their subagents depth 2. Default 2.",
   }),
   /** Children one thread may have working or queued at once. Default 8. */
   maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
     description:
-      'Children one thread may have working or queued at once, its subagents started in the same call included. Default 8. A child that waits for a person, a timer or a landing takes no place, and neither does one that ended with its result still unread.',
+      'Subagents one thread may have working or in line at once, its subagents started in the same call included. Default 8. A subagent that waits for a person, a timer or a landing takes no place, and neither does one that ended with its result still unread.',
   }),
   /** Children of one thread that ended and whose result it never collected. Default 32. */
   maxUncollected: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
     description:
-      'How many results of ended children one thread may leave uncollected at once. Default 32. Their report posts them in the thread once their batch ends, and a child whose turn still works is no uncollected result: this bounds a pile of results, not the concurrency (maxChildren does that).',
+      'How many results of ended subagents one thread may leave uncollected at once. Default 32. Their report posts them in the thread once their batch ends, and a subagent whose turn still works is no uncollected result: this bounds a pile of results, not the concurrency (maxChildren does that).',
   }),
   /** Refuse `agent.delegate` while the host 1-minute load average is at or above this. Unset (default) is off. */
   loadBelow: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'Stop automatic backlog starts and `agent.delegate` when the host’s one-minute load reaches this number. Unset by default, so automatic starts have no load limit. If load is unknown, automatic starts wait and `agent.delegate` can proceed.',
+      'Stop automatic backlog starts and `agent.delegate` when the machine’s one-minute load reaches this number. Unset by default, so automatic starts have no load limit. If load is unknown, automatic starts wait and `agent.delegate` can proceed.',
   }),
   /** Tasks one agent.delegate call may start. Default 8; spend is limited by the budgets plugin. */
   maxTasksPerCall: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))).annotate({
@@ -37,14 +37,14 @@ const DelegationConfig = Schema.Struct({
       /** Space the children on the previous child's first model response. Default true. */
       enabled: Schema.optionalKey(Schema.Boolean).annotate({
         description:
-          'Start each child of a batch once the previous one got its first model response, so its cached prefix is read warm. Default true; false starts them all at once.',
+          'Start each subagent of a batch once the previous one got its first model response, so its cached prefix is read warm. Default true; false starts them all at once.',
       }),
       /** The longest a sibling waits for that response, in milliseconds. Default 3000. */
       maxWaitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 600_000 }))).annotate({
-        description: "The longest a sibling waits for the previous child's first model response before it starts anyway. Default 3000; 0 is off.",
+        description: "The longest a sibling waits for the previous subagent's first model response before it starts anyway. Default 3000; 0 is off.",
       }),
     }),
-  ).annotate({ description: 'How the children of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
+  ).annotate({ description: 'How the subagents of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
   /**
    * When delegation starts a finished child again. `stopped` by default (owner, 2026-12-26): `decide` had restarted 99
    * children in six days, and 2 of the 92 checked needed it.
@@ -56,12 +56,12 @@ const DelegationConfig = Schema.Struct({
   /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
   injectSettled: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so its next step reads that the child finished. Off by default: it adds prompt tokens at the moment the coordinator wakes, and `delegation.report` already carries the same results.',
+      'Describe every finished subagent to its coordinator as a `child-settled` entry on `agent.context.inject`, so its next step reads that the subagent finished. Off by default: it adds prompt tokens at the moment the coordinator wakes, and `delegation.report` already carries the same results.',
   }),
   /** After how many idle minutes a child nothing will wake is reported to its coordinator as stalled. Default 30; 0 is off. */
   stalledMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
     description:
-      'After how many minutes a child with no live run and nothing due to wake it is reported to its coordinator as stalled, and the coordinator woken. Default 30; 0 turns it off.',
+      'After how many minutes a subagent with no live run and nothing due to wake it is reported to its coordinator as stalled, and the coordinator woken. Default 30; 0 turns it off.',
   }),
   /** What a CLI child goes on with once its CLI has no account with room. Empty by default: it waits, and its coordinator is told. */
   goesOnWith: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[^/\s]+\/\S+$/u))).check(Schema.isMaxLength(10))).annotate({
@@ -77,7 +77,7 @@ const liveSettings = ['maxChildren', 'maxUncollected'] as const
 /** Coordinator and subagents (`agent.delegate`). On by default: nothing runs until an agent delegates. */
 export const delegationBuiltin = {
   id: 'delegation',
-  description: 'Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.',
+  description: 'Coordinator and subagents: agent.delegate starts subagent threads and turns; a run trigger wakes the coordinator with their results.',
   enabledByDefault: true,
   config: DelegationConfig,
   liveSettings,

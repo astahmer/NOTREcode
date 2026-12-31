@@ -39,7 +39,7 @@ const metrics = {
     threads: [
       { thread: 'th_land', title: 'Fix the flaky land queue', processes: 5, cpuPercent: 61.2, memoryBytes: 1.2 * gib },
       { thread: 'th_tests', title: 'Port the usage page from dshfiles', processes: 4, cpuPercent: 8.2, memoryBytes: 0.6 * gib },
-      { thread: 'th_web', title: 'Plan the fleet view', processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+      { thread: 'th_web', title: 'Plan the Fleet page', processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
     ],
     unavailable: [],
   },

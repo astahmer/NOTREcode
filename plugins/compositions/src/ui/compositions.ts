@@ -289,7 +289,7 @@ const decideView = CompositionsDef.fragment((h, model: CompositionsModel, propos
     : h.p
         .attr('data-decide-note', proposal.id)
         .class(styles.note)
-        .children(`Only a person may decide this: this session acts as an agent. Run \`notre compositions approve ${proposal.id} --yes\` on the host.`),
+        .children(`Only a person may decide this: this session acts as an agent. Run \`notre compositions approve ${proposal.id} --yes\` on the machine.`),
 )
 
 /** One proposal: its status and reason, its field diff and re-planned operations, and the decision when it is open. */

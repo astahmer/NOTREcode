@@ -32,7 +32,7 @@ const live = <A, E>(body: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof
 const fixtureReply = defineOperation({
   id: 'fixture.reply',
   kind: 'mutation',
-  description: 'A fixture reply in a discussion. Runs only when the user asked.',
+  description: 'A fixture reply in a discussion. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String, thread: Schema.String, text: Schema.String }),
   output: Schema.Struct({ id: Schema.String, thread: Schema.String, text: Schema.String }),
 })

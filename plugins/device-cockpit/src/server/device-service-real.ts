@@ -334,7 +334,7 @@ export const makeRealDeviceService = Effect.fn('real device service make')(funct
             ...state,
             service: {
               state: 'failed',
-              detail: 'The Android phone helper did not match its checksum, so devices stopped. Check this computer’s network connection and try again.',
+              detail: 'The Android phone helper did not match its checksum, so devices stopped. Check this computer’s network connection and retry.',
             },
             platforms: offPlatforms,
             devices: [],
@@ -432,7 +432,7 @@ export const makeRealDeviceService = Effect.fn('real device service make')(funct
             Effect.onInterrupt(() =>
               Effect.gen(function* () {
                 yield* Ref.update(activeRefreshRef, current => (current !== null && current.deferred === fresh ? null : current))
-                yield* Deferred.fail(fresh, new DeviceOperationFailed({ message: 'Refreshing devices was interrupted.' })).pipe(Effect.ignore)
+                yield* Deferred.fail(fresh, new DeviceOperationFailed({ message: 'Refreshing devices was stopped.' })).pipe(Effect.ignore)
               }),
             ),
           )

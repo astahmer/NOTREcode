@@ -6,7 +6,7 @@ describe('a run notice title', () => {
   it('names an agent turn in words', () => {
     assert.deepStrictEqual(
       (['finished', 'failed', 'needsApproval'] as const).map(kind => RunTitles.of(kind, 'agent.turn')),
-      ['Turn finished', 'Turn failed', 'Approval needed'],
+      ['Turn finished', 'Turn failed', 'Needs you'],
     )
   })
 
@@ -18,7 +18,7 @@ describe('a run notice title', () => {
   it('keeps the kind of any other run, its only name', () => {
     assert.deepStrictEqual(
       (['finished', 'failed', 'needsApproval'] as const).map(kind => RunTitles.of(kind, 'fixture.approval')),
-      ['Run finished: fixture.approval', 'Run failed: fixture.approval', 'Approval needed: fixture.approval'],
+      ['Run finished: fixture.approval', 'Run failed: fixture.approval', 'Needs you: fixture.approval'],
     )
   })
 })

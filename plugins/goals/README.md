@@ -120,7 +120,7 @@ default because it spends model tokens on every stall.
 5. **Pause, not block, on stall, budget and interrupt**, as goal-stall-guard argued: the goal and its budget are kept
    and a person decides. Blocked is for reported blocks and the round limit.
 6. **Persons resume and edit; agents complete, block (by rule), extend (last round) and pause.** DSH's
-   `requireDirectHuman` for create is not ported: notrecode's write ops say "runs only when the user asked", and the
+   `requireDirectHuman` for create is not ported: notrecode's write ops say "runs only when the person asked", and the
    round budget bounds what an over-eager agent can start.
 7. **Stall guard, the rest of `@dshfiles/goal-stall-guard` (2026-11-25).** Its `complete_blocked_goal` rule: an agent
    completes (with evidence) its active goal or one stopped only by the round limit, never one a person paused or

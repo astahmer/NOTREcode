@@ -100,7 +100,7 @@ const judge = (input: {
   const byHand =
     reading?.state === 'missing'
       ? `Install ${tool.tool} ${wanted} on that machine with its package manager.`
-      : `Upgrade ${tool.tool} to ${wanted} on that machine with its package manager.`
+      : `Update ${tool.tool} to ${wanted} on that machine with its package manager.`
   const step =
     input.step === undefined
       ? { next: tool.upgrade ?? byHand, command: tool.command, updates: false }
@@ -150,7 +150,7 @@ const judge = (input: {
       finding: 'newer-than-here',
       severity: 'blocking',
       sentence: `${tool.tool} ${version} is newer than the ${here} on ${hereName}, so work that uses ${tool.tool} is not sent there.`,
-      next: `Upgrade ${tool.tool} on ${hereName} to ${version}, with the package manager it came from.`,
+      next: `Update ${tool.tool} on ${hereName} to ${version}, with the package manager it came from.`,
       command: null,
       updates: false,
     }

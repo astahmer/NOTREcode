@@ -237,7 +237,7 @@ describe('what delegation.maxChildren counts', () => {
           const refused = yield* Effect.flip(started(kernel, thread.id, ['quick'], 'over-the-limit'))
           assert.strictEqual(refused._tag, 'DelegationRefused')
           if (refused._tag === 'DelegationRefused')
-            assert.include(refused.message, 'subagent working or queued (of 1 allowed) and 1 more would exceed maxChildren')
+            assert.include(refused.message, 'subagent working or in line (of 1 allowed) and 1 more would exceed maxChildren')
         }),
       )
     }),

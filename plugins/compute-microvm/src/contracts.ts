@@ -3,7 +3,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { EngineId } from './options.ts'
 
-const Found = Schema.NullOr(Schema.String).annotate({ description: 'Absolute path on the host, or null when missing.' })
+const Found = Schema.NullOr(Schema.String).annotate({ description: 'Absolute path on the machine, or null when missing.' })
 
 /** Whether one engine can run on a host, and what it lacks. */
 export const EngineReport = Schema.Struct({ engine: EngineId, usable: Schema.Boolean, missing: Schema.Array(Schema.String) })
@@ -56,8 +56,8 @@ export const microvmProbe = defineOperation({
   id: 'compute.microvm.probe',
   kind: 'query',
   description:
-    'Probes the configured microVM hosts (over ssh, or this machine) without changing anything: OS, KVM, firecracker, smolvm, microsandbox, docker and gVisor, and which engine and isolation compute.provision --provider microvm would choose on each.',
-  input: Schema.Struct({ host: Schema.optionalKey(Schema.String.annotate({ description: 'Only this host (its name). Default: every host.' })) }),
+    'Probes the configured microVM machines (over ssh, or this machine) without changing anything: OS, KVM, firecracker, smolvm, microsandbox, docker and gVisor, and which engine and isolation compute.provision --provider microvm would choose on each.',
+  input: Schema.Struct({ host: Schema.optionalKey(Schema.String.annotate({ description: 'Only this machine (its name). Default: every machine.' })) }),
   output: Schema.Array(HostProbe),
   error: ComputeFailure,
 })
@@ -110,9 +110,9 @@ export const microvmImageBuild = defineOperation({
   kind: 'mutation',
   asksAs: 'builds a machine image on another machine',
   description:
-    'Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM host: busybox, Node, the bundled fleet worker as `notre` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that host; runs only when the user asked.',
+    'Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM machine: busybox, Node, the bundled fleet worker as `notre` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that machine; runs only when the person asked.',
   input: Schema.Struct({
-    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host to build on (its name). Default: the first host.' })),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The machine to build on (its name). Default: the first machine.' })),
     recipe: Schema.optionalKey(ImageRecipe),
     rebuild: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Build again even when the image exists. Default false.' })),
   }),

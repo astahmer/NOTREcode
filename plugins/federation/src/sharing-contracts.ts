@@ -48,7 +48,7 @@ export const agentsShare = defineOperation({
   kind: 'mutation',
   asksAs: 'shares an agent',
   description:
-    'Shares one configured agent with a participant of another installation: signs a capability over `notre://<this installation>/agent/<agent>`. `invoke` lets the peer run it (the loop, budgets and approvals stay here) and watch its events; `observe` only describe and watch. Revoke with shares.revoke. Runs only when the user asked.',
+    'Shares one configured agent with a participant of another installation: signs a capability over `notre://<this installation>/agent/<agent>`. `invoke` lets the other installation run it (the loop, budgets and permission requests stay here) and watch its events; `observe` only describe and watch. Revoke with shares.revoke. Runs only when the person asked.',
   input: Schema.Struct({ agent: LocalName, with: Did, scope: ShareScope, ttlMs: Schema.optionalKey(TtlMillis) }),
   output: Schema.Struct({ ...ShareInvitation.fields, agentDid: Did }),
   error: SharingError,
@@ -59,7 +59,7 @@ export const workersShare = defineOperation({
   kind: 'mutation',
   asksAs: 'shares a machine',
   description:
-    'Shares one fleet worker connected to this coordinator with a participant of another installation: signs a capability over `notre://<this installation>/worker/<worker>`. `invoke` lets the peer dispatch commands to it (shipped files, run here through fleet.run); `observe` only describe it. Revoke with shares.revoke. Runs only when the user asked.',
+    'Shares one fleet worker connected to this coordinator with a participant of another installation: signs a capability over `notre://<this installation>/worker/<worker>`. `invoke` lets the other installation dispatch commands to it (shipped files, run here through fleet.run); `observe` only describe it. Revoke with shares.revoke. Runs only when the person asked.',
   input: Schema.Struct({ worker: LocalName, with: Did, scope: ShareScope, ttlMs: Schema.optionalKey(TtlMillis) }),
   output: ShareInvitation,
   error: SharingError,
@@ -92,7 +92,7 @@ export const sharesRevoke = defineOperation({
   id: 'shares.revoke',
   kind: 'mutation',
   description:
-    'Revokes one grant from shares.list; the host refuses its next call (an in-flight remote run finishes). Share again to reverse. Runs only when the user asked.',
+    'Revokes one grant from shares.list; the host refuses its next call (an in-flight remote run finishes). Share again to reverse. Runs only when the person asked.',
   input: Schema.Struct({
     capabilityId: Schema.NonEmptyString.annotate({
       description: 'The full capability id, or any unique prefix of at least 8 characters that `notre shares list` prints.',
@@ -116,7 +116,7 @@ type AuditEntry = typeof AuditEntry.Type
 export const sharesAudit = defineOperation({
   id: 'shares.audit',
   kind: 'query',
-  description: 'The share audit trail, newest first: grants, revocations and every peer call (allowed or denied) with who made it.',
+  description: 'The share audit trail, newest first: grants, revocations and every call to another installation (allowed or denied) with who made it.',
   input: Schema.Struct({
     resource: Schema.optionalKey(Schema.String),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
@@ -158,7 +158,7 @@ export const agentsRemoteRun = defineOperation({
   kind: 'mutation',
   asksAs: 'runs an agent on another installation',
   description:
-    "Runs a shared agent on the installation that owns it. With `text` only, the owner opens a thread for it; with `thread` (one of the caller's own `notre://` threads), the agent loop runs on the owner's machine with its tools in the owner's workspace while the thread and its messages stay with the caller, which grants the agent the thread for this turn. Budgets and approvals apply on the owner. Spends the owner's model tokens: runs only when the user asked.",
+    "Runs a shared agent on the installation that owns it. With `text` only, the owner opens a thread for it; with `thread` (one of the caller's own `notre://` threads), the agent loop runs on the owner's machine with its tools in the owner's workspace while the thread and its messages stay with the caller, which grants the agent the thread for this turn. Budgets and permission requests apply on the owner. Spends the owner's model tokens: runs only when the person asked.",
   input: Schema.Struct({
     agent: ResourceId,
     text: Schema.optionalKey(Schema.NonEmptyString),
@@ -176,7 +176,7 @@ export const agentsRemoteEvents = defineOperation({
   id: 'federation.agents.remote.events',
   kind: 'subscription',
   description:
-    'Live progress of a run of a shared agent, streamed from its owner, redacted: first `Subscribed { state }`, then the agent events (text deltas, tool calls, approvals), and `RunEnded { state }` from the run journal when the run completes, fails or is cancelled.',
+    'Live progress of a run of a shared agent, streamed from its owner, redacted: first `Subscribed { state }`, then the agent events (text deltas, tool calls, permission requests), and `RunEnded { state }` from the run journal when the run completes, fails or is cancelled.',
   input: Schema.Struct({ agent: ResourceId, runId: Schema.NonEmptyString }),
   output: Schema.Json,
   error: SharingError,
@@ -233,7 +233,7 @@ export const workersRemoteRun = defineOperation({
   kind: 'mutation',
   asksAs: 'runs a command on another machine',
   description:
-    "Dispatches one shell command to a shared fleet worker of another installation: the files travel with the call (redacted), the owner materializes them and runs the command on that worker through its own fleet.run. Spends the owner's machine time: runs only when the user asked.",
+    "Dispatches one shell command to a shared fleet worker of another installation: the files travel with the call (redacted), the owner materializes them and runs the command on that worker through its own fleet.run. Spends the owner's machine time: runs only when the person asked.",
   input: Schema.Struct({
     worker: ResourceId,
     command: Schema.NonEmptyString,
@@ -248,7 +248,7 @@ export const redactionPreview = defineOperation({
   id: 'redaction.preview',
   kind: 'query',
   description:
-    'Shows what the redaction rules (secrets, home paths, env values, patterns) would remove from a text before it leaves this installation, and which rules fired.',
+    'Shows what the redaction rules (secrets, home paths, env values, patterns) would remove from a text before it leaves this installation, and which rules matched.',
   input: Schema.Struct({ text: Schema.String }),
   output: Schema.Struct({ text: Schema.String, redactions: Schema.Int, rules: Schema.Array(Schema.String) }),
 })
@@ -288,7 +288,7 @@ export const federationSpread = defineOperation({
   kind: 'mutation',
   asksAs: 'runs a command on other machines',
   description:
-    'One durable run across installations: writes the edits into a workspace here, then ships it to every named shared worker (other installations) and runs the command there in parallel; the results join in the run output. Each step is journaled, so a restart resumes without redoing committed ones. Runs only when the user asked.',
+    'One durable run across installations: writes the edits into a workspace here, then ships it to every named shared worker (other installations) and runs the command there in parallel; the results join in the run output. Each step is journaled, so a restart resumes without redoing committed ones. Runs only when the person asked.',
   input: SpreadInput,
   output: Schema.Struct({ runId: Schema.String, state: Schema.String, output: Schema.NullOr(SpreadOutput) }),
   error: SharingError,

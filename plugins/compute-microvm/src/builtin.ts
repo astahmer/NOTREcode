@@ -3,7 +3,7 @@ import { MicrovmSettings } from './options.ts'
 /** The `compute-microvm` built-in entry, as data: providers `microvm` (hosts you own) and `microvm-cloud` (when `cloud` is set). */
 export const computeMicrovmBuiltin = {
   id: 'compute-microvm',
-  description: 'Compute providers `microvm` (microVMs or isolated containers on hosts you own) and `microvm-cloud` (Microsandbox managed cloud).',
+  description: 'Compute providers `microvm` (microVMs or isolated containers on machines you own) and `microvm-cloud` (Microsandbox managed cloud).',
   enabledByDefault: false,
   profiles: ['server'] as const,
   exposes: ['compute.microvm.probe'],

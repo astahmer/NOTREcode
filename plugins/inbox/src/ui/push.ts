@@ -126,7 +126,7 @@ const turnPush = (device: PushDeviceShape, client: Client, on: boolean) =>
     const granted = yield* device.granted
     if (!granted)
       return yield* new PushDeviceFailure({
-        message: 'notifications are blocked for this site: allow them in the browser site settings, then try again',
+        message: 'notifications are blocked for this site: allow them in the browser site settings, then retry',
         hint: 'Open this site in the browser’s site settings, allow notifications, then turn push on again.',
       })
     const { publicKey } = yield* client.invoke(pushPublicKey, {})

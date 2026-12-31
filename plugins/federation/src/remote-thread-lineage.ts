@@ -44,7 +44,7 @@ export const peersThreadLineageRead = defineOperation({
   id: 'peers.thread.lineageRead',
   kind: 'query',
   description:
-    'Reads the lineage a shared thread belongs to on the installation hosting it: its tree (threads.tree) and a diff of two branches (threads.diff), with every thread and edge named by its owner-keyed id. Only the threads the calling participant holds a live grant on appear: a denied node is not walked, counted or named, and an explicit diff of a thread it may not read answers exactly like a missing one. Internal: a peer calls it, and its grant needs messages.list on the thread it names.',
+    'Reads the lineage a shared thread belongs to on the installation hosting it: its tree (threads.tree) and what two threads say since they split (`threads.diff`), with every thread and edge named by its owner-keyed id. Only the threads the calling participant holds a live grant on appear: a denied node is not walked, counted or named, and an explicit comparison of a thread it may not read answers exactly like a missing one. Internal: another installation calls it, and its grant needs messages.list on the thread it names.',
   input: Schema.Struct({ ...ForwardedLineageCall.fields, operation: Schema.Literals(['threads.tree', 'threads.diff']) }),
   output: Schema.Json,
   error: PeerError,
@@ -58,7 +58,7 @@ export const peersThreadLineageLink = defineOperation({
   id: 'peers.thread.lineageLink',
   kind: 'mutation',
   description:
-    'Records that a shared thread was made from another thread on the installation hosting it (threads.link), only when the calling participant holds a live peers.thread.lineageLink grant on the thread and on its parent; the host’s own cycle check still decides. The parent comes back as the owner-keyed id the caller named. Internal: a peer calls it, and it needs its own grant (peers.thread.lineageLink) at both endpoints, which sharing a thread does not include. Runs only when a peer participant asked.',
+    'Records that a shared thread was made from another thread on the installation hosting it (threads.link), only when the calling participant holds a live peers.thread.lineageLink grant on the thread and on its parent; the host’s own cycle check still decides. The parent comes back as the owner-keyed id the caller named. Internal: another installation calls it, and it needs its own grant (peers.thread.lineageLink) at both endpoints, which sharing a thread does not include. Runs only when a participant of another installation asked.',
   input: Schema.Struct({ ...ForwardedLineageCall.fields, operation: Schema.Literal('threads.link') }),
   output: Schema.Json,
   error: PeerError,
@@ -193,7 +193,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
         return yield* new UnknownResource({
           resource,
           reason: 'the thread is hosted elsewhere',
-          hint: 'retry so the peer follows the redirect',
+          hint: 'retry so the other installation follows the redirect',
         })
       }
 
@@ -238,7 +238,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
     if (Option.isNone(fields)) {
       return yield* new InvalidRecord({
         reason: `the input of ${call.operation} is not a JSON object`,
-        hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
+        hint: `call ${call.operation} with an object input; the app other installations call sends the caller's encoded input`,
       })
     }
     // The other side of a diff travels as the resource id the caller knows; a bare id is passed on untouched, so a
@@ -282,7 +282,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
     if (Option.isNone(fields)) {
       return yield* new InvalidRecord({
         reason: `the input of ${call.operation} is not a JSON object`,
-        hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
+        hint: `call ${call.operation} with an object input; the app other installations call sends the caller's encoded input`,
       })
     }
     const parentId = fields.value.parentId

@@ -134,7 +134,7 @@ const decodeOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
           operationId: 'workspace operation',
           reason: `the worker answered output its own Schema rejects: ${error.message}`,
           by: 'fleet workspace placement',
-          hint: 'Upgrade the worker (notre upgrade) so both sides run the same operation versions, then retry.',
+          hint: 'Update the worker (notre upgrade) so both sides run the same operation versions, then retry.',
         }),
     ),
   )

@@ -175,7 +175,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
     .makeDirectory(directory, { recursive: true })
     .pipe(
       Effect.mapError(error =>
-        failure(`this worker cannot keep a cleanup ledger: ${error.message}`, 'Check that the worker home is writable, then restart the worker.'),
+        failure(`this worker cannot keep a clean-up ledger: ${error.message}`, 'Check that the worker home is writable, then restart the worker.'),
       ),
     )
 
@@ -188,7 +188,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
     .writeFileString(generationFile, `${JSON.stringify({ generation: previous })}\n`)
     .pipe(
       Effect.mapError(error =>
-        failure(`this worker cannot record its cleanup epoch: ${error.message}`, 'Check that the worker home is writable, then restart the worker.'),
+        failure(`this worker cannot record its clean-up epoch: ${error.message}`, 'Check that the worker home is writable, then restart the worker.'),
       ),
     )
   const epoch = `${deps.worker}:${previous}`
@@ -205,7 +205,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
       ),
       Effect.mapError(error =>
         failure(
-          `could not read the cleanup ledger ${ledgerFile}: ${error.message}`,
+          `could not read the clean-up ledger ${ledgerFile}: ${error.message}`,
           `Fix the permissions of ${ledgerFile} (or move it aside), then restart the worker: a reap that cannot read what the last epoch owned would leave it running.`,
         ),
       ),
@@ -213,7 +213,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
     if (Option.isNone(text)) return []
     return yield* decodeLedger(text.value).pipe(
       Effect.mapError(() =>
-        failure(`the cleanup ledger ${ledgerFile} is not a ledger`, `Move ${ledgerFile} aside: the worker records its own resources again on the next start.`),
+        failure(`the clean-up ledger ${ledgerFile} is not a ledger`, `Move ${ledgerFile} aside: the worker records its own resources again on the next start.`),
       ),
     )
   })
@@ -430,7 +430,7 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
     }).pipe(
       Effect.withSpan('fleet move cleanup reconcile', { attributes: { epoch } }),
       Effect.mapError(error =>
-        failure(`the cleanup pass for epoch ${epoch} failed: ${error.message}`, 'Restart the worker: it opens a fresh epoch and reaps what this one left.'),
+        failure(`the clean-up pass for epoch ${epoch} failed: ${error.message}`, 'Restart the worker: it opens a fresh epoch and reaps what this one left.'),
       ),
     )
 

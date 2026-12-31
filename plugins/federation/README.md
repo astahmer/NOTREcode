@@ -52,7 +52,7 @@ Other plugins and apps import `contracts` only. `node` is the Node entry point; 
 | `capabilities.accept`          | mutation | Verifies an invitation, requires the grantee's key to live here, stores the capability and the owner-signed host record.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `resources.announce`           | mutation | Stores an owner-signed host record, newer wins; same version with a different signature is rejected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `resources.resolve`            | query    | `Local` or `Remote { host }` from the newest owner-signed record; `Local` for a thread this installation owns and stores before any record names it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `hosting.export`               | mutation | Owner-only. A move takes the messages, the stored attachments the messages reference (bytes carried, re-stored on the target under their content hash and keeping their pinned or unpinned state) and the thread-scope settings; settings holding a `secret:` reference and credentials stay. Message parts and thread-setting values pass the redaction rules ([Redaction](#redaction)); the preview and `Exported` list `redacted` (rule → values changed), and `unredacted: true` (no default, passed in the input: `--input '{"unredacted":true}'`, since `--yes` only confirms) ships them as stored, only when the user asked. A setting the target does not know (its plugin is missing or older) is listed in the preview as **won’t move: unknown on target** and left here: the move still proceeds. Without `confirm` it moves nothing and returns a `Preview` (messages, attachments and bytes, settings, credential settings, unknown settings, revoked capabilities); `confirm: true` (CLI `--yes`) fences, pushes an owner-signed bundle, commits the redirect and returns `Exported` with the same `unknownSettings`. A target that cannot answer the pre-move probe (`hosting.probe`) fails the preview and the move with `HostUnreachable` and a hint to reach or upgrade it; nothing moves. Views: `src/carry.ts`, `test/carry.test.ts`. |
+| `hosting.export`               | mutation | Owner-only. A move takes the messages, the stored attachments the messages reference (bytes carried, re-stored on the target under their content hash and keeping their pinned or unpinned state) and the thread-scope settings; settings holding a `secret:` reference and credentials stay. Message parts and thread-setting values pass the redaction rules ([Redaction](#redaction)); the preview and `Exported` list `redacted` (rule → values changed), and `unredacted: true` (no default, passed in the input: `--input '{"unredacted":true}'`, since `--yes` only confirms) ships them as stored, only when the person asked. A setting the target does not know (its plugin is missing or older) is listed in the preview as **won’t move: unknown on target** and left here: the move still proceeds. Without `confirm` it moves nothing and returns a `Preview` (messages, attachments and bytes, settings, credential settings, unknown settings, revoked capabilities); `confirm: true` (CLI `--yes`) fences, pushes an owner-signed bundle, commits the redirect and returns `Exported` with the same `unknownSettings`. A target that cannot answer the pre-move probe (`hosting.probe`) fails the preview and the move with `HostUnreachable` and a hint to reach or update it; nothing moves. Views: `src/carry.ts`, `test/carry.test.ts`. |
 | `hosting.import`               | mutation | Becomes the host from an owner-signed bundle: verifies owner + target, refuses an owner this installation never accepted an invitation from, runs as that owner (never as a local person), refuses a thread it already stores before writing anything, then adopts the thread through `threads.adopt` (ids and seq kept).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `revocations.accept`           | mutation | Applies an owner-signed revocation on whichever installation currently hosts the resource.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `federation.installation.info` | query    | This installation's `did:key` and the URL it publishes in host records (`notre federation id`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -63,12 +63,12 @@ Sharing agents and workers, discovery, redaction and the cross-installation run 
 
 | Operation                                                                             | Kind                    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `federation.agents.share`                                                             | mutation                | Signs a capability over `notre://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                                                                                                                                                                                                                                                              |
+| `federation.agents.share`                                                             | mutation                | Signs a capability over `notre://<this>/agent/<agent>` for another installation's did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                                                                                                                                                                                                                                                              |
 | `workers.share`                                                                       | mutation                | Same over `notre://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                                                                                                                                                                                                                                                                      |
 | `shares.list`                                                                         | query                   | Every grant issued here (thread, agent, worker), with grantee, operations, expiry and `revoked`.                                                                                                                                                                                                                                                                                                                                                                             |
 | `shares.revoke`                                                                       | mutation                | Revokes one grant by capability id (`capabilities.revoke` underneath); the host refuses the next call. Destructive mark; share again to reverse.                                                                                                                                                                                                                                                                                                                             |
-| `shares.audit`                                                                        | query                   | Newest-first trail: `granted`, `revoked`, and every peer call `allowed` / `denied` with the caller's did.                                                                                                                                                                                                                                                                                                                                                                    |
-| `peers.discover`                                                                      | mutation                | Asks a peer url, signed as the caller, what it shares with **this** caller (`peers.offers` on the peer); `accept: true` accepts every offer. A stranger sees an empty list.                                                                                                                                                                                                                                                                                                  |
+| `shares.audit`                                                                        | query                   | Newest-first trail: `granted`, `revoked`, and every call to another installation `allowed` / `denied` with the caller's did.                                                                                                                                                                                                                                                                                                                                                                    |
+| `peers.discover`                                                                      | mutation                | Asks another installation's URL, signed as the caller, what it shares with **this** caller (`peers.offers` on the other installation); `accept: true` accepts every offer. A stranger sees an empty list.                                                                                                                                                                                                                                                                                                  |
 | `federation.agents.remote.describe`                                                   | query                   | Description, model and participant did of a shared agent.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `federation.agents.remote.run`                                                        | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `notre://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.                                                                                                                                                                                                                                                           |
 | `federation.agents.remote.events`                                                     | subscription            | Streams the owner's agent events for a shared run, redacted: `Subscribed`, agent events, then `RunEnded` from the run journal.                                                                                                                                                                                                                                                                                                                                               |
@@ -76,11 +76,11 @@ Sharing agents and workers, discovery, redaction and the cross-installation run 
 | `workers.remote.run`                                                                  | mutation                | Ships files with the call; the owner materializes them in a temp dir and runs the command through its own `fleet.run` on that worker. stdout/stderr redacted.                                                                                                                                                                                                                                                                                                                |
 | `federation.spread`                                                                   | mutation                | One durable run (`runs` kind `federation.spread`): edits a workspace here, then ships it to every named shared worker and runs the command there in parallel; results join in the run output (VT2). Capped at 32 workers.                                                                                                                                                                                                                                                    |
 | `redaction.preview`                                                                   | query                   | What the redaction rules would remove from a text, and which rules fired.                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `peers.call` / `peers.watch`                                                          | mutation / subscription | Generic signed call to an allowlisted operation of a peer resource (for plugins that add peer operations with `allowPeerOperations`).                                                                                                                                                                                                                                                                                                                                        |
-| `peers.ask`                                                                           | mutation                | A resource-free signed call to an allowlisted peer operation at a url (no capability), signed as this installation. Discovery searches and the pre-move settings probe use it.                                                                                                                                                                                                                                                                                               |
-| `hosting.probe`                                                                       | query                   | Tells a peer which of the thread-setting keys it names this installation knows, from its settings registry. Resource-free and internal: peers call it before a move, people see the result as `unknownSettings` in the preview.                                                                                                                                                                                                                                              |
-| `peers.operations`                                                                    | query                   | The peer allowlist: operation, resource kind and field. Grants are checked against it, so a thread grant cannot name `hosting.export` and an agent grant cannot name `messages.send`.                                                                                                                                                                                                                                                                                        |
-| `peers.offers`, `peers.authorize`, `peers.redact`                                     | internal                | Served to peers / called by the peer app: the offers for the calling did, the capability gate (audited), the answer redaction.                                                                                                                                                                                                                                                                                                                                               |
+| `peers.call` / `peers.watch`                                                          | mutation / subscription | Generic signed call to an allowlisted operation on another installation's resource (for plugins that add operations of other installations with `allowPeerOperations`).                                                                                                                                                                                                                                                                                                                                        |
+| `peers.ask`                                                                           | mutation                | A resource-free signed call to an allowlisted operation of another installation at a url (no capability), signed as this installation. Discovery searches and the pre-move settings probe use it.                                                                                                                                                                                                                                                                                               |
+| `hosting.probe`                                                                       | query                   | Tells another installation which of the thread-setting keys it names this installation knows, from its settings registry. Resource-free and internal: other installations call it before a move, people see the result as `unknownSettings` in the preview.                                                                                                                                                                                                                                              |
+| `peers.operations`                                                                    | query                   | The allowlist of operations other installations may call: operation, resource kind and field. Grants are checked against it, so a thread grant cannot name `hosting.export` and an agent grant cannot name `messages.send`.                                                                                                                                                                                                                                                                                        |
+| `peers.offers`, `peers.authorize`, `peers.redact`                                     | internal                | Served to other installations / called by the app served to other installations: the offers for the calling did, the capability gate (audited), the answer redaction.                                                                                                                                                                                                                                                                                                                                               |
 | `peers.thread.read`, `peers.thread.watch`, `peers.thread.act`, `peers.thread.approve` | internal                | The host side of a shared thread's runs: `runs.list` and `runs.get` for `peers.thread.read`, `runs.watch` and `agent.events` for `peers.thread.watch`, `agent.steer` and `agent.interrupt` for `peers.thread.act`, `runs.approve` and `runs.reject` for `peers.thread.approve`. Each needs the grant for the same thing on the thread (`messages.list`, `messages.watch`, `messages.send`); approving needs `peers.thread.approve`, which sharing a thread does not include. |
 
 Every `Tool` entry is marked with `exposeTools` (`src/exposures.ts`) only when the generation has `tools.exposed` (the
@@ -98,7 +98,7 @@ The runs of a shared thread follow the thread: `runs.list`, `runs.get`, `runs.wa
 decorator) that forwards a remote id to the owner's `peers.thread.*` operation and answers in resource terms. The run,
 its journal, its budget and its approvals stay on the owner, and the caller's installation stores no run row for it. A
 remote run id is `notre://<owner>/thread/<thread>/run/<runId>`: the thread it names is the grant that authorizes the call.
-The owner checks that the run it is asked about belongs to that thread, runs the real operation as the peer participant
+The owner checks that the run it is asked about belongs to that thread, runs the real operation as the participant of another installation
 (so its own membership, budget and approval guards decide) and refuses a run of another thread with `OperationDenied`.
 `threads.watch` is not routed yet: a shared thread's list of runs comes from `runs.list` on it.
 
@@ -141,7 +141,7 @@ capability for, in the same `(updatedAt desc, id desc)` page as the local ones. 
 `notre://…/thread/…` id (what `threads.get` already answers with) and has `project: null`: the project is the owner's.
 Paging uses the local store's own keyset cursor, so `next` walks local and remote rows with one cursor. The finalize sits
 in the `outermost` band, after `@notrecode/members`' `policy` filter, so it cannot hand out a row another plugin dropped;
-it never fails the list (a failure logs a warning and returns the local page), and a peer request never gets remote rows.
+it never fails the list (a failure logs a warning and returns the local page), and a request from another installation never gets remote rows.
 Each remote row is a cached `threads.get` answer in `federation_remote_threads`, refreshed inside the list call when it is
 older than the TTL, with a bounded timeout; when the owner is unreachable the stale row is kept rather than dropped.
 
@@ -154,17 +154,17 @@ The options live under `federation.remoteThreads` in the installation file:
 | `remoteThreads.timeoutMs` | `2000`  | How long one refresh may take before the cached row is kept as it is (`0` on a still-running owner is fine). |
 
 **No public URL (VT8).** An installation behind NAT publishes the `relays://…/<did>` URL of its relay instead
-(`startInstallation({ publicUrl })`, or `federation.publicUrl` in a runtime); `HostUrl` accepts `relay(s)://`. Peers dial it
+(`startInstallation({ publicUrl })`, or `federation.publicUrl` in a runtime); `HostUrl` accepts `relay(s)://`. Other installations dial it
 with `@notrecode/relay/peer` `makeRelayHttpClient` (`startInstallation({ peerHttpClient })`,
 `layerFederatedInstallation({ peerHttpClient })`, both scoped; the runtime wraps federation's client with it), after pairing
 with `relay.pair`. The same signed routes run on the other side; see [relay: installation peers](../relay/README.md#installation-peers-vt8).
-Every peer app of one installation in a process (the HTTPS route, the relay channel) shares one nonce cache, keyed by the
+Every app served to other installations in a process (the HTTPS route, the relay channel) shares one nonce cache, keyed by the
 installation did, so a signed request accepted on one path is a replay on the other.
 
 **Envelope versions (VT12).** The signed envelope is not versioned: until the first public release every installation
 in a federation runs the same notrecode version, so a request carries no version range and a response no version header.
-A request that does not decode as the current envelope is refused with `InvalidInput` (400) and a hint to upgrade the
-peer to match.
+A request that does not decode as the current envelope is refused with `InvalidInput` (400) and a hint to update the
+other installation to match.
 
 A custom entry point composes the same pieces without `startInstallation`: bind the port with
 `bindFederationServer` (so plugins can sign host records with the real url), load the installation identity from the
@@ -182,7 +182,7 @@ HTTP client and platform services once.
 
 It ensures the installation key (created on first boot, in `data/notrecode.sqlite`), loads `federationPlugin`, and in the
 server profile mounts `makeFederationApp` **on the transport's own address** — `/federation/call|watch|import|revoke`
-before the transport sees the request. `federation.publicUrl` is the URL peers dial; without it the address is
+before the transport sees the request. `federation.publicUrl` is the URL other installations dial; without it the address is
 `http://server.host:server.port`, so a dynamic port or a `0.0.0.0` bind is rejected at boot with that hint. A local
 `notre` command still loads the plugin (same key, same database), which is how invitations are granted offline.
 
@@ -223,26 +223,26 @@ A thread shared with `notre share` also carries its runs: nothing is copied, the
 2. Follow one with `runs.get` and `runs.watch` on that run id; a parked turn reports `waitingApproval` with its
    `pendingApproval`, exactly as it does on A.
 3. `runs.approve` / `runs.reject` need `peers.thread.approve` in the grant (ask A for it: sharing a thread does not
-   include approving, so a peer reads and steers by default and approves only when the owner said so). Without it the
+   include approving, so another installation reads and steers by default and approves only when the owner said so). Without it the
    owner answers `OperationDenied` from `federation/capability` before anything runs.
 4. `agent.steer { runId, text }` posts to the thread as bob on A, and `agent.interrupt { runId }` cancels the run there;
    `agent.events { threadId }` streams A's live progress of that thread.
 5. A's own guards still decide: a run of another thread is refused (`the run belongs to another thread`), and with the
-   members plugin loaded a peer that is no member of the thread's organization is refused as any other caller would be.
+   members plugin loaded, a caller from another installation who is no member of the thread's organization is refused as any other caller would be.
 
 The grant a plain `notre share` issues already carries the first three: `peers.thread.read` rides `messages.list`,
 `peers.thread.watch` rides `messages.watch` and `peers.thread.act` rides `messages.send`, so reading, watching and
 steering a shared thread needs nothing extra. Only `peers.thread.approve` is a name of its own: grant it explicitly with
 `capabilities.grant` (`operations: ['messages.send', 'messages.list', 'messages.watch', 'peers.thread.approve']`) when
-the peer should also approve. A run's list is the union of the runs the host holds and the runs this installation holds
+the other installation should also approve. A run's list is the union of the runs the host holds and the runs this installation holds
 for that thread (a loop can run here over a thread hosted elsewhere); a host that cannot answer leaves the local ones.
 
 ### Redaction
 
 Everything leaving the installation over federation passes the redaction rules, a thread move included: the input of every outgoing signed
-request (before it is signed, so the peer never stores it), every answer and every streamed element of the peer app,
+request (before it is signed, so the other installation never stores it), every answer and every streamed element of the app served to other installations,
 remote agent replies and remote command output. Settings: `federation.redaction` in the installation file
-(`{ enabled?, rules?, extraRules? }`); default on with `Secrets` and `Paths` (the home directory → `~`). `Env { names }`
+(`{ enabled?, rules?, extraRules? }`); default on with `Secrets` and `Paths` (the home folder → `~`). `Env { names }`
 redacts the values of named environment variables, `Pattern { name, pattern }` any regex (marker `[redacted:<name>]` unless `replacement` says otherwise). `notre redaction preview '<text>'`
 shows what fires. Signatures are not rewritten. Redaction is a floor for accidents, not a guarantee: a secret in an
 unknown shape crosses.
@@ -273,7 +273,7 @@ too.
 ## Trust model
 
 1. **Self-certifying identities.** `KeyIdentities` wraps `effect/crypto` `Signature` (`NodeCrypto.layer`): Ed25519 keys,
-   did:key ids (`did:key:z6Mk…`, multibase base58btc + multicodec `0xed01`). Verification needs no directory and no
+   did:key ids (`did:key:z6Mk…`, multibase base58btc + multicodec `0xed01`). Verification needs no folder and no
    network. Seeds are 32 bytes in the installation's `identities` table, written through
    `migrate({ plugin: 'federation' })` from `@notrecode/storage`.
 2. **Owner-keyed resource ids.** `notre://<owner key>/thread/<id>` embeds the owner's public key. A host record only
@@ -289,19 +289,19 @@ too.
    **Delegation chains.** `participant.onBehalfOf` travels with the request, but only the signed participant's own key
    was verified: every hop above it must name the sending installation, never this host, and the chain is capped at 8
    hops. A hop that names the host, a hop with no installation, or a chain that crosses installations is refused with
-   `403` and `"a peer may only act on behalf of participants of its own installation"`; the sender drops the hops it
-   cannot vouch for. A chain that spans installations is deferred: such a peer calls as its own signed participant and
+   `403` and `"another installation may only act on behalf of participants of its own installation"`; the sender drops the hops it
+   cannot vouch for. A chain that spans installations is deferred: such a call is treated as from another installation as its own signed participant and
    provenance stops there (`ParticipantWire.toWire` / `ParticipantWire.forgedHop` in `src/participant.ts`).
 5. **Allowlist as the security floor.** `FederatedOperations.includes` is exactly `messages.send`, `messages.list` and
    `messages.watch`. A validly signed request for `hosting.export`, `capabilities.grant`, `threads.create` or anything
    else is denied with `403`, before the kernel. Grants can only name allowlisted operations, so a capability cannot be
    minted for a non-federated op.
 6. **Single writer.** Only the current host runs the `threads` impl for its resource. There is no database merge: the
-   host assigns `seq`, the peer's installation stores no message rows. A peer's call is never proxied onward; it must
+   host assigns `seq`, the other installation stores no message rows. Another installation's call is never proxied onward; it must
    follow the owner-signed redirect itself.
 7. **Owner-signed redirects.** `hosting.export` fences local resource calls, signs `host record version + 1`, pushes an
    owner-signed bundle (the thread and every message as `threads.export` reads them, revocations), and only then
-   publishes the move. Peers learn the new host from a `409 Redirect { host }` on a call or from an in-band
+   publishes the move. Other installations learn the new host from a `409 Redirect { host }` on a call or from an in-band
    `Moved { host }` line on a live watch, announce it, and resume at the last cursor. `hosting.import` verifies the
    owner signature, that the target is itself and that it accepted an invitation from that owner before, runs as the
    owner, refuses a thread it already stores before it writes anything, adopts the thread with its ids/seq through `threads.adopt`, stores the
@@ -329,15 +329,15 @@ above, but nothing here imports it today.
    decides local vs remote; the local writer is `previous`, so federation never re-implements storage.
 2. The host dispatches through the **kernel boundary**, not per-operation code: signed requests carry encoded inputs and
    `invokeEncoded` / `streamEncoded` run the same operations as local callers.
-3. Peer context rides in Effect context (`FederatedRequest`), so the capability `admit` guard costs a context lookup for
-   local calls and a verification only for peers.
+3. Other installation context rides in Effect context (`FederatedRequest`), so the capability `admit` guard costs a context lookup for
+   local calls and a verification only for other installations.
 4. The port is bound before the kernel exists, so host records carry the real URL; there is no `Deferred` wiring.
 5. `gracefulShutdownTimeout: 0` restores `closeAllConnections` behavior: an open NDJSON watch does not make every scope
    close wait.
 6. Redirects were moved out of the kernel error channel (the spike's `ResourceMoved`) into the HTTP envelope: a `409`
    `{_tag:'Redirect', host}` for unary calls and an in-band `{_tag:'Moved', host}` NDJSON line for watches. The kernel
    therefore only sees the three real operation ids and their own errors.
-7. The peer app is mounted beside the token/WebSocket transport by the runtime's server profile: one `HttpServer`, one
+7. The app served to other installations is mounted beside the token/WebSocket transport by the runtime's server profile: one `HttpServer`, one
    address, a path split (`/federation/…` first). `layerFederatedInstallation` exists so a composition root can provide the
    identity, key service and move feed without binding a second port.
 8. Threads moved from the spike's private thread contract to `@notrecode/threads`; federation maps the host's local thread
@@ -353,12 +353,12 @@ above, but nothing here imports it today.
 
 1. Transport is plain HTTP with no Iroh. TLS comes from a reverse proxy in front, proven end to end for the `vps` profile
    behind a disposable proxy by [`deploy/test/vps-tls-proxy.system.test.ts`](../../deploy/test/vps-tls-proxy.system.test.ts),
-   and a peer behind NAT is dialled through the `relays://…/<did>` URL of its relay (below) rather than by hole punching.
-   The runtime mounts the app on the transport's address, so a peer needs `federation.publicUrl` to name a reachable host.
+   and another installation behind NAT is dialled through the `relays://…/<did>` URL of its relay (below) rather than by hole punching.
+   The runtime mounts the app on the transport's address, so another installation needs `federation.publicUrl` to name a reachable host.
    Traversing NAT between two networks without a relay is FD2/AS2/IR1 (plans/17), not this plugin.
 2. Only the owner key can sign a redirect, so moving a thread hosted by a non-owner installation needs the owner online
    (no delegated `hosting.authorize` step). Export requires owner **and** current host.
-3. Handoff failure window: A fences before it reads the thread, so no peer write lands after the snapshot. A definite
+3. Handoff failure window: A fences before it reads the thread, so no other installation write lands after the snapshot. A definite
    refusal from the new host lifts the fence; a lost answer (`HostUnreachable`) keeps it, since the new host may have
    committed, and `hosting.export` to the same target resends the fenced record, which the new host takes as a replay.
    [`test/import-fence.test.ts`](test/import-fence.test.ts) pins the three paths. There is still no two-phase commit,
@@ -375,14 +375,14 @@ above, but nothing here imports it today.
    in `threads.list` (cached and merged, see _Remote threads in the list_), and `notre threads remote list` reads the held
    capabilities instead. Discovery is
    by grant and by url (`peers.discover`); the public half is the [`federation-discovery`](../federation-discovery/README.md) plugin (opt-in
-   signed entries with a TTL and revocation, searched over `peers.ask`), not a directory: there is still no public
-   directory, gossip or DHT (VT16), and the ATProto identity adapter is deferred there.
-9. A caller's own open watch on a locally hosted thread keeps reading the old copy if the thread moves under it; peers'
+   signed entries with a TTL and revocation, searched over `peers.ask`), not a folder: there is still no public
+   folder, gossip or DHT (VT16), and the ATProto identity adapter is deferred there.
+9. A caller's own open watch on a locally hosted thread keeps reading the old copy if the thread moves under it; other installations'
    watches follow the in-band `Moved` redirect. Local watchers must re-resolve and resubscribe.
 10. Moves copy the whole thread in one bundle (memory bound by thread size); no chunking, no incremental transfer.
 11. A **move** (`hosting.export`) redacts what it carries (message parts, attachment names, thread-setting values) with the
     same rules; the thread title, ids and attachment bytes are not rewritten. `unredacted: true` ships them as stored, only
-    when the user asked. No UI consent step before a share yet; the CLI prints what was granted.
+    when the person asked. No UI consent step before a share yet; the CLI prints what was granted.
     A move also copies each attachment’s pinned flag and leaves behind thread settings the target does not know
     (`unknownSettings`); neither changes what is trusted with the thread.
 12. Shared agents: the remote loop's thread grant lasts one hour, and `federation.agents.remote.events` follows only runs started
@@ -394,10 +394,10 @@ above, but nothing here imports it today.
 14. Watch reconnect has no heartbeat/backpressure policy; a dead TCP connection surfaces when the next write fails.
 15. Public-key participants only: a participant acting over federation must be a `did:key` participant with a key on its
     installation; app-local ids (`local`, `alice`) work only locally.
-16. Delegation chains do not cross installations: a peer may only vouch for participants of its own installation, so a
+16. Delegation chains do not cross installations: another installation may only vouch for participants of its own installation, so a
     chain that reaches into the host (B's agent acting for a human on A, the VT1 loop) arrives truncated at the
     installation boundary. Multi-installation chains need a signed hop attestation per installation (UCAN-style
-    delegation beside the request signature); until then provenance over federation stops at the peer that signed.
+    delegation beside the request signature); until then provenance over federation stops at the other installation that signed.
 17. Runs follow a shared thread (`runs.list/get/watch/approve/reject`, `agent.steer/interrupt/events`), but
     `threads.watch` does not: a remote thread's runs are listed with `runs.list`, and a live thread feed over federation
     is still a `messages.watch`. A routed answer keeps its `input`/`output`/`pin` payloads as the host wrote them (the
@@ -407,12 +407,12 @@ above, but nothing here imports it today.
 
 ## Kernel changes wanted
 
-1. Carry a typed peer-request slot on `Invocation` (e.g. `invocation.via?: { installation; credential }`) instead of the
-   plugin-private `FederatedRequest` context service, so every guard and observe tap can see that a call came from a
-   peer without importing federation.
+1. Carry a typed slot on `Invocation` for a request from another installation (e.g. `invocation.via?: { installation; credential }`) instead of the
+   plugin-private `FederatedRequest` context service, so every guard and observe tap can see that a call came from
+   another installation without importing federation.
 2. A way for a transport plugin to add its own typed errors to an existing operation's error channel, so a remote
    `messages.send` can fail with a federation/transport error instead of being mapped onto `ThreadsStorageFailure`.
 3. A signed-request hook on `@notrecode/transport` (`Envelope`/`Authenticate` over the whole request plus a redirect
    response), so federation can ride the same server and client instead of a second HTTP app.
-4. A first-class redirect/peer-message channel for subscriptions (the in-band `Moved` line is a protocol convention,
+4. A first-class redirect and message channel for other installations, for subscriptions (the in-band `Moved` line is a protocol convention,
    not a kernel contract).

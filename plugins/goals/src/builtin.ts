@@ -11,7 +11,7 @@ const GoalsConfig = Schema.Struct({
   }),
   /** Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3. */
   stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))).annotate({
-    description: 'Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3.',
+    description: 'Consecutive rounds without new messages, evidence or changes that pause a goal as stalled. Default 3.',
   }),
   /** Minutes a goal may take no round before a turn's `goals.brief` calls it `stalled`. Default 120. */
   staleAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))).annotate({

@@ -44,7 +44,7 @@ describe.concurrent('nesting order', () => {
       assert.deepStrictEqual(deep?.reason, { _tag: 'Nested', directory: `${root}/repo/a/b/deep/er`, touched: `${root}/repo/a/b/deep/er/x.ts` })
       assert.strictEqual(
         deep === undefined ? '' : describeReason(deep),
-        `directory instructions in ${root}/repo/a/b/deep/er, for touched path ${root}/repo/a/b/deep/er/x.ts`,
+        `folder instructions in ${root}/repo/a/b/deep/er, for touched path ${root}/repo/a/b/deep/er/x.ts`,
       )
       assert.deepStrictEqual(resolved.documents[3]?.reason, { _tag: 'Ancestor', directory: `${root}/repo/a`, cwd: `${root}/repo/a/b` })
     }).pipe(Effect.provide(platform)),

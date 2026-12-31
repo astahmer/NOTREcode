@@ -135,9 +135,9 @@ export class AskCancel extends Command.Service<AskCancel>()('queue-island/AskCan
       return ({ id }: { readonly id: string }) =>
         askPerson<typeof QueueMessage.Type>(dialogs, {
           plugin: 'integration-queue',
-          title: 'Cancel this entry?',
+          title: 'Remove this entry?',
           body: 'Nothing it holds is landed, and the thread stays as it is; queue it again to land it later.',
-          confirmLabel: 'Cancel the entry',
+          confirmLabel: 'Remove the entry',
           tone: 'danger',
           yes: QueueMessage.ConfirmedCancel({ id }),
           no: QueueMessage.ClickedKeep(),
@@ -332,10 +332,10 @@ const stateOf = (entry: QueueEntry, batch: number): string => {
   if (entry.status === 'landed') return 'landed'
   if (entry.status === 'skipped') return 'skipped'
   if (entry.status === 'cancelled') return 'cancelled'
-  if (entry.status === 'conflicted') return 'parked: the rebase conflicted'
+  if (entry.status === 'conflicted') return 'not landed: the rebase conflicted'
   const gate =
     entry.failedChecks.length > 0 ? `${entry.failedChecks.join(', ')} failed` : entry.status === 'refused' ? 'the gate refused' : 'the landing failed'
-  return `parked: ${gate}${bisected(entry) ? ' · blamed by bisection' : ''}`
+  return `not landed: ${gate}${bisected(entry) ? ' · blamed by bisection' : ''}`
 }
 
 /** A batch of one is `alone`, so the phrase only appears when a bisection really named this entry out of a stack. */

@@ -347,7 +347,7 @@ describe.concurrent('fleet lane', () => {
         yield* fs.writeFileString(path.join(root, 'drop-before'), '')
         const trailer = yield* (yield* lane(true)).land('selected', [{ seq: 2, branch: 'l-b' }])
         assert.isTrue(Option.isNone(trailer))
-        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a machine failure'])
         assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), base)
         assert.isFalse(yield* fs.exists(path.join(queue, 'stop', 'host-a')), 'a gate the lander says is gone was kept to stop')
       }),
@@ -363,7 +363,7 @@ describe.concurrent('fleet lane', () => {
         yield* fs.writeFileString(path.join(root, 'mute'), '')
         const remote = yield* lane(true)
         assert.isTrue(Option.isNone(yield* remote.land('selected', [{ seq: 2, branch: 'l-b' }])))
-        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a machine failure'])
         assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the launch that dropped never started its gate')
         const pending = (yield* fs.readFileString(path.join(queue, 'stop', 'host-a'))).trim()
         const attach = pending.replace(/^'|'$/gu, '')
@@ -409,7 +409,7 @@ describe.concurrent('fleet lane', () => {
             running = yield* land
           } else yield* cut({ root, fs, path })
           assert.isTrue(Option.isNone(yield* Fiber.join(running)))
-          assert.deepStrictEqual((yield* events(2)).slice(-2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+          assert.deepStrictEqual((yield* events(2)).slice(-2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a machine failure'])
           const kept = (yield* fs.readFileString(path.join(queue, 'stop', 'host-a')).pipe(Effect.orElseSucceed(() => ''))).trim()
           assert.notStrictEqual(kept, '', 'the unanswered gate was not kept to stop')
           const attach = kept.split('\n')[0]?.replace(/^'|'$/gu, '') ?? ''
@@ -525,7 +525,7 @@ describe.concurrent('fleet lane', () => {
         yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }])
         assert.deepStrictEqual(yield* events(2), [
           'host-failed lander host-a answered nothing (its gate never started)',
-          'queued requeued after a host failure',
+          'queued requeued after a machine failure',
         ])
       }),
     ),

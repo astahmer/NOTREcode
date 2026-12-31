@@ -130,7 +130,7 @@ it.effect('Host access recovery describes pairing', () =>
     scene
       .expect(Locator.attr('id', 'host-error'))
       .toHaveText(
-        "This device can no longer read this machine's numbers.Ask for a new pairing link with access to Host. Open the link, pair this device, then reopen the Host panel.",
+        "This device can no longer read this machine's numbers.Ask for a new pairing link with access to the Machine panel. Open the link, pair this device, then reopen the Machine panel.",
       )
   }),
 )
@@ -446,7 +446,7 @@ describe('Host panel', () => {
         .expect(Locator.attr('data-surplus-notice', 'tsrs'))
         .toHaveText('3 tsrs running · limit 1')
         .expect(Locator.attr('data-surplus-end', 'tsrs'))
-        .toHaveText('End 2 surplus')
+        .toHaveText('Stop 2 surplus')
         .click(Locator.attr('data-surplus-end', 'tsrs'))
         .expectExact(EndSurplus.make({ command: 'tsrs' }))
         .resolve(EndSurplus, HostMessage.EndedSurplus({ ended: 2, skipped: 0 }))
@@ -473,7 +473,7 @@ describe('Host panel', () => {
         .expect(Locator.attr('data-surplus-end', 'claude'))
         .toBeAbsent()
         .expect(inProcess(900, Locator.attr('data-left-alone', '900')))
-        .toHaveText('End surplus leaves this one alone: an agent may be working in it. You can still end it here.')
+        .toHaveText('Stop surplus leaves this one alone: an agent may be working in it. You can still stop it here.')
         .expect(Locator.attr('data-left-alone', '812'))
         .toBeAbsent()
         .click(inProcess(900, Locator.attr('data-process-end', '900')))

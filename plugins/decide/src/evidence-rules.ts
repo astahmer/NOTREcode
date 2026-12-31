@@ -19,7 +19,7 @@ const staleReceipt = /\bstale\b/iu
 export const readRules = (input: { readonly criteria: string; readonly evidence?: string | undefined }): RuleRead => {
   const evidence = input.evidence?.trim() ?? ''
   if (evidence === '') return { _tag: 'Abstain', reason: 'the caller passed no evidence' }
-  if (staleReceipt.test(evidence)) return { _tag: 'Abstain', reason: 'the evidence marks a receipt stale, which proves nothing' }
+  if (staleReceipt.test(evidence)) return { _tag: 'Abstain', reason: 'the evidence marks a receipt outdated, which proves nothing' }
   const codes = Array.from(evidence.matchAll(exitCode), match => Number(match[1]))
   if (codes.length === 0) return { _tag: 'Abstain', reason: 'the evidence declares no exit code' }
   const failed = codes.filter(code => code !== 0)

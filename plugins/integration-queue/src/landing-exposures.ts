@@ -171,7 +171,7 @@ const settleLines = {
     { when: '{_tag|map:Settled=yes,*=}', lines: ['settled: the lease ended and each of its lines has its verdict'] },
     {
       when: '{_tag|map:Fenced=yes,*=}',
-      lines: ['another lease owns the push now (fence {fence}): do not report this push as this host’s'],
+      lines: ['another lease owns the push now (fence {fence}): do not report this push as this machine’s'],
     },
     { when: '{_tag|map:Lost=yes,*=}', lines: ['the lease expired: its lines are queued again'] },
   ],
@@ -283,6 +283,6 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   {
     _tag: 'View',
     operation: landingLog.id,
-    reason: 'page-only: a refused line’s gate log panel reads the note and log files this host keeps; not a command of its own',
+    reason: 'page-only: a refused line’s gate log panel reads the note and log files this machine keeps; not a command of its own',
   },
 ]

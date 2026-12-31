@@ -49,7 +49,7 @@ export const JevConfig = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Ask Jev before the default judge turn. Default false.' }),
   /** The `secret:ALIAS` the bearer key resolves from; set it to `secret:DSH_JEV_MEMORY` to reuse the key dshfiles keeps. */
   credential: Schema.optionalKey(SecretReference).annotate({
-    description: 'The secret:ALIAS the bearer key resolves from. Default secret:JEV_API_KEY.',
+    description: 'The secret:ALIAS the bearer token resolves from. Default secret:JEV_API_KEY.',
     [settingKindKey]: 'secret',
   }),
   /** The classifier endpoint. Default https://api.typesafe.ai/v1/systemone. */
@@ -95,6 +95,6 @@ export const DecisionGate = Schema.Struct({
   operation: Schema.NonEmptyString.annotate({ description: 'The operation to guard, as `notre ops list` names it (`messages.send`).' }),
   question: Schema.NonEmptyString.annotate({ description: 'What the judge decides before the call runs, as one yes-or-no question.' }),
   criteria: Schema.NonEmptyString.annotate({ description: 'What a pass requires; the judge reads them against the call’s input.' }),
-  model: Schema.optionalKey(ModelId).annotate({ description: 'The model this gate judges with; the judge model when unset.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model this judge uses; the judge model when unset.' }),
 })
 export type DecisionGate = typeof DecisionGate.Type

@@ -22,7 +22,7 @@ export const ForkSyncOptions = Schema.Struct({
     description: 'Suggest a sync as soon as upstream lands a security fix (`fix(security)`, `security:` or a CVE in the subject). Default on.',
   }),
   suggestAfterChanges: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 }))).annotate({
-    description: 'Suggest a sync once this many user-visible changes (`feat`, `fix`, `perf`) landed upstream; 0 never does. Default 10.',
+    description: 'Suggest a sync once this many changes a person can see (`feat`, `fix`, `perf`) landed upstream; 0 never does. Default 10.',
   }),
 })
 export type ForkSyncOptions = typeof ForkSyncOptions.Type

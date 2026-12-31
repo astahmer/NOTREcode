@@ -12,9 +12,9 @@ export const LIVE_RETRY_STOPPED_RECEIVING = 'Device stream stopped receiving vid
 export const LIVE_RETRY_CONNECTION_FAILED = 'Device stream connection failed. Reconnecting…'
 export const LIVE_RETRY_DECODER_RESTARTED = 'Video decoder restarted.'
 
-export const LIVE_ERROR_NO_VIDEO = 'No video received from the device. Reconnect to try again.'
-export const LIVE_ERROR_COULD_NOT_RECEIVE = 'Could not receive the device stream. Reconnect to try again.'
-export const LIVE_ERROR_COULD_NOT_DISPLAY = 'Could not display the device stream. Reconnect to try again.'
+export const LIVE_ERROR_NO_VIDEO = 'No video received from the device. Reconnect to retry.'
+export const LIVE_ERROR_COULD_NOT_RECEIVE = 'Could not receive the device stream. Reconnect to retry.'
+export const LIVE_ERROR_COULD_NOT_DISPLAY = 'Could not display the device stream. Reconnect to retry.'
 export const LIVE_ERROR_DEVICE_GONE = 'This device is no longer available. Open it again to continue.'
 export const liveDecoderMessageText = (message: string): string => `Video decoder: ${message}`
 export const liveLeaseEndedText = (reason: string): string => `Device lease ended: ${reason}`

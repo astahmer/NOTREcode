@@ -14,7 +14,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{invitation|json}',
         { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}; the agent acts as {agentDid}' },
-        { status: 'on the peer: `notre peers discover <this installation url> --accept`, or `notre accept` the JSON above' },
+        { status: 'on the other installation: `notre peers discover <this installation url> --accept`, or `notre accept` the JSON above' },
       ],
     },
   },
@@ -27,7 +27,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{invitation|json}',
         { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}' },
-        { status: 'on the peer: `notre peers discover <this installation url> --accept`, then `notre workers remote run`' },
+        { status: 'on the other installation: `notre peers discover <this installation url> --accept`, then `notre workers remote run`' },
       ],
     },
   },
@@ -73,17 +73,17 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'peers.watch',
-    reason: 'subscription: shared peer resources stream their changes to the views that follow them; the unary peers reads are the exposed tools',
+    reason: 'subscription: shared other installation resources stream their changes to the panels that follow them; the unary other installations reads are the exposed tools',
   },
-  { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free peer call; discovery and pre-move probes use it, never people' },
-  { _tag: 'Internal', operation: 'peers.offers', reason: 'served to peers; people and agents reach it through peers.discover' },
+  { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free call to another installation; discovery and pre-move probes use it, never people' },
+  { _tag: 'Internal', operation: 'peers.offers', reason: 'served to other installations; people and agents reach it through peers.discover' },
   {
     _tag: 'Internal',
     operation: 'hosting.probe',
-    reason: "peers call it before a move; people see its effect as hosting.export's preview and unknownSettings",
+    reason: "other installations call it before a move; people see its effect as hosting.export's preview and unknownSettings",
   },
-  { _tag: 'Internal', operation: 'peers.authorize', reason: 'the peer app’s gate after the envelope checks' },
-  { _tag: 'Internal', operation: 'peers.redact', reason: 'the peer app applies the redaction rules to answers; redaction.preview is the exposed read' },
+  { _tag: 'Internal', operation: 'peers.authorize', reason: 'the check for calls from other installations after the envelope checks' },
+  { _tag: 'Internal', operation: 'peers.redact', reason: 'the app other installations call applies the redaction rules to answers; redaction.preview is the exposed read' },
   {
     _tag: 'Internal',
     operation: 'peers.thread.room',
@@ -107,7 +107,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'peers.thread.approve',
-    reason: 'the host side of a shared thread’s approvals; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
+    reason: 'the host side of a shared thread’s permission requests; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
   },
   {
     _tag: 'Internal',
@@ -205,39 +205,39 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
 
-  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
+  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation protocol for other installations: the owner pushes host records' },
 
-  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
+  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation other installation routing lookup the remote thread client runs' },
 
-  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation protocol for other installations: the owner pushes revocations to the host' },
 
   {
     _tag: 'Internal',
     operation: 'peers.thread.fork',
-    reason: 'peer call under its own peers.thread.fork grant: forks a shared thread on its host; sharing a thread does not include it',
+    reason: 'call to another installation under its own peers.thread.fork grant: forks a shared thread on its host; sharing a thread does not include it',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.thread.lineageRead',
-    reason: 'peer call under its own peers.thread.lineageRead grant: reads a shared thread’s parent on its host',
+    reason: 'call to another installation under its own peers.thread.lineageRead grant: reads a shared thread’s parent on its host',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.thread.lineageLink',
-    reason: 'peer call under its own peers.thread.lineageLink grant: records a shared thread’s parent on its host',
+    reason: 'call to another installation under its own peers.thread.lineageLink grant: records a shared thread’s parent on its host',
   },
 
   {
     _tag: 'Internal',
     operation: 'peers.events.watch',
-    reason: 'subscription: a peer’s subscription to one resource’s invalidations under its own peers.events.watch grant',
+    reason: 'subscription: another installation’s subscription to one resource’s invalidations under its own peers.events.watch grant',
   },
 
   {
     _tag: 'Internal',
     operation: 'federation.events.watch',
-    reason: 'subscription: a shared thread’s invalidations stream to the peers that hold it',
+    reason: 'subscription: a shared thread’s invalidations stream to the other installations that hold it',
   },
 ]

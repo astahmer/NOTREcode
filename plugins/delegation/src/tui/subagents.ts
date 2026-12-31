@@ -88,7 +88,7 @@ const subagentsScreen: ScreenSpec = {
   actions: [
     {
       key: 'r',
-      label: 'Read the children again',
+      label: 'Read the subagents again',
       operation: agentChildren.id,
       // The coordinator's thread, as the row knew it: a child row names its own parent, so a re-read never drifts to the
       // thread the reader happened to open meanwhile.

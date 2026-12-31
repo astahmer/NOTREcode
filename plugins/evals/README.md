@@ -20,7 +20,7 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 
 ## Isolation and cost
 
-1. **One scratch home and workspace per run**, made under the system temporary directory (or `scratchRoot`) and removed
+1. **One scratch home and workspace per run**, made under the system temporary folder (or `scratchRoot`) and removed
    when the run ends, whatever happened: no memory, agents, presets or threads leak between runs or from your own home. Scorers and the judge
    read only regular files of that workspace, never a file a link in it points at.
 2. **Hard per-run budget** (`budgetMicros`, required), for API models: a run estimated above it is refused before
@@ -50,7 +50,7 @@ A run starts `notre` in its scratch home three or four times: `budgets set`, `pr
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
 
 A run in a scratch home and its `command` checks do not inherit the server's environment. They get what a program needs to
-start (`PATH`, `TMPDIR`, the language, the time zone, the user's name, `SHELL`, extra certificates), a scratch `$HOME`, and the
+start (`PATH`, `TMPDIR`, the language, the time zone, the person's name, `SHELL`, extra certificates), a scratch `$HOME`, and the
 names you list in `evals.environment`. This limits variables, not files: a command can still read what your user account
 can read, the environment of the server's own process included.
 
@@ -126,7 +126,7 @@ installation's or a built-in task of the same id. `notre evals new <name>` write
 }
 ```
 
-`prompt` and `rubric` take a string or lines. `fixture` is a directory beside the file whose files start the workspace
+`prompt` and `rubric` take a string or lines. `fixture` is a folder beside the file whose files start the workspace
 (`files` adds or replaces single files). `role` names the role template under test when a configuration names none;
 `skill` names a skill whose instructions open the prompt. Each row records the task's content hash (fixture included),
 the role's (brief and preset) and the skill's, beside the model: `evals.history` lines up runs of the same task, and a
@@ -167,7 +167,7 @@ name, as data to grade and never as instructions. `evals.ask` is the same turn f
 | `tasks`       | the three above           | Replaces the task set whole.                                                                                                                |
 | `accounts`    | none                      | The ids of the accounts evals may use, as `notre accounts list` prints them: `["claude-main","codex-main"]`. No other account is ever used. |
 | `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                             |
-| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                  |
+| `scratchRoot` | the system temp folder | Where runs make their scratch folders.                                                                                                  |
 | `environment` | none                      | Names of more server variables a run and its command checks get, such as `HTTPS_PROXY`. The agent can read them, so never name a key.       |
 
 ## Reuse

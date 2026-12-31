@@ -7,7 +7,7 @@ const baseOf = (reason: InstructionReason): string =>
   Match.valueTags(reason, {
     GlobalRoot: global => `global instructions in ${global.root}`,
     Ancestor: ancestor => `project instructions in ${ancestor.directory}, on the way from the workspace root to ${ancestor.cwd}`,
-    Nested: nested => `directory instructions in ${nested.directory}, for touched path ${nested.touched}`,
+    Nested: nested => `folder instructions in ${nested.directory}, for touched path ${nested.touched}`,
     Imported: imported => `imported by ${imported.by} (${TextKit.plural({ count: imported.depth, one: 'hop' })})`,
     NativeGlobal: native => `${native.harness}'s global rules, for ${native.model}`,
     Contributed: contributed => `added by the ${contributed.plugin} plugin`,

@@ -161,7 +161,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 /** A subscription the push service no longer knows: the row is deleted and the user re-enables push. */
 const goneHint =
-  'The push service answers 404/410 for a subscription the browser revoked; the row is deleted, and the user re-enables push in Settings → Notifications.'
+  'The push service answers 404/410 for a subscription the browser revoked; the row is deleted, and the person re-enables push in Settings → Notifications.'
 
 /** Any other refusal keeps the row and counts it, so `push.list` shows a device that stopped receiving. */
 /**
@@ -507,7 +507,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
               Effect.catch(error =>
                 Effect.logWarning('web push: an inbox row was not pushed; it is still in the inbox', {
                   error: messageOf(error),
-                  hint: 'Run push.test to see which devices still receive, and re-enable push on a stale one in Settings → Notifications.',
+                  hint: 'Run push.test to see which devices still receive, and re-enable push on one that stopped receiving in Settings → Notifications.',
                 }),
               ),
             )

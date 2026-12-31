@@ -35,7 +35,7 @@ const dismissLandingCommand = {
   id: 'page.integrationqueue.dismiss',
   title: 'Dismiss a failed landing',
   description:
-    "Takes the thread `threadId`'s failed, refused or conflicted landings off its Landing card (`integrations.dismiss`); they stay in the Landing queue's history. Run only when the user asked.",
+    "Takes the thread `threadId`'s failed, refused or conflicted landings off its Landing card (`integrations.dismiss`); they stay in the Landing queue's history. Run only when the person asked.",
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'integrations.dismiss', input: { thread: '{input.threadId}' } },

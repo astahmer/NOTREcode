@@ -15,9 +15,9 @@ import { keepFollowing } from '../src/follow-loop.ts'
 
 const every: Duration.Input = '5 seconds'
 
-const stopped = 'delegation: following child runs stopped'
-const resumed = 'delegation: following child runs resumed'
-const silent = "a child's late failure is not reported"
+const stopped = 'delegation: following subagent runs stopped'
+const resumed = 'delegation: following subagent runs resumed'
+const silent = "a subagent's late failure is not reported"
 
 /** A cause the SQL layer produces once its connection is gone: no result code, so only the message names it. */
 const closedDatabase = () => new Error('database is not open')

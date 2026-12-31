@@ -156,7 +156,7 @@ export class WorkerJoinCredential {
     const refusal = (reason: string) =>
       new JoinCredentialError({
         message: `the join credential for ${origin} could not be written to ${file} (${reason})`,
-        hint: `Make ${input.homeDirectory} writable by this user and run notre worker join again: without that record a rebooted worker cannot rejoin, and ${enrollHint(input.url, input.workerId)} is the only way back.`,
+        hint: `Make ${input.homeDirectory} writable by this account and run notre worker join again: without that record a rebooted worker cannot rejoin, and ${enrollHint(input.url, input.workerId)} is the only way back.`,
       })
     yield* fs.makeDirectory(input.homeDirectory, { recursive: true }).pipe(Effect.mapError(error => refusal(error.reason._tag)))
     yield* fs

@@ -61,7 +61,7 @@ const inboxScreen: ScreenSpec = {
   when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'inbox.list'),
   rows,
   open: row => dataOf(row).thread,
-  empty: 'nothing waits for you: an approval, a failed run, a mention or a notice lands here',
+  empty: 'nothing waits for you: an approval, a failed run, a mention or a notification lands here',
   actions: [
     {
       key: 'r',

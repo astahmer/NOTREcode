@@ -28,7 +28,7 @@ export const decisionsRecent = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them.',
+    'The most recent guard verdicts (`deny`, `ask`, `defer`, and calls admitted by a permission with `approvedBy`), newest last, with the contribution that gave them.',
   input: Schema.Struct({ limit: Schema.optionalKey(Count) }),
   output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
 })

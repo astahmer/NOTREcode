@@ -601,7 +601,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         if (Option.isNone(chosen.lander) && seen.stale) {
           const skipped = chosen.skips.join(', ')
           yield* log(
-            `WARNING no lander runs the current land script (${skipped}); landing anyway on a stale host with an old gate: run \`notre landing install-scripts\``,
+            `WARNING no lander runs the current land script (${skipped}); landing anyway on a stale machine with an old gate: run \`notre landing install-scripts\``,
           )
           chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: true, quiet: true })
         }

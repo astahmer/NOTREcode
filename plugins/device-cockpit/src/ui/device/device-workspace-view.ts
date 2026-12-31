@@ -833,8 +833,8 @@ export const DeviceToolsPanelView = (
           h.div.class(styles.field).children(
             TextInput(h, {
               value: model.pushText,
-              placeholder: 'Alert text',
-              label: 'Alert text',
+              placeholder: 'Notification text',
+              label: 'Notification text',
               disabled: controlsDisabled || !hasForeground,
               onInput: value => DeviceWorkspaceMessage.UpdatedPushText({ value }),
             }),

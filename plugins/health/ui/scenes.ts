@@ -61,8 +61,8 @@ const inbox = failure({
 const doctor = {
   worst: 'warn',
   findings: [
-    { check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null },
-    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
+    { check: 'home', status: 'ok', summary: 'the home folder is writable', hint: null },
+    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune finished runs.' },
     { check: 'trust', status: 'skipped', summary: 'the project is not trusted', hint: null },
   ],
 }
@@ -171,14 +171,14 @@ const recoveredMany = Array.from({ length: 21 }, (_, index) =>
 const busyDoctor = {
   worst: 'warn',
   findings: [
-    { check: 'backup', status: 'warn', summary: 'the last backup is 9 days old', hint: 'Run `notre installation backup`, then prune settled runs.' },
-    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
+    { check: 'backup', status: 'warn', summary: 'the last backup is 9 days old', hint: 'Run `notre installation backup`, then prune finished runs.' },
+    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune finished runs.' },
     { check: 'disk', status: 'warn', summary: 'the disk has 4 GB free', hint: 'Free space on the NOTRECODE_HOME volume, then re-check.' },
-    { check: 'queue', status: 'warn', summary: 'two landing runs waited over an hour', hint: 'Run `notre landing queue`, then cancel the stale run.' },
-    { check: 'accounts', status: 'warn', summary: 'a provider key expires in 3 days', hint: 'Run `notre accounts list`, then sign in again.' },
+    { check: 'queue', status: 'warn', summary: 'two landing runs waited over an hour', hint: 'Run `notre landing queue`, then stop the old run.' },
+    { check: 'accounts', status: 'warn', summary: 'a provider secret expires in 3 days', hint: 'Run `notre accounts list`, then sign in again.' },
     { check: 'trust', status: 'warn', summary: 'the project trust file was edited by hand', hint: null },
-    { check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null },
-    { check: 'config', status: 'ok', summary: 'the configuration parses', hint: null },
+    { check: 'home', status: 'ok', summary: 'the home folder is writable', hint: null },
+    { check: 'config', status: 'ok', summary: 'the settings parse', hint: null },
     { check: 'git', status: 'ok', summary: 'git is on the path', hint: null },
     { check: 'jj', status: 'ok', summary: 'jj is on the path', hint: null },
     { check: 'node', status: 'ok', summary: 'the Node version matches .node-version', hint: null },
@@ -192,7 +192,7 @@ const busyDoctor = {
     { check: 'usage', status: 'ok', summary: 'the usage store opens', hint: null },
     { check: 'network', status: 'ok', summary: 'the network answers', hint: null },
     { check: 'keys', status: 'ok', summary: 'the keys store opens', hint: null },
-    { check: 'locks', status: 'ok', summary: 'no stale lock file is left', hint: null },
+    { check: 'locks', status: 'ok', summary: 'no old lock file is left', hint: null },
     { check: 'clock', status: 'ok', summary: 'the clock is in step', hint: null },
   ],
 }

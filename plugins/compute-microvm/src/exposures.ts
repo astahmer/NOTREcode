@@ -18,7 +18,7 @@ export const microvmExposures: ReadonlyArray<Exposure> = [
         { label: 'isolation', value: '{isolation.kind|default:-}' },
         { label: 'fork', value: '{canFork|map:true=yes,*=no}' },
       ],
-      empty: 'no microVM host is configured; add one under compute-microvm.hosts',
+      empty: 'no microVM machine is configured; add one under compute-microvm.hosts',
     },
   },
   {
@@ -30,7 +30,7 @@ export const microvmExposures: ReadonlyArray<Exposure> = [
         'image {hash} on {host}: {cached|map:true=cached,*=built} ({sizeMb} MiB)',
         'path {path}',
         'sha256 {imageSha256}',
-        'use it: set rootfsImage of host {host} to {path}',
+        'use it: set rootfsImage of machine {host} to {path}',
       ],
     },
   },

@@ -322,7 +322,7 @@ export const DecisionsNoDeps = DecisionsDef.make({
           h.p
             .class(settingsNote)
             .attr('data-decisions-add', '')
-            .children('Put a judge in front of any operation with Gates in Settings › Decide; a plugin adds its own caller with DecisionCallers.declare.'),
+            .children('Put a judge in front of any operation with Judges in Settings › Decide; a plugin adds its own caller with DecisionCallers.declare.'),
         ),
       )
   },

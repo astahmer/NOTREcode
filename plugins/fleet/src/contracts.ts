@@ -208,7 +208,7 @@ export const fleetEnroll = defineOperation({
   id: 'fleet.enroll',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Issues a short-lived enrollment token for this coordinator, plus the URL workers dial out to. The worker opens the connection, so no port forwarding, VPN or SSH is needed. ${enrollHint} Runs only when the user asked.`,
+  description: `Issues a short-lived enrollment token for this coordinator, plus the URL workers dial out to. The worker opens the connection, so no port forwarding, VPN or SSH is needed. ${enrollHint} Runs only when the person asked.`,
   input: Schema.Struct({
     ttlMs: Schema.optional(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'How long the token stays valid. Default: the plugin option `tokenTtlMs`.' }),
@@ -284,7 +284,7 @@ export const fleetHosts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause, allowed hours and note.',
+    'Every machine this coordinator knows: the connected workers and every machine that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause, allowed hours and note.',
   input: Schema.Struct({}),
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
@@ -320,7 +320,7 @@ export const fleetWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every host with its name, connection, status, pause, allowed hours, note, whether it takes threads and since when it is offline: now, then again each time one of them moved (a host joined, left, was paused, resumed, renamed, marked or forgotten, its hours began or ended, it turned busy or idle). fleet.hosts has the rest: capacity, landing gates.',
+    'Every machine with its name, connection, status, pause, allowed hours, note, whether it takes threads and since when it is offline: now, then again each time one of them moved (a machine joined, left, was paused, resumed, renamed, marked or removed, its hours began or ended, it turned busy or idle). fleet.hosts has the rest: capacity, landing gates.',
   input: Schema.Struct({}),
   output: Schema.Struct({ hosts: Schema.Array(WatchedHost) }),
 })
@@ -404,7 +404,7 @@ export const fleetReadHost = defineOperation({
   id: 'fleet.readHost',
   kind: 'query',
   description:
-    'Internal seam: one connected worker read for the Host and Fleet panels, as its own host monitor samples it (the machine, its light status reading, its processes cut like host.processes, or its tools). Takes no slot. Read-only.',
+    'Internal seam: one connected worker read for the Machine and Fleet panels, as the host-monitor plugin samples it (the machine, its light status reading, its processes cut like host.processes, or its tools). Takes no slot. Read-only.',
   input: Schema.Struct({ worker: Schema.String, ask: HostAsk }),
   output: HostAnswer,
   error: FleetFailure,
@@ -502,7 +502,7 @@ export const fleetHostTools = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The tools each fleet machine needs to run work sent from here (node, pnpm, git, jj, flock, perl, the browser the browser tests use, free disk; bun when a test asks for it): installed or not, the version, the oldest that works, whether it is older than this machine's, and one next step per problem. Answers the last known reading with its age; `check` reads again. A machine is never asked while a landing or a test run uses it. Also says how far an update started with fleet.toolsUpdate is. Installs and upgrades nothing. Reads only.",
+    "The tools each fleet machine needs to run work sent from here (node, pnpm, git, jj, flock, perl, the browser the browser tests use, free disk; bun when a test asks for it): installed or not, the version, the oldest that works, whether it is older than this machine's, and one next step per problem. Answers the last known reading with its age; `check` reads again. A machine is never asked while a landing or a test run uses it. Also says how far an update started with fleet.toolsUpdate is. Installs and updates nothing. Reads only.",
   input: Schema.Struct({
     host: Schema.optionalKey(Schema.String).annotate({ description: 'One machine by its id, as fleet.hosts lists it; every machine when absent.' }),
     check: Schema.optionalKey(Schema.Literals(['stale', 'now'])).annotate({
@@ -562,7 +562,7 @@ export const fleetToolsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Updates the tools of one fleet machine that are behind, each with the package manager that installed it there, up to what NOTREcode needs and never past a pin. Without `approve` it changes nothing and answers the plan: tool, from, to, command, whether it can be put back, and the steps a person has to do (Nix, sudo, an unknown origin). With `approve` it waits until no landing, test run or fleet work uses the machine, takes no new work there meanwhile, runs one tool at a time, stops at the first failure and reads each tool again. Never uses sudo and installs nothing that is missing. Runs only when the user asked.',
+    'Updates the tools of one fleet machine that are behind, each with the package manager that installed it there, up to what NOTREcode needs and never past a pin. Without `approve` it changes nothing and answers the plan: tool, from, to, command, whether it can be reverted, and the steps a person has to do (Nix, sudo, an unknown origin). With `approve` it waits until no landing, test run or fleet work uses the machine, takes no new work there meanwhile, runs one tool at a time, stops at the first failure and reads each tool again. Never uses sudo and installs nothing that is missing. Runs only when the person asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The machine by its id, as fleet.hosts lists it.' }),
     approve: approveField,
@@ -576,7 +576,7 @@ export const fleetToolsUpdateAll = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Updates the tools of every fleet machine, one machine after the other, as fleet.toolsUpdate does for one. Without `approve` it changes nothing and answers the plan for each machine. A machine that a landing, a test run or fleet work uses when its turn comes is skipped and says so; a failure ends that machine only. Runs only when the user asked.',
+    'Updates the tools of every fleet machine, one machine after the other, as fleet.toolsUpdate does for one. Without `approve` it changes nothing and answers the plan for each machine. A machine that a landing, a test run or fleet work uses when its turn comes is skipped and says so; a failure ends that machine only. Runs only when the person asked.',
   input: Schema.Struct({ approve: approveField }),
   output: ToolsUpdateOutput,
   error: FleetFailure,
@@ -587,7 +587,7 @@ export const fleetToolsUpdateStop = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Ends an update of tools: one that waits is cancelled, one that runs stops after the tool it is on, and the result of one that ended is dismissed. Puts nothing back. Runs only when the user asked.',
+    'Stops an update of tools: one that waits is stopped, one that runs stops after the tool it is on, and the result of one that ended is dismissed. Reverts nothing. Runs only when the person asked.',
   input: Schema.Struct({
     host: Schema.optionalKey(Schema.String).annotate({ description: 'One machine by its id; every machine with an update when absent.' }),
   }),
@@ -623,7 +623,7 @@ export const fleetCandidates = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Machines that could join this fleet, as plugins find them (the tailscale plugin adds the computers of this tailnet), with the machines the fleet already knows left out, plus one note per source that could not answer and how to fix it. Empty when no plugin contributes. Read-only.',
+    'Machines that could join this fleet, as plugins find them (the tailscale plugin adds the machines of this tailnet), with the machines the fleet already knows left out, plus one note per source that could not answer and how to fix it. Empty when no plugin contributes. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     candidates: Schema.Array(FleetCandidate),
@@ -641,36 +641,36 @@ export const fleetHostSet = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed, whether threads may run on it, or the daily hours it may run work: outside them it takes none, and work that could still run when they end is not started there. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
+    'Changes one machine of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed, whether threads may run on it, or the daily hours it may run work: outside them it takes none, and work that could still run when they end is not started there. Naming a machine that never joined adds it to the roster. Runs only when the person asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     name: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(80)).annotate({
-        description: 'What people call the host, for example `WSL Windows box`. Empty shows its id again.',
+        description: 'What people call the machine, for example `WSL Windows box`. Empty shows its id again.',
       }),
     ),
     weight: Schema.optionalKey(HostWeight),
     note: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(500)).annotate({
-        description: 'Free text shown with the host, for example `Windows; at most one suite`. Empty clears it.',
+        description: 'Free text shown with the machine, for example `Windows; at most one suite`. Empty clears it.',
       }),
     ),
     pauseMinutes: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 * 24 * 60 })).annotate({
-        description: 'Pause new work on this host for this many minutes (at most 7 days); 0 pauses it until resumed.',
+        description: 'Pause new work on this machine for this many minutes (at most 7 days); 0 pauses it until resumed.',
       }),
     ),
-    resume: Schema.optionalKey(Schema.Boolean.annotate({ description: 'End a pause now, so the host takes new work again.' })),
+    resume: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Lift a pause now, so the machine takes new work again.' })),
     hours: Schema.optionalKey(
       Schema.NullOr(AllowedHours).annotate({
         description:
-          'The only hours the host may run work, in its own time zone, for example `{"from":"00:00","to":"08:00","timeZone":"Europe/Paris"}` (every day unless `days` names some). Null lets it work at any time again.',
+          'The only hours the machine may run work, in its own time zone, for example `{"from":"00:00","to":"08:00","timeZone":"Europe/Paris"}` (every day unless `days` names some). Null lets it work at any time again.',
       }),
     ),
     takesThreads: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'False marks the host "Not for threads": it still takes fleet work such as test runs, but nobody can pick it for a new thread and NOTREcode is not started on it. True lifts that.',
+          'False marks the machine "Not for threads": it still takes fleet work such as test runs, but nobody can pick it for a new thread and NOTREcode is not started on it. True lifts that.',
       }),
     ),
   }),
@@ -683,7 +683,7 @@ export const fleetHostConnect = defineOperation({
   personOnly: 'choose that machine under “Runs on” in a new thread',
   exposure: ['admin'],
   description:
-    "Makes a connected host ready for threads, when a person chooses it under Runs on: starts NOTREcode there over the host's own fleet connection (or finds the one that runs), pairs it with a one-time code nobody sees, and answers the paired server's name. Ending the call before it answers stops what it started and leaves no pairing. A host marked not for threads or paused is refused. Allowed hours keep agents off a host, not the person who chooses it: started outside them, it runs until they end next. Runs only when the user asked.",
+    "Makes a connected machine ready for threads, when a person chooses it under Runs on: starts NOTREcode there over the machine's own fleet connection (or finds the one that runs), pairs it with a one-time code nobody sees, and answers the paired server's name. Ending the call before it answers stops what it started and leaves no pairing. A machine marked not for threads or paused is refused. Allowed hours keep agents off a machine, not the person who chooses it: started outside them, it runs until they end next. Runs only when the person asked.",
   input: Schema.Struct({ host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }) }),
   output: Schema.Struct({
     /** The paired server's name, as `web.servers` lists it. */
@@ -699,10 +699,10 @@ export const fleetHostForget = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
+    'Removes one machine that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected machine is refused: drain it first. Runs only when the person asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
-    confirm: Schema.optionalKey(Schema.Literal(true).annotate({ description: 'True forgets it; absent previews what it would remove.' })),
+    confirm: Schema.optionalKey(Schema.Literal(true).annotate({ description: 'True removes it; absent previews what it would remove.' })),
   }),
   output: Schema.Struct({
     host: FleetHost,
@@ -766,7 +766,7 @@ export const testsRun = defineOperation({
   asksAs: 'runs test files, here or on other machines',
   exposure: ['admin'],
   description:
-    "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the user asked.",
+    "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the person asked.",
   input: TestsInput,
   output: TestsRunOutput,
   error: PlacementFailed,
@@ -774,7 +774,7 @@ export const testsRun = defineOperation({
 
 export const FleetRunInput = Schema.Struct({
   command: Schema.String.annotate({ description: 'Shell command, run through the shell of the target (/bin/sh, or cmd.exe on Windows).' }),
-  cwd: Schema.optional(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
+  cwd: Schema.optional(Schema.String.annotate({ description: 'Working folder inside the workspace snapshot; `.` by default.' })),
   workerId: Schema.optional(Schema.String.annotate({ description: 'Run on this worker. Unknown or disconnected ids fail instead of falling back.' })),
   labels: Schema.optional(
     Schema.Array(Schema.String).annotate({
@@ -801,7 +801,7 @@ export const FleetRunInput = Schema.Struct({
   ),
   timeoutMs: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-      description: 'Kill the process group after this long. Default: the plugin option `commandTimeoutMs`.',
+      description: 'Stop the process group after this long. Default: the plugin option `commandTimeoutMs`.',
     }),
   ),
   workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
@@ -814,7 +814,7 @@ export const FleetRunInput = Schema.Struct({
   thread: Schema.optional(
     Schema.String.annotate({
       description:
-        "The thread this command works for, shown on the host that runs it (the Fleet panel's Working on). A label only, it grants nothing; a call made inside a thread keeps that thread. The CLI fills it from $NOTRE_THREAD_ID.",
+        "The thread this command works for, shown on the machine that runs it (the Fleet panel's Working on). A label only, it grants nothing; a call made inside a thread keeps that thread. The CLI fills it from $NOTRE_THREAD_ID.",
     }),
   ),
 })
@@ -836,7 +836,7 @@ export const fleetDrain = defineOperation({
   id: 'fleet.drain',
   kind: 'mutation',
   description:
-    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked, and needs confirm: `notre worker join` on that machine is what brings it back.',
+    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the person asked, and needs confirm: `notre worker join` on that machine is what brings it back.',
   input: Schema.Struct({
     workerId: Schema.String,
     timeoutMs: Schema.optionalKey(
@@ -868,7 +868,7 @@ export const fleetAcquire = defineOperation({
   id: 'fleet.acquire',
   kind: 'mutation',
   description:
-    'Finds or provisions a worker advertising every label and the required tool when none is connected. Answers the worker id, or null with the reason. May spend money, so it is called only from a user-requested fleet.run. Runs only when the user asked.',
+    'Finds or provisions a worker advertising every label and the required tool when none is connected. Answers the worker id, or null with the reason. May spend money, so it is called only from fleet.run that a person requested. Runs only when the person asked.',
   input: Schema.Struct({ labels: Schema.Array(Schema.String), tool: Schema.String, reason: Schema.String }),
   output: Schema.Struct({ workerId: Schema.NullOr(Schema.String), summary: Schema.String }),
   error: FleetFailure,
@@ -880,7 +880,7 @@ export const fleetRun = defineOperation({
   asksAs: 'runs a command on another machine',
   exposure: ['admin'],
   description:
-    'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the user asked.',
+    'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the person asked.',
   input: FleetRunInput,
   output: Schema.Struct({ placement: CommandPlacement, result: CommandResult }),
   error: FleetError,
@@ -937,12 +937,12 @@ export const FleetExecInput = Schema.Struct({
     description:
       'Keep stdin open after writing the provided text, for a CLI that needs to reply before EOF. The timeout and stream cancellation still close it.',
   }),
-  cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
+  cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working folder inside the workspace snapshot; `.` by default.' })),
   workspace: Schema.optionalKey(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
   timeoutMs: Schema.optionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
       description:
-        'Kill the process group after this long; the stream then ends with `Exited { timedOut: true }`. Default: the plugin option `commandTimeoutMs`.',
+        'Stop the process group after this long; the stream then ends with `Exited { timedOut: true }`. Default: the plugin option `commandTimeoutMs`.',
     }),
   ),
   returnEdits: Schema.optionalKey(
@@ -954,7 +954,7 @@ export const FleetExecInput = Schema.Struct({
   collect: Schema.optionalKey(
     Schema.Array(Schema.String).check(Schema.isMaxLength(4)).annotate({
       description:
-        'Relative paths read from the run directory after the program ends on its own, each up to 1 MiB, sent back as one Collected event before Applied and never part of the patch.',
+        'Relative paths read from the run folder after the program ends on its own, each up to 1 MiB, sent back as one Collected event before Applied and never part of the patch.',
     }),
   ),
   secrets: Schema.optionalKey(
@@ -973,7 +973,7 @@ export const fleetExec = defineOperation({
   id: 'fleet.exec',
   kind: 'subscription',
   description:
-    'Streams one program (no shell) on a named worker inside the synced workspace snapshot, with extra environment and stdin: stdout and stderr as they are produced, then the files it changed applied back here, then the exit. Interrupting the stream sends a cancel that kills its process group. Runs only when the user asked or an agent runtime runs a turn on that worker.',
+    'Streams one program (no shell) on a named worker inside the synced workspace snapshot, with extra environment and stdin: stdout and stderr as they are produced, then the files it changed applied back here, then the exit. Stopping the stream stops its process group. Runs only when the person asked or an agent turn runs on that worker.',
   input: FleetExecInput,
   output: FleetExecEvent,
   error: FleetError,

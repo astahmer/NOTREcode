@@ -134,9 +134,9 @@ describe('Health actions', () => {
           RunDoctor,
           HealthMessage.LoadedDoctor({
             report: report([
-              { check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null },
+              { check: 'home', status: 'ok', summary: 'the home folder is writable', hint: null },
               { check: 'trust', status: 'skipped', summary: 'the project is not trusted', hint: null },
-              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
+              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune finished runs.' },
               { check: 'plugins', status: 'fail', summary: 'a plugin is not installed', hint: 'Run `notre plugins install x`, then re-check.' },
             ]),
             now: at,
@@ -161,7 +161,7 @@ describe('Health actions', () => {
           RunDoctor,
           HealthMessage.LoadedDoctor({
             report: report([
-              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
+              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune finished runs.' },
             ]),
             now: at,
           }),

@@ -445,7 +445,7 @@ const iconPicker = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShown): 
     .children(
       choice({
         name: '',
-        label: 'Folder icon: its views',
+        label: 'Folder icon: its panels',
         glyph: h.span
           .class(inputs.classes.folderStack)
           .attr('aria-hidden', 'true')
@@ -810,8 +810,8 @@ const tileContents = <M, R>(
       ? h.input
           .attr('type', 'search')
           .class(styles.field)
-          .attr('aria-label', 'Search views')
-          .attr('placeholder', 'Search views')
+          .attr('aria-label', 'Search panels')
+          .attr('placeholder', 'Search panels')
           .attr('data-wb-rail-add-search', options.side)
           .value(model.menuText)
           .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
@@ -851,7 +851,7 @@ const tileContents = <M, R>(
                   .children(...group.members.map(entry => tileButton(inputs, entry))),
               ),
           ),
-          noMatch && h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`),
+          noMatch && h.p.class(styles.note).children(`No panel matches “${model.menuText.trim()}”.`),
           sheetEntry !== undefined && tileSheet(inputs, sheetEntry),
         )
     : null
@@ -1002,7 +1002,7 @@ const addContents = <M, R>(
         h.span.class(inputs.classes.grow).children(row.title),
       )
   const noMatch: ReadonlyArray<LayoutChild<M, R>> =
-    onRail || strip.length > 0 ? [] : [h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)]
+    onRail || strip.length > 0 ? [] : [h.p.class(styles.note).children(`No panel matches “${model.menuText.trim()}”.`)]
   const addRows: ReadonlyArray<LayoutChild<M, R>> = addable.length === 0 ? noMatch : addable.map(addRow)
   // A phone's sheet groups the other views by the job they serve, one card each, as GitHub's Home groups its rows (visual
   // council rounds 5–7: one A–Z list of twenty views is a list to read, not to find in). A view naming no job is Other.
@@ -1016,8 +1016,8 @@ const addContents = <M, R>(
       : h.input
           .attr('type', 'search')
           .class(styles.field)
-          .attr('aria-label', 'Search views')
-          .attr('placeholder', 'Search views')
+          .attr('aria-label', 'Search panels')
+          .attr('placeholder', 'Search panels')
           .attr('data-wb-rail-add-search', options.side)
           .value(model.menuText)
           .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
@@ -1027,7 +1027,7 @@ const addContents = <M, R>(
           }),
     h.div
       .attr('role', 'menu')
-      .attr('aria-label', options.only === 'tail' ? 'More views' : 'Views')
+      .attr('aria-label', options.only === 'tail' ? 'More panels' : 'Panels')
       .class(styles.list)
       .children(
         // A phone has no rail to name: its sheet calls the rail's views Pinned, and the rest More views.
@@ -1046,7 +1046,7 @@ const addContents = <M, R>(
           h.p
             .class(inputs.classes.heading)
             .attr('aria-hidden', 'true')
-            .children(model.phone ? 'More views' : 'Add to the rail'),
+            .children(model.phone ? 'More panels' : 'Add to the rail'),
         ...(tail && !oneList ? addRows : []),
       ),
     // A phone's sheet: the pinned views on one card, then a card per job, as GitHub's Home puts Favorites over the rest.
@@ -1058,7 +1058,7 @@ const addContents = <M, R>(
           : [
               h.div
                 .attr('role', 'menu')
-                .attr('aria-label', 'Views')
+                .attr('aria-label', 'Panels')
                 .class(styles.list)
                 .children(...noMatch),
             ]
@@ -1316,8 +1316,8 @@ const groupViews = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly g
     h.input
       .attr('type', 'search')
       .class(styles.menuSearch)
-      .attr('aria-label', 'Search views')
-      .attr('placeholder', 'Search views')
+      .attr('aria-label', 'Search panels')
+      .attr('placeholder', 'Search panels')
       .attr('data-wb-menu-search', options.group)
       .value(model.menuText)
       .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
@@ -1328,7 +1328,7 @@ const groupViews = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly g
       .attr('data-wb-menu-views', options.group)
       .children(
         ...(views.length === 0
-          ? [h.p.class(styles.menuEmpty).attr('data-wb-menu-empty', options.group).children(`No view matches “${model.menuText.trim()}”.`)]
+          ? [h.p.class(styles.menuEmpty).attr('data-wb-menu-empty', options.group).children(`No panel matches “${model.menuText.trim()}”.`)]
           : views.map(kind =>
               h.button
                 .key(kind.id)

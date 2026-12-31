@@ -52,7 +52,7 @@ const parkedIn = (kernel: KernelShape) =>
     const parked: ParkedIntegration = {
       participant: alice.participant,
       title: 'Integration 1a2b3c4d conflicted',
-      body: 'Integration 1a2b3c4d onto main parked: the rebase left conflicts in kkmnoprs. Resolve them in the thread workspace, then `notre integrations enqueue thread-1`.',
+      body: 'Integration 1a2b3c4d onto main not landed: the rebase left conflicts in kkmnoprs. Resolve them in the thread workspace, then `notre integrations enqueue thread-1`.',
       thread: thread.id,
       entry: 'entry-1',
       status: 'conflicted',

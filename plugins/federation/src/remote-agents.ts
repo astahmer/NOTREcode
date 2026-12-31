@@ -169,7 +169,7 @@ export const hostAgentCall = Effect.fn('host agent call')(function* <R>(options:
       if (handles.length === 0 || handles.length !== ids.length)
         return yield* denied(
           options.operation,
-          "a peer reads the profiles of this installation's own agents here, and nobody else's",
+          "another installation reads the profiles of this installation's own agents here, and nobody else's",
           "ask for agent identities of the installation hosting the thread (agent:<handle>@<its did>); ask each person's own installation for theirs",
         )
       return { operation: options.operation, input: { ids: handles.map(handle => `${agentPrefix}${handle}`) } }
@@ -179,7 +179,7 @@ export const hostAgentCall = Effect.fn('host agent call')(function* <R>(options:
       if (named === undefined)
         return yield* denied(
           options.operation,
-          "a peer runs this installation's own agents on the shared thread, named by handle or identity",
+          "another installation runs this installation's own agents on the shared thread, named by handle or identity",
           'name one of the agents agents.list answers for the shared thread',
         )
       // Only an agent the roster offers runs for a peer (D134): one turned off here, or one this installation never
@@ -212,7 +212,7 @@ export const hostAgentCall = Effect.fn('host agent call')(function* <R>(options:
       if (participant === undefined || handle === undefined)
         return yield* denied(
           options.operation,
-          "a peer follows this installation's own agents in the shared thread, and nobody else",
+          "another installation follows this installation's own agents in the shared thread, and nobody else",
           'follow an agent identity of the installation hosting the thread (agent:<handle>@<its did>)',
         )
       // Scoped to the shared thread: following from a peer never reveals the agent's work in another thread here.

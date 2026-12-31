@@ -13,7 +13,7 @@ export const fleetHostsPanel = {
   description: 'The machines this server runs work on: status, resources, weight, pauses and notes.',
   icon: 'monitor',
   multiple: true,
-  keywords: 'fleet hosts machines workers enroll join pause weight',
+  keywords: 'fleet machines machines workers enroll join pause weight',
   source: { _tag: 'Island', module: '@notrecode/fleet/ui/hosts-panel' },
 } satisfies UiContribution
 
@@ -23,7 +23,7 @@ export const fleetChip = {
   plugin: 'fleet',
   slot: 'statusbar.items',
   id: 'fleet.count',
-  title: 'Fleet hosts',
+  title: 'Fleet machines',
   icon: 'monitor',
   source: { _tag: 'Island', module: '@notrecode/fleet/ui/fleet-chip' },
 } satisfies UiContribution

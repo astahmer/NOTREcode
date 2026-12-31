@@ -14,7 +14,7 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`), errors, `operations` |
 | `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                  |
 | `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
-| `@notrecode/inbox/tui/inbox` | The TUI's Inbox screen (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notice's one-press action, `u` runs its confirmed action on the second press                                                 |
+| `@notrecode/inbox/tui/inbox` | The TUI's Inbox page (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notification's one-press action, `u` runs its confirmed action on the second press                                                 |
 
 The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {unread}`, `!{needsYou}`), drawn by the TUI and
 `notre status`; hidden on the web, where the rail's bell counts the same rows.
@@ -71,19 +71,19 @@ One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what
 
 The three tabs split decisions from agent traffic: For you holds mentions, replies in your comment discussions and mail
 addressed to you, Needs action holds only rows waiting on your decision (approvals, questions and decide asks), and
-Agents holds finished and failed runs plus agent and system notices. `needsYou` is true only for `needsApproval`, so
+Agents holds finished and failed runs plus agent and system notifications. `needsYou` is true only for `needsApproval`, so
 `inbox.counts.needsYou` equals the Needs action count.
 
-A notice's row says what it is about: its kind declares `look: { icon, label }` (`NotificationKinds.define`, or the same field in
+A notification's row says what it is about: its kind declares `look: { icon, label }` (`NotificationKinds.define`, or the same field in
 a manifest's `notifications`), an icon from a closed list and one or two words. A kind that declares none reads as a bell
-and "Notice". The row has a colour only when the publisher passes `urgency`: `danger` when something stopped, `warning`
+and "Notification". The row has a colour only when the publisher passes `urgency`: `danger` when something stopped, `warning`
 when it soon will. A changed urgency is news, so an archived row comes back. The step a row offers on the page (Open
 Settings, or a thread's Pick a model) is a button in the bell too.
 
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
 read row; a different approval reason does re-open it. The state is read when the row is written, because observers finish
-in any order: a late notice of an earlier approval neither re-opens its row nor removes the one that says the run failed.
+in any order: a late notification of an earlier approval neither re-opens its row nor removes the one that says the run failed.
 
 ### Categories
 
@@ -238,7 +238,7 @@ With it configured the `web-push` plugin joins the plan: Settings › Notificati
 5. **A subscription moves with a re-subscribe.** It is keyed by endpoint: the same endpoint stored by another participant
    moves to that participant, and `push.unsubscribe` removes only the caller's own.
 
-iOS needs the app added to the Home Screen (16.4+) before a web push subscription is possible at all; Android Chrome and
+iOS needs the app added to the Home Page (16.4+) before a web push subscription is possible at all; Android Chrome and
 desktop browsers subscribe directly.
 
 ## Requirements
@@ -276,7 +276,7 @@ desktop browsers subscribe directly.
    default implementation only echoes the item. A route decides whether a tap runs at all (`desktop` absent skips the
    popup) and what sound it plays; the inbox writes the row itself, so no channel can lose one.
 8. **Mentions resolve against real participants.** A thread's creator, its recent authors, its watchers and the configured
-   directory are candidates; matching is by id or display name, and the author is never notified of their own mention.
+   folder are candidates; matching is by id or display name, and the author is never notified of their own mention.
 9. **Presence and thread lookups never break the inbox.** A missing thread or an unavailable `presence.get` is logged at
    debug level and treated as "no thread"/"nobody watching".
 10. **Outputs use `null`, not missing keys**, for absent values (`thread`, `runId`, `url`), so a row read back equals the
@@ -292,7 +292,7 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 | `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)             |
 | `007-inbox-anchor`         | `inbox_items.anchor`: where a comment's row opens in its thread (multiplayer M27), as JSON                    |
 | `008-inbox-from`           | `inbox_items.from_participant`: who wrote what a mention or reply is about (multiplayer M37)                  |
-| `007-inbox-tabs-decisions` | Ready notices that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
+| `007-inbox-tabs-decisions` | Ready notifications that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
 
 `web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the
 `created_at` and `last_delivered_at` times and the failure count. Endpoints and keys stay in that table and never leave
@@ -327,17 +327,17 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
    `notre wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
 4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is
    the whole read model, and rows are retained forever (`inbox_items` grows with activity).
-5. **Mentions resolve against the last 100 messages** plus the directory, watchers and the creator. A participant who
-   posted earlier and is not in the directory cannot be mentioned by name; raise the window or wire a participant
-   directory operation when a real thread needs it.
+5. **Mentions resolve against the last 100 messages** plus the folder, watchers and the creator. A participant who
+   posted earlier and is not in the folder cannot be mentioned by name; raise the window or wire a participant
+   folder operation when a real thread needs it.
 6. **Mention tokens are letters, digits and `._-`.** Ids containing other punctuation (a `did:key`, for example) must be
-   matched through a display name in the directory.
+   matched through a display name in the folder.
 7. **Run state changes made in another process are not observed** (the derivation is an in-process `observe` tap). A run
    approved from a second process updates its rows only when that process's inbox observes it.
 8. **Presence is per process** and only counts open message subscriptions, so the "watching" check is best effort.
 9. **No delivery retries or queue.** A failed desktop popup (shown by `@notrecode/notification-os`) is a logged warning;
    there is no outbox, and delivery order is best effort because observe taps are detached.
-10. **The desktop popup lives in `@notrecode/notification-os`**, not here: notice-send on Linux, terminal-notifier or
+10. **The desktop popup lives in `@notrecode/notification-os`**, not here: notification-send on Linux, terminal-notifier or
     osascript on macOS, or a `forward` command. The inbox records the row and invokes `notifications.deliver`; this
     package spawns no process.
 11. **No per-thread authorization.** Any participant can list their own inbox only, but a plugin that records rows can name

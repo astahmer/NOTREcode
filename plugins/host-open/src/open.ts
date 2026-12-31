@@ -67,7 +67,7 @@ export const launchEditor = (options: {
     args: launchArgs(options),
     timeoutMillis: options.timeoutMillis,
     hints: {
-      start: 'Check that the editor still starts from a terminal on this machine (`notre host editors` lists what was found), then try again.',
+      start: 'Check that the editor still starts from a terminal on this machine (`notre host editors` lists what was found), then retry.',
       exit: 'Open the folder yourself; the message names the program that failed.',
     },
   })

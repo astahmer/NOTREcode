@@ -711,7 +711,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const hint = (() => {
       if (overridden !== undefined && overridden !== '')
         return `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
-      if (name === null) return 'Back to the defaults (minimal).'
+      if (name === null) return 'Reset to default (minimal).'
       if (solo) return 'minimal is the solo set: sharing is off and minimal applies from now on; the next Share turns the people plugins back on.'
       return `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`
     })()
@@ -876,7 +876,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       hint: stillThere
         ? `Another ${input.name} profile still exists; \`notre profiles list\` shows it.`
         : cleared.length > 0
-          ? 'Your default was this profile: back to the defaults (minimal).'
+          ? 'Your default was this profile: reset to default (minimal).'
           : 'Removed.',
     }
   })

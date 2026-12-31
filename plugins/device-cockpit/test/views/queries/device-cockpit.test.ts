@@ -37,7 +37,7 @@ describe('device cockpit view queries', () => {
       const service = yield* makeFakeDeviceService()
       const kernel = kernelForEntries(pageHandlerEntries(service))
       const error = yield* Effect.flip(refreshDeviceState().pipe(Effect.provide(kernel.layer)))
-      expect(error.message).toBe('Devices are off. Turn on Use devices in Device settings before using the device tools.')
+      expect(error.message).toBe('Devices are off. Enable Use devices in Device settings before using the device tools.')
       expect(yield* service.saveSettings({ useDevices: true, onboardingCompleted: false })).toMatchObject({ useDevices: true })
       const settings = yield* readDeviceSettings().pipe(Effect.provide(kernel.layer))
       expect(settings.useDevices).toBe(true)

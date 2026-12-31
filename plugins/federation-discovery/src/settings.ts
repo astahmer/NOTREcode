@@ -12,7 +12,7 @@ export const DiscoverySettings = Schema.Struct({
     description: 'The kinds this installation may publish. Default []: nothing is published by default.',
   }),
   /** Peer installation urls `discovery.search` asks by default. Default []. */
-  peers: Schema.optionalKey(Schema.Array(HostUrl)).annotate({ description: 'Peer installation urls `discovery.search` asks by default. Default [].' }),
+  peers: Schema.optionalKey(Schema.Array(HostUrl)).annotate({ description: 'Other installation urls `discovery.search` asks by default. Default [].' }),
   /** TTL of a published entry when `discovery.publish` names none. Default 86400 (one day). */
   ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))).annotate({
     description: 'TTL of a published entry when `discovery.publish` names none. Default 86400 (one day).',
@@ -27,7 +27,7 @@ export const DiscoverySettings = Schema.Struct({
   }),
   /** How long one peer answer may take before that source is reported as timed out. Default 5000. */
   peerTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
-    description: 'How long one peer answer may take before that source is reported as timed out. Default 5000.',
+    description: 'How long one answer from another installation may take before that source is reported as timed out. Default 5000.',
   }),
 })
 

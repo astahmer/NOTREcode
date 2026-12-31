@@ -101,7 +101,7 @@ export type HostProcess = typeof HostProcess.Type
 
 /**
  * One configured spawn limit against this machine's attributed processes. `surplus` holds the newer processes past `max`
- * that `host.endSurplus` ends; `leftAlone` the ones past it that hold an agent, which may be working: only `host.kill` ends one.
+ * that `host.endSurplus` ends; `leftAlone` the ones past it that hold an agent, which may be working: only `host.kill` stops one.
  */
 export const HostLimitStatus = Schema.Struct({
   command: Schema.String,
@@ -175,7 +175,7 @@ export const hostMetrics = defineOperation({
   id: 'host.metrics',
   kind: 'query',
   description:
-    'The machine notrecode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what notrecode causes there (the server, supervised processes, harness CLIs, test runs, workers) and per thread, heaviest first. `host` reads a paired installation instead, `worker` a fleet worker. Read-only.',
+    'The machine notrecode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what notrecode causes there (the server, supervised processes, agent CLIs, test runs, workers) and per thread, heaviest first. `host` reads a paired installation instead, `worker` a fleet worker. Read-only.',
   input: Schema.Struct({ host: Schema.optionalKey(HostField), worker: Schema.optionalKey(WorkerField) }),
   output: HostMetrics,
   error: HostMonitorFailure,
@@ -207,7 +207,7 @@ export const hostProcesses = defineOperation({
   id: 'host.processes',
   kind: 'query',
   description:
-    'The processes of the machine notrecode runs on with their CPU, memory and CPU time, each naming the NOTREcode owner that started it (server, supervisor, a supervised process and its thread, a harness CLI, a test run, a worker) or none for the person’s own. Sort, filter by text, or keep only notrecode’s. `host` reads a paired installation, `worker` a fleet worker. Read-only.',
+    'The processes of the machine notrecode runs on with their CPU, memory and CPU time, each naming the NOTREcode owner that started it (server, supervisor, a supervised process and its thread, an agent CLI, a test run, a worker) or none for the person’s own. Sort, filter by text, or keep only notrecode’s. `host` reads a paired installation, `worker` a fleet worker. Read-only.',
   input: HostProcessesInput,
   output: HostProcesses,
   error: HostMonitorFailure,
@@ -271,7 +271,7 @@ export const hostWatch = defineOperation({
   // Admin, not `ui`: it lists the machine's processes. A client also needs the reads the feed carries (`servedItsReads`).
   exposure: ['admin'],
   description:
-    'Follows one machine for the Host panel: host.metrics, host.processes and host.limits as one reading every `everyMs`, sending only the new history points and the process rows that changed. `host` follows a paired installation, `worker` a fleet worker. Read-only.',
+    'Follows one machine for the Machine panel: host.metrics, host.processes and host.limits as one reading every `everyMs`, sending only the new history points and the process rows that changed. `host` follows a paired installation, `worker` a fleet worker. Read-only.',
   input: HostWatchInput,
   output: HostWatchReading,
   error: HostMonitorFailure,
@@ -281,7 +281,7 @@ export const hostKill = defineOperation({
   id: 'host.kill',
   kind: 'mutation',
   description:
-    'Ends one process that notrecode owns on this machine (SIGTERM), after checking it again: never the server, the supervisor or a process notrecode did not start. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
+    'Stops one process that notrecode owns on this machine (SIGTERM), after checking it again: never the server, the supervisor or a process notrecode did not start. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the person asked.',
   input: Schema.Struct({
     pid: Schema.Int.annotate({ description: 'The process id `host.processes` lists with `killable: true`.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: ending a process cannot be undone.' }),
@@ -338,7 +338,7 @@ export const hostEndSurplus = defineOperation({
   id: 'host.endSurplus',
   kind: 'mutation',
   description:
-    'Ends every process past a configured spawn limit on this machine (SIGTERM), re-reading ownership first: never the server, the supervisor, an agent (it may be working; `host.kill` ends one), or a process notrecode did not start. One `command` limits it to that limit; omitted, every limit with surplus. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
+    'Stops every process past a configured spawn limit on this machine (SIGTERM), re-reading ownership first: never the server, the supervisor, an agent (it may be working; `host.kill` stops one), or a process notrecode did not start. One `command` limits it to that limit; omitted, every limit with surplus. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the person asked.',
   input: Schema.Struct({
     command: Schema.optionalKey(Schema.String).annotate({ description: 'The limit command to clean up, as `host.limits` names it; every limit when omitted.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: ending processes cannot be undone.' }),
@@ -372,7 +372,7 @@ export const hostTargets = defineOperation({
   id: 'host.targets',
   kind: 'query',
   description:
-    'The machines host.metrics and host.processes can read: this one, each paired installation whose host readings this installation holds a grant for (pass its `host`), and each fleet worker (pass its `worker` id), with what it last reported. Read-only.',
+    'The machines host.metrics and host.processes can read: this one, each paired installation whose machine readings this installation holds a grant for (pass its `host`), and each fleet worker (pass its `worker` id), with what it last reported. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ targets: Schema.Array(HostTarget) }),
 })
@@ -381,7 +381,7 @@ export const hostTargets = defineOperation({
 export const peersHostMetrics = defineOperation({
   id: 'peers.host.metrics',
   kind: 'query',
-  description: 'Internal seam: answers host.metrics for this machine to a peer that holds a grant over its host resource.',
+  description: 'Internal seam: answers host.metrics for this machine to another installation that holds a grant over it.',
   input: Schema.Struct({ host: Schema.NonEmptyString }),
   output: HostMetrics,
   error: HostMonitorFailure,
@@ -390,7 +390,7 @@ export const peersHostMetrics = defineOperation({
 export const peersHostProcesses = defineOperation({
   id: 'peers.host.processes',
   kind: 'query',
-  description: 'Internal seam: answers host.processes for this machine to a peer that holds a grant over its host resource.',
+  description: 'Internal seam: answers host.processes for this machine to another installation that holds a grant over it.',
   input: HostProcessesInput,
   output: HostProcesses,
   error: HostMonitorFailure,

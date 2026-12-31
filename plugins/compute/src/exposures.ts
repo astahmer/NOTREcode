@@ -85,7 +85,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Internal', operation: computeAdapterCreate.id, reason: 'adapter seam: compute.provision calls it inside its durable run' },
   { _tag: 'Internal', operation: computeAdapterStart.id, reason: 'adapter seam: carries the one-time enrollment token, never offered as a tool' },
-  { _tag: 'Internal', operation: computeAdapterDestroy.id, reason: 'adapter seam: compute.release is the user-facing path' },
+  { _tag: 'Internal', operation: computeAdapterDestroy.id, reason: 'adapter seam: compute.release is the person-facing path' },
   {
     _tag: 'Internal',
     operation: computeAdapterForkBatch.id,

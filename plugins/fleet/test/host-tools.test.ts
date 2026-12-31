@@ -69,7 +69,7 @@ describe('fleet: what a machine’s tools are called', () => {
   it('jj newer than here is a problem to fix here; another tool may be newer', () => {
     const rows = judgedWith([reading('jj', '0.49.0'), reading('git', '2.57.0'), reading('chromium', '1260')])
     assert.strictEqual(rows('jj').finding, 'newer-than-here')
-    assert.include(rows('jj').next ?? '', 'Upgrade jj on the Mac to 0.49.0')
+    assert.include(rows('jj').next ?? '', 'Update jj on the Mac to 0.49.0')
     assert.strictEqual(rows('git').finding, 'ok')
     assert.strictEqual(rows('chromium').finding, 'ok')
   })
@@ -115,8 +115,8 @@ describe('fleet: what a machine’s tools are called', () => {
       freeDiskBytes: 90e9,
     })
     const next = (tool: string) => rows.find(row => row.tool === tool)?.next
-    assert.strictEqual(next('git'), 'Upgrade git to 2.45.0 or newer on that machine with its package manager.')
-    assert.strictEqual(next('jj'), 'Upgrade jj to 0.48.0 on that machine with its package manager.')
+    assert.strictEqual(next('git'), 'Update git to 2.45.0 or newer on that machine with its package manager.')
+    assert.strictEqual(next('jj'), 'Update jj to 0.48.0 on that machine with its package manager.')
     assert.strictEqual(next('pnpm'), 'Install pnpm 12.23.0 or newer on that machine with its package manager.')
     for (const row of rows) assert.notInclude(`${row.why} ${row.sentence} ${row.next}`, '`', row.tool)
   })

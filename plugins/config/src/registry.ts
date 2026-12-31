@@ -54,7 +54,7 @@ const convertedSchemas = new WeakMap<Schema.Top, JsonSchema>()
 
 /**
  * `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. Converted once per
- * Schema: a config change builds the registry again over the same Schemas.
+ * Schema: a config change builds the regisretry over the same Schemas.
  */
 const jsonSchemaOf = (schema: Schema.Top): JsonSchema => {
   const known = convertedSchemas.get(schema)
@@ -111,14 +111,14 @@ interface CoreSetting {
 const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['plugins', 'load'],
-    description: 'Hot plugin loading: watch the plugin directories, load them once, or never.',
+    description: 'Hot plugin loading: watch the plugin folders, load them once, or never.',
     default: 'watch',
     scopes: both,
     machine: true,
   },
   {
     path: ['plugins', 'directories'],
-    description: "Extra plugin directories, relative to the file's base. The installation's and the project's add up.",
+    description: "Extra plugin folders, relative to the file's base. The installation's and the project's add up.",
     default: [],
     scopes: both,
     machine: true,
@@ -150,7 +150,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['approvals', 'onlyReads'],
     description:
-      'The thread only reads: its agent answers from what it can read, and every change it tries is refused, whatever the approval mode. Its subagents and side chats, at any depth, only read as long as it does, also those already running; a command already running finishes, and a Claude or Codex turn already running keeps its own tools until it ends; the thread says so and offers to stop it. A fork of the thread only reads too. Only a person changes it.',
+      'The thread only reads: its agent answers from what it can read, and every change it tries is refused, whatever the permission request mode. Its subagents and side chats, at any depth, only read as long as it does, also those already running; a command already running finishes, and a Claude or Codex turn already running keeps its own tools until it ends; the thread says so and offers to stop it. A fork of the thread only reads too. Only a person changes it.',
     default: false,
     jsonSchema: { type: 'boolean' },
     // A thread's own: an installation or a project where nothing can write is what `approvals.mode ask` is for.
@@ -159,7 +159,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['profile', 'default'],
     description:
-      'The user profile laid over the installation (`notre profiles list`): minimal, full, team or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
+      'The profile laid over the installation (`notre profiles list`): minimal, full, team or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
     scopes: both,
     machine: true,
     merge: 'installation-first',
@@ -302,14 +302,14 @@ const builtinFieldNotes = {
       'How tests.run starts each test file: argv with a "{file}" element, no shell, e.g. ["pnpm","exec","vitest","run","{file}"]. Unset runs node <file>.',
   },
   'fleet.minFreeDiskMb': { description: 'A worker reporting less free disk than this many MB takes no new work.', default: 8192 },
-  'federation.publicUrl': { description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
+  'federation.publicUrl': { description: 'The URL other installations reach this installation at; derived from server.host and server.port when unset.' },
   'federation.peerTimeoutMs': {
     description:
-      'How long one request to another installation may take before it fails as unreachable, in milliseconds. A peer that accepts the connection and never answers costs one deadline instead of holding the call; a call that declares its own budget (workers.remote.run) keeps it.',
+      'How long one request to another installation may take before it fails as unreachable, in milliseconds. Another installation that accepts the connection and never answers costs one deadline instead of holding the call; a call that declares its own budget (workers.remote.run) keeps it.',
     default: 10_000,
   },
-  'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
-  'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
+  'runs.pollIntervalMillis': { description: 'How often a parked run checks for its permission request or stop, in milliseconds.' },
+  'runs.retention': { description: 'Prune finished runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
   'inbox.directory': { description: 'Participants @name mentions resolve to before they post in a thread.' },
   'inbox.categories': {
@@ -321,7 +321,7 @@ const builtinFieldNotes = {
   },
   'mcp.connectTimeoutSeconds': { description: 'How long connecting to an MCP server may take.' },
   'mcp.retainEvents': { description: 'Events kept for events.watch.' },
-  'mcp.defaultExposures': { description: "Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources." },
+  'mcp.defaultExposures': { description: "Expose NOTREcode's own reads, threads.create, messages.send and the live lists as MCP tools and resources." },
   'mcp.http': { description: 'The Streamable HTTP MCP endpoint on the server profile, authenticated by server.tokens. Off by default.' },
   'budgets.operations': { description: 'Operations the spend budgets guard.' },
   'budgets.budgets': { description: 'Spend limits per participant or thread, in micro-dollars over an optional window.' },
@@ -334,7 +334,7 @@ const builtinFieldNotes = {
     description:
       'Retry a rate-limited or overloaded call: waits retry-after (else exponential), never longer than maxDelayMillis. On by default (2 retries); retries: 0 turns it off.',
   },
-  'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, approval mode, steps.' },
+  'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, permission request mode, steps.' },
   'agent-loop.maxSteps': { description: 'Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own.' },
   'agent-loop.compaction': { description: 'Automatic compaction before a prompt outgrows the context window.' },
   'agent-loop.memory': { description: 'The memory digest included in every system prompt.' },
@@ -351,7 +351,7 @@ const builtinFieldNotes = {
   },
   // `ai-accounts` checks `timeZone` with a `makeFilter` of its own, so its description is lost the same way.
   'ai-accounts.timeZone': {
-    description: 'The time zone the days in a sign-in notice are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
+    description: 'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   },
 } satisfies Readonly<Record<string, FieldNote>>
 
@@ -408,7 +408,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
         info: {
           key: `${entry.id}.config`,
           plugin: entry.id,
-          description: `The ${entry.id} plugin's configuration.`,
+          description: `The ${entry.id} plugin's settings.`,
           path: ['plugins', 'builtin', entry.id, 'config'],
           scopes: both,
           saves: 'profile',
@@ -457,7 +457,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
 
 const describePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>) =>
   id === 'runtime'
-    ? 'The runtime: plugins, approvals, identity, trust, server, storage and secret names.'
+    ? 'NOTREcode itself: plugins, permission requests, identity, trust, server, storage and secret names.'
     : (builtins.find(entry => entry.id === id)?.description ?? id)
 
 /** A group's heading: the name the plugin's own manifest gives, else its id in prose (`agent-loop` → `Agent loop`). */

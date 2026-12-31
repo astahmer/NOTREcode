@@ -160,7 +160,7 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
         InboxRows.write(input).pipe(
           Effect.provideService(KernelClient, client),
           Effect.as(BellMessage.Done()),
-          Effect.catch(error => Effect.succeed(BellMessage.Unwritten({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
+          Effect.catch(error => Effect.succeed(BellMessage.Unwritten({ message: `${describeError(error)} Retry, or open the Notifications panel.` }))),
         ),
     ),
   )

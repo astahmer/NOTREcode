@@ -27,7 +27,7 @@ export const deviceCockpitToolsCancel = defineOperation({
   id: 'deviceCockpit.tools.cancel',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Cancel an install of an outside tool that is in progress. Runs only when the user asked.',
+  description: 'Stop an install of an outside program that is in progress. Runs only when the user asked.',
   input: Schema.Struct({ tool: DeviceToolName }),
   output: DeviceToolCancelResult,
   error: DeviceCockpitOperationError,

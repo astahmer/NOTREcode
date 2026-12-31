@@ -670,7 +670,7 @@ export const makeRealDeviceHub = Effect.fn('real device hub make')(function* (
                 if (crashes > maxRestarts) {
                   yield* publish({
                     state: 'failed',
-                    detail: `The device hub stopped ${maxRestarts} times in a row. Check the device tools and try again.`,
+                    detail: `The device hub stopped ${maxRestarts} times in a row. Check the device tools and retry.`,
                   })
                   return { _tag: 'failed' } as const
                 }

@@ -11,7 +11,7 @@ phone the tab shows in place of the page, and still reads the item's provenance)
 
 1. breadcrumbs up the slot tree (`core:thread › goals.row`), each one selectable;
 2. the page's slot tree, only the selected path expanded; ↑/↓ move, ← goes to the parent, → to the first child. The
-   regions only the shell fills (its drawer, scrim, notices) stay out until **Show shell regions** is ticked;
+   regions only the shell fills (its drawer, scrim, notifications) stay out until **Show shell regions** is ticked;
 3. sections **Plugin** (name, version and surface hash, on/off), **Contribution** (slot, the `ui.contributions`
    contribution that placed it, with the plan `operations.explain` shows), **Data** (what code it loads),
    **Settings layer** (which layer turned the plugin on and arranges the region) and **Actions** (Hide item with Undo,
@@ -38,7 +38,7 @@ Picking again retargets the one Inspect tab; Escape ends the mode, and the tab c
    at once while the host is busy, and each open page has its own.
 
 Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way
-its switch does (the impact dialog when other plugins need it, then the page's notice and Undo), so there is one way to
+its switch does (the impact dialog when other plugins need it, then the page's notification and Undo), so there is one way to
 turn a plugin off.
 
 ## How it plugs in

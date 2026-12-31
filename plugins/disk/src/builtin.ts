@@ -23,15 +23,15 @@ const DiskConfig = Schema.Struct({
     ),
   ).annotate({ description: 'Extra folders to measure, beside each thread’s workspace and the caches notrecode knows.' }),
   floorBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-    description: 'Free space below which the warning fires. Default 15 GiB.',
+    description: 'Free space below which the warning is raised. Default 15 GiB.',
   }),
   percentFloor: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
-    description: 'Free-space percentage below which the warning fires. Default 5.',
+    description: 'Free-space percentage below which the warning is raised. Default 5.',
   }),
-  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notice when free space crosses the floor. Default on.' }),
+  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notification when free space crosses the floor. Default on.' }),
   scan: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Walk the roots in the background while somebody reads. Default on.' }),
   staleAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-    description: 'Show the snapshot as stale after this long. Default 10 minutes.',
+    description: 'Show the snapshot as out of date after this long. Default 10 minutes.',
   }),
   liveWriteMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'A workspace written this recently counts as in use. Default 10 minutes.',

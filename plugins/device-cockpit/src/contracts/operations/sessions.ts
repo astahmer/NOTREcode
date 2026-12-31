@@ -7,7 +7,7 @@ export const deviceCockpitOpen = defineOperation({
   id: 'deviceCockpit.open',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Open a device in a thread, starting it first when stopped. Runs only when the user asked.',
+  description: 'Open a device in a thread, starting it first when powered off. Runs only when the person asked.',
   input: OpenDeviceRequest,
   output: DeviceSession,
   error: DeviceCockpitOperationError,

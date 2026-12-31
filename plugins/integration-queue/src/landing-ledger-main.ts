@@ -67,13 +67,13 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
-  landq.sh share [--replace]                  put this queue on the store landing_store names, so several hosts land from it
-  landq.sh unshare [--offline]                leave that store: this host's copy of the ledger is the queue again
+  landq.sh share [--replace]                  put this queue on the store landing_store names, so several machines land from it
+  landq.sh unshare [--offline]                leave that store: this machine's copy of the ledger is the queue again
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
-  landq.sh system-run                         every system file on main, in the hosts' queue (tooling/land-queue/main-system.ts)
+  landq.sh system-run                         every system file on main, in the machines' queue (tooling/land-queue/main-system.ts)
   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
   landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
   landq.sh open-lines                         compare the stopped entries with main; the consumer runs it`
@@ -289,7 +289,7 @@ export const program = Effect.gen(function* () {
       result._tag === 'AlreadyShared'
         ? 'landq: this queue is already on the shared store'
         : result._tag === 'Joined'
-          ? 'landq: this host follows the shared store; `landq.sh run` lands from it'
+          ? 'landq: this machine follows the shared store; `landq.sh run` lands from it'
           : `landq: ${String(result.lines)} waiting line(s) moved to the shared store, the next number is ${String(result.nextSeq)}; \`landq.sh run\` lands from it`,
     )
     return
@@ -395,7 +395,7 @@ export const program = Effect.gen(function* () {
       return yield* new LedgerUsage({ message: 'usage: landq.sh log <seq>', hint: 'The seq is the first column of `landq.sh status --all`.' })
     const text = yield* readRedLog({ rows: yield* ledger.rows, seq, state: config.state })
     if (Option.isNone(text)) {
-      yield* Console.log(`landq: entry ${String(seq)} has no refusal or host failure`)
+      yield* Console.log(`landq: entry ${String(seq)} has no refusal or machine failure`)
       return yield* new LedgerRefused({ hint: 'Read `landq.sh status --all` for its state.' })
     }
     yield* Console.log(text.value)

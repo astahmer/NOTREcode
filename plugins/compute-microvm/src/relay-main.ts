@@ -43,15 +43,15 @@ const addressFlag = (name: string, description: string) =>
     Flag.withDescription(description),
     Flag.mapTryCatch(
       value => Option.getOrThrow(parseAddress(value)),
-      () => `--${name} takes unix:/path or tcp:host:port`,
+      () => `--${name} takes unix:/path or tcp:machine:port`,
     ),
   )
 
 const command = Command.make(
   'microvm-relay',
   {
-    listen: addressFlag('listen', 'Where to accept connections: unix:/path or tcp:host:port.'),
-    connect: addressFlag('connect', 'Where each accepted connection is relayed: unix:/path or tcp:host:port.'),
+    listen: addressFlag('listen', 'Where to accept connections: unix:/path or tcp:machine:port.'),
+    connect: addressFlag('connect', 'Where each accepted connection is relayed: unix:/path or tcp:machine:port.'),
   },
   config => relay({ listen: config.listen, connect: config.connect }),
 )

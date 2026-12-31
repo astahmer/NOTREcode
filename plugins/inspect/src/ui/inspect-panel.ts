@@ -678,7 +678,7 @@ export const InspectPanelNoDeps = Def.make({
           ? h.p.class(styles.empty).attr('role', 'status').children(emptyText[model.state])
           : [
               ...(pinned.offPage
-                ? [h.p.class(styles.empty).attr('role', 'status').attr('data-part', 'inspect-off-page').children('Not on screen now.')]
+                ? [h.p.class(styles.empty).attr('role', 'status').attr('data-part', 'inspect-off-page').children('Not shown now.')]
                 : treeView(h, model, pinned)),
               h.div.class(styles.body).children(...details(h, pinned, node)),
               pinned.rect === null

@@ -95,15 +95,15 @@ export const agentDelegate = defineOperation({
   id: 'agent.delegate',
   kind: 'mutation',
   description:
-    'Starts subagents: one child thread and agent turn per task, in the background. A task carries the whole brief and may name its `agent`, `model` and `account`, so a start needs no trial turn, no accounts.useForThread and no mail after it. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). A batch reports when its last child ends: one you must react to sooner goes in a call of its own. `timeLimitMinutes` stops a child after that long; leave it out unless the work must not take longer. Check progress with agent.children. Runs only when the user or agent asked.',
+    'Starts subagents: one thread and agent turn per task, in the background. A task carries the whole brief and may name its `agent`, `model` and `account`, so a start needs no trial turn, no accounts.useForThread and no mail after it. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every subagent’s result (`wake: "all"`, default) or one message per subagent (`wake: "each"`). A batch reports when its last subagent ends: one you must react to sooner goes in a call of its own. `timeLimitMinutes` stops a subagent after that long; leave it out unless the work must not take longer. Check progress with agent.children. Runs only when the person or agent asked.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }),
     tasks: Schema.NonEmptyArray(DelegateTask)
       .check(Schema.isMaxLength(64))
-      .annotate({ description: "One child per task; at most the delegation plugin's maxTasksPerCall setting (default 8)." }),
+      .annotate({ description: "One subagent per task; at most the delegation plugin's maxTasksPerCall setting (default 8)." }),
     workspace: Schema.optionalKey(WorkspaceMode).annotate({
       description:
-        'shared (default): children work in the coordinator’s folder and get none of their own; isolated: a JJ workspace per child (workspaces.create).',
+        'shared (default): subagents work in the coordinator’s folder and get none of their own; isolated: a JJ workspace per subagent (workspaces.create).',
     }),
     wake: Schema.optionalKey(WakeMode),
     idempotencyKey: idempotencyKeyField,
@@ -181,13 +181,13 @@ export const delegationFill = defineOperation({
   id: 'delegation.fill',
   kind: 'mutation',
   description:
-    'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the host load gate or `max`: reads active turns, host load, the ready queue and the open asks its threads work on, then claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past `loadBelow`, on unknown load or an empty queue. An item an agent made starts on its own only while a thread it links works on an ask that is still open and that no agent owes; with the workstream plugin off or that read failed, only the items a person made start and the answer says why. Runs only when the user or an automation asked.',
+    'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the machine load limit or `max`: reads active turns, machine load, the ready queue and the open asks its threads work on, then claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past `loadBelow`, on unknown load or an empty queue. An item an agent made starts on its own only while a thread it links works on an ask that is still open and that no agent owes; with the workstream plugin off or that read failed, only the items a person made start and the answer says why. Runs only when the person or a trigger asked.',
   input: Schema.Struct({
     target: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
       description:
-        'How many active agent turns this call keeps working; fill starts the gap up to it. Left out, the installation’s `runs.minRunningTurns` decides, so an automation keeps the band a person set.',
+        'How many active agent turns this call keeps working; fill starts the gap up to it. Left out, the installation’s `runs.minRunningTurns` decides, so a trigger keeps the band a person set.',
     }),
-    loadBelow: Schema.Number.annotate({ description: 'Host 1-minute load at or above which fill starts nothing.' }),
+    loadBelow: Schema.Number.annotate({ description: 'Machine 1-minute load at or above which fill starts nothing.' }),
     max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).annotate({ description: 'The most items one fill starts.' }),
     agent: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
@@ -238,7 +238,7 @@ export const delegationActivity = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'What each subagent a thread delegated to and that still works is doing now: its title, model, when its run started, how many tool calls it made so far and its latest message. Settled children are left out (agent.children lists every child). Read-only.',
+    'What each subagent a thread delegated to and that still works is doing now: its title, model, when its run started, how many tool calls it made so far and its latest message. Finished subagents are left out (agent.children lists every subagent). Read-only.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
   output: Schema.Array(ChildActivity),
   error: DelegationError,
@@ -330,14 +330,14 @@ export const delegationTurnChildren = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The subagents one agent turn started, running and settled: notrecode delegations it made and the external CLI's own Agent calls, each with its task, state and one-line outcome. Read-only.",
+    "The subagents one agent turn started, running and finished: notrecode delegations it made and the external CLI's own Agent calls, each with its task, state and one-line outcome. Read-only.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread the turn ran in.' }),
     runId: Schema.String.annotate({ description: 'The turn (agent.turn run id).' }),
     expand: Schema.optionalKey(
       Schema.Array(Schema.String).check(Schema.isMaxLength(50)).annotate({
         description:
-          'The rows a view opened (their `id`): each one’s own delegations come back under it, one level deeper, recursively. Omit to read only the turn’s own rows, one read per opened row instead of one per poll.',
+          'The rows a panel opened (their `id`): each one’s own delegations come back under it, one level deeper, recursively. Omit to read only the turn’s own rows, one read per opened row instead of one per poll.',
       }),
     ),
   }),
@@ -411,7 +411,7 @@ export const delegationRunning = defineOperation({
   id: 'delegation.running',
   kind: 'query',
   description:
-    "For each thread: its running turn's subagents so far, running and settled, plus the subagents its recent turns started that still run (a CLI's background subagent outlives its turn): notrecode delegations (each its own thread) and the external CLI's own Agent calls (rows of the parent thread, never threads), with their state, model and start time. A thread with none of these is left out. One read for a whole thread list. Read-only.",
+    "For each thread: its running turn's subagents so far, running and finished, plus the subagents its recent turns started that still run (a CLI's background subagent outlives its turn): notrecode delegations (each its own thread) and the external CLI's own Agent calls (rows of the parent thread, never threads), with their state, model and start time. A thread with none of these is left out. One read for a whole thread list. Read-only.",
   input: Schema.Struct({
     threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to read, up to 100.' }),
   }),
@@ -439,7 +439,7 @@ export const delegationThreadSubagents = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "One thread's subagents for its context card: the ones still working first, then the recent settled ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running, waiting and finished. Read-only.",
+    "One thread's subagents for its context card: the ones still working first, then the recent finished ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running, waiting and finished. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the card shows.' }) }),
   output: Schema.Struct({
     rows: Schema.Array(ThreadSubagent),
@@ -505,7 +505,7 @@ export const delegationReport = defineOperation({
   id: 'delegation.report',
   kind: 'mutation',
   description:
-    'Internal: posts the finished children’s results to their coordinator thread and wakes the coordinator agent. The trigger agent.delegate creates calls it. Runs only when a delegation trigger fired.',
+    'Internal: posts the finished subagents’ results to their coordinator thread and wakes the coordinator agent. The trigger agent.delegate creates calls it. Runs only when a delegation trigger ran.',
   input: Schema.Struct({ parentThreadId: Schema.String, runIds: Schema.Array(Schema.String) }),
   output: Schema.Struct({ messageId: Schema.String, runId: Schema.NullOr(Schema.String), reported: Schema.Array(Schema.String) }),
   error: DelegationError,
@@ -526,7 +526,7 @@ export const delegationUnresolved = defineOperation({
   id: 'delegation.unresolved',
   kind: 'query',
   description:
-    'The subagents of a thread whose latest turn failed or was cancelled and that are still open: not retried to completion, not resolved with delegation.resolve. Every later report repeats them until they close. Read-only.',
+    'The subagents of a thread whose latest turn failed or was stopped and that are still open: not retried to completion, not resolved with delegation.resolve. Every later report repeats them until they close. Read-only.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
   output: Schema.Array(OpenFailure),
   error: DelegationError,
@@ -536,7 +536,7 @@ export const delegationResolve = defineOperation({
   id: 'delegation.resolve',
   kind: 'mutation',
   description:
-    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own. Runs only when the lead or the user decided to drop that work.',
+    'Closes a failed or stopped subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own. Runs only when the lead or the person decided to drop that work.',
   input: Schema.Struct({
     childThreadId: Schema.String,
     note: Schema.NonEmptyString.annotate({ description: 'Why it needs nothing more, e.g. "superseded by thread <id>" or "owner dropped it".' }),
@@ -549,7 +549,7 @@ export const agentTimeLimit = defineOperation({
   id: 'agent.timeLimit',
   kind: 'mutation',
   description:
-    'Sets, changes or takes away (`minutes: null`) the time limit of one running subagent. The minutes count from now, waiting included; at the end its turn stops, with the subagents it started, its work is kept and its coordinator is told. Only a person or a coordinator above it may, never the subagent itself. Runs only when the user asked or the coordinator needs it.',
+    'Sets, changes or takes away (`minutes: null`) the time limit of one running subagent. The minutes count from now, waiting included; at the end its turn stops, with the subagents it started, its work is kept and its coordinator is told. Only a person or a coordinator above it may, never the subagent itself. Runs only when the person asked or the coordinator needs it.',
   input: Schema.Struct({
     childThreadId: Schema.String.annotate({ description: 'The thread of the subagent (agent.children).' }),
     minutes: Schema.NullOr(TimeLimitMinutes).annotate({ description: 'Minutes from now; null takes the limit away.' }),
@@ -592,7 +592,7 @@ export const delegationSettled = defineOperation({
   id: 'delegation.settled',
   kind: 'stream',
   description:
-    'Follows the subagent tree under a thread until it is quiet: `Delegated` when the thread has subagents, then each coordinator turn their reports wake (`Woken`, oldest first; the next one is looked for only after the reader asked again, so it can follow one turn at a time), and the stream ends once no run of the tree works and every child that ended has reported (or its report is overdue). Ends at once when the thread delegated nothing. Read-only.',
+    'Follows the subagent tree under a thread until it is quiet: `Delegated` when the thread has subagents, then each coordinator turn their reports wake (`Woken`, oldest first; the next one is looked for only after the reader asked again, so it can follow one turn at a time), and the stream ends once no run of the tree works and every subagent that ended has reported (or its report is overdue). Ends at once when the thread delegated nothing. Read-only.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The coordinator thread.' }),
     after: Schema.String.annotate({ description: 'The turn that delegated: a wake is any later turn of the thread.' }),

@@ -207,7 +207,7 @@ export class AskStopTurnSubagent extends Command.Service<AskStopTurnSubagent>()(
         askPerson<typeof TurnSubagentsMessage.Type>(dialogs, {
           plugin: 'delegation',
           title: `Stop “${name}”?`,
-          body: 'It ends cancelled at its next step, and its thread keeps what it wrote.',
+          body: 'It stops at its next step, and its thread keeps what it wrote.',
           confirmLabel: 'Stop subagent',
           tone: 'danger',
           yes: TurnSubagentsMessage.ConfirmedStop({ id }),

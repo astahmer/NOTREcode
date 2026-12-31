@@ -84,7 +84,7 @@ const denyBlock = defineBlock({
 /** `compositions/ask`: ask a person before the operation runs. */
 const askBlock = defineBlock({
   id: 'compositions/ask',
-  description: 'Asks a person to approve each call (admit); the approval path is the caller’s (agent turn, runs.approve).',
+  description: 'Asks a person to approve each call (admit); the permission request is the caller’s (agent turn, runs.approve).',
   phases: ['admit'],
   params: Reason,
   make: input => Effect.succeed(() => ({ phase: 'admit', guard: () => Effect.succeed(Verdict.ask(input.params.reason)) })),

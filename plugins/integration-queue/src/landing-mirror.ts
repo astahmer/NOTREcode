@@ -13,8 +13,8 @@ export const makeLandingMirror = Effect.fnUntraced(function* ({ state }: { reado
     yield* fs.makeDirectory(target, { recursive: true })
     if ((yield* fs.lstat(target)).type !== 'Directory') {
       return yield* new LandingWriteFailed({
-        message: 'A landing mirror directory is a link or a non-directory.',
-        hint: 'Use a private state directory without symbolic links, then retry the transfer.',
+        message: 'A landing mirror folder is a link or a non-folder.',
+        hint: 'Use a private state folder without symbolic links, then retry the transfer.',
       })
     }
   })

@@ -272,7 +272,7 @@ export const evalsNew = defineOperation({
   kind: 'mutation',
   asksAs: 'writes an evaluation file',
   description:
-    'Writes a new eval task file `<name>.eval.json` to edit: a prompt, starting files, deterministic scorers, a judge rubric, a threshold and a script that runs it dry at once. In the open project’s `.notrecode/evals/` by default, else `<home>/evals/`. Refused when the file exists. Runs only when the user asked.',
+    'Writes a new eval task file `<name>.eval.json` to edit: a prompt, starting files, deterministic scorers, a judge rubric, a threshold and a script that runs it dry at once. In the open project’s `.notrecode/evals/` by default, else `<home>/evals/`. Refused when the file exists. Runs only when the person asked.',
   input: Schema.Struct({
     name: TaskName,
     where: Schema.optionalKey(
@@ -334,12 +334,12 @@ export const evalsRun = defineOperation({
   kind: 'mutation',
   asksAs: 'runs an evaluation',
   description:
-    'Runs each task under each configuration, every run in its own scratch folder that is removed afterwards (a run on a subscription account is one agent turn in a thread that is deleted with it), grades what it left with the task’s weighted scorers (file, command and JSON Schema checks, a judge model on its own budget), and stores score, pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the user asked.',
+    'Runs each task under each configuration, every run in its own scratch folder that is removed afterwards (a run on a subscription account is one agent turn in a thread that is deleted with it), grades what it left with the task’s weighted scorers (file, command and JSON Schema checks, a judge model on its own budget), and stores score, pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the person asked.',
   input: Schema.Struct({
     ...Plan,
-    acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (evals.estimate); a plan estimated above it is refused.' }),
+    acceptTotalMicros: Count.annotate({ description: 'The estimated total the person accepted (evals.estimate); a plan estimated above it is refused.' }),
     progressKey: Schema.optionalKey(
-      Schema.NonEmptyString.annotate({ description: 'A key evals.progress follows this run by while it plays: a caller’s own live view.' }),
+      Schema.NonEmptyString.annotate({ description: 'A key evals.progress follows this run by while it plays: a caller’s own live reader.' }),
     ),
   }),
   output: Schema.Struct({ evalId: Schema.String, results: Schema.Array(EvalResult), summary: Schema.Array(EvalSummary) }),
@@ -425,7 +425,7 @@ export const evalsProgress = defineOperation({
   id: 'evals.progress',
   kind: 'stream',
   description:
-    'Follows one eval run started with a `progressKey`: its progress at once, then again each time a run starts or is graded; `null` while no run under that key is playing. What a live view of an eval draws from. Read-only.',
+    'Follows one eval run started with a `progressKey`: its progress at once, then again each time a run starts or is graded; `null` while no run under that key is playing. What a live reader of an eval draws from. Read-only.',
   input: Schema.Struct({ key: Schema.NonEmptyString }),
   output: Schema.NullOr(EvalProgress),
   error: EvalFailure,

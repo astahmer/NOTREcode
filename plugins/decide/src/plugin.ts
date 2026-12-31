@@ -135,12 +135,12 @@ const gateContributions = (gates: ReadonlyArray<DecisionGate>) => {
             }
             const outcome = yield* kernel.invoke(decideAsk, gate.model === undefined ? question : { ...question, model: gate.model })
 
-            return outcome.verdict === 'pass' ? Verdict.allow : Verdict.deny(`the ${operation.id} gate's judge said no: ${outcome.reason}`)
+            return outcome.verdict === 'pass' ? Verdict.allow : Verdict.deny(`the ${operation.id} judge said no: ${outcome.reason}`)
           }).pipe(
             Effect.catch(error =>
               Effect.succeed(
                 Verdict.deny(
-                  `the ${operation.id} gate could not ask its judge (${error.message}); fix the judge in Settings › Decide, or remove the gate from decide.gates`,
+                  `the judge for ${operation.id} could not answer (${error.message}); fix the judge in Settings › Decide, or remove the entry from decide.gates`,
                 ),
               ),
             ),

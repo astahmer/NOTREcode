@@ -173,7 +173,7 @@ describe('Health on Effect UI', () => {
         .toExist()
         .expect(Locator.text('The database is 1 800 MB'))
         .toExist()
-        .expect(Locator.text('Run notre installation backup, then prune settled runs.'))
+        .expect(Locator.text('Run notre installation backup, then prune finished runs.'))
         .toExist()
         .expect(Locator.text('`'))
         .toBeAbsent()
@@ -192,7 +192,7 @@ describe('Health on Effect UI', () => {
         .resolve(
           RunDoctor,
           HealthMessage.LoadedDoctor({
-            report: { worst: 'ok', findings: [{ check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null }] },
+            report: { worst: 'ok', findings: [{ check: 'home', status: 'ok', summary: 'the home folder is writable', hint: null }] },
             now,
           }),
         )

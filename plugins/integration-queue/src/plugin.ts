@@ -230,12 +230,12 @@ const conflictLine = (revision: { readonly changeId: string; readonly descriptio
   `${revision.changeId} ${revision.description.trim() === '' ? '(no description)' : revision.description}`
 
 const parkedNote = (entry: IntegrationEntry, conflicts: ReadonlyArray<string>) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`notre workspaces snapshot ${entry.thread}\`), then \`notre integrations enqueue ${entry.thread}\`.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} not landed: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`notre workspaces snapshot ${entry.thread}\`), then \`notre integrations enqueue ${entry.thread}\`.`
 
 const refusedText = (entry: IntegrationEntry, reason: string) =>
   entry.checkRunId === null
-    ? `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks could not run: ${reason}. Fix the project checks (\`notre checks list\`), then \`notre integrations enqueue ${entry.thread}\`.`
-    : `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`notre checks get ${entry.checkRunId}\`, fix, then enqueue again.`
+    ? `Integration ${entry.id.slice(0, 8)} onto ${entry.base} not landed: the checks could not run: ${reason}. Fix the project checks (\`notre checks list\`), then \`notre integrations enqueue ${entry.thread}\`.`
+    : `Integration ${entry.id.slice(0, 8)} onto ${entry.base} not landed: the checks failed: ${reason}. Read the receipt with \`notre checks get ${entry.checkRunId}\`, fix, then enqueue again.`
 
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
@@ -245,7 +245,7 @@ const failedText = (entry: IntegrationEntry, note: string | null) =>
  * landing would claim the base moved while the remote never heard of it.
  */
 const localOnlyPushText = (entry: IntegrationEntry) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: ${entry.project} has no scratch bookmark to stack on (a git base or a multi-repo project), so the queue can only land it locally, and \`integration-queue.remote.push\` is on: a local landing would never reach the remote. Land it with \`notre workspaces integrate ${entry.thread}\` and push ${entry.base} yourself, or turn the queue’s \`remote.push\` off.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} not landed: ${entry.project} has no scratch bookmark to stack on (a git base or a multi-repo project), so the queue can only land it locally, and \`integration-queue.remote.push\` is on: a local landing would never reach the remote. Land it with \`notre workspaces integrate ${entry.thread}\` and push ${entry.base} yourself, or turn the queue’s \`remote.push\` off.`
 
 /** The command that puts a thread back in line: every stranded row's recovery names it, in the user's own words. */
 const enqueueCommand = (thread: string) => `\`notre integrations enqueue ${thread}\``
@@ -298,7 +298,7 @@ const sourceChangedText = (entry: IntegrationEntry, actual: string) => {
   const reviewed = entry.expectedSourceCommit === null || entry.expectedSourceCommit === undefined ? 'nothing' : entry.expectedSourceCommit.slice(0, 12)
   const found = actual === '' ? 'a revision the workspace no longer reports' : actual
   const pin = actual === '' ? '<commit id>' : actual
-  return `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the expected source moved since it was reviewed (reviewed ${reviewed}, the working copy is at ${found}), so nothing of thread ${entry.thread} was stacked or checked. Review the new revision, then run \`notre integrations enqueue ${entry.thread} --expected-source-commit ${pin}\`.`
+  return `Integration ${entry.id.slice(0, 8)} onto ${entry.base} not landed: the expected source moved since it was reviewed (reviewed ${reviewed}, the working copy is at ${found}), so nothing of thread ${entry.thread} was stacked or checked. Review the new revision, then run \`notre integrations enqueue ${entry.thread} --expected-source-commit ${pin}\`.`
 }
 
 const recoveryText = (entry: IntegrationEntry) =>
@@ -461,7 +461,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               withInvocation(as),
               Effect.catchCause(cause =>
                 Effect.logWarning(
-                  `integration ${entry.id}: the parked event was not published; it is still ${entry.status}, read it with \`notre integrations list\``,
+                  `integration ${entry.id}: the event announcing it was not published; it is still ${entry.status}, read it with \`notre integrations list\``,
                   cause,
                 ),
               ),

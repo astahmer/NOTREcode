@@ -10,7 +10,7 @@ export const entries: ReadonlyArray<Exposure> = [
       rows: 'items',
       columns: [
         { label: 'ID', value: '{id}' },
-        { label: 'KIND', value: '{kind|map:needsApproval=needs approval}' },
+        { label: 'KIND', value: '{kind|map:needsApproval=needs you}' },
         // Who asks leads the row, as the web row's reason does (`codex asked you: Which style?`).
         { label: 'TITLE', value: '[[{reason}: ]]{title}' },
       ],
@@ -126,9 +126,9 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['your address: {address|default:none, you get no mail}'] },
   },
 
-  { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
+  { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox panels follow it; inbox.list is the exposed read' },
 
-  { _tag: 'Internal', operation: 'inbox.changes', reason: 'subscription: the web views’ change signal; inbox.watch carries the rows' },
+  { _tag: 'Internal', operation: 'inbox.changes', reason: 'subscription: the web UI’s change signal; inbox.watch carries the rows' },
 
   {
     _tag: 'Internal',
@@ -145,7 +145,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'inbox.readCommitted',
-    reason: 'internal to the inbox plugin: the reads it committed, settled by finalize taps; inbox.markRead is the exposed write',
+    reason: 'internal to the inbox plugin: the reads it committed, decided by finalize taps; inbox.markRead is the exposed write',
   },
 
   { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },

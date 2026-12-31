@@ -207,7 +207,7 @@ export const goalsCreate = defineOperation({
   id: 'goals.create',
   kind: 'mutation',
   description:
-    'Creates a long-running goal on a thread: whenever a turn of the thread ends without the goal complete, the agent gets another round, up to `maxRounds` (default 20). Use it when the user asks for a long-running objective, not for single-turn work. A person creating it starts the first round at once unless `start: false`; an agent creating it continues after its current turn. `maxCostMicros` also creates a budget on the goal’s rounds. One open goal per thread. Runs only when the user asked.',
+    'Creates a long-running goal on a thread: whenever a turn of the thread ends without the goal complete, the agent gets another round, up to `maxRounds` (default 20). Use it when the person asks for a long-running objective, not for single-turn work. A person creating it starts the first round at once unless `start: false`; an agent creating it continues after its current turn. `maxCostMicros` also creates a budget on the goal’s rounds. One open goal per thread. Runs only when the person asked.',
   input: Schema.Struct({
     ...Target,
     objective: Objective.annotate({ description: 'The concrete completion objective.' }),
@@ -270,13 +270,13 @@ export const goalsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Edits an open goal’s objective, round limit or workstream node. A person may edit any goal; the agent of the goal’s own thread may edit it too, but only a person may change `doneWhen` or `selfHeal` (the conditions that decide its completion). `revision`, when given, must be the current one (compare-and-set). Runs only when the user asked or the goal’s round calls for it.',
+    'Edits an open goal’s objective, round limit or workstream node. A person may edit any goal; the agent of the goal’s own thread may edit it too, but only a person may change `doneWhen` or `selfHeal` (the conditions that decide its completion). `revision`, when given, must be the current one (compare-and-set). Runs only when the person asked or the goal’s round calls for it.',
   input: Schema.Struct({
     ...Target,
     objective: Schema.optionalKey(Objective),
     maxRounds: Schema.optionalKey(Rounds),
     doneWhen: Schema.optionalKey(Schema.NullOr(DoneWhen)).annotate({
-      description: 'Replaces the goal’s conditions; null removes them. The plan holding the old waits is cancelled, and new waits start a new one.',
+      description: 'Replaces the goal’s conditions; null removes them. The plan holding the old waits is stopped, and new waits start a new one.',
     }),
     node: Schema.optionalKey(Schema.NullOr(NodeId)).annotate({ description: 'The workstream item the goal serves; null removes it.' }),
     selfHeal: Schema.optionalKey(Schema.NullOr(SelfHeal)).annotate({
@@ -293,7 +293,7 @@ export const goalsPause = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Pauses an active goal: no more rounds until goals.resume; its rounds and budget are kept. A person or the agent of the goal’s own thread may pause it. Runs only when the user asked or the goal’s round calls for it.',
+    'Pauses an active goal: no more rounds until goals.resume; its rounds and budget are kept. A person or the agent of the goal’s own thread may pause it. Runs only when the person asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))) }),
   output: Goal,
   error: GoalsError,
@@ -304,7 +304,7 @@ export const goalsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a paused or blocked goal (a stall, a budget refusal, an interrupted turn, a reported block) and starts the next round when no turn is running. A person or the agent of the goal’s own thread may resume it; a goal out of rounds needs goals.extend. Runs only when the user asked or the goal’s round calls for it.',
+    'Resumes a paused or blocked goal (a stall, a budget refusal, a stopped turn, a reported block) and starts the next round when no turn is running. A person or the agent of the goal’s own thread may resume it; a goal out of rounds needs goals.extend. Runs only when the person asked or the goal’s round calls for it.',
   input: Schema.Struct(Target),
   output: Goal,
   error: GoalsError,
@@ -314,7 +314,7 @@ export const goalsComplete = defineOperation({
   id: 'goals.complete',
   kind: 'mutation',
   description:
-    'Marks the goal complete. Call it only when every requirement of the objective is met and verified, with concrete `evidence` (commands run and their result, files changed, tests passing). Rounds stop. A goal with `doneWhen` checks its conditions first and refuses an agent while one fails, with what is still in the way. Runs only when the user asked or the goal’s round calls for it.',
+    'Marks the goal complete. Call it only when every requirement of the objective is met and verified, with concrete `evidence` (commands run and their result, files changed, tests passing). Rounds stop. A goal with `doneWhen` checks its conditions first and refuses an agent while one fails, with what is still in the way. Runs only when the person asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, evidence: Statement(4_000).annotate({ description: 'Concrete evidence that every requirement is met and verified.' }) }),
   output: Goal,
   error: GoalsError,
@@ -336,7 +336,7 @@ export const goalsBlock = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Reports that the goal cannot progress, with the concrete blocking `reason`. A person blocks it at once. An agent blocks it only after reporting the same condition in enough consecutive rounds (default 3): earlier reports are recorded and the goal keeps going. Difficulty, uncertainty or remaining work is not a block. Runs only when the user asked or the goal’s round calls for it.',
+    'Reports that the goal cannot progress, with the concrete blocking `reason`. A person blocks it at once. An agent blocks it only after reporting the same condition in enough consecutive rounds (default 3): earlier reports are recorded and the goal keeps going. Difficulty, uncertainty or remaining work is not a block. Runs only when the person asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, reason: Statement(2_000).annotate({ description: 'The concrete condition that blocks progress.' }) }),
   output: BlockOutcome,
   error: GoalsError,
@@ -346,7 +346,7 @@ export const goalsExtend = defineOperation({
   id: 'goals.extend',
   kind: 'mutation',
   description:
-    'Adds 1–32 rounds to a goal (never past 256), never changing its objective. An agent may extend only on its last round or once the rounds ran out, with concrete progress and why more rounds stay within what the user asked; a goal blocked by its round limit becomes active again. Do not use it to re-poll work waiting on a person. Runs only when the user asked or the goal’s last round calls for it.',
+    'Adds 1–32 rounds to a goal (never past 256), never changing its objective. An agent may extend only on its last round or once the rounds ran out, with concrete progress and why more rounds stay within what the person asked; a goal blocked by its round limit becomes active again. Do not use it to re-poll work waiting on a person. Runs only when the person asked or the goal’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
     rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxExtension })),
@@ -385,7 +385,7 @@ export const goalsContinue = defineOperation({
   id: 'goals.continue',
   kind: 'mutation',
   description:
-    'Internal: a turn of a goal’s thread ended; counts the round, detects a stall, then starts the next round or stops the goal. The goal’s trigger calls it. Runs only when a goal trigger fired.',
+    'Internal: a turn of a goal’s thread ended; counts the round, detects a stall, then starts the next round or stops the goal. The goal’s trigger calls it. Runs only when a goal trigger ran.',
   input: Schema.Struct({ goalId: Schema.NonEmptyString, runId: Schema.NullOr(Schema.String), state: Schema.String }),
   output: ContinueOutcome,
   error: GoalsError,
@@ -398,7 +398,7 @@ export const goalsContinue = defineOperation({
 export const goalsProgress = defineOperation({
   id: 'goals.progress',
   kind: 'query',
-  description: 'Internal: what a goal round produced (messages, evidence, diff) as a fingerprint and a signal count; the stall check compares rounds.',
+  description: 'Internal: what a goal round produced (messages, evidence, changes) as a fingerprint and a signal count; the stall check compares rounds.',
   input: Schema.Struct({ goalId: Schema.String, threadId: Schema.String, runId: Schema.String }),
   output: Schema.Struct({ fingerprint: Schema.String, signals: Count }),
   error: GoalsError,
@@ -429,7 +429,7 @@ export const goalsSweep = defineOperation({
   id: 'goals.sweep',
   kind: 'mutation',
   description:
-    'Internal: fires the trigger of every stale active goal whose thread runs no turn, so an idle lead wakes. Read-only apart from the goal rounds it starts. Runs only when the sweep interval is due.',
+    'Internal: runs the trigger of every idle active goal whose thread runs no turn, so an idle lead wakes. Read-only apart from the goal rounds it starts. Runs only when the sweep interval is due.',
   input: Schema.Struct({}),
   output: Schema.Struct({ swept: Count, goalIds: Schema.Array(Schema.String) }),
   error: GoalsError,

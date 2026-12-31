@@ -54,7 +54,7 @@ export const latestTurn = Effect.fn('goal latest turn')(function* (input: { read
 export const goalTurnsSource = (store: Store) =>
   triggerSource({
     type: 'goal.turns',
-    description: 'Internal to the goals plugin: the agent turns of a goal’s thread that ended (completed, failed, cancelled), from where the goal stands.',
+    description: 'Internal to the goals plugin: the agent turns of a goal’s thread that ended, from where the goal stands.',
     config: TurnsConfig,
     describe: config => ({ summary: `turns of thread ${config.threadId} end (goal ${config.goalId})` }),
     events: (config, context) => {

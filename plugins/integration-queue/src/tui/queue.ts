@@ -51,7 +51,7 @@ const bisected = (entry: QueueEntry): boolean => {
 
 /**
  * One entry's state in the words a person reads: `queued`, `testing in batch of N` (the entries of its target the queue
- * gated together), `landed`, or `parked: <gate> failed` with `blamed by bisection` when the bisection named it.
+ * gated together), `landed`, or `not landed: <gate> failed` with `blamed by bisection` when the bisection named it.
  */
 const stateOf = (entry: QueueEntry, batch: number): string => {
   if (entry.status === 'running') return `testing in batch of ${batch}`
@@ -59,10 +59,10 @@ const stateOf = (entry: QueueEntry, batch: number): string => {
   if (entry.status === 'landed') return 'landed'
   if (entry.status === 'skipped') return 'skipped'
   if (entry.status === 'cancelled') return 'cancelled'
-  if (entry.status === 'conflicted') return 'parked: the rebase conflicted'
+  if (entry.status === 'conflicted') return 'not landed: the rebase conflicted'
   const gate =
     entry.failedChecks.length > 0 ? `${entry.failedChecks.join(', ')} failed` : entry.status === 'refused' ? 'the gate refused' : 'the landing failed'
-  return `parked: ${gate}${bisected(entry) ? ' · blamed by bisection' : ''}`
+  return `not landed: ${gate}${bisected(entry) ? ' · blamed by bisection' : ''}`
 }
 
 /** The entries of one target: the batch a running one is tested with is exactly this group. */
@@ -131,7 +131,7 @@ const queueScreen: ScreenSpec = {
   actions: [
     {
       key: 't',
-      label: 'Cancel the entry',
+      label: 'Remove the entry',
       operation: 'integrations.cancel',
       input: cancelInput,
       confirm: true,

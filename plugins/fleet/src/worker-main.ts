@@ -89,7 +89,7 @@ const reportLine = (report: CleanupReport) =>
     ? Effect.void
     : Console.error(
         [
-          `fleet worker ${report.worker}: epoch ${report.epoch} left cleanup ${report.state}.`,
+          `fleet worker ${report.worker}: epoch ${report.epoch} left clean-up ${report.state}.`,
           ...report.receipts.filter(receipt => receipt.state === 'pending' || receipt.state === 'refused').map(receipt => `${receipt.id}: ${receipt.message}`),
           'The worker serves work anyway: stop what is named here (kill <pid>), then restart it to reap it on the next epoch.',
         ].join(' '),
@@ -359,7 +359,7 @@ const join = Command.make(
     url: Flag.String('url').pipe(Flag.withDescription('Coordinator WebSocket URL, as fleet.enroll returned it.')),
     id: Flag.String('id').pipe(Flag.withDescription('Worker id, unique per coordinator.')),
     home: Flag.optional(Flag.String('home')).pipe(
-      Flag.withDescription('Directory for the blob cache and materialized snapshots (default: <notrecode home>/workers/<id>).'),
+      Flag.withDescription('Folder for the blob cache and materialized snapshots (default: <notrecode home>/workers/<id>).'),
     ),
     blobCache: Flag.optional(Flag.String('blob-cache')).pipe(
       Flag.withDescription('Shared content-addressed blob cache kept across sessions (default: <home>/blobs, pruned with the home).'),

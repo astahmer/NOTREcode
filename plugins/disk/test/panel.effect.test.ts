@@ -404,7 +404,7 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: stale records fold into one row that forgets them all after a confirm', () =>
+  it.effect('scene: old records fold into one row that forgets them all after a confirm', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       const gone = [
@@ -417,13 +417,13 @@ describe('Storage on Effect UI', () => {
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [], holds: [] }))
       scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(1)
-      scene.expect(Locator.inside(Locator.attr('data-disk-cleanup', 'gone'), Locator.text('2 stale records'))).toHaveCount(1)
+      scene.expect(Locator.inside(Locator.attr('data-disk-cleanup', 'gone'), Locator.text('2 old records'))).toHaveCount(1)
       scene.click(Locator.attr('data-disk-action', 'forget')).resolve(AskReclaim, DiskMessage.ConfirmedForget())
       scene.resolve(ForgetGone, DiskMessage.Forgot({ forgotten: 2, refused: [] }))
       scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
       scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(0)
       scene.expect(Locator.attr('data-disk-notice')).toHaveCount(1)
-      scene.expect(Locator.text('Forgot 2 stale records.')).toHaveCount(1)
+      scene.expect(Locator.text('Removed 2 old records.')).toHaveCount(1)
     }),
   )
 
@@ -441,7 +441,7 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a long run of stale records names the first few and counts the rest', () =>
+  it.effect('scene: a long run of old records names the first few and counts the rest', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       const gone = ['1', '2', '3', '4', '5'].map(n => ({ thread: `g${n}`, title: `Spike ${n}`, path: `/workspaces/g${n}` }))

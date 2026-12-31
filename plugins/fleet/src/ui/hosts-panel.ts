@@ -47,7 +47,7 @@ import { UpdateWords } from './update-words.ts'
  * load, memory, disk and slots, and the one next step when it needs a person. Pressed open it is one view, as Linear
  * and Tailscale lay out one thing's page: its facts, its settings, each on one line that opens its own editor, and what
  * it does now; its tools stand beside them while one needs a person, and are one line below them otherwise. Pause sits
- * on the row, the rare actions (rename, copy its id, Forget, previewed first, golden rule 17) behind its dots. "Add a
+ * on the row, the rare actions (rename, copy its id, Remove, previewed first, golden rule 17) behind its dots. "Add a
  * machine" issues an enrollment token and shows the one command to run on the other machine, counting down to the
  * lifetime the coordinator enforces and replaced once it runs out, as GitHub's device-code page never leaves an expired
  * code on screen. The tools stand one line each as GitHub lists a commit's checks: what needs a person first, with its
@@ -127,7 +127,7 @@ const HostsModel = Schema.Struct({
   draft: Schema.String,
   nameDraft: Schema.String,
   hoursDraft: Schema.Struct({ from: Schema.String, to: Schema.String }),
-  /** What forgetting the open host would remove, as fleet.hostForget previewed it; null until Forget is pressed. */
+  /** What forgetting the open host would remove, as fleet.hostForget previewed it; null until Remove is pressed. */
   forget: Schema.NullOr(Schema.Struct({ host: Schema.String, summary: Schema.String })),
   join: Schema.NullOr(Join),
   /** What plugins found that could join (a tailnet's computers); null until read. */
@@ -1765,7 +1765,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       return [part({ title: 'Now', beside: slots, lines })]
     }
 
-    const diskHint = (host: string) => `Run on ${here} and look for idle run directories on ${host}.`
+    const diskHint = (host: string) => `Run on ${here} and look for idle run folders on ${host}.`
 
     /** A tool's one next step: in the hover card, or under its pressed line. */
     const toolStep = (host: string, tool: HostTool) =>
@@ -2110,7 +2110,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         .attr('data-fleet-update-again', host.id)
         .on('click', HostsMessage.PlanAsked({ host: host.id }))
         .class(buttonClasses.secondarySm)
-        .children('Try again…')
+        .children('Retry…')
       const actions = () => {
         if (update.state === 'waiting') return update.stopping ? [] : [end('Cancel')]
         // On its last tool there is nothing left to stop.
@@ -2255,7 +2255,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .attr('data-fleet-forget-confirm', host.id)
               .on('click', HostsMessage.ForgetConfirmed({ host: host.id }))
               .class(buttonClasses.danger)
-              .children('Forget'),
+              .children('Remove'),
             h.button.attr('type', 'button').on('click', HostsMessage.ForgetCancelled()).class(buttonClasses.ghostSm).children('Cancel'),
           ),
         )
@@ -2429,7 +2429,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             .class(`${styles.row} ${styles.rowStatic} ${styles.columnsRow}`)
             .children(
               h.span(),
-              h.span.class(styles.columnsHost).children('Host'),
+              h.span.class(styles.columnsHost).children('Machine'),
               h.span.class(styles.columnsHost).children('Status'),
               h.div.class(styles.meters).children(...meterColumns.map(column => h.span.class(styles.meterLabel).children(column.label))),
             ),
@@ -2574,7 +2574,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             { value: 'rename', label: 'Rename', mark: 'data-fleet-rename' },
             { value: 'copy-id', label: 'Copy id', mark: 'data-fleet-copy-id' },
             ...(host.paused || nextStepOf(host) === 'pause' ? [] : [{ value: 'pause', label: 'Pause until resumed', mark: 'data-fleet-pause' }]),
-            { value: 'forget', label: 'Forget…', mark: 'data-fleet-forget' },
+            { value: 'forget', label: 'Remove…', mark: 'data-fleet-forget' },
           ]
       return [
         Menu(h, {
@@ -2682,7 +2682,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   ? h.span
                       .attr('data-fleet-stale', '')
                       .class(styles.statusTone.warning)
-                      .children(`Stale · read ${ago(kept.at, model.now)}`)
+                      .children(`Out of date · read ${ago(kept.at, model.now)}`)
                   : h.span
                       .attr('data-fleet-seen', '')
                       .class(styles.seen)
@@ -2892,15 +2892,15 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const own = model.local === null ? 0 : 1
     const connected = hosts.filter(host => host.connected).length + own
     const paused = hosts.filter(host => host.paused).length
-    const counts = [plural(hosts.length + own, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
+    const counts = [plural(hosts.length + own, 'machine'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
     const body =
       model.hosts === null
         ? model.error === null
-          ? h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
+          ? h.p.attr('role', 'status').class(styles.notice).children('Loading machines…')
           : h.div
               .attr('data-fleet-state', 'error')
               .children(
-                PanelParts.failedRead(h, { title: 'Couldn’t read the hosts. Nothing was changed.', reason: model.error, retry: HostsMessage.Retried() }),
+                PanelParts.failedRead(h, { title: 'Couldn’t read the machines. Nothing was changed.', reason: model.error, retry: HostsMessage.Retried() }),
               )
         : hosts.length === 0
           ? h.p
@@ -2909,7 +2909,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .class(styles.notice)
               .children('No machine has joined yet. Add a machine, then send it threads, tests and commands.')
           : h.ul
-              .attr('aria-label', 'Hosts')
+              .attr('aria-label', 'Machines')
               .class(styles.list)
               .children(columnsRow(), ...(model.local === null ? [] : [localRow(model.local)]), ...hosts.map(hostRow))
     return h.div

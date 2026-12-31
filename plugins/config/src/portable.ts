@@ -58,7 +58,7 @@ const decodeDocument = Effect.fn('document decode')(function* (input: unknown) {
   )
     return yield* new ConfigImportInvalid({
       message: `this document is ${configExportFormat} version ${String(input.version)}; this installation reads version ${configExportVersion}`,
-      hint: 'Upgrade NOTREcode on this side, or export again from the other side with a matching version.',
+      hint: 'Update NOTREcode on this side, or export again from the other side with a matching version.',
     })
   return yield* decodeExport(input).pipe(Effect.mapError(error => importInvalid(`not a ${configExportFormat} document: ${error.message}`)))
 })

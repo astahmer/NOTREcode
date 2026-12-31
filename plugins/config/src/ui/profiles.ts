@@ -459,7 +459,7 @@ const summaryOf = (model: ProfilesModel, active: ProfileList['active']) => {
     return model.error === '' ? 'Reading profiles…' : 'The active profile could not be read; the profiles are not shown.'
   }
   if (active === null) return model.shares ? 'The defaults, shared: no profile applies here.' : 'The defaults (minimal): no profile applies here.'
-  return `${active.name}, ${selectedByText[active.selectedBy] ?? active.selectedBy}${active.source === 'missing' ? ' — that profile is gone; pick another or go back to the defaults' : ''}.`
+  return `${active.name}, ${selectedByText[active.selectedBy] ?? active.selectedBy}${active.source === 'missing' ? ' — that profile is gone; pick another or reset to default' : ''}.`
 }
 
 /** What the active profile asks of the page, when it asks anything. */
@@ -883,7 +883,7 @@ export const ProfilesNoDeps = ProfilesDef.make({
           })
             .attr('id', 'profile-clear')
             .class(buttonClasses.ghostSm)
-            .children('Back to the defaults'),
+            .children('Reset to default'),
         model.notice !== '' && h.p.attr('role', 'status').class(settingsNote).children(model.notice),
         model.error !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.error),
         // Nothing is created out of a list that could not be read: the form would offer a name that may already exist.

@@ -37,7 +37,7 @@ const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCry
 const readFailure = (what: string) => (error: { readonly _tag: string; readonly message?: string; readonly hint?: string }) =>
   new DiscoveryFailure({
     message: `${what} failed: ${error._tag}${typeof error.message === 'string' ? `: ${error.message}` : ''}`,
-    hint: typeof error.hint === 'string' ? error.hint : 'Retry; if it keeps failing, check the installation’s data directory and its federation settings.',
+    hint: typeof error.hint === 'string' ? error.hint : 'Retry; if it keeps failing, check the installation’s data folder and its federation settings.',
   })
 
 const publishOff = (kind: DiscoveredKind) =>
@@ -141,10 +141,10 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
             .invoke(peersAsk, { url: ask.url, operation: discoveryPeerSearch.id, input })
             .pipe(Effect.timeoutOption(Duration.millis(settings.peerTimeoutMillis)), Effect.option)
           const failed = (error: string): PeerAskResult => ({ source: { url: ask.url, installation: null, entries: 0, rejected: 0, error }, entries: [] })
-          if (Option.isNone(answer)) return failed('no answer (unreachable, older installation, or not a discovery peer)')
-          if (Option.isNone(answer.value)) return failed('the peer refused; it may not have discovery enabled')
+          if (Option.isNone(answer)) return failed('no answer (unreachable, older installation, or not a discovery other installation)')
+          if (Option.isNone(answer.value)) return failed('the other installation refused; it may not have discovery enabled')
           const decoded = Schema.decodeUnknownOption(PeerAnswerSchema)(answer.value.value)
-          if (Option.isNone(decoded)) return failed('the answer is not a discovery answer this version can read; update the peer')
+          if (Option.isNone(decoded)) return failed('the answer is not a discovery answer this version can read; update the other installation')
           const peer = decoded.value
           const verified = yield* Effect.forEach(peer.entries, entry => verifySignedEntry(entry, { identities: keys, now: at }))
           const revocations = yield* Effect.forEach(peer.revocations, revocation =>
@@ -262,7 +262,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           if (!available)
             return yield* new DiscoveryRefused({
               reason: 'federationMissing',
-              message: 'searching peer installations needs the federation plugin',
+              message: 'searching other installations needs the federation plugin',
               hint: 'Enable federation (plugins.builtin.federation.enabled), then search again. Entries still publish and list locally.',
             })
           const asked = yield* Effect.forEach(urls, url => peerSource({ url, query: input.query, kinds: input.kinds }), { concurrency: 4 })
@@ -321,7 +321,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
                   _tag: 'Text',
                   lines: [
                     '{entry.kind} {entry.name} published by {entry.publisher|head:24} until {entry.expiresAt|time}',
-                    { status: 'on a peer: `notre discovery search <name>` once this installation url is in its federation-discovery.peers' },
+                    { status: 'on another installation: `notre discovery search <name>` once this installation url is in its federation-discovery.peers' },
                   ],
                 },
               },
@@ -365,14 +365,14 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
                   _tag: 'Text',
                   lines: [
                     'revoked {revocation.entry} at {revocation.revokedAt|time}',
-                    { status: 'peers drop it on their next search; publishing again creates a new entry.' },
+                    { status: 'other installations drop it on their next search; publishing again creates a new entry.' },
                   ],
                 },
               },
               {
                 _tag: 'Internal',
                 operation: discoveryPeerSearch.id,
-                reason: 'served to peers over the signed federation channel; people search with discovery.search',
+                reason: 'served to other installations over the signed federation channel; people search with discovery.search',
               },
             ],
           }),

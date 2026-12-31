@@ -30,14 +30,14 @@ All four are exposed: agent tool, MCP tool, generated `notre integrations …` c
 
 | Id                     | Kind         | What                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `integrations.enqueue` | mutation     | Queues a thread for integration. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked. A landing enqueued without a `description` lands under the thread's title.                                                                                                            |
+| `integrations.enqueue` | mutation     | Queues a thread for integration. Idempotent: a thread already queued or running returns that entry. Runs only when the person asked. A landing enqueued without a `description` lands under the thread's title.                                                                                                            |
 | `integrations.list`    | query        | Queued and settled entries in queue order (`enqueuedAt`, then insertion), filtered by `id`, `thread`, `target` or `status`.                                                                                                                                                                                              |
 | `integrations.cancel`  | mutation     | Takes the full id or any unique prefix of at least 8 characters (what `integrations.list` prints); a queued entry becomes `cancelled` at once, a running one is cancelled through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry is refused, an ambiguous prefix names its candidates. |
 | `integrations.watch`   | subscription | The matching entries now, then every change (a new entry, a status move).                                                                                                                                                                                                                                                |
 
 An entry records the thread, the project, the base, its target (`${project}#${base}`), the status, the run that works
 it, the check receipt the landing was decided on, the conflicted revisions (`changeId description`), and a note: what
-happened, or how to recover when it parked. The statuses are `queued`, `running`, then one of the settled ones:
+happened, or how to recover when it not landed. The statuses are `queued`, `running`, then one of the settled ones:
 `landed`, `conflicted`, `refused`, `skipped`, `failed`, `cancelled`.
 
 ## Configuration (`integration-queue.*`, `plugins.builtin.integration-queue.config`)
@@ -50,7 +50,7 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                                                                                                                         |
 | `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                  |
 | `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.              |
-| `hostLockPath`  | off     | An absolute path on this host's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per host, never inside a workspace or `TMPDIR`. |
+| `hostLockPath`  | off     | An absolute path on this machine's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per machine, never inside a workspace or `TMPDIR`. |
 | `queues`        | none    | The landing queues of other repositories, by name: `{ ledger, repo }` ([below](#the-landing-queues-of-other-repositories)).                                                                                           |
 
 ## The landing queues of other repositories
@@ -68,7 +68,7 @@ notre config set integration-queue.queues '{"my-app":{"ledger":"/path/to/landq/l
   left out, it means `fleet`. `landing.enqueue` takes it for a revision only: a thread's origin already names its queue.
 - The Landing queue panel offers the names beside its title. Two panels can show two queues.
 - `landq.conf` is read only from the ledger's folder or the one above it. The `LANDQ_*` variables are ignored here: on a
-  fleet host they name the fleet's queue.
+  fleet machine they name the fleet's queue.
 - The queue keeps its ledger in files. Its lines are drained by its own `landq.sh run`, not by the consumer inside
   `notre serve`, and leases (`landing.claim`) stay the fleet's.
 - A queue taken out of the setting leaves its waiting entries as they are; `integrations.cancel` closes one and says its
@@ -76,28 +76,28 @@ notre config set integration-queue.queues '{"my-app":{"ledger":"/path/to/landq/l
 
 ## Landing leases (the shared landing store)
 
-A fleet host can take its own lines from the queue on a time-limited lease and push in one fenced turn, instead of
-waiting for the central consumer ([plan](../../plans/work/shared-landing-store.md)). `landq.sh run` on each host does
+A fleet machine can take its own lines from the queue on a time-limited lease and push in one fenced turn, instead of
+waiting for the central consumer ([plan](../../plans/work/shared-landing-store.md)). `landq.sh run` on each machine does
 it once the queue is shared ([the recipe](#recipe-land-from-several-hosts)). The store is a port with two adapters on one state machine (`src/landing-store-model.ts`): a local
 one that keeps leases in `leases.json` beside the ledger, and an HTTP one (`makeHttpLandingStore`) for the Cloudflare
 Durable Object in [`apps/landing-store-worker`](../../apps/landing-store-worker/README.md).
 
-The fleet setting `integration-queue.fleet.leases` chooses it. Where fleet hosts take landing leases (`landing.claim`):
+The fleet setting `integration-queue.fleet.leases` chooses it. Where fleet machines take landing leases (`landing.claim`):
 
 | Value                                                                              | Store                                                                                 |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | absent (the default)                                                               | Claims are refused and the central consumer alone lands.                              |
 | `"local"`                                                                          | Leases in `leases.json` beside the ledger.                                            |
-| `{"url": "https://<worker>/queues/<name>", "token": "secret:LANDING_STORE_TOKEN"}` | The shared Cloudflare store; each host resolves the token from its own secrets store. |
+| `{"url": "https://<worker>/queues/<name>", "token": "secret:LANDING_STORE_TOKEN"}` | The shared Cloudflare store; each machine resolves the token from its own secrets store. |
 
 | Id                 | What                                                                                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `landing.claim`    | Claims up to `max` queued lines for one host on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first.               |
+| `landing.claim`    | Claims up to `max` queued lines for one machine on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first.               |
 | `landing.renew`    | Extends a live lease; `Lost` once it expired and its lines went back to the queue.                                                                  |
 | `landing.pushTurn` | Takes the one push turn for a live lease and answers the fence its settle must carry; `Busy` names the lease holding it.                            |
 | `landing.settle`   | Ends a lease with its lines' ledger rows: `pushed` (needs the fence), `refused` or `host-failed` (queued again). `Fenced` or `Lost`: not this push. |
 
-All four are mutations, refused unless `leases` is set, and run only when the user or a landing worker asked.
+All four are mutations, refused unless `leases` is set, and run only when the person or a landing worker asked.
 
 The worker is deployed with Alchemy from `apps/landing-store-worker` (`node --run deploy`, its README has the commands).
 Deploying spends the owner's Cloudflare account: it runs only with the owner's approval.
@@ -135,7 +135,7 @@ never green.
 ## The pushed line is the thread's to clean up
 
 An enqueue from a thread records the line in the Leftovers ownership ledger (`leftovers.own`, kind `remote-branch`,
-key `origin/<bookmark>`, at the commit origin holds). Once the thread is archived, its cleanup deletes the line on origin
+key `origin/<bookmark>`, at the commit origin holds). Once the thread is archived, its clean-up deletes the line on origin
 only if it still points there and its commits are proven on main. Without the leftovers plugin, or without a thread,
 nothing is recorded and the enqueue stands.
 
@@ -206,16 +206,16 @@ seconds, and the line then queues unstamped with the same warning.
    row first and then claims up to `size` queued entries in one statement; an insert that conflicts reads as "another
    process won the target", not as an error. The row is deleted when the batch ends, and a boot deletes the rows a dead
    process left with no running entry.
-2. **One host, one lander.** `integration-queue.hostLockPath` names one absolute path on the host's local disk that every
+2. **One machine, one lander.** `integration-queue.hostLockPath` names one absolute path on the machine's local disk that every
    participating installation sets to the same file, and a batch holds an exclusive `flock` on it from its first staging
-   step to its scratch drop — so two targets of one host never stack, gate or push at the same time, which the per-target
+   step to its scratch drop — so two targets of one machine never stack, gate or push at the same time, which the per-target
    claim cannot do. The holder is `flock -x -w 30 <path> /bin/sh -c 'printf "held\n"; read _'`: one ready line proves the
    lock, stdin stays open for as long as the body runs, and the body races the holder's exit, so a holder that goes away
    mid-landing fails the landing instead of letting two run. Closing the scope — a pass, a red, a cancellation, the
    process dying — kills the child and releases the path; the file is never unlinked, so the next lander opens the same
    one. A path that cannot be taken (no parent, no `flock`, another lander past the 30 s wait) refuses the entries with
    the setting to fix and stages nothing: the resumed batch body takes the lock too, because the body is what resumes.
-   The claim and the base CAS still do their work — a lander on another host is outside what one file can order.
+   The claim and the base CAS still do their work — a lander on another machine is outside what one file can order.
 
 3. **A durable run per batch.** The pump claims the batch, sets one run id on every entry, and starts
    `integrations.batch` with the service participant (`service:integrations`, on behalf of the first requester,
@@ -258,9 +258,9 @@ seconds, and the line then queues unstamped with the same warning.
    `running` entry whose run already ended (or whose journal is gone) from the run's output, then drains every target
    that still has a queued entry. A `paused` queue does none of it.
 
-## Recipe: fix a parked landing
+## Recipe: fix a not landed landing
 
-A parked entry is a thread whose workspace needs an edit: resolve the conflict or break the check, snapshot, enqueue
+A not landed entry is a thread whose workspace needs an edit: resolve the conflict or break the check, snapshot, enqueue
 again. The event carries the entry id, the thread, the status and one bounded line (the first line of the entry's note),
 so a trigger can hand an agent exactly that and nothing more:
 
@@ -287,11 +287,11 @@ The recipe is not created for you: a wake spends model tokens, so it is yours to
 unless you set `rateLimit`) stops the waking. Leave `firstLine` in the message: it is the one line that answers "what do
 I fix", and the full check output stays in the thread and `notre checks get <id>`.
 
-## Recipe: land from several hosts
+## Recipe: land from several machines
 
-One host normally runs the queue and gates on the others over ssh. With a shared store each host runs its own
+One machine normally runs the queue and gates on the others over ssh. With a shared store each machine runs its own
 `landq.sh run`: it takes lines on a lease, gates them on itself, takes the one push turn, pushes, and writes the lines'
-rows. A host that dies loses nothing: its lease runs out and its lines wait again for the next host. Every host keeps a
+rows. A machine that dies loses nothing: its lease runs out and its lines wait again for the next machine. Every machine keeps a
 copy of the ledger in its own `landq/`, so `status`, `wait` and the panel read as before.
 
 `landq.conf` needs two keys, written by `node tooling/land-queue/setup-lander.ts --queue --landing-store <url>
@@ -299,35 +299,35 @@ copy of the ledger in its own `landq/`, so `status`, `wait` and the panel read a
 
 | Key                   | What                                                                                                                              |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for hosts that share a disk (no server, nothing to pay).                  |
+| `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for machines that share a disk (no server, nothing to pay).                  |
 | `landing_store_token` | The file holding the store's bearer token, readable by the queue's user only. Never the token itself. A `file://` store has none. |
 
 `own_authors` (space-separated e-mail addresses, empty by default) lists the queue's own commit authors beside the checkout's `git config user.email` and `jj config get user.email`; the plugin setting is `integration-queue.ownAuthors`.
 
 The keys alone change nothing: `landq.sh share` does, and `landq.sh unshare` undoes it. A `host` line with `ssh=local`
-is the host the worker runs on: it is asked in its own shell, without ssh.
+is the machine the worker runs on: it is asked in its own shell, without ssh.
 
 **Switch over**, one step at a time, each with its way back:
 
 1. Deploy the store's Worker again if it is older than `landing.settle` with rows
    ([its README](../../apps/landing-store-worker/README.md)): an old one answers 400 to a settle and has no
    `/events`. `share` asks `/events` first, so an old store refuses it and nothing changes.
-2. On the queue host, let the running gates end, stop the consumer, add the two keys and run `landq.sh share`. The waiting
+2. On the queue machine, let the running gates end, stop the consumer, add the two keys and run `landq.sh share`. The waiting
    lines and the next number move to the store. Start `landq.sh run` and land one line. Nothing else is different yet: this
-   host still drives the landers its conf names.
-3. On one more host, write a `landq.conf` with the same two keys and one `host` line, itself, with `ssh=local`. Remove
-   that host from the queue host's `landers`: one worker drives a lander, never two. Run `landq.sh share` there (an empty
+   machine still drives the landers its conf names.
+3. On one more machine, write a `landq.conf` with the same two keys and one `host` line, itself, with `ssh=local`. Remove
+   that machine from the queue machine's `landers`: one worker drives a lander, never two. Run `landq.sh share` there (an empty
    ledger joins the queue), then `landq.sh run`. Land lines on both and read `landq.sh status`.
-4. Repeat step 3 for each host you want. A host in `never` stays out.
+4. Repeat step 3 for each machine you want. A machine in `never` stays out.
 
-**Way back**, at any step: stop every host's `landq.sh run` and let the gates end, run `landq.sh unshare` on the queue
-host, remove the two keys and put the hosts back in its `landers`, then start `landq.sh run` there. Its own ledger holds
+**Way back**, at any step: stop every machine's `landq.sh run` and let the gates end, run `landq.sh unshare` on the queue
+machine, remove the two keys and put the machines back in its `landers`, then start `landq.sh run` there. Its own ledger holds
 every row, so numbers and history go on. When the store does not answer, `landq.sh unshare --offline` leaves with the
 copy as it stands, and a line that read as running waits again; the push itself is still guarded by git, so a line that
 did land is seen on main and not pushed twice.
 
-Main-check, the hooks after a push, `hold_on_red` and the base status stay on the queue host:
-leave their keys out of the other hosts' conf. An idle host asks the store about once every 5 seconds, some 17 000
+Main-check, the hooks after a push, `hold_on_red` and the base status stay on the queue machine:
+leave their keys out of the other machines' conf. An idle machine asks the store about once every 5 seconds, some 17 000
 requests a day.
 
 ## The landing queue CLI
@@ -335,8 +335,8 @@ requests a day.
 `tooling/land-queue/landq.sh` is a launcher: it finds landq.conf (`LANDQ_CONFIG`, default beside it) and the main
 checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 `node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>`. The tool reads landq.conf
-(`src/landing-config.ts`: the keys and host lines `node tooling/land-queue/setup-lander.ts --queue` writes, then each `LANDQ_*` override) and
-binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
+(`src/landing-config.ts`: the keys and machine lines `node tooling/land-queue/setup-lander.ts --queue` writes, then each `LANDQ_*` override) and
+binds the consumer's machine steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort. The launcher also sets
 `GIT_SSH_COMMAND`, unless you set your own: every git the queue starts shares one GitHub connection
 (`~/.ssh/landq-*`), closed two minutes after its last use and dropped when it is silent for about 20 seconds. The
@@ -358,16 +358,16 @@ once that batch is pushed, and it pushes without a second gate. Its row says so:
 - Red or out of time on top of the other batch: nobody is refused for it. The batch is gated again on main, and that
   verdict counts. The row then says `on main again without 3387, 3389: <why>`.
 
-The queue keeps its own scripts current on every host (`src/landing-scripts.ts`): the script each `host` line's `cmd=`
+The queue keeps its own scripts current on every machine (`src/landing-scripts.ts`): the script each `host` line's `cmd=`
 runs, when it is `land-git.sh` or `land-project.sh`, and the copy of `landq.sh` beside landq.conf. Any other script in
-`cmd=` is that host's own and is left alone. Before each landing the consumer compares their hashes with the versioned
-files and installs what differs through `tooling/land-queue/deploy-lander.ts`: syntax check first, never on a host a
+`cmd=` is that machine's own and is left alone. Before each landing the consumer compares their hashes with the versioned
+files and installs what differs through `tooling/land-queue/deploy-lander.ts`: syntax check first, never on a machine a
 landing holds, the old file kept beside the new one as `<script>.bak-<stamp>`. An install that fails is not tried again
-until the versioned script changes, unless no host is current; the landing goes to a current host meanwhile. `LANDQ_AUTO_DEPLOY=0` only compares.
+until the versioned script changes, unless no machine is current; the landing goes to a current machine meanwhile. `LANDQ_AUTO_DEPLOY=0` only compares.
 
-- `notre landing scripts` lists each host with its script: `current`, `outdated`, `missing`, `unreachable`, `unknown` or
+- `notre landing scripts` lists each machine with its script: `current`, `outdated`, `missing`, `unreachable`, `unknown` or
   `own`. It changes nothing.
-- `notre landing install-scripts [--hosts <name>]` installs now and names each host it skipped with the reason.
+- `notre landing install-scripts [--hosts <name>]` installs now and names each machine it skipped with the reason.
 
 To go back to an older script, write `land_scripts=keep` in landq.conf, then move the `.bak-<stamp>` file back. The consumer
 reads that line before each landing: no restart, nothing compared or installed, and every lander still lands. Remove it to update again.
@@ -383,7 +383,7 @@ The consumer keeps itself on main the way the auto-deploy keeps the landers (`sr
 while nothing waits (a line that arrives then finds the move done), so a checkout moved by hand still leads to a fresh
 consumer. When main changed the queue's own code (`plugins/integration-queue`, `tooling/land-queue`, `tooling/land-line`)
 or a package it runs with, it starts no new batch, and the waiting lines say `the queue updates itself: …` with what it
-still waits for (on a shared queue only this host's log says it). When main changed only a file the queue imports from
+still waits for (on a shared queue only this machine's log says it). When main changed only a file the queue imports from
 another package, the lanes go on, and it updates when both happen to be idle, or holds new batches back after
 `LANDQ_SELF_UPDATE_LIMIT` seconds (7200). A new `pnpm-lock.yaml` counts only when
 it gives the queue's imports, or anything they depend on, another version or content
@@ -445,11 +445,11 @@ log <seq>                          every red step's full log from the entry's la
 stats [args]                       landq.conf's stats_cmd with the arguments appended
 ```
 
-A refusal leaves `landq/refused/<branch>.txt` (F7, 2026-12-14): the verdict line, the gate's own log directory under
+A refusal leaves `landq/refused/<branch>.txt` (F7, 2026-12-14): the verdict line, the gate's own log folder under
 `<state>/gate-logs/<ts>-<branch>/`, and the repro from `gates.jsonl`. Enqueuing the branch again or pushing it removes
-the file, so the directory only ever names lines that are stuck right now. About 15 lines sat refused for hours before
+the file, so the folder only ever names lines that are stuck right now. About 15 lines sat refused for hours before
 it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file was there to contradict it. The Fleet
-panel reads the same note and logs through `landing.log`: the note text, the gate log directory and the `.log` files it
+panel reads the same note and logs through `landing.log`: the note text, the gate log folder and the `.log` files it
 holds (the failed gate's own file first, each cut to its last 4 000 characters), so a refusal row opens its log in
 place.
 
@@ -486,7 +486,7 @@ no queued line and not on main; nothing had named them. `src/open-lines.ts` keep
   under "Stopped, not on main"; the Work board marks a built ask whose line stopped. In the panel a refused line stands
   there alone, with its failing check, Log, Requeue and Drop…, and under "Needs attention" only while it is not listed as
   stopped (its commits are not compared yet).
-- **No mail yet.** Nobody is written to about an open line: the host's `notre agents send` has no way to name the queue as
+- **No mail yet.** Nobody is written to about an open line: the machine's `notre agents send` has no way to name the queue as
   the sender, so a reminder would arrive as the owner's words. `thread` is the `by=` of the line when it names one.
 - **Limits.** A line that was never queued is not seen, and a commit rewritten under another title reads as open until
   it is dropped.
@@ -649,7 +649,7 @@ triage-early <gates dir>
    ([plans/14-gap-audit.md](../../plans/14-gap-audit.md) row 5.6).
 4. One target is one `project#base` pair: two bases of the same project (a release branch next to `main`) land in
    parallel, on purpose.
-5. `hostLockPath` orders the landers that name it, on one host, and nothing else: another tool that pushes to the same
-   base, or a coordinator landing on a second host, is outside what one file can see. It also never infers liveness from
+5. `hostLockPath` orders the landers that name it, on one machine, and nothing else: another tool that pushes to the same
+   base, or a coordinator landing on a second machine, is outside what one file can see. It also never infers liveness from
    a PID — `flock` owns that — so nothing must delete the file, and an operator who removes it while a landing holds it
    lets a second lander in.

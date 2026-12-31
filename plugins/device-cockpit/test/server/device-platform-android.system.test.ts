@@ -409,7 +409,7 @@ describe('DevicePlatformAndroid', () => {
         )
         expect(yield* missing.availability).toEqual({
           available: false,
-          reason: 'Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory.',
+          reason: 'Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK folder.',
           listIncomplete: false,
         })
       }),

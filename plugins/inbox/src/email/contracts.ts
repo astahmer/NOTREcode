@@ -53,7 +53,7 @@ export const emailTest = defineOperation({
   id: 'inbox.email.test',
   kind: 'mutation',
   description:
-    'Mail one clearly labelled test to the calling person’s own address through the configured SMTP relay, after asking the notification router what it would do with email for that kind (or every kind) now; report whether the relay took it, what it answered if it refused, and the router’s answer. Never mails anyone else. Runs only when the user asked to test email.',
+    'Mail one clearly labelled test to the calling person’s own address through the configured SMTP relay, after asking the notification router what it would do with email for that kind (or every kind) now; report whether the relay took it, what it answered if it refused, and the router’s answer. Never mails anyone else. Runs only when the person asked to test email.',
   input: Schema.Struct({
     kind: Schema.optionalKey(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)).annotate({
@@ -96,7 +96,7 @@ export const emailStatus = defineOperation({
   id: 'inbox.email.status',
   kind: 'query',
   description:
-    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), the most recent mails the relay refused for good or never confirmed, each with the reason, and whether the relay refuses the server settings (the login or the sender), which holds everyone’s mail until they change. Read-only.',
+    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), the most recent mails the relay refused for good or never confirmed, each with the reason, and whether the relay refuses the server settings (the SMTP username or the sender), which holds everyone’s mail until they change. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     address: Schema.NullOr(Schema.String),
@@ -125,7 +125,7 @@ export const emailSetAddress = defineOperation({
   id: 'inbox.email.setAddress',
   kind: 'mutation',
   description:
-    'Save the calling person’s own email address in inbox.email.recipients, or clear it with null. Writes only the caller’s own row, never another person’s and never the relay settings. Runs only when the user asked to change their address.',
+    'Save the calling person’s own email address in inbox.email.recipients, or clear it with null. Writes only the caller’s own row, never another person’s and never the relay settings. Runs only when the person asked to change their address.',
   input: Schema.Struct({
     address: Schema.NullOr(OwnAddress).annotate({ description: 'Your address, or null to stop getting mail.' }),
   }),

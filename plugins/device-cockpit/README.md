@@ -25,9 +25,9 @@ setup, and agents get no device tool until **Agents can use devices** is turned 
   overrides the global one. Agents can list, open, screenshot and close devices, launch apps, tap, type, change settings,
   snapshot and record the screen. Where the thread's approval mode asks, a person is asked before an agent opens a device
   and before it powers one off. **Agents can use devices** is not a security lock: an agent with a free shell on this
-  computer can get around it.
+  machine can get around it.
 
-The device hub runs on this computer only. After the downloads below, the plugin itself sends nothing to other servers;
+The device hub runs on this machine only. After the downloads below, the plugin itself sends nothing to other servers;
 the only outside requests are those tool downloads and, when an agent first uses an iOS Simulator, its helper, whose
 checksum is checked.
 
@@ -115,10 +115,10 @@ generated row or upstream dependency source file.
   agent control** and your allowed projects back on.
 - The first time an agent uses an iOS Simulator, its helper is prepared and can take a few minutes.
 - Closing the whole right panel does not float the device; press **Float device over chat** in the device menu first.
-- On a page opened over plain HTTP from another machine, Android shows no live picture; use HTTPS or this computer.
+- On a page opened over plain HTTP from another machine, Android shows no live picture; use HTTPS or this machine.
 - 3D view needs WebGL, which nearly every browser has, and is off while accessibility frames are shown.
 - Installing the device hub and the agent tools needs `npm` beside the `node` that runs NOTREcode: setup looks for `npm` in the same folder as the running program and starts the hub with that program as Node. With the single-file `notre` binary they are not found; run NOTREcode with Node for this plugin.
 - Taking agent access away from one project ends the agent commands running in every project.
 - After the plugin is reloaded while the hub runs, the device list may stay empty until you refresh it.
 - A viewer on a very slow connection falls behind the live picture instead of skipping frames, then reconnects.
-- **Agents can use devices** is not a security lock: an agent with a free shell on this computer can get around it.
+- **Agents can use devices** is not a security lock: an agent with a free shell on this machine can get around it.

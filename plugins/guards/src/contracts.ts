@@ -84,13 +84,13 @@ const CommandRead = Schema.TaggedStruct('Command', {
   args: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
     .check(Schema.isMaxLength(40))
     .annotate({ description: 'The argv after the program, starting with a read-only verb (`pr view 12 --json state`, `log -1`).' }),
-  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute directory it runs in.' }),
+  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute folder it runs in.' }),
   output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode stdout as JSON, or as a list of lines.' }),
   complete: Schema.optionalKey(Completeness),
   maxAge: Schema.optionalKey(MaxAge),
   timeoutSeconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
-      description: 'Seconds before the run is killed and the read is unknown. Default 30.',
+      description: 'Seconds before the run is stopped and the read is unknown. Default 30.',
     }),
   ),
 })
@@ -187,7 +187,7 @@ export const guardsCreate = defineOperation({
   id: 'guards.create',
   kind: 'mutation',
   description:
-    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1. Runs only when the user asked.',
+    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1. Runs only when the person asked.',
   input: GuardSpec,
   output: Guard,
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
@@ -197,7 +197,7 @@ export const guardsRevise = defineOperation({
   id: 'guards.revise',
   kind: 'mutation',
   description:
-    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`. Runs only when the user asked.',
+    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`. Runs only when the person asked.',
   input: Schema.Struct({
     ...GuardSpec.fields,
     id: guardId,
@@ -377,7 +377,7 @@ export const guardsApprove = defineOperation({
   personOnly: 'run `notre guards approve <id> --revision <n>` after reading its commands',
   ownerOnly: true,
   description:
-    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. Runs only when a person asked, by that person's own call.",
+    "Approve the commands a guard revision runs, so its `Command` reads count. The permission covers their exact argv, folder and output form: a revision that changes any of them needs permission again, one that changes only clauses keeps it. Refused when the revision runs no command. Runs only when a person asked, by that person's own call.",
   input: Schema.Struct({
     id: guardId,
     revision: Schema.Int.annotate({ description: 'The revision whose commands are approved.' }),
@@ -385,8 +385,8 @@ export const guardsApprove = defineOperation({
   output: Schema.Struct({
     id: Schema.String,
     revision: Schema.Int,
-    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved command: read name, argv and directory.' }),
-    hash: Schema.String.annotate({ description: 'What the approval covers; a revision with the same commands has the same hash.' }),
+    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved command: read name, argv and folder.' }),
+    hash: Schema.String.annotate({ description: 'What the permission covers; a revision with the same commands has the same hash.' }),
   }),
   error: Schema.Union([GuardNotFound, GuardRefused, GuardStorageFailure]),
 })

@@ -233,7 +233,7 @@ const makeHeavyTestUploads = Effect.fn('fleet heavy test uploads')(function* (op
   const stagingHint = (reason: string) =>
     reason === 'NotFound'
       ? 'The staging root disappeared under this generation; restart the coordinator, then resubmit the upload.'
-      : 'Check that the fleet staging directory is writable and has room, then resubmit the upload.'
+      : 'Check that the fleet staging folder is writable and has room, then resubmit the upload.'
 
   const begin = (input: BeginUpload) =>
     exclusive(
