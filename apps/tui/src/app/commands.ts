@@ -593,7 +593,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
                 Effect.map((answer): Schema.Json => answer.mode),
                 Effect.catch(() => settingMode),
               )
-        const [effort, approval, branch, loopMode] = yield* Effect.all(
+        const [effort, approval, branch, loopMode, route] = yield* Effect.all(
           [
             readSetting('agent-loop.reasoningEffort'),
             threadMode,
@@ -605,12 +605,19 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
                   Effect.orElseSucceed(() => null),
                 ),
             command.thread === null ? Effect.succeed<Schema.Json>(null) : readSetting('agent-loop.mode'),
+            readSetting('agent-loop.modelRoute'),
           ],
           { concurrency: 'unbounded' },
         )
         yield* emit({
           _tag: 'StatusLineFactsLoaded',
-          facts: { effort: stringOf(effort), approval: loopMode === 'plan' ? 'plan' : stringOf(approval), branch: stringOf(branch) },
+          facts: {
+            effort: stringOf(effort),
+            approval: loopMode === 'plan' ? 'plan' : stringOf(approval),
+            branch: stringOf(branch),
+            // "Use for new threads": the model a turn starts on before any message names one.
+            model: route !== null && typeof route === 'object' && !Array.isArray(route) && 'model' in route ? stringOf(route.model ?? null) : null,
+          },
         })
       }),
     RunStatusLine: (command): Effect.Effect<void, unknown> =>

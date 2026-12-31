@@ -393,6 +393,8 @@ export interface Model {
     readonly effort: string | null
     readonly approval: string | null
     readonly branch: string | null
+    /** The model a new turn starts on when nothing names one (`agent-loop.modelRoute`), so the footer names it before the first turn. */
+    readonly model: string | null
   }
   /**
    * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
@@ -489,7 +491,7 @@ const initialModel = (options: {
   keymap: [],
   terminalTitle: null,
   statusLineResult: null,
-  statusFacts: { effort: null, approval: null, branch: null },
+  statusFacts: { effort: null, approval: null, branch: null, model: null },
   sharing: null,
   context: null,
   overlay: { _tag: 'None' },

@@ -39,7 +39,7 @@ const base = (change: Partial<Model> = {}): Model => ({
   project: '/work/app',
   choice: { agent: null, model: 'scripted/default' },
   context: { through: 1, mode: 'build', contextUsed: 42, tokens: 1500 },
-  statusFacts: { effort: 'high', approval: 'auto-edit', branch: 'feat/statusline' },
+  statusFacts: { effort: 'high', approval: 'auto-edit', branch: 'feat/statusline', model: null },
   ...change,
 })
 
@@ -83,7 +83,20 @@ describe('the status line items', () => {
       at = index
     }
     assert.notInclude(line, 'not-a-fact')
-    assert.notInclude(statusLine(base({ statusLine: { items: ['branch'] }, statusFacts: { effort: null, approval: null, branch: null } })), 'branch')
+    assert.notInclude(
+      statusLine(base({ statusLine: { items: ['branch'] }, statusFacts: { effort: null, approval: null, branch: null, model: null } })),
+      'branch',
+    )
+  })
+
+  it('names the model new threads start on before the first turn, as the Codex CLI footer does', () => {
+    const facts = { effort: null, approval: null, branch: null }
+    const unnamed = base({ statusLine: { items: ['model'] }, choice: { agent: null, model: null }, statusFacts: { ...facts, model: null } })
+    assert.notInclude(statusLine(unnamed), 'gpt-5.5')
+    const started = base({ statusLine: { items: ['model'] }, choice: { agent: null, model: null }, statusFacts: { ...facts, model: 'gpt-5.5' } })
+    assert.include(statusLine(started), 'gpt-5.5')
+    // A model the person picked wins over the start model.
+    assert.notInclude(statusLine(base({ statusLine: { items: ['model'] }, statusFacts: { ...facts, model: 'gpt-5.5' } })), 'gpt-5.5')
   })
 
   it('draws a plugin status item as data, and the default line keeps all plugin items', () => {
