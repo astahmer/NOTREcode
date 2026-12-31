@@ -208,6 +208,8 @@ export const ShellRegions = {
    * draws no list: open, the thread list already says what runs.
    */
   railThreads: 'shell.rail-threads',
+  /** The left area's top bar after the sidebar toggle: Back, Forward and the places walked, New thread, the palette. */
+  sidebarTop: 'shell.sidebar-top',
   /**
    * Beside the left rail, between it and the list (VP8's second column): the project's apps a plugin draws. The shell has
    * no item here and draws no region while nothing fills it, so the rail is today's. A desktop region only: a phone draws
@@ -273,6 +275,9 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   // being typed; a desktop's is fixed, so its region draws it wherever the page is (r6 round 5).
   coreItem(ShellRegions.phoneNav, 'core:toast', 50),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
+  coreItem(ShellRegions.sidebarTop, 'core:history', 100),
+  coreItem(ShellRegions.sidebarTop, 'core:new-thread', 200),
+  coreItem(ShellRegions.sidebarTop, 'core:palette', 300),
   // The left rail's foot, one item per control. The plugins' launchers take the ranks between: the backlog's Board 100,
   // the inbox's Notifications 300, WebMCP's Pair 400 (each plugin's `ui-metadata.ts`).
   coreItem(ShellRegions.railFoot, 'core:install', 200),

@@ -24,6 +24,7 @@ const arranged: ReadonlyArray<readonly [slot: string, title: string]> = [
   ['thread.composer.meter', 'Under the message box'],
   ['shell.phone-bar', 'Phone bottom bar'],
   ['shell.rail-threads', 'Folded sidebar'],
+  ['shell.sidebar-top', 'Sidebar top bar'],
 ]
 
 /** Only the slots this build declares are listed: a slot renamed away cannot leave a region that arranges nothing. */
