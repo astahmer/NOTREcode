@@ -1888,6 +1888,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const panel = model.layout.panels[group.active]
       const floating = placement.floating
       const titleRow = panel === undefined ? undefined : titleActionsOf(panel, actionBudget.title)
+      // A layout without tab strips (`tabs: false`) draws the stage's groups as their panel alone; floating groups and the
+      // bottom dock keep theirs, and the folded sidebar's lead keeps its row.
+      const lead = stageLead !== null && floating === undefined && group.id === topLeftGroup ? stageLead : null
+      const stripless = model.layout.tabs === false && floating === undefined && placement.bottom === undefined
       const header = h.div
         .class(styles.header)
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
@@ -1906,44 +1910,48 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('data-maximized', placement.maximized === true ? '' : undefined)
         .attr('aria-label', panel === undefined ? 'Empty group' : `${titleOf(panel)} group`)
+        .attr('data-wb-stripless', stripless ? '' : undefined)
         .children(
-          (floating === undefined
-            ? header
-            : header.on('pointerdown', pointer =>
-                pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
-              )
-          ).children(
-            // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
-            // open sidebar's width.
-            ...(stageLead !== null && floating === undefined && group.id === topLeftGroup ? [stageLead] : []),
-            h.div
-              .class(styles.stripArea)
-              .attr('data-wb-strip', group.id)
-              .children(
+          stripless
+            ? lead !== null && header.attr('data-wb-strip', group.id).children(lead)
+            : (floating === undefined
+                ? header
+                : header.on('pointerdown', pointer =>
+                    pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
+                  )
+              ).children(
+                // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
+                // open sidebar's width.
+                ...(lead === null ? [] : [lead]),
                 h.div
-                  .attr('role', 'tablist')
-                  .class(styles.strip)
-                  .attr('data-wb-tabs', group.id)
-                  .attr('aria-label', 'Tabs')
-                  .style({ position: 'relative' })
+                  .class(styles.stripArea)
+                  .attr('data-wb-strip', group.id)
                   .children(
-                    group.panels.flatMap(id => {
-                      const entry = model.layout.panels[id]
-                      return entry === undefined ? [] : [tab(group, entry)]
-                    }),
+                    h.div
+                      .attr('role', 'tablist')
+                      .class(styles.strip)
+                      .attr('data-wb-tabs', group.id)
+                      .attr('aria-label', 'Tabs')
+                      .style({ position: 'relative' })
+                      .children(
+                        group.panels.flatMap(id => {
+                          const entry = model.layout.panels[id]
+                          return entry === undefined ? [] : [tab(group, entry)]
+                        }),
+                      ),
+                    inputs.newTab !== false && newTabButton(group, false),
                   ),
-                inputs.newTab !== false && newTabButton(group, false),
+                h.div
+                  .class(styles.actions)
+                  .on('pointerdown', focusOnly(group.id))
+                  .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
               ),
-            h.div
-              .class(styles.actions)
-              .on('pointerdown', focusOnly(group.id))
-              .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
-          ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
             .class(styles.body)
-            .attr('aria-labelledby', `wb-tab-${group.active}`)
+            .attr('aria-labelledby', stripless ? undefined : `wb-tab-${group.active}`)
+            .attr('aria-label', stripless && panel !== undefined ? titleOf(panel) : undefined)
             .attr('data-wb-body', group.active)
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
@@ -2675,6 +2683,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
       const beside = inputs.railBeside?.(side) ?? null
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
+      // A dock without a rail (`rail: false`) is its list alone; folded, only the area's top bar stands, if the shell gives one.
+      const railed = dock.rail === false ? null : rail
       /** The rail and the list under the area's top bar, when the shell gives one. */
       const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || shown === undefined)
       const topped = (row: ReadonlyArray<Out>) =>
@@ -2696,7 +2706,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.div
           .key(`dock-${side}`)
           .class(styles.contents)
-          .children(...topped(side === 'left' ? [rail, beside] : [beside, rail]))
+          .children(...(railed === null && top === null ? [] : topped(side === 'left' ? [railed, beside] : [beside, railed])))
       const panes = Layouts.dockGroups(model.layout, side).flatMap((id, index) => {
         const entry = model.layout.groups[id]
         const panel = entry === undefined ? undefined : model.layout.panels[entry.active]
@@ -2741,7 +2751,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(...(side === 'left' ? [...topped([rail, beside, list]), splitterView] : [splitterView, ...topped([list, beside, rail])]))
+        .children(...(side === 'left' ? [...topped([railed, beside, list]), splitterView] : [splitterView, ...topped([list, beside, railed])]))
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').children(model.notice))

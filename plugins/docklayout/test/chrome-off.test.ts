@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+import { Html } from '@effect/ui/html'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import type { IslandParams } from '@notrecode/web-plugin'
+import { Effect } from 'effect'
+import { documentVersion, emptyLayout, type Layout, Layouts } from '@notrecode/runtime-contracts/layout'
+import { createRegistry } from '../src/ui/body.ts'
+import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
+import { LoadLayout, makeLayoutPart } from '../src/ui/update.ts'
+import { makeLayoutView } from '../src/ui/view.ts'
+import { emptyDocument, registerDemoKinds } from './ui-host.ts'
+
+/**
+ * A layout can leave out the docks' rail (`Dock.rail: false`) and the stage's tab strips (`tabs: false`): t3code's one
+ * thread sidebar beside one main column, set by a layout preset rather than a fork of the layout.
+ */
+
+/** A thread in the stage, two views in the left dock, folded or open. */
+const layoutOf = (options: { readonly collapsed: boolean; readonly rail?: boolean; readonly tabs?: boolean }): Layout => {
+  const center = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } })
+  const first = Layouts.openPanel(center, { kind: 'thread', params: { threadId: 't2' }, to: { _tag: 'Dock', side: 'left', index: 0 } })
+  const second = Layouts.openPanel(first, { kind: 'thread', params: { threadId: 't3' }, to: { _tag: 'Dock', side: 'left', index: 1 } })
+  const folded = Layouts.toggleDock(second, { side: 'left', collapsed: options.collapsed })
+  const docks = Layouts.docksOf(folded)
+  return {
+    ...folded,
+    ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
+    docks: { ...docks, left: { ...docks.left, ...(options.rail === undefined ? {} : { rail: options.rail }) } },
+  }
+}
+
+const host = () => {
+  const registry = createRegistry<IslandParams>()
+  registerDemoKinds(registry)
+  const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
+  const view = makeLayoutView(part.registry)
+  return Html.component({ name: 'ChromeOffHost', model: LayoutModel, message: LayoutMessage }).make({
+    init: $ => {
+      const started = part.layoutInit()
+      return $.set(started.model).run(...started.commands)
+    },
+    update: ($, message) => {
+      const next = part.layoutUpdate($.model, message)
+      return $.set(next.model).run(...next.commands)
+    },
+    view: (h, model) => view(h, model, { wrap: message => message }),
+  })
+}
+
+const resolve = (layout: Layout) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(host(), {})
+
+    return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
+  })
+
+describe('a layout without rail or tab strips', () => {
+  it.effect('by default the left dock draws its rail and the stage group its tab strip', () =>
+    Effect.gen(function* () {
+      const s = yield* resolve(layoutOf({ collapsed: false }))
+      s.expect(Locator.attr('data-wb-rail', 'left')).toExist()
+      s.expect(Locator.attr('data-wb-tabs')).toExist()
+      s.expect(Locator.attr('data-wb-stripless')).toBeAbsent()
+    }),
+  )
+
+  it.effect('`rail: false` keeps the open dock’s list and draws no rail', () =>
+    Effect.gen(function* () {
+      const s = yield* resolve(layoutOf({ collapsed: false, rail: false }))
+      s.expect(Locator.attr('data-wb-rail', 'left')).toBeAbsent()
+      s.expect(Locator.attr('data-wb-dock-stack', 'left')).toExist()
+    }),
+  )
+
+  it.effect('`rail: false` on a folded dock draws nothing of it', () =>
+    Effect.gen(function* () {
+      const s = yield* resolve(layoutOf({ collapsed: true, rail: false }))
+      s.expect(Locator.attr('data-wb-rail', 'left')).toBeAbsent()
+      s.expect(Locator.attr('data-wb-dock-stack', 'left')).toBeAbsent()
+    }),
+  )
+
+  it.effect('`tabs: false` draws the stage group’s panel without a tab strip, named after its panel', () =>
+    Effect.gen(function* () {
+      const s = yield* resolve(layoutOf({ collapsed: false, tabs: false }))
+      s.expect(Locator.attr('data-wb-stripless')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-wb-stripless'), Locator.attr('data-wb-tabs'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-wb-stripless'), Locator.attr('data-wb-body'))).toExist()
+    }),
+  )
+})
