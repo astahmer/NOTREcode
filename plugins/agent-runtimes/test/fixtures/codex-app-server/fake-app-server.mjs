@@ -371,7 +371,11 @@ const handle = line => {
   }
   if (message.method === 'initialized') return
   if (message.method === 'config/read' && serverLists !== undefined) {
-    const names = (serverLists.length > 1 ? serverLists.shift() : serverLists[0]).split(',').filter(name => name !== '')
+    const opened = Object.keys(seen.config ?? {}).find(key => key.endsWith('.command'))?.split('.')[1]
+    const names = (serverLists.length > 1 ? serverLists.shift() : serverLists[0])
+      .split(',')
+      .filter(name => name !== '')
+      .map(name => (name === '<opened>' ? opened : name))
     const person = { name: { type: 'user', file: '/config.toml' }, version: '1', config: { mcp_servers: Object.fromEntries(names.map(name => [name, {}])) } }
     write({ id: message.id, result: { config: {}, origins: {}, layers: [person, { name: { type: 'system', file: '/system' }, version: '1', config: {} }] } })
     return

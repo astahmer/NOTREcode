@@ -11,9 +11,15 @@ let namespace = 'functions'
 
 const script = calls => `const names = ALL_TOOLS.map(tool => tool.name)
 text('TOOLS ' + names.filter(name => name.startsWith('mcp__')).join(' '))
-for (const [label, requested, input] of ${JSON.stringify(calls)}) {
+const calls = ${JSON.stringify(calls)}
+const own = names.find(name => /^mcp__notrecode_[a-f0-9]{24}__/u.test(name))?.split('__')[1]
+// Collision cases also call the person's literal notrecode server. Only redirect the scripted gateway calls.
+const gateway = calls.some(([, name]) => name.startsWith('mcp__notrecode_2__')) ? 'notrecode_2' : 'notrecode'
+for (const [label, requested, input] of calls) {
   // Codex chooses the extension namespace. Require one distinct server per tool, whatever the prefixes are.
-  const matches = requested.startsWith('*__') ? names.filter(n => n.startsWith('mcp__') && n.endsWith(requested.slice(1))) : [requested]
+  const matches = requested.startsWith('*__')
+    ? names.filter(n => n.startsWith('mcp__') && n.endsWith(requested.slice(1)))
+    : [own ? requested.replace('mcp__' + gateway + '__', 'mcp__' + own + '__') : requested]
   if (matches.length !== 1) { text(label + ' MATCHES ' + JSON.stringify(matches)); continue }
   const name = matches[0]
   if (requested.startsWith('*__')) {

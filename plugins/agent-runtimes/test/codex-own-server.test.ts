@@ -38,50 +38,56 @@ const opened = Effect.fn('scripted codex thread')(function* (options: { readonly
   return config === undefined ? undefined : JSON.parse(config)
 })
 
+const assertEntry = (config: Record<string, unknown>, trusted: boolean) => {
+  const name = Object.keys(config).find(key => key.endsWith('.command'))?.split('.')[1] ?? ''
+  assert.match(name, /^notrecode_[a-f0-9]{24}$/u)
+  assert.deepStrictEqual(config, entry(name, trusted))
+}
+
 /** Spawns the scripted server, so it gets a process's time rather than the unit default. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.asVoid(Effect.scoped(Effect.provide(test(), NodeServices.layer))), 20_000)
 
 describe('NOTREcode’s own server in a Codex thread that asks', () => {
-  it('two matching config reads cannot rule out a name collision at thread/start', () => {
+  it('keeps a transient server at the predictable name separate even when both reads agree', () => {
     // RIG6: model the settings at each boundary without relying on the timing of a file write.
     const snapshot = (...names: string[]) =>
       Option.getOrThrow(CodexOwnServer.namesIn({ layers: [{ config: { mcp_servers: Object.fromEntries(names.map(name => [name, {}])) } }] }))
     const before = snapshot('notrecode')
     const opening = snapshot('notrecode', 'notrecode-2')
     const after = snapshot('notrecode')
-    const chosen = CodexOwnServer.freeName(gateway.name, before)
-
-    assert.strictEqual(chosen, 'notrecode_2')
+    const chosen = CodexOwnServer.openingName(gateway.name, before)
+    assert.strictEqual(CodexOwnServer.freeName(gateway.name, before), 'notrecode_2')
+    assert.isTrue(opening.has('notrecode_2'))
     assert.strictEqual(CodexOwnServer.freeName(chosen, after), chosen)
-    // Codex normalizes the temporary server's hyphen to the same underscore in tool names.
-    assert.isTrue(opening.has(chosen))
-    assert.notStrictEqual(CodexOwnServer.freeName(chosen, opening), chosen)
+    assert.isFalse(opening.has(chosen))
+    assert.notStrictEqual(CodexOwnServer.openingName(gateway.name, after), chosen)
+    assert.deepStrictEqual(CodexOwnServer.config(gateway, { name: chosen, trusted: true }), entry(chosen, true))
   })
 
   live('goes in whole when the thread opens or resumes, and leaves the question to NOTREcode', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* opened({ servers: 'tracker', asks: true }), entry('notrecode', true))
-      assert.deepStrictEqual(yield* opened({ servers: 'tracker', asks: true, stored: 'thr_1' }), entry('notrecode', true))
+      assertEntry(yield* opened({ servers: 'tracker', asks: true }), true)
+      assertEntry(yield* opened({ servers: 'tracker', asks: true, stored: 'thr_1' }), true)
     }),
   )
 
   live('takes a name of its own beside a server of the same name in Codex’s settings', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* opened({ servers: 'notrecode,notrecode-2', asks: true }), entry('notrecode_3', true))
+      assertEntry(yield* opened({ servers: 'notrecode,notrecode-2', asks: true }), true)
     }),
   )
 
   live('keeps Codex’s own question where Codex does not say what its settings name', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* opened({ asks: true }), entry('notrecode', false))
+      assertEntry(yield* opened({ asks: true }), false)
     }),
   )
 
   live('starts no turn when its name appeared in the settings meanwhile', () =>
     Effect.gen(function* () {
-      const refused = yield* Effect.flip(opened({ servers: 'tracker|notrecode', asks: true }))
-      assert.include(refused.message, 'named "notrecode"')
+      const refused = yield* Effect.flip(opened({ servers: 'tracker|<opened>', asks: true }))
+      assert.include(refused.message, 'named "notrecode_')
     }),
   )
 

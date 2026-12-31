@@ -699,7 +699,7 @@ export const codexAppServerThread = (
       const ownName =
         wanted === undefined
           ? undefined
-          : CodexOwnServer.freeName(
+          : CodexOwnServer.openingName(
               wanted.name,
               Option.getOrElse(taken, () => new Set<string>()),
             )

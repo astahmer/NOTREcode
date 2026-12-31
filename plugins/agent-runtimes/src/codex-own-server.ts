@@ -31,7 +31,11 @@ export class CodexOwnServer {
   static readonly namesIn = (reply: Schema.Json): Option.Option<ReadonlySet<string>> =>
     Option.map(decodeLayers(reply), ({ layers }) => new Set(layers.flatMap(layer => Object.keys(layer.config.mcp_servers ?? {})).map(inToolNames)))
 
-  /** `wanted`, or the first of `wanted_2`, `wanted_3`… nobody uses: the same one each turn, so a thread keeps its tools' names. */
+  /** A settings entry can appear and disappear between reads. Never give it a predictable name to merge with. */
+  static readonly openingName = (wanted: string, taken: ReadonlySet<string>) =>
+    CodexOwnServer.freeName(`${wanted}_${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`, taken)
+
+  /** Avoid even normalized aliases of names in the layers Codex reported. */
   static readonly freeName = (wanted: string, taken: ReadonlySet<string>) => {
     const free = (name: string) => !taken.has(inToolNames(name))
     let count = 1
