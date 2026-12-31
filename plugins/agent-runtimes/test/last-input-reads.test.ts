@@ -68,7 +68,7 @@ describe('what a retry and a message asked for by id read of a long thread', () 
     longThread('answers', ({ thread }) =>
       Effect.gen(function* () {
         const read = yield* ExternalThreadHistory.toLastInput({ threadId: thread, agent, live: Effect.succeed })
-        const whole = yield* ExternalThreadHistory.messages(thread)
+        const whole = yield* ExternalThreadHistory.since({ threadId: thread, why: 'a test reads the whole thread' })
         assert.strictEqual(whole.length, 3_001)
         assert.isAtMost(read.length, 25)
         assert.deepStrictEqual(ExternalThreadHistory.lastInput(read, agent), { after: 2_999, through: 3_001 })

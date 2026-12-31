@@ -757,9 +757,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // there per turn grew the serve by hundreds of MB.
     // The agent's own messages since then are its last turn, tool results whole, and no prompt holds them.
     const othersSince = (after: number) =>
-      ExternalThreadHistory.since({ threadId: input.threadId, after, notBy: input.agent }).pipe(
-        Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
-      )
+      ExternalThreadHistory.since({
+        threadId: input.threadId,
+        after,
+        notBy: input.agent,
+        why: 'a new CLI session is told what the thread said since its last one',
+      }).pipe(Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))))
     /**
      * Where this turn's own part of the thread starts. A wake keeps the range of the turn it came from, whose prompt was
      * answered long ago, and sends its CLI none of it: 741 of 1,896 turns were wakes, and walked 60 % of the messages turns
@@ -1603,6 +1606,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const launchedBefore = yield* Effect.cached(
       ExternalThreadHistory.each({
         threadId: input.threadId,
+        why: 'a subagent reports, and the turn looks for the launches and subagent threads before it',
         visit: message => {
           for (const part of message.parts) {
             if (part._tag === 'ToolCall') launches.noteCall(part.callId, part.tool, part.input)

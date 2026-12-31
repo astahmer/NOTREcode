@@ -34,7 +34,7 @@ const briefs = (input: { readonly copies: number; readonly size: number }) =>
         FROM messages m, n WHERE m.thread_id = ${thread}`
       const ask = { threadId: thread, after: 2 * (input.copies + 1), agent: 'claude-code' }
       const read = yield* ExternalThreadHistory.forContinuation(ask).pipe(Effect.provideService(Kernel, kernel))
-      const whole = yield* ExternalThreadHistory.messages(thread).pipe(Effect.provideService(Kernel, kernel))
+      const whole = yield* ExternalThreadHistory.since({ threadId: thread, why: 'a test reads the whole thread' }).pipe(Effect.provideService(Kernel, kernel))
       const brief = (messages: typeof whole) => ExternalThreadHistory.continuationOf(messages, { ...ask, cause: 'a test', reach: 'tools' })
 
       return { read: read.length, whole: whole.length, near: brief(read), full: brief(whole) }

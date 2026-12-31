@@ -250,9 +250,13 @@ const isNoticeOnly = (message: Message): boolean =>
         (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind || part.kind === cutOffPartKind),
     ))
 
-/** Which of a thread's messages a read visits: those past `after`, without the ones the agent `notBy` wrote itself. */
+/**
+ * Which of a thread's messages a read visits: those past `after`, without the ones the agent `notBy` wrote itself. `why`
+ * is what needs them, in the person's words: a trace of a slow whole-thread read names its reader by it.
+ */
 interface HistoryRange {
   readonly threadId: string
+  readonly why: string
   readonly after?: number
   readonly notBy?: string
 }
@@ -275,7 +279,7 @@ export class ExternalThreadHistory {
           ...(input.notBy === undefined ? {} : { notBy: participantIdOf(input.notBy) }),
         },
         after: input.after,
-        why: 'a new CLI session is told what the thread said since its last one',
+        why: input.why,
       }).pipe(Stream.runForEach(page => Effect.sync(() => page.messages.forEach(message => input.visit(message)))))
     })
 
@@ -287,8 +291,6 @@ export class ExternalThreadHistory {
 
       return all
     })
-
-  static readonly messages = (threadId: string) => ExternalThreadHistory.since({ threadId })
 
   /**
    * Whether someone may have posted input past `through` (the prompt a settled turn read). Reads only what others than the
@@ -460,10 +462,16 @@ export class ExternalThreadHistory {
       const oldest = newest[0]?.seq
       if (oldest === undefined || oldest <= after + 1) return newest
       const before = (messages: ReadonlyArray<Message>, seq: number) => messages.filter(message => message.seq < seq)
-      const others = before(yield* ExternalThreadHistory.since({ threadId, after, notBy: agent }), oldest)
+      const others = before(
+        yield* ExternalThreadHistory.since({ threadId, after, notBy: agent, why: 'a turn looks for input others left before its newest page' }),
+        oldest,
+      )
       const waiting = ExternalThreadHistory.pending(others, { after, through: oldest, agent }).find(message => promptLine(message).length > 0)
       if (waiting === undefined) return [...others, ...newest]
-      const whole = before(yield* ExternalThreadHistory.since({ threadId, after: waiting.seq - 1 }), oldest)
+      const whole = before(
+        yield* ExternalThreadHistory.since({ threadId, after: waiting.seq - 1, why: 'a turn reads the thread from the input that may still wait' }),
+        oldest,
+      )
 
       return [...before(others, waiting.seq), ...whole, ...newest]
     })

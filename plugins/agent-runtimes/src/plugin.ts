@@ -2024,10 +2024,17 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const inherited = stored !== null && ExternalThreadHistory.isInherited(stored, thread)
               const forkAt =
                 inherited && thread.importedFrom === null && protocol.forksSession === true
-                  ? ExternalThreadHistory.forkPoint(yield* ExternalThreadHistory.since({ threadId: thread.id, after: Math.min(stored.seq, frontier) - 1 }), {
-                      agent: definition.id,
-                      marker: stored.seq,
-                    })
+                  ? ExternalThreadHistory.forkPoint(
+                      yield* ExternalThreadHistory.since({
+                        threadId: thread.id,
+                        after: Math.min(stored.seq, frontier) - 1,
+                        why: 'a copied thread looks for where its CLI session may be forked',
+                      }),
+                      {
+                        agent: definition.id,
+                        marker: stored.seq,
+                      },
+                    )
                   : null
               const session = (inherited && forkAt === null) || (switched && definition.protocol === vibeProtocolId) ? null : stored
               const freshCause = freshCauseOf({

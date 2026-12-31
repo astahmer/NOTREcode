@@ -100,7 +100,7 @@ describe('what the start of a turn reads', () => {
   it.effect('another turn’s output alone cannot wake a turn, but mail and a person can', () =>
     threadOf([{ by: codex, readThrough: 0 }, { by: who('mail:quiet', 'agent'), quiet: true }, { by: who('mail:sender', 'agent') }, person], ({ thread }) =>
       Effect.gen(function* () {
-        const messages = yield* ExternalThreadHistory.messages(thread)
+        const messages = yield* ExternalThreadHistory.since({ threadId: thread, why: 'a test reads the whole thread' })
         assert.deepStrictEqual(
           messages.map(message => TurnMessages.wakes(message, 'agent:claude-code')),
           [false, false, true, true],
@@ -113,7 +113,11 @@ describe('what the start of a turn reads', () => {
     Effect.forEach(threads, ({ name, lines, waiting }) =>
       threadOf(lines, ({ thread }) =>
         Effect.gen(function* () {
-          assert.deepStrictEqual(waitingIn(yield* ExternalThreadHistory.messages(thread)), waiting, `${name}: whole`)
+          assert.deepStrictEqual(
+            waitingIn(yield* ExternalThreadHistory.since({ threadId: thread, why: 'a test reads the whole thread' })),
+            waiting,
+            `${name}: whole`,
+          )
           assert.deepStrictEqual(waitingIn(yield* ExternalThreadHistory.toFrontier({ threadId: thread, agent })), waiting, name)
         }),
       ),
@@ -125,7 +129,12 @@ describe('what the start of a turn reads', () => {
     threadOf([person, ...answers(200, 1), person], ({ thread, own }) =>
       Effect.gen(function* () {
         const messages = yield* ExternalThreadHistory.toFrontier({ threadId: thread, agent })
-        const history = yield* ExternalThreadHistory.since({ threadId: thread, after: ExternalThreadHistory.lastOwnSeq(messages, agent), notBy: agent })
+        const history = yield* ExternalThreadHistory.since({
+          threadId: thread,
+          after: ExternalThreadHistory.lastOwnSeq(messages, agent),
+          notBy: agent,
+          why: 'a test',
+        })
         assert.deepStrictEqual(waitingIn(messages), [202])
         assert.deepStrictEqual(
           history.map(message => message.seq),
