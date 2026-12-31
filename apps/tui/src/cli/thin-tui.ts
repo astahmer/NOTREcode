@@ -130,6 +130,7 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
     terminalTitle: file.terminalTitle,
     look: file.look,
     vim: file.vim ?? false,
+    interfaceMode: file.interfaceMode ?? null,
   })
 })
 
@@ -168,6 +169,7 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         home: (yield* (yield* Host).env).HOME ?? null,
         version: yield* CliVersion,
         vim: settings.value.vim,
+        interfaceMode: settings.value.interfaceMode,
         input: processInput,
       })
       yield* tui.pipe(Effect.provide(rawTerminal))
@@ -262,6 +264,7 @@ export const runLocalTui = (
         home: env.HOME ?? null,
         version: yield* CliVersion,
         vim: settings.value.vim,
+        interfaceMode: settings.value.interfaceMode,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(rawTerminal))

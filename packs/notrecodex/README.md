@@ -82,6 +82,13 @@ operations through `cli-repl.aliases`: `/delete` → `/purge`, `/mcp` →
 `/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A Codex name with
 no existing operation is not bound.
 
+Two Codex TUI names are commands in the TUI itself rather than aliases: `/raw
+[on|off]` toggles Codex's raw output mode, drawing the transcript as plain
+message text and Markdown source for clean terminal selection, and `/tui` opens
+Codex's picker for the next launch's mode: Scrollback is NOTREcode's line REPL
+(native terminal copy, paste and scrollback) and Fullscreen is the full-screen
+TUI, saved as `cli.defaultInterface` without changing the running session.
+
 It also selects Codex's permission choices: `approvals.mode` is `auto-edit`
 (Auto: workspace edits run, commands ask), and `approvals.cycle` walks Read
 Only, Auto and Full Access (`ask`, `auto-edit`, `full-access`) with

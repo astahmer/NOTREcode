@@ -31,6 +31,8 @@ type SlashCommand =
   | 'hooks'
   | 'export'
   | 'copy'
+  | 'raw'
+  | 'tui'
   | 'palette'
   | 'help'
   | 'vim'
@@ -100,6 +102,8 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'hooks', argument: 'optional', usage: ' [status]', summary: sharedSummary('hooks'), when: always },
   { name: 'export', argument: 'none', summary: sharedSummary('export'), when: model => model.selected !== null },
   { name: 'copy', argument: 'none', summary: 'Copy the last assistant message to the clipboard', when: always },
+  { name: 'raw', argument: 'optional', usage: ' [on|off]', summary: 'Toggle raw transcript mode for clean terminal selection', when: always },
+  { name: 'tui', argument: 'none', summary: 'Choose the TUI mode for the next launch', when: always },
 ]
 
 const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()

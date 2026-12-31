@@ -246,12 +246,32 @@ const statusLinePickerRows = (model: Model, target: 'statusLine' | 'terminalTitl
   return [...builtins, ...pluginRows]
 }
 
-/** The rows of the palette, the picker, the status line pickers and the sidebar. */
+/**
+ * The rows of the `/tui` next-launch picker: Codex's Scrollback and Fullscreen modes, mapped to NOTREcode's
+ * `cli.defaultInterface` (`repl` is the line interface with native terminal scrollback, `tui` the full-screen UI).
+ */
+const tuiModePickerRows = (model: Model): ReadonlyArray<Row<'repl' | 'tui'>> => [
+  {
+    key: 'tui-mode:repl',
+    label: `Scrollback${model.interfaceMode === 'repl' ? ' (current)' : ''}`,
+    detail: 'line REPL · native terminal copy, paste and scrollback',
+    action: 'repl',
+  },
+  {
+    key: 'tui-mode:tui',
+    label: `Fullscreen${model.interfaceMode === 'tui' ? ' (current)' : ''}`,
+    detail: "full-screen TUI · scroll within NOTREcode's view",
+    action: 'tui',
+  },
+]
+
+/** The rows of the palette, the picker, the status line pickers, the TUI mode picker and the sidebar. */
 export class Lists {
   static readonly palette = paletteRows
   static readonly picker = pickerRows
   static readonly modelMenu = modelMenuRows
   static readonly modelName = modelName
   static readonly statusLinePicker = statusLinePickerRows
+  static readonly tuiModePicker = tuiModePickerRows
   static readonly sidebarThreads = sidebarThreads
 }

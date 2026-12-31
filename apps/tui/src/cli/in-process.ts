@@ -99,6 +99,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
   const look = file.look
   const project = yield* projectPath.pipe(Effect.orElseSucceed(() => ''))
   const vim = file.vim ?? false
+  const interfaceMode = file.interfaceMode ?? null
   const url = settings.url
   // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
   // anything, and saying so here beats a TUI that silently ignores one of the two flags.
@@ -124,6 +125,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
       look,
       project,
       vim,
+      interfaceMode,
       input: processInput,
       editor: processEditor(env),
     }).pipe(Effect.ensuring(client.effect.close), Effect.provide(rawTerminal))
@@ -140,6 +142,7 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
       look,
       project,
       vim,
+      interfaceMode,
       input: processInput,
       editor: processEditor(env),
     }

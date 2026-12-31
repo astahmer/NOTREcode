@@ -20,18 +20,22 @@ describe('notre tui reads tui.statusItems', () => {
       const unset = yield* tuiFileSection({ NOTRECODE_HOME: home })
       assert.deepStrictEqual(
         unset,
-        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
+        { mouse: undefined, vim: undefined, interfaceMode: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
         'no config.json: the defaults, no hidden item',
       )
 
       yield* fs.writeFileString(
         path.join(home, 'config.json'),
-        JSON.stringify({ tui: { mouse: false, composer: { vim: true }, statusItems: ['plugin-manager.sharing-mode'] } }),
+        JSON.stringify({
+          cli: { defaultInterface: 'tui' },
+          tui: { mouse: false, composer: { vim: true }, statusItems: ['plugin-manager.sharing-mode'] },
+        }),
       )
       const set = yield* tuiFileSection({ NOTRECODE_HOME: home })
       assert.deepStrictEqual(set, {
         mouse: false,
         vim: true,
+        interfaceMode: 'tui',
         statusItems: ['plugin-manager.sharing-mode'],
         statusLine: null,
         terminalTitle: null,
@@ -42,7 +46,7 @@ describe('notre tui reads tui.statusItems', () => {
       const malformed = yield* tuiFileSection({ NOTRECODE_HOME: home })
       assert.deepStrictEqual(
         malformed,
-        { mouse: undefined, vim: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
+        { mouse: undefined, vim: undefined, interfaceMode: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {} },
         'a malformed file is the defaults, not a failed start',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -65,6 +69,7 @@ describe('notre tui reads tui.statusItems', () => {
         for (const body of options) {
           assert.include(body, 'statusItems', `${file}: a runTui call without statusItems`)
           assert.include(body, 'vim', `${file}: a runTui call without vim`)
+          assert.include(body, 'interfaceMode', `${file}: a runTui call without interfaceMode`)
         }
       }
     }).pipe(Effect.provide(NodeServices.layer)),

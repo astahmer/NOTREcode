@@ -89,6 +89,8 @@ export type Overlay =
       readonly index: number
       readonly selected: ReadonlyArray<string>
     }
+  /** The `/tui` next-launch mode picker: Scrollback (`repl`) or Fullscreen (`tui`). */
+  | { readonly _tag: 'TuiModePicker'; readonly index: number }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
    * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
@@ -285,6 +287,10 @@ export interface Model {
   readonly vim: VimState
   /** `/voice` dictation: true while a recorder runs; the transcript lands in the composer as a draft, never sent. */
   readonly voice: { readonly recording: boolean }
+  /** `/raw`: show the transcript as plain source text for clean terminal selection, without rich Markdown rendering. */
+  readonly raw: boolean
+  /** `/tui`: what bare `notre` opens on the next launch (`cli.defaultInterface`), or null before it is read. */
+  readonly interfaceMode: 'repl' | 'tui' | null
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
@@ -395,6 +401,8 @@ const initialModel = (options: {
   readonly place?: 'local' | 'remote' | undefined
   /** `tui.composer.vim`: start with modal Vim editing in the composer (default off). */
   readonly vim?: boolean | undefined
+  /** `cli.defaultInterface`: the next-launch interface preference; null before it is read. */
+  readonly interfaceMode?: 'repl' | 'tui' | null | undefined
 }): Model => ({
   width: options.width,
   height: options.height,
@@ -429,6 +437,8 @@ const initialModel = (options: {
   composer: emptyField,
   vim: initialVim(options.vim ?? false),
   voice: { recording: false },
+  raw: false,
+  interfaceMode: options.interfaceMode ?? null,
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
@@ -610,6 +620,14 @@ export type Msg =
   | { readonly _tag: 'SetVim'; readonly enabled: boolean }
   /** The answer or rollback of a `SetVimSetting` command: the model follows what the config operation did. */
   | { readonly _tag: 'VimSet'; readonly enabled: boolean }
+  /** `/raw` or `tui.transcript.raw`: switch the transcript between rich and raw rendering. */
+  | { readonly _tag: 'SetRaw'; readonly enabled: boolean }
+  /** `/tui` or `tui.interface.set`: choose the next-launch interface and write `cli.defaultInterface` through `config.set`. */
+  | { readonly _tag: 'SetInterfaceMode'; readonly mode: 'repl' | 'tui' }
+  /** The save answered: the preference follows what `config.set` accepted. */
+  | { readonly _tag: 'InterfaceModeSaved'; readonly mode: 'repl' | 'tui' }
+  /** The save failed: the preference goes back to the one before it. */
+  | { readonly _tag: 'InterfaceModeReverted'; readonly mode: 'repl' | 'tui' | null }
   /** `/voice` started or stopped recording, with the status line notice to show. */
   | { readonly _tag: 'VoiceState'; readonly recording: boolean; readonly notice: string }
   /** A dictation transcript to insert into the composer at the caret; it is never sent. */
@@ -754,6 +772,8 @@ export type Command =
   | { readonly _tag: 'EditDraft'; readonly text: string }
   /** Writes `tui.composer.vim`; a refused write rolls the model back through `VimSet`. */
   | { readonly _tag: 'SetVimSetting'; readonly enabled: boolean; readonly previous: boolean }
+  /** Writes `cli.defaultInterface`; a refused write rolls the model back through `InterfaceModeReverted`. */
+  | { readonly _tag: 'SaveInterfaceMode'; readonly mode: 'repl' | 'tui'; readonly previous: 'repl' | 'tui' | null }
   /** `/voice` while not recording: starts a recorder and, on the second `/voice`, transcribes into the composer. */
   | { readonly _tag: 'StartVoiceRecording' }
   /** `/voice` while recording: stops the recorder, which then transcribes into the composer. */

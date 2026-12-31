@@ -749,6 +749,21 @@ const withVimMode = (model: Model, enabled: boolean): Model => ({
 
 const requestVim = (model: Model, enabled: boolean): Next => run(withVimMode(model, enabled), { _tag: 'SetVimSetting', enabled, previous: model.vim.enabled })
 
+const rawNotice = (enabled: boolean): string =>
+  enabled ? 'Raw output mode on: transcript text is shown for clean terminal selection.' : 'Raw output mode off: rich transcript rendering restored.'
+
+/** `/raw` and `tui.transcript.raw`: the model answers at once; raw mode is session presentation, never persisted. */
+const withRawMode = (model: Model, enabled: boolean): Next => stay({ ...model, raw: enabled, notice: rawNotice(enabled) })
+
+const interfaceModeLabel = (mode: 'repl' | 'tui'): string => (mode === 'tui' ? 'Fullscreen' : 'Scrollback')
+
+const interfaceModeNotice = (mode: 'repl' | 'tui'): string =>
+  `Saved TUI mode: ${interfaceModeLabel(mode)}. It applies on the next launch; launch overrides still apply.`
+
+/** `/tui` and `tui.interface.set`: write `cli.defaultInterface`; a refused write rolls back to `previous`. */
+const requestInterfaceMode = (model: Model, mode: 'repl' | 'tui'): Next =>
+  run({ ...model, interfaceMode: mode, notice: interfaceModeNotice(mode) }, { _tag: 'SaveInterfaceMode', mode, previous: model.interfaceMode })
+
 const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
@@ -851,6 +866,13 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
       if (copied === null) return stay({ ...model, notice: 'no assistant message to copy' })
       return { model: { ...model, notice: 'copied the last assistant message' }, commands: [], copy: { _tag: 'Text', text: copied } }
     }
+    case 'raw': {
+      const word = argument.trim().toLowerCase()
+      if (word !== '' && word !== 'on' && word !== 'off') return stay({ ...model, notice: 'usage: /raw [on|off]' })
+      return withRawMode(model, word === '' ? !model.raw : word === 'on')
+    }
+    case 'tui':
+      return stay({ ...model, overlay: { _tag: 'TuiModePicker', index: model.interfaceMode === 'tui' ? 1 : 0 } })
     case 'search': {
       const searching = startSearch(model)
       if (argument === '') return stay(searching)
@@ -1210,6 +1232,15 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         return run(closed, { _tag: 'SaveTerminalTitle', setting: { items: [...overlay.selected] } })
       }
       return stay(model)
+    },
+    TuiModePicker: (overlay): Next => {
+      const rows = Lists.tuiModePicker(model)
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      if (key.id !== 'return') return stay(model)
+      const row = rows[overlay.index]
+      if (row === undefined) return stay(model)
+      return requestInterfaceMode({ ...model, overlay: { _tag: 'None' } }, row.action)
     },
     OpForm: (overlay): Next => {
       if (key.id === 'return') {
@@ -1789,12 +1820,15 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
     Match.tag('Palette', palette => Lists.palette(model, palette.query.text).length),
     Match.tag('Picker', picker => Lists.picker(model, picker.query.text).length),
     Match.tag('StatusLinePicker', picker => Lists.statusLinePicker(model, picker.target, picker.selected).length),
+    Match.tag('TuiModePicker', () => Lists.tuiModePicker(model).length),
     Match.orElse(() => undefined),
   )
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
-  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'StatusLinePicker' ? { ...model, overlay: { ...overlay, index } } : model
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'StatusLinePicker' || overlay._tag === 'TuiModePicker'
+    ? { ...model, overlay: { ...overlay, index } }
+    : model
 }
 
 const press = (id: string): KeyPress => ({ id, text: '' })
@@ -2054,6 +2088,10 @@ const update = (model: Model, msg: Msg): Next => {
       ),
     SetVim: (msg): Next => requestVim(model, msg.enabled),
     VimSet: (msg): Next => (model.vim.enabled === msg.enabled ? stay(model) : stay({ ...model, vim: Vim.withEnabled(model.vim, msg.enabled) })),
+    SetRaw: (msg): Next => withRawMode(model, msg.enabled),
+    SetInterfaceMode: (msg): Next => requestInterfaceMode(model, msg.mode),
+    InterfaceModeSaved: (msg): Next => stay({ ...model, interfaceMode: msg.mode, notice: interfaceModeNotice(msg.mode) }),
+    InterfaceModeReverted: (msg): Next => stay({ ...model, interfaceMode: msg.mode, notice: '' }),
     VoiceState: (msg): Next => stay({ ...model, voice: { recording: msg.recording }, notice: msg.notice, error: '' }),
     // The transcript is a draft like typing: inserted at the caret, never sent (no send or run command is emitted).
     VoiceTranscript: (msg): Next =>

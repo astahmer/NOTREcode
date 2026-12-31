@@ -375,6 +375,33 @@ const toolGroups = (items: ReadonlyArray<Item>, look: TuiLook): ReadonlyMap<numb
   return groups
 }
 
+/** Plain source lines for `/raw`: every line carries no prefix, decoration or rich style, so selection copies it clean. */
+const rawText = (text: string, width: number, theme: Theme): ReadonlyArray<Line> =>
+  text === '' ? [] : Text.wrap(text, Math.max(1, width)).map(row => (row === '' ? { spans: [] } : { spans: [{ text: row, style: theme.text }] }))
+
+/** One item as `/raw` draws it: message text and Markdown source verbatim, tool input and output plain, no headings. */
+const rawItemRows = (item: Item, width: number, theme: Theme): ReadonlyArray<Line> =>
+  Match.valueTags(item, {
+    User: item => [...rawText(item.text, width, theme), ...item.files.flatMap(file => rawText(file.name, width, theme))],
+    Prose: item => rawText(item.text, width, theme),
+    Tool: item => {
+      const input =
+        item.input === null || typeof item.input !== 'object' || Array.isArray(item.input) || Object.keys(item.input).length === 0
+          ? ''
+          : ` ${JSON.stringify(item.input)}`
+      const rows: Array<Line> = [...rawText(`${item.tool}${input}`, width, theme)]
+      if (item.result !== undefined) {
+        const output = typeof item.result.output === 'string' ? item.result.output : json(item.result.output)
+        rows.push(...rawText(output, width, theme))
+      }
+      return rows
+    },
+    Notice: item => rawText(item.text, width, theme),
+    // A turn's "Worked for" line is decoration the look draws, not text the thread holds.
+    Turn: () => [],
+    Failure: item => [...rawText(item.reason, width, theme), ...(item.hint === undefined ? [] : rawText(item.hint, width, theme))],
+  })
+
 /** The rows one item draws at `width`, top first; `above` is whether anything was drawn before it. */
 const itemRows = (
   item: Item,
@@ -386,7 +413,9 @@ const itemRows = (
   above: boolean,
   previous: PreviousRows,
   look: TuiLook,
+  raw: boolean,
 ): ReadonlyArray<Line> => {
+  if (raw) return rawItemRows(item, width, theme)
   const mark = selected ? '›' : ' '
   const rows: Array<Line> = []
   return Match.valueTags(item, {
@@ -878,6 +907,7 @@ interface Posted {
   readonly look: Model['look']
   readonly width: number
   readonly theme: Theme
+  readonly raw: boolean
   readonly expanded: Model['timeline']['expanded']
   /** `expanded` as a set: whether one call's card is open. */
   readonly open: ReadonlySet<string>
@@ -936,9 +966,10 @@ const sameItem = (left: Item, right: Item): boolean => {
 /** One item's rows and its block, with the selection and the sentence the next item continues from applied. */
 const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, before: PreviousRows): DrawnItem => {
   const after: PreviousRows = { ...before }
-  const lines = itemRows(item, width, theme, markedOf(model) === index, model.timeline.expanded, model.comments, above, after, model.look).map(line =>
-    // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
-    line.spans.length === 0 ? line : { ...line, item: index },
+  const lines = itemRows(item, width, theme, markedOf(model) === index, model.timeline.expanded, model.comments, above, after, model.look, model.raw).map(
+    line =>
+      // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
+      line.spans.length === 0 ? line : { ...line, item: index },
   )
   const aliases = aliasesOf(item)
   return {
@@ -965,7 +996,8 @@ const postedOf = (model: Model, width: number, theme: Theme): Posted => {
   const read = historyOf(model)
   const marked = markedOf(model)
   const expanded = model.timeline.expanded
-  const looksSame = (posted: Posted) => posted.width === width && posted.theme === theme && posted.comments === model.comments && posted.look === model.look
+  const looksSame = (posted: Posted) =>
+    posted.width === width && posted.theme === theme && posted.comments === model.comments && posted.look === model.look && posted.raw === model.raw
   const cached = postedCache.find(posted => looksSame(posted) && posted.expanded === expanded && posted.history === read && posted.marked === marked)
   if (cached !== undefined) {
     // Move it to the front: the entry a frame keeps asking for is the one that stays.
@@ -1002,6 +1034,7 @@ const postedOf = (model: Model, width: number, theme: Theme): Posted => {
     comments: model.comments,
     look: model.look,
     theme,
+    raw: model.raw,
     expanded,
     open,
     marked,

@@ -286,6 +286,26 @@ const composerVim = dispatchAction({
   messages: input => [{ _tag: 'SetVim', enabled: input.enabled }],
 })
 
+/** `/raw` as a command: switches the transcript between rich Markdown and plain source text for clean selection. */
+const transcriptRaw = dispatchAction({
+  name: 'tui.transcript.raw',
+  title: 'Show the transcript as raw text',
+  description:
+    "Turns the transcript raw (`enabled: true`: message text and Markdown source are shown without rich formatting for clean terminal selection) or restores rich rendering (`false`). The same toggle `/raw` runs, and the mode is readable as data in `islands['tui.transcript']`.",
+  input: Schema.Struct({ enabled: Schema.Boolean }),
+  messages: input => [{ _tag: 'SetRaw', enabled: input.enabled }],
+})
+
+/** `/tui` as a command: chooses what bare `notre` opens on the next launch and writes `cli.defaultInterface`. */
+const setInterfaceMode = dispatchAction({
+  name: 'tui.interface.set',
+  title: 'Choose the terminal interface for the next launch',
+  description:
+    "Chooses what bare `notre` opens on the next launch: `repl` is the Scrollback line interface with native terminal copy, paste and scrollback, `tui` the Fullscreen terminal UI. Writes `cli.defaultInterface` through `config.set` without changing this session; `/tui` opens the same choice as a picker, and the preference is readable as data in `islands['tui.interface']`.",
+  input: Schema.Struct({ mode: Schema.Literals(['repl', 'tui']) }),
+  messages: input => [{ _tag: 'SetInterfaceMode', mode: input.mode }],
+})
+
 /**
  * The prompt history, as the three commands the composer's keys run: walking back and forward through the prompts this
  * thread sent, and searching them. Each sends the key press that already does it (`up`, `down`, `Ctrl+R`), so a command and
@@ -377,6 +397,8 @@ const tuiActions: ReadonlyArray<TuiAction> = [
   typeInComposer,
   composerEdit,
   composerVim,
+  transcriptRaw,
+  setInterfaceMode,
   historyPreviousCommand,
   historyNextCommand,
   historySearchCommand,

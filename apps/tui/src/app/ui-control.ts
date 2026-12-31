@@ -197,6 +197,8 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
       pending: model.vim.pending === null ? null : model.vim.pending._tag,
       count: model.vim.count,
     },
+    'tui.transcript': { raw: model.raw },
+    'tui.interface': { mode: model.interfaceMode },
   },
 })
 
@@ -268,6 +270,8 @@ const declaredSpecs = {
   'tui.composer.type': { affects: ['composer.length'], when: opened },
   'tui.composer.edit': { affects: ['composer.length', 'islands.tui.composer'], when: opened },
   'tui.composer.vim': { affects: ['islands.tui.vim'], when: opened },
+  'tui.transcript.raw': { affects: ['islands.tui.transcript'] },
+  'tui.interface.set': { affects: ['islands.tui.interface'] },
   'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
   'tui.composer.history.next': { affects: ['composer.length'], when: opened },
   'tui.composer.history.search': { affects: ['composer.length'], when: opened },

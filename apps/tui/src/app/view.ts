@@ -676,6 +676,22 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits, 'overlay')
       return { cursor: undefined, rect }
     },
+    TuiModePicker: (overlay): OverlayDraw => {
+      const rows = Lists.tuiModePicker(model)
+      const rect = overlayRect(model, { width: 76, height: 5 })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, 'TUI mode for next launch')
+      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: 2 }, rows, overlay.index, theme, hits, 'overlay')
+      Canvas.put(
+        screen,
+        rect.x + 2,
+        rect.y + 3,
+        Text.truncate('applies on the next launch · launch overrides still apply', rect.width - 4),
+        { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg },
+        rect.x + rect.width - 2,
+      )
+      return { cursor: undefined, rect }
+    },
     Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on

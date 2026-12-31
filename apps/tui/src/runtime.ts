@@ -58,6 +58,8 @@ export interface TuiOptions {
   readonly version?: string
   /** `tui.composer.vim`: start with modal Vim editing in the composer; `/vim` toggles it live. */
   readonly vim?: boolean
+  /** `cli.defaultInterface`: the next-launch preference `/tui` reads and rewrites (`repl` or `tui`); null before it is known. */
+  readonly interfaceMode?: 'repl' | 'tui' | null
   /**
    * Raw stdin chunks, read by `notre tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
    * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
@@ -166,6 +168,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           channel: connection.channel,
           place: options.place,
           vim: options.vim ?? false,
+          interfaceMode: options.interfaceMode ?? null,
         }),
         statusLine: options.statusLine ?? null,
         terminalTitle: options.terminalTitle ?? null,

@@ -851,6 +851,17 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         }
         yield* emit({ _tag: 'VimSet', enabled: command.enabled })
       }),
+    // `/tui` and `tui.interface.set`: write `cli.defaultInterface`; a refused write restores the previous preference.
+    SaveInterfaceMode: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const result = yield* writeSetting(connection, 'cli.defaultInterface', command.mode).pipe(Effect.result)
+        if (result._tag === 'Failure') {
+          yield* emit({ _tag: 'InterfaceModeReverted', mode: command.previous })
+          yield* emit({ _tag: 'Failed', message: describe(result.failure) })
+          return
+        }
+        yield* emit({ _tag: 'InterfaceModeSaved', mode: command.mode })
+      }),
     StartVoiceRecording: (): Effect.Effect<void, unknown> => startVoice(connection, emit),
     StopVoiceRecording: (): Effect.Effect<void, unknown> => stopVoice(connection, emit),
   })
