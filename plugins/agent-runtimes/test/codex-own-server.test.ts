@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
-import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { CodexOwnServer } from '../src/codex-own-server.ts'
 import { answerServerRequest } from '../src/codex-server-requests.ts'
@@ -43,6 +43,22 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => Effect.asVoid(Effect.scoped(Effect.provide(test(), NodeServices.layer))), 20_000)
 
 describe('NOTREcode’s own server in a Codex thread that asks', () => {
+  it('two matching config reads cannot rule out a name collision at thread/start', () => {
+    // RIG6: model the settings at each boundary without relying on the timing of a file write.
+    const snapshot = (...names: string[]) =>
+      Option.getOrThrow(CodexOwnServer.namesIn({ layers: [{ config: { mcp_servers: Object.fromEntries(names.map(name => [name, {}])) } }] }))
+    const before = snapshot('notrecode')
+    const opening = snapshot('notrecode', 'notrecode-2')
+    const after = snapshot('notrecode')
+    const chosen = CodexOwnServer.freeName(gateway.name, before)
+
+    assert.strictEqual(chosen, 'notrecode_2')
+    assert.strictEqual(CodexOwnServer.freeName(chosen, after), chosen)
+    // Codex normalizes the temporary server's hyphen to the same underscore in tool names.
+    assert.isTrue(opening.has(chosen))
+    assert.notStrictEqual(CodexOwnServer.freeName(chosen, opening), chosen)
+  })
+
   live('goes in whole when the thread opens or resumes, and leaves the question to NOTREcode', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* opened({ servers: 'tracker', asks: true }), entry('notrecode', true))
