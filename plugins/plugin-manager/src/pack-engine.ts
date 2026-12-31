@@ -968,7 +968,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           nextConfig !== undefined &&
           !sameJson(canonical(merge && isJsonObject(effective) ? (nextConfigOf(plugin, effective) ?? null) : nextConfig), canonical(effective))
         const applied = { enabled: wanted, config: plugin.config ?? null, ...(merge ? { merged: true } : {}) }
-        const enableChanges = known === undefined || known.configured !== enabled
+        // `configured` counts a built-in another on plugin requires (builtin-closure.ts). One the pack enables that is on only
+        // for that reason gets its own switch: the pack may turn its requirer off, and it must stay on.
+        const onlyRequired = enabled && known?.kind === 'builtin' && current.enabled !== true && known.builtin?.enabledByDefault !== true
+        const enableChanges = known === undefined || known.configured !== enabled || onlyRequired
         const action = known === undefined ? 'add' : configChanges || enableChanges ? 'change' : 'unchanged'
         // A plan line shows the pack's config as its caller may read it (`PersonalConfig.planned`); the comparison stays whole.
         const shownConfig = plugin.config === undefined ? undefined : yield* PersonalConfig.shown(plugin.id, plugin.config)
