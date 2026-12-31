@@ -12,7 +12,7 @@ import { OsNotificationsSettings } from './settings.ts'
 export const notificationOsBuiltin = {
   id: 'notification-os',
   description:
-    'OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS), or forwarded to a phone or a mailbox through a command you configure.',
+    'OS notifications with one-click Approve / Deny for access requests, through notify-send (Linux) or terminal-notifier / osascript (macOS), or forwarded to a phone or a mailbox through a command you configure.',
   enabledByDefault: false,
   config: OsNotificationsSettings,
   manifest: {

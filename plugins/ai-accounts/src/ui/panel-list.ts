@@ -33,7 +33,7 @@ const styles = {
     overflow: 'hidden',
   }),
   // One template for the head and every row of a group: the window columns depend on the provider, so the row names
-  // them in `--account-columns`; a narrow pane puts the name and the enable one line and the windows under them.
+  // them in `--account-columns`; a narrow pane puts the name and the switch on one line and the windows under them.
   // Each grid's narrow layout lives in its own class: two atomic classes setting one property do not say which wins.
   rowGrid: css.class({
     display: 'grid',

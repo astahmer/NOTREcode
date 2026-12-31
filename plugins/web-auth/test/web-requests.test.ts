@@ -20,7 +20,7 @@ const InboxPage = Schema.fromJsonString(
 )
 const Approved = Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })
 
-/** What the served page sends: a same-origin JSON POST. No page is rendered: the sign-in request is two HTTP calls. */
+/** What the served page sends: a same-origin JSON POST. No page is rendered: the access request is two HTTP calls. */
 const post = (url: string, route: string, body: Schema.Json) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
@@ -94,7 +94,7 @@ describe('notre web requests', () => {
 
         // The server's own log carries one line with the match code and the command that approves it.
         const line = yield* lineWith(server, request.matchCode)
-        assert.include(line, 'sign-in request from Laptop')
+        assert.include(line, 'access request from Laptop')
         assert.include(line, `NOTRECODE_HOME=${dirs.home} notre approve ${request.matchCode}`)
         assert.strictEqual(request.approveCommand, `notre approve ${request.matchCode}`, 'the page shows the bare command')
         assert.isTrue(request.otherHome, 'and says the home differs')

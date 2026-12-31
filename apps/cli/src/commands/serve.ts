@@ -230,7 +230,7 @@ const announce = Effect.fn('cli announce')(function* (options: {
 })
 
 /**
- * One stdout line per sign-in request: a headless server's owner reads its log (journald, launchd), not an inbox, and the
+ * One stdout line per access request: a headless server's owner reads its log (journald, launchd), not an inbox, and the
  * line names the match code and the exact command, with NOTRECODE_HOME for a non-default home (the page itself never shows
  * the path). Never the browser's request id, which is that browser's secret.
  */
@@ -245,7 +245,7 @@ const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly n
           tap: event =>
             event._tag === 'Succeeded'
               ? options.out.line(
-                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${options.notreCommand} approve ${event.output.matchCode}\``,
+                  `access request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${options.notreCommand} approve ${event.output.matchCode}\``,
                 )
               : Effect.void,
         }),

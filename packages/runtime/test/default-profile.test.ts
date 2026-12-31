@@ -85,7 +85,7 @@ describe('the shipped default profile', () => {
   it('keeps off what needs another person, another machine, an account or money', () => {
     for (const id of ['presence', 'tunnel', 'vision'])
       assert.isFalse(on(id), `${id} needs another person, host or account, so the shipped default keeps it off`)
-    // The owner's inbox hears sign-in requests and guest links redeem only through members and invites.
+    // The owner's inbox hears access requests and guest links redeem only through members and invites.
     for (const id of ['members', 'invites']) assert.isTrue(on(id), `${id} backs sign-in and guest links, so the shipped default keeps it on`)
     // It lets an agent drive a person's page, so it waits for that person's switch.
     assert.isFalse(on('webmcp'), 'webmcp is off until a person turns it on')

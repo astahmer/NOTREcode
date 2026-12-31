@@ -89,7 +89,7 @@ const waitingBrowser = (kernel: KernelShape) =>
     const created = yield* kernel.invoke(webRequestAccess, { name: 'Laptop', address: '203.0.113.9', host: '127.0.0.1:3000' })
     const listed = yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(owner))
     const pending = listed.requests[0]
-    if (pending === undefined) return yield* Effect.die('no pending sign-in request')
+    if (pending === undefined) return yield* Effect.die('no pending access request')
 
     return { created, pending }
   })

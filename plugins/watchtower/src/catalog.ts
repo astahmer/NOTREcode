@@ -570,7 +570,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
   {
     id: 'checkpoints',
     group: 'sessions/threads',
-    name: 'Checkpoint and rewind files + conversation',
+    name: 'Checkpoint and rewind files + thread',
     priority: 60,
     patterns: [/\bcheckpoint/i, /\brewind\b/i, /\bsnapshot/i, /\brevert\b/i, /\bundo\b/i],
     operations: ['checkpoints.'],
@@ -581,7 +581,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       opencode: yes('snapshot.ts, session/revert.ts'),
       dshfiles: yes('session-undo'),
       'claude-code': yes('rewind'),
-      musubi: no('file and VCS history only, no conversation rewind (github.com/bos/jj-musubi)'),
+      musubi: no('file and VCS history only, no thread rewind (github.com/bos/jj-musubi)'),
     },
   },
   {

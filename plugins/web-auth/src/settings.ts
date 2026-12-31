@@ -50,15 +50,15 @@ export const WebAuthOptions = Schema.Struct({
     description:
       'How long a paired device (Pair a phone) stays signed in after its last use; each use pushes the end out again, and only a revoke or this long unused ends it. Default 90.',
   }),
-  /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
+  /** How long an owner-approved access request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long an access request the served page creates stays open before it expires. Default 300 (five minutes).',
   }),
-  /** How many pending sign-in requests one address may hold. Default 5. */
+  /** How many pending access requests one address may hold. Default 5. */
   requestLimitPerAddress: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
     description: 'How many pending access requests one address may hold at once. Default 5; more are refused with HTTP 429.',
   }),
-  /** How many pending sign-in requests the installation may hold. Default 20. */
+  /** How many pending access requests the installation may hold. Default 20. */
   requestLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
     description: 'How many pending access requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
   }),

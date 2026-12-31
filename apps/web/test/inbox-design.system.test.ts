@@ -82,11 +82,11 @@ const request = Locator.attr('data-inbox-item', 'inbox-web-access')
 const failed = Locator.attr('data-inbox-item', 'inbox-run-failed')
 
 describe('the Notifications panel', () => {
-  it.effect('gives the sign-in request one two-line head, one Needs you word, and the decisions it carries', () =>
+  it.effect('gives the access request one two-line head, one Needs you word, and the decisions it carries', () =>
     Effect.gen(function* () {
       const rows = rowsOf('inbox-populated')
       const signIn = rows[0]
-      assert.isDefined(signIn, 'the populated scene opens with the sign-in request')
+      assert.isDefined(signIn, 'the populated scene opens with the access request')
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
         .expectMount(panelDrawn)
@@ -143,9 +143,9 @@ describe('the Notifications panel', () => {
     Effect.gen(function* () {
       const rows = rowsOf('inbox-populated')
       const signIn = rows[0]
-      assert.isDefined(signIn, 'the populated scene opens with the sign-in request')
+      assert.isDefined(signIn, 'the populated scene opens with the access request')
       const call = InboxActions.call(signIn, 'approve', now)
-      assert.isDefined(call, 'the sign-in request offers Approve as one press')
+      assert.isDefined(call, 'the access request offers Approve as one press')
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
         .expectMount(panelDrawn)
@@ -264,7 +264,7 @@ describe('the Notifications panel', () => {
             assert.isAtMost(evidence.right, row.row.right + 0.5, `${row.id} keeps its evidence inside the row`)
           }
           const decisions = measured.rows.flatMap(row => row.decisions.map(decision => ({ id: row.id, decision, row: row.row })))
-          assert.strictEqual(decisions.length, 2, 'the sign-in request is the one row with decisions')
+          assert.strictEqual(decisions.length, 2, 'the access request is the one row with decisions')
           for (const found of decisions) {
             assert.isAtLeast(found.decision.left, found.row.left - 0.5, `${found.id} keeps its decisions inside the row`)
             assert.isAtMost(found.decision.right, found.row.right + 0.5, `${found.id} keeps its decisions inside the row`)

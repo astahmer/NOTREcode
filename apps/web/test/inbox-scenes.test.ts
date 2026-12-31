@@ -10,7 +10,7 @@ import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
  * renders, decoded through `inbox.list`'s own output Schema by the scene's fake kernel — the same fixtures the browser
  * showcase and the screenshot runner draw.
  *
- * The row that matters most is `web-app`'s sign-in request: a browser asking to be let in is the one notification that
+ * The row that matters most is `web-app`'s access request: a browser asking to be let in is the one notification that
  * carries Approve and Deny. This test proves the row offers them through `InboxActions`, the function the island's own
  * buttons call, and that a scene answers only the read it declares.
  */
@@ -59,7 +59,7 @@ describe('the Inbox from its scenes', () => {
     ])
   })
 
-  it('answers inbox.list with one row per kind, and only the sign-in request offers a one-click decision', () => {
+  it('answers inbox.list with one row per kind, and only the access request offers a one-click decision', () => {
     const rows = rowsOf('inbox-populated')
     assert.deepStrictEqual(
       rows.map(row => `${row.kind} ${row.needsYou}`),
@@ -76,7 +76,7 @@ describe('the Inbox from its scenes', () => {
 
   it('one press sends inbox.act with the row, its event and the action InboxActions chose', () => {
     const signIn = rowsOf('inbox-populated')[0]
-    assert.isDefined(signIn, 'the populated scene opens with the sign-in request')
+    assert.isDefined(signIn, 'the populated scene opens with the access request')
     assert.deepStrictEqual(InboxActions.call(signIn, 'approve', 1_766_000_000_000), {
       id: 'inbox-web-access',
       eventId: 'web.access-request:access_7c1n',

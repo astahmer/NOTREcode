@@ -81,7 +81,7 @@ export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRat
 const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
 
 /**
- * What a sign-in request asks to become, least first (multiplayer D91): `viewer` reads one thread, `commenter` also
+ * What a access request asks to become, least first (multiplayer D91): `viewer` reads one thread, `commenter` also
  * comments on it, `owner` signs the browser in as the approving owner. View and Comment always name a thread.
  */
 export const AccessRequestRole = Schema.Literals(['viewer', 'commenter', 'owner'])

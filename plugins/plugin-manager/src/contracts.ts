@@ -528,7 +528,7 @@ export const SharingKept = Schema.Struct({ id: Schema.String, label: Schema.Stri
 
 /**
  * An opt-in plugin that is off here although this machine would use it (M62): today the macOS desktop notifier, through
- * which an owner decides a browser's sign-in request from a popup. `notre sharing status` names it with the command that
+ * which an owner decides a browser's access request from a popup. `notre sharing status` names it with the command that
  * turns it on; it is never turned on for the person.
  */
 export const SharingOptional = Schema.Struct({
@@ -556,7 +556,7 @@ const desktopNotifierAdvice = (input: {
           name: input.entry.name,
           // What turning it on changes and nothing more: by default it pops `web.access-request` alone, so a join
           // request reaches the inbox only whether it is on or off.
-          note: 'a browser’s sign-in request reaches the inbox only, not a macOS notification',
+          note: 'a browser’s access request reaches the inbox only, not a macOS notification',
           command: `notre plugins enable ${input.entry.id}`,
         },
       ]
@@ -1621,7 +1621,7 @@ export const onboardingExplainRepo = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Setup's first task: opens a thread titled Explain this project in `project` (default: the server's own), switches it to only reads so nothing is changed, posts a request to explain the project and starts the enable `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when a person asked.",
+    "Setup's first task: opens a thread titled Explain this project in `project` (default: the server's own), switches it to only reads so nothing is changed, posts a request to explain the project and starts the turn on `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when a person asked.",
   input: Schema.Struct({
     route: Schema.optionalKey(
       Schema.String.annotate({ description: 'The agent or model that answers, from models.recommend `starts`; empty: what a new thread starts with.' }),

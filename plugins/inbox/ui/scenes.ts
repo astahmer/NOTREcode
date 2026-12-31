@@ -8,7 +8,7 @@ import { InboxBadges, type InboxItem, inInboxTab } from '../src/contracts.ts'
  * from a process. A scene answers `inbox.list`, so the `.effect` test, the browser showcase and the screenshot runner all
  * render the same rows through the real component.
  *
- * The sign-in request is `web-app`'s own notification (`plugins/web-app/src/notification.ts`): the same title, body,
+ * The access request is `web-app`'s own notification (`plugins/web-app/src/notification.ts`): the same title, body,
  * subject and two actions the plugin publishes, so the row proves the Approve and Deny buttons the owner really sees. Its
  * `expiresAt` is `null`, unlike the published five minutes: `InboxActions.oneClick` compares an expiry against the wall
  * clock, and a scene's clock never moves, so a dated fixture would drop its own buttons the day that date passed.
@@ -62,7 +62,7 @@ const item = (input: {
   ...(input.threadTitle === undefined ? {} : { threadTitle: input.threadTitle }),
 })
 
-/** `web-app`'s sign-in request: the id, the two-word match code and the two decisions, as the plugin publishes them. */
+/** `web-app`'s access request: the id, the two-word match code and the two decisions, as the plugin publishes them. */
 const signIn = item({
   id: 'inbox-web-access',
   title: 'Someone asks to sign in to 127.0.0.1:3000 · maple-otter',
