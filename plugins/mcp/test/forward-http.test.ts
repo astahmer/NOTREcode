@@ -342,6 +342,22 @@ describe('the MCP address a session keeps', () => {
     ),
   )
 
+  it.live('a call whose record names a server that died says so, and to start one', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ callWait: '300 millis' })
+        const session = yield* home.session
+        const server = yield* home.start(says('gone'), { pid: deadPid })
+        yield* server.stop
+        const answer = yield* session.call(1, 'journal.write')
+        assert.isTrue(answer?.result?.isError)
+        assert.include(textOf(answer), `notre serve (pid ${String(deadPid)}) is no longer running`)
+        assert.include(textOf(answer), 'never sent and changed nothing')
+        assert.include(textOf(answer), 'Start it with `notre serve`')
+      }),
+    ),
+  )
+
   it.live("a session that starts while no server runs lists the last server's tools", () =>
     run(
       Effect.gen(function* () {

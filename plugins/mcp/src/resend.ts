@@ -145,11 +145,25 @@ export class Unanswered {
     )
   }
 
-  /** The call reached no server in the time it could wait. */
-  static neverSent(id: RpcId, waited: string): string {
-    return toolNotice(
-      id,
-      `notre serve did not answer for ${waited}, so this call was never sent and changed nothing. It is probably restarting: call it again in a minute. If it keeps failing, start it with \`notre serve\`.`,
-    )
+  /**
+   * The call reached no server in the time it could wait. `stopped` is the pid the home's record still names when that
+   * process no longer runs: a server that died left it, and none recorded itself since.
+   */
+  static neverSent(id: RpcId, waited: string, stopped?: number): string {
+    return toolNotice(id, `${Unanswered.noServer(waited, stopped)}, so this call was never sent and changed nothing. ${Unanswered.next(stopped)}`)
+  }
+
+  /** Why nothing took a request, in the words both a tool call and any other request get. */
+  static noServer(waited: string, stopped: number | undefined): string {
+    return stopped === undefined
+      ? `notre serve did not answer for ${waited}`
+      : `notre serve (pid ${String(stopped)}) is no longer running, and no server recorded itself in the ${waited} this waited`
+  }
+
+  /** What the caller does next. */
+  static next(stopped: number | undefined): string {
+    return stopped === undefined
+      ? 'It is probably restarting: call it again in a minute. If it keeps failing, start it with `notre serve`.'
+      : 'Start it with `notre serve`, then call it again. If one is starting already, call it again in a minute.'
   }
 }

@@ -126,12 +126,18 @@ type Answer =
 
 const bodyOf = (text: string, status = 200): Answer => ({ _tag: 'Body', status, headers: Headers.empty, text })
 
-const refusal = (id: RpcId | undefined) =>
+const refusal = (id: RpcId | undefined, waited?: { readonly for: string; readonly stopped: number | undefined }) =>
   bodyOf(
     JSON.stringify({
       jsonrpc: '2.0',
       id: id ?? null,
-      error: { code: -32603, message: 'notre serve does not answer. It is probably restarting: try again in a minute, or start it with `notre serve`.' },
+      error: {
+        code: -32603,
+        message:
+          waited?.stopped === undefined
+            ? 'notre serve does not answer. It is probably restarting: try again in a minute, or start it with `notre serve`.'
+            : `${Unanswered.noServer(waited.for, waited.stopped)}. ${Unanswered.next(waited.stopped)}`,
+      },
     }),
     503,
   )
@@ -174,14 +180,17 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   const readOnly = new ReadOnlyTools()
   const held = new HeldRequests()
 
+  /** The pid the home's record named at the last attempt, when that process was no longer running. */
+  let stopped: number | undefined
   /**
    * Where the server is now and what it takes, read together for every attempt: a server that came back may have moved,
    * and always has another password. None while the recorded one does not run.
    */
   const address = Effect.gen(function* () {
     const served = yield* fs.readFileString(servedFile).pipe(Effect.map(decodeServed), Effect.orElseSucceed(Option.none))
-    if (Option.isNone(served) || !URL.canParse(served.value.url) || !(yield* host.isAlive(served.value.pid)))
-      return Option.none<{ readonly origin: string; readonly password: string }>()
+    const alive = Option.isSome(served) && (yield* host.isAlive(served.value.pid))
+    stopped = Option.isSome(served) && !alive ? served.value.pid : undefined
+    if (Option.isNone(served) || !URL.canParse(served.value.url) || !alive) return Option.none<{ readonly origin: string; readonly password: string }>()
     const url = new URL(served.value.url)
     if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
 
@@ -306,7 +315,8 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
       }
 
       if (now < until) return Option.none<Answer>()
-      return Option.some(tool === undefined ? refusal(message.id) : bodyOf(Unanswered.neverSent(tool, Duration.format(limit))))
+      const waited = Duration.format(limit)
+      return Option.some(tool === undefined ? refusal(message.id, { for: waited, stopped }) : bodyOf(Unanswered.neverSent(tool, waited, stopped)))
     })
 
     const tooLarge =
