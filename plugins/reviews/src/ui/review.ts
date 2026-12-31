@@ -194,6 +194,12 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedFile: { path: Schema.String },
   ToggledLayout: { layout: Schema.Literals(['unified', 'split']) },
   ToggledWrap: {},
+  /** Every file folded or opened at once (the source toolbar's collapse button). */
+  FoldedAll: { open: Schema.Boolean },
+  /** The source toolbar's whitespace switch. */
+  ToggledWhitespace: {},
+  /** A page command the source chrome runs (`tab.close`, `layout.command`, `panel.open`). */
+  RanCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   /** `n` moves forward, `p` (or `N`) backward, through the changes of the current file. */
   MovedHunk: { delta: Schema.Int },
   /** `j` the next file the filter keeps, `k` the previous one. */
@@ -564,7 +570,13 @@ const fileHeadBase = {
  * query container, and every `@container review-pane` rule answers the pane the review is docked in.
  */
 const styles = {
-  panel: css.class({ containerType: 'inline-size', containerName: 'review-pane', minWidth: 0 }),
+  panel: css.class({
+    containerType: 'inline-size',
+    containerName: 'review-pane',
+    minWidth: 0,
+    // The source toolbar is the panel's whole head: no gap or top inset above its tab row, toolbar and file list.
+    '&[data-review-toolbar="source"]': { gap: 0, paddingTop: 0 },
+  }),
   summary: css.class({
     position: 'sticky',
     top: 0,
@@ -586,7 +598,36 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   // `reviews.toolbar: source`: t3code's diff panel names itself in one tab over the row that names what is compared.
-  sourceTabs: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: '40px', paddingInline: 1 }),
+  sourceTabs: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '40px',
+    paddingInline: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  sourceTabsEnd: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, marginLeft: 'auto' }),
+  toolbar: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, flex: 'none' }),
+  toolButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { width: '26px', height: '28px' },
+  }),
+  toolIcon: css.class({ width: '15px', height: '15px' }),
   sourceTab: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -656,6 +697,7 @@ const styles = {
     alignItems: 'start',
     minWidth: 0,
     '@container review-pane (min-width: 721px)': { gridTemplateColumns: 'minmax(200px, 260px) minmax(0, 1fr)' },
+    '[data-review-toolbar="source"] &': { gap: 0 },
   }),
   side: css.class({
     display: 'flex',
@@ -730,6 +772,7 @@ const styles = {
   name: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   nameViewed: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-subtle' }),
   status: css.class({ flex: 'none', width: '12px', fontFamily: 'mono', fontSize: 'xs', fontWeight: 'semibold', textAlign: 'center' }),
+  statusIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   statusAdded: css.class({ color: 'success-ink' }),
   statusModified: css.class({ color: 'warning-ink' }),
   statusDeleted: css.class({ color: 'danger-ink' }),
@@ -781,6 +824,8 @@ const styles = {
   // The path keeps to its box: a name longer than the room left is cut with an ellipsis (the folder first, then the
   // name), never drawn on over the open button beside it, as it was on a 390 px phone.
   headPath: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  /** The source list's paths: sans, like t3code's file rows and VS Code's Changes view. */
+  headPathSans: css.class({ fontFamily: 'sans' }),
   headDir: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
   headName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', fontWeight: 'semibold' }),
   /** The source toolbar's row: fold, status, path, then the counts at the end, on one line at every width. */
@@ -953,6 +998,13 @@ const statusStyle = {
   deleted: styles.statusDeleted,
   renamed: styles.statusRenamed,
 } satisfies Record.ReadonlyRecord<DiffFile['status'], string>
+/** The square status glyph each file status wears under `reviews.toolbar: source`. */
+const statusIconMasks = {
+  added: iconMasks.statusAdded,
+  modified: iconMasks.statusModified,
+  deleted: iconMasks.statusDeleted,
+  renamed: iconMasks.statusRenamed,
+} satisfies Record.ReadonlyRecord<DiffFile['status'], string>
 
 /** One side of a changed image; `version` is the commit it stands for, so a newer change set reads it again. */
 const Image = Schema.Struct({ version: Schema.String, src: Schema.String, bytes: Schema.Int, error: Schema.String })
@@ -1016,6 +1068,8 @@ const ReviewModel = Schema.Struct({
   startCollapsed: Schema.Boolean,
   /** `reviews.toolbar`: GitHub's file count and progress, or t3code's tab and `Changes ▾ vs main` row. */
   toolbar: Schema.Literals(['progress', 'source']),
+  /** The source toolbar's whitespace switch (kept per panel, like the layout and wrap). */
+  whitespace: Schema.Boolean,
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -1661,13 +1715,13 @@ const compactFileView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow
           h.span
             .attr('data-file-status', letter[file.status])
             .attr('aria-label', file.status)
-            .class(classes(styles.status, statusStyle[file.status]))
-            .children(letter[file.status]),
+            .class(classes(styles.statusIcon, statusStyle[file.status], statusIconMasks[file.status]))
+            .attr('aria-hidden', 'true'),
           h.span
             .attr('data-head-path', '')
             .attr('data-tip', pathText(file))
             .attr('data-tip-when', 'cut')
-            .class(styles.headPath)
+            .class(classes(styles.headPath, styles.headPathSans))
             .children(h.span.class(styles.headDir).children(dirOf(file.path)), h.span.class(styles.headName).children(nameOf(file.path))),
           h.span
             .attr('data-head-counts', '')
@@ -1711,11 +1765,17 @@ const treeRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
           h.span.class(file.viewed ? styles.nameViewed : styles.name).children(nameOf(file.path)),
           file.viewed
             ? h.span.attr('aria-label', 'viewed').class(classes(styles.check, iconMasks.check)).attr('data-file-status', 'viewed')
-            : h.span
-                .attr('data-file-status', letter[file.status])
-                .attr('aria-label', file.status)
-                .class(classes(styles.status, statusStyle[file.status]))
-                .children(letter[file.status]),
+            : model.toolbar === 'source'
+              ? h.span
+                  .attr('data-file-status', letter[file.status])
+                  .attr('aria-label', file.status)
+                  .attr('aria-hidden', 'true')
+                  .class(classes(styles.statusIcon, statusStyle[file.status], statusIconMasks[file.status]))
+              : h.span
+                  .attr('data-file-status', letter[file.status])
+                  .attr('aria-label', file.status)
+                  .class(classes(styles.status, statusStyle[file.status]))
+                  .children(letter[file.status]),
         ),
     ),
 )
@@ -1832,9 +1892,27 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
 const baseName = (model: ReviewModel, diff: ThreadDiff): string =>
   diff.revision !== undefined ? `${diff.revision.slice(0, 12)}^` : (model.pinned?.base?.label ?? (diff.base === '' ? '' : diff.base.slice(0, 12)))
 
-/** t3code's diff row (`reviews.toolbar: source`): `Changes ▾` opens the file list, `vs main`, the totals, then the switches. */
+/** t3code's diff row (`reviews.toolbar: source`): `Changes ▾` opens the file list, `vs main`, the totals, then one compact icon toolbar. */
 const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff) => {
   const base = baseName(model, diff)
+  const allOpen = diff.files.length > 0 && diff.files.every(file => isOpen(model, file))
+  const tool = (
+    icon: keyof typeof iconMasks,
+    label: string,
+    onPress: typeof ReviewMessage.Type,
+    options: { readonly pressed?: boolean; readonly marker?: string; readonly value?: string } = {},
+  ) => {
+    const button = h.button
+      .attr('type', 'button')
+      .attr('aria-label', label)
+      .attr('data-tip', label)
+      .class(styles.toolButton)
+      .on('click', () => onPress)
+      .children(h.span.class(classes(styles.toolIcon, iconMasks[icon])).attr('aria-hidden', 'true'))
+    if (options.marker === undefined) return button
+    const marked = button.attr(options.marker, options.value ?? (options.pressed === undefined ? '' : String(options.pressed)))
+    return options.pressed === undefined ? marked : marked.attr('aria-pressed', String(options.pressed))
+  }
   return h.div
     .attr('id', 'review-header')
     .attr('data-review-stats', '')
@@ -1849,7 +1927,7 @@ const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: Threa
         .class(styles.sourceToggle)
         .on('click', () => ReviewMessage.ToggledTree())
         .children(h.span.children('Changes'), h.span.class(classes(styles.foldIcon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
-      ...(base === '' ? [] : [h.span.attr('data-review-base', '').children(`vs ${base}`)]),
+      ...(base === '' ? [] : [h.span.attr('data-review-base', '').class(styles.aside).children(`vs ${base}`)]),
       h.span
         .class(styles.progress)
         .children(
@@ -1857,26 +1935,35 @@ const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: Threa
           h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
         ),
       h.div.class(styles.summaryEnd).children(
-        Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledWrap() })
-          .attr('data-review-wrap', model.wrap ? 'true' : 'false')
-          .attr('aria-pressed', String(model.wrap))
-          .class(classes(model.wrap ? buttonClasses.secondarySm : buttonClasses.ghostSm, styles.wrap))
-          .children('Wrap'),
-        h.div
-          .attr('data-review-layout-toggle', '')
-          .class(styles.layouts)
-          .children(
-            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'unified' }) })
-              .attr('data-review-layout', 'unified')
-              .attr('aria-pressed', String(model.layout === 'unified'))
-              .class(model.layout === 'unified' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
-              .children('Unified'),
-            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'split' }) })
-              .attr('data-review-layout', 'split')
-              .attr('aria-pressed', String(model.layout === 'split'))
-              .class(model.layout === 'split' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
-              .children('Split'),
-          ),
+        h.div.class(styles.toolbar).attr('role', 'toolbar').attr('aria-label', 'Diff tools').children(
+          tool('refresh', 'Refresh diff', ReviewMessage.Retried(), { marker: 'data-review-refresh' }),
+          tool(allOpen ? 'collapse' : 'expand', allOpen ? 'Collapse all files' : 'Expand all files', ReviewMessage.FoldedAll({ open: !allOpen }), {
+            marker: 'data-review-collapse-all',
+          }),
+          tool('rows', 'Unified diff view', ReviewMessage.ToggledLayout({ layout: 'unified' }), {
+            pressed: model.layout === 'unified',
+            marker: 'data-review-layout',
+            value: 'unified',
+          }),
+          tool('columns', 'Split diff view', ReviewMessage.ToggledLayout({ layout: 'split' }), {
+            pressed: model.layout === 'split',
+            marker: 'data-review-layout',
+            value: 'split',
+          }),
+          tool('textWrap', model.wrap ? 'Disable line wrapping' : 'Enable line wrapping', ReviewMessage.ToggledWrap(), {
+            pressed: model.wrap,
+            marker: 'data-review-wrap',
+            value: String(model.wrap),
+          }),
+          tool('whitespace', model.whitespace ? 'Show whitespace changes' : 'Hide whitespace changes', ReviewMessage.ToggledWhitespace(), {
+            pressed: model.whitespace,
+            marker: 'data-review-whitespace',
+          }),
+          tool('tree', model.treeOpen ? 'Hide the changed files tree' : 'Show the changed files tree', ReviewMessage.ToggledTree(), {
+            pressed: model.treeOpen,
+            marker: 'data-review-tree-toggle',
+          }),
+        ),
       ),
     )
 })
@@ -2015,6 +2102,7 @@ export const ReviewNoDeps = ReviewDef.make({
       markViewedOnScroll: false,
       startCollapsed: false,
       toolbar: 'progress',
+      whitespace: false,
     }).run(
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
       LoadThreadDiff.make(),
@@ -2088,6 +2176,16 @@ export const ReviewNoDeps = ReviewDef.make({
     },
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     ToggledWrap: $ => $.evolve({ wrap: !$.model.wrap }),
+    FoldedAll: ($, { open }) => {
+      const diff = $.model.diff
+      if (diff === null) return $.evolve({})
+      const fold = Object.fromEntries(diff.files.map(file => [file.path, open]))
+      const next = $.evolve({ fold })
+      const { held, reads } = withReads(next.model)
+      return next.evolve(held).run(...reads)
+    },
+    ToggledWhitespace: $ => $.evolve({ whitespace: !$.model.whitespace }),
+    RanCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
     OpenedEditor: ($, { file, line, side }) => ($.model.comments === null ? $.evolve({}) : $.evolve({ editing: { file, line, side }, draft: '', error: '' })),
     ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
@@ -2223,6 +2321,48 @@ export const ReviewNoDeps = ReviewDef.make({
                       .attr('aria-selected', 'true')
                       .class(styles.sourceTab)
                       .children(h.span.class(classes(styles.icon, iconMasks.diff)).attr('aria-hidden', 'true'), h.span.children('Diff')),
+                    h.div.class(styles.sourceTabsEnd).children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-review-tab-add', '')
+                        .attr('aria-label', 'Add panel')
+                        .attr('data-tip', 'Add panel')
+                        .class(styles.toolButton)
+                        .on('click', () => ReviewMessage.RanCommand({ command: 'panel.open', input: { kind: 'files' } }))
+                        .children(h.span.class(classes(styles.toolIcon, iconMasks.plus)).attr('aria-hidden', 'true')),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-review-expand', '')
+                        .attr('aria-label', 'Maximize panel')
+                        .attr('data-tip', 'Maximize panel')
+                        .class(styles.toolButton)
+                        .on('click', () => ReviewMessage.RanCommand({ command: 'layout.command', input: { command: 'maximize' } }))
+                        .children(h.span.class(classes(styles.toolIcon, iconMasks.expand)).attr('aria-hidden', 'true')),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-review-panel-toggle', 'details')
+                        .attr('aria-label', 'Toggle thread details panel')
+                        .attr('data-tip', 'Toggle thread details panel')
+                        .class(styles.toolButton)
+                        .on('click', () => ReviewMessage.RanCommand({ command: 'context.toggle', input: {} }))
+                        .children(h.span.class(classes(styles.toolIcon, iconMasks.squareMenu)).attr('aria-hidden', 'true')),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-review-panel-toggle', 'terminal')
+                        .attr('aria-label', 'Toggle terminal drawer')
+                        .attr('data-tip', 'Toggle terminal drawer')
+                        .class(styles.toolButton)
+                        .on('click', () => ReviewMessage.RanCommand({ command: 'layout.bottom.toggle', input: {} }))
+                        .children(h.span.class(classes(styles.toolIcon, iconMasks.panelBottom)).attr('aria-hidden', 'true')),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-review-panel-toggle', 'right')
+                        .attr('aria-label', 'Toggle right panel')
+                        .attr('data-tip', 'Toggle right panel')
+                        .class(styles.toolButton)
+                        .on('click', () => ReviewMessage.RanCommand({ command: 'sidebar.collapse', input: { side: 'right' } }))
+                        .children(h.span.class(classes(styles.toolIcon, iconMasks.panelRight)).attr('aria-hidden', 'true')),
+                    ),
                   ),
               ]
             : []),

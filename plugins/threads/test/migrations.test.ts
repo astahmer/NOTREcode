@@ -93,7 +93,9 @@ describe('threads migrations', () => {
           '035-thread-temporary',
           '036-quote-marks',
           '037-thread-cold-shown-words',
+          '038-project-pin-archive',
           '038-thread-folders',
+          '038-thread-marks-order',
           '039-extension-marks',
         ],
       )

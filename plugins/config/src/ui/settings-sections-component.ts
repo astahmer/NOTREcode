@@ -169,7 +169,7 @@ const styles = {
     width: '100%',
     minHeight: '32px',
     paddingLeft: 1.5,
-    paddingRight: 1,
+    paddingRight: 4,
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
@@ -202,7 +202,24 @@ const styles = {
     gap: 1,
     '& > [data-settings-group] + [data-settings-group]': { paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  railRow: css.class({ justifyContent: 'center', paddingInline: 0, minWidth: 'tap' }),
+  railRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: 'tap',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
+  }),
   rowLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   kept: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
   opens: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted', transform: 'rotate(-45deg)' }),
@@ -211,7 +228,7 @@ const styles = {
     position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    '& > [data-settings-section]': { paddingRight: 4 },
+    // A phone's icon rail has no ⋯ beside its rows: its own railRow style fills the width and centres the glyph.
     _hover: { '& > [data-settings-more]': { opacity: 1 } },
     '&:focus-within > [data-settings-more], &[data-menu-open="true"] > [data-settings-more]': { opacity: 1 },
   }),
@@ -510,7 +527,7 @@ export const SettingsSections = SettingsSectionsDef.make({
           .attr('data-settings-section', section.value)
           .attr('aria-label', rail ? section.label : undefined)
           .attr('data-tip', rail ? section.label : undefined)
-          .class(classes(styles.section, rail && styles.railRow))
+          .class(rail ? styles.railRow : styles.section)
           .on('click', () => choose(section))
           .on('pointerdown', pointer =>
             pointer.button === 0 && pointer.pointerType !== 'touch'
@@ -545,8 +562,9 @@ export const SettingsSections = SettingsSectionsDef.make({
             !rail &&
               keptOf(facts, section) !== undefined &&
               h.span.class(classes(iconMasks.pin, styles.kept)).attr('data-tip', 'In the sidebar').attr('aria-hidden', 'true'),
-            // DSH's ↗: the row opens its page in the layout, not a section here.
-            section.opens !== '' &&
+            // DSH's ↗: the row opens its page in the layout, not a section here; a phone's icon rail carries the glyph alone.
+            !rail &&
+              section.opens !== '' &&
               h.span.class(classes(iconMasks.arrowRight, styles.opens)).attr('data-settings-opens', section.opens).attr('aria-hidden', 'true'),
           )
         const open = model.menu === section.value

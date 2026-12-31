@@ -1364,6 +1364,13 @@ const styles = {
     letterSpacing: 'display',
     textWrap: 'balance',
     $raw: { fontSize: '26px' },
+    // `web.startHeading: regular` (t3code's hero): regular weight, the project's name alone in medium.
+    '[data-start-heading="regular"] &': { fontWeight: 'normal' },
+  }),
+  /** The project's name inside the new-page question: the heading's weight, or medium under `web.startHeading: regular`. */
+  newPageProject: css.class({
+    fontWeight: 'inherit',
+    '[data-start-heading="regular"] &': { fontWeight: 'medium' },
   }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
   stage: css.class({ display: 'flex', flex: 1, minHeight: 0, '[data-context-placement="card"] &': { position: 'relative' } }),
@@ -1398,6 +1405,8 @@ const styles = {
         '@container (inline-size < 56rem)': { paddingInlineEnd: 0 },
       },
     },
+    // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -1765,6 +1774,8 @@ const styles = {
     // content sits is `timelineColumn`'s to say.
     // The empty page: the checklist shrinks and scrolls from its top, so the composer under it stays on the first screen.
     '[data-thread-empty="true"] &': { flex: '0 1 auto', flexDirection: 'column', marginTop: 'auto' },
+    // `web.startHeading: regular` on a phone: no scroll row holds the hero down, the conversation centres it.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { display: 'none' },
     // The phone's context sheet is a docked tray: while it is open the timeline reserves the height the tray covers,
     // so the newest turn stays above it instead of behind it.
     // The sheet's stop (50dvh) less what already sits under the timeline (the strip, the composer and the bar, ~240 px
@@ -1871,6 +1882,8 @@ const styles = {
     minHeight: '12dvh',
     // A phone's composer stands lower: there the line lies over the free room below, and only one taller than this moves it.
     phoneLayout: { $raw: { marginBottom: '-12dvh' } },
+    // `web.startHeading: regular` on a phone: no dead room under the composer holds the centred hero off centre.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { display: 'none' },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
@@ -1980,7 +1993,11 @@ const styles = {
   // A phone's row has its chips' 44 px from the first frame: they load a moment later, and pushed the composer up.
   startBar: css.class(startBarBase, { phoneLayout: { minHeight: 'tap' } }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
-  startBarNewPage: css.class(startBarNewPageBase, { minHeight: '44px' }),
+  startBarNewPage: css.class(startBarNewPageBase, {
+    minHeight: '44px',
+    // `web.startHeading: regular`: the phone's new page carries no boxed project or machine buttons.
+    '[data-start-heading="regular"] &': { display: 'none' },
+  }),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -2647,7 +2664,9 @@ const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
     .attr('data-new-page-mark', mark ? 'true' : 'false')
     .children(
       ...(name === '' || !mark ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
-      h.h2.class(styles.newPageHeadline).children(name === '' ? `${question}?` : `${question} in ${name}?`),
+      h.h2
+        .class(styles.newPageHeadline)
+        .children(...(name === '' ? [`${question}?`] : [`${question} in `, h.span.class(styles.newPageProject).children(name), '?'])),
     )
 }
 

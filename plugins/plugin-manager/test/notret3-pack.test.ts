@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { t3codeLayoutPreset } from '@notrecode/runtime-contracts/layout'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
+import { Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import {
   PackDocument,
   packsInstall,
@@ -33,7 +34,9 @@ const notret3Layout: Schema.Json = JSON.parse(
         docks: {
           ...t3codeLayoutPreset.document.layout.docks,
           left: { group: 'g2', collapsed: false, width: 256, rail: false, header: false },
+          right: { group: 'g3', collapsed: true, width: 420, rail: false, header: false },
         },
+        bottom: { ...t3codeLayoutPreset.document.layout.bottom, header: false },
       },
     },
   }),
@@ -116,8 +119,10 @@ describe('the NOTREt3 pack', () => {
         { sources: ['notrecode', 't3json'] },
         "project-scripts reads a project's t3.json",
       )
+      const settings = Record.remove(document.settings ?? {}, 'web.settingsNav')
+      const headings = Option.getOrElse(Schema.decodeUnknownOption(SettingsNav)(document.settings?.['web.settingsNav'] ?? []), () => [])
       assert.deepStrictEqual(
-        document.settings,
+        settings,
         {
           'threads.snoozePresets': [
             { kind: 'after', minutes: 60 },
@@ -149,9 +154,36 @@ describe('the NOTREt3 pack', () => {
           'web.workSummary': 'actions',
           'web.composerStart': 'clip',
           'web.settingsFrame': 'wide',
+          'web.settingsChrome': 'crumb',
+          'web.timeDividers': 'hidden',
+          'web.composerFocus': 'quiet',
+          'web.startRow': 'spread',
+          'web.modelNames': 'short',
+          'web.tintOwnMessages': false,
+          'threads.newPageHeading': true,
+          'threads.newPageQuestion': 'What should we build',
+          'threads.newPageMark': false,
+          'threads.newPageWidth': 652,
+          'reviews.filesStartCollapsed': true,
+          'reviews.toolbar': 'source',
+          'web.topBars': 'open',
+          'web.threadStart': 'top',
+          'web.workRow': 'ruled',
+          'web.settingsRows': 'bare',
+          'web.settingsControls': 'switches',
+          'web.startHeading': 'regular',
+          'web.terminalChrome': 'floating',
         },
         'the t3code Snooze presets, the Default theme, the t3code layout with the NOTREt3 sidebar, the phone crumb, the details card, the reply and summary looks, the paperclip, the wide Settings, the t3code keymap, Settings as a dialog, the t3code message box hint and the t3code regions',
       )
+      const navEntries = headings.flatMap(heading => heading.sections ?? [])
+      assert.deepEqual(headings.map(heading => heading.title), ['', 'Agents', 'Code', 'Connections', 'Plugins'])
+      assert.isAbove(navEntries.length, 40, 'the pack names every section of its plugins')
+      assert.isTrue(
+        navEntries.every(entry => typeof entry.icon === 'string' && entry.icon.length > 0),
+        'every section the pack names has an icon',
+      )
+      assert.strictEqual(new Set(navEntries.map(entry => entry.icon)).size, navEntries.length, 'every section has its own icon')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -219,6 +251,26 @@ describe('the NOTREt3 pack', () => {
                 'add web.workSummary',
                 'add web.composerStart',
                 'add web.settingsFrame',
+                'add web.settingsChrome',
+                'add web.settingsNav',
+                'add web.timeDividers',
+                'add web.composerFocus',
+                'add web.startRow',
+                'add web.modelNames',
+                'add web.tintOwnMessages',
+                'add threads.newPageHeading',
+                'add threads.newPageQuestion',
+                'add threads.newPageMark',
+                'add threads.newPageWidth',
+                'add reviews.filesStartCollapsed',
+                'add reviews.toolbar',
+                'add web.topBars',
+                'add web.threadStart',
+                'add web.workRow',
+                'add web.settingsRows',
+                'add web.settingsControls',
+                'add web.startHeading',
+                'add web.terminalChrome',
               ],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))

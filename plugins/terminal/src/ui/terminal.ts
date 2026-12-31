@@ -7,6 +7,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -35,6 +36,8 @@ export const TerminalMessage = UiSchema.TaggedEnum({
     pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.optionalKey(Schema.String), command: Schema.optionalKey(Schema.Literal('shell')) })),
     /** It ran one command and took no shell over: what ended is that command. */
     command: Schema.optionalKey(Schema.Boolean),
+    /** The layout panel id this island is drawn in (`IslandInstance`), `''` outside a layout. */
+    instance: Schema.optionalKey(Schema.String),
   },
   /** `outdated`: an older build's supervisor refused to start the shell, so Restart supervisor is offered. */
   Failed: { message: Schema.String, outdated: Schema.Boolean },
@@ -52,6 +55,8 @@ export const TerminalMessage = UiSchema.TaggedEnum({
   /** `exitCode`: the shell's own (`null` when it was stopped or its code is unknown). */
   Ended: { status: Schema.String, exitCode: Schema.NullOr(Schema.Int) },
   ClickedReopen: {},
+  /** A button of the floating toolbar under `web.terminalChrome: floating`. */
+  ToolbarPressed: { action: Schema.Literals(['splitRight', 'splitDown', 'new', 'close', 'hide']) },
 })
 type TerminalMessage = typeof TerminalMessage.Type
 
@@ -71,6 +76,8 @@ const TerminalModel = Schema.Struct({
   command: Schema.Boolean,
   /** Bumped by Reopen, so the mount starts again on the same shell name. */
   run: Schema.Int,
+  /** The layout panel id, for the floating toolbar's layout commands; `''` outside a layout. */
+  instance: Schema.String,
 })
 type TerminalModel = typeof TerminalModel.Type
 
@@ -115,15 +122,16 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
         Effect.gen(function* () {
           const thread = params.thread ?? focused.current()
           const panel = Option.getOrUndefined(instance)
+          const panelId = panel?.id ?? ''
           if (params.command === 'once' && params.key !== undefined) {
             if (fresh) {
               const key = `shell-${(yield* Clock.currentTimeMillis).toString(36)}`
               const opened = yield* client.invoke(terminalOpen, { size: initialSize, key, ...(thread === '' ? {} : { thread }) })
-              return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: { key, command: 'shell' } })
+              return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: { key, command: 'shell' }, instance: panelId })
             }
             const name = `terminal:${thread === '' ? 'here' : thread}:${params.key}`
             const there = (yield* client.invoke(terminalList, {})).find(each => each.name === name)
-            if (there !== undefined) return TerminalMessage.Opened({ name, thread: there.thread ?? '', pin: null, command: true })
+            if (there !== undefined) return TerminalMessage.Opened({ name, thread: there.thread ?? '', pin: null, command: true, instance: panelId })
           }
           const key = params.key ?? (panel === undefined ? undefined : yield* keyFor(panel.id, thread))
           const request = key === undefined ? { size: initialSize } : { size: initialSize, key }
@@ -134,6 +142,7 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
             name: opened.name,
             thread: opened.thread ?? '',
             pin: pinned ? null : { key, thread },
+            instance: panelId,
           })
         }).pipe(
           Effect.catch(error =>
@@ -284,6 +293,39 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
+  /** `web.terminalChrome: floating` (t3code's terminal drawer): a small cluster of buttons over the screen, no tab row. */
+  toolbar: css.class({
+    display: 'none',
+    position: 'absolute',
+    right: '8px',
+    top: '8px',
+    zIndex: 3,
+    alignItems: 'center',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    boxShadow: 'raised',
+    '[data-terminal-chrome="floating"] &': { display: 'inline-flex' },
+  }),
+  toolbarButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  toolbarRule: css.class({ width: '1px', height: '14px', flex: 'none', backgroundColor: 'border' }),
+  toolbarIcon: css.class({ width: '14px', height: '14px' }),
 }
 
 const TerminalDef = Html.component({ name: 'Terminal', model: TerminalModel, message: TerminalMessage, events: IslandEvents })
@@ -312,12 +354,43 @@ const waitingLine = (model: TerminalModel): { readonly state: string; readonly t
 
 export const TerminalNoDeps = TerminalDef.make({
   init: $ =>
-    $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', waiting: '', restart: 'none', command: false, run: 0 }).run(
-      OpenTerminal.make({ fresh: false }),
-    ),
+    $.set({
+      name: '',
+      thread: '',
+      error: '',
+      ended: '',
+      selection: '',
+      label: '',
+      notice: '',
+      waiting: '',
+      restart: 'none',
+      command: false,
+      run: 0,
+      instance: '',
+    }).run(OpenTerminal.make({ fresh: false })),
   update: {
-    Opened: ($, { name, thread, pin, command }) => {
-      const opened = $.evolve({ name, thread, command: command === true, error: '', ended: '', waiting: '', restart: 'none' })
+    ToolbarPressed: ($, { action }) => {
+      const panel = $.model.instance
+      if (action === 'hide') return $.emit(IslandEvents.RunCommand({ command: 'layout.command', input: { command: 'toggleBottom' } }))
+      if (panel === '') return $
+      if (action === 'close') return $.emit(IslandEvents.RunCommand({ command: 'tab.close', input: { panel } }))
+      if (action === 'new')
+        return $.emit(
+          IslandEvents.RunCommand({ command: 'layout.open', input: { kind: 'terminal', to: { _tag: 'Bottom', index: 1 } } }),
+        )
+      return $.emit(IslandEvents.RunCommand({ command: 'tab.layout', input: { panel, action } }))
+    },
+    Opened: ($, { name, thread, pin, command, instance }) => {
+      const opened = $.evolve({
+        name,
+        thread,
+        command: command === true,
+        error: '',
+        ended: '',
+        waiting: '',
+        restart: 'none',
+        ...(instance === undefined ? {} : { instance }),
+      })
       return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
     },
     Failed: ($, { message, outdated }) => $.evolve({ error: message, restart: outdated ? 'offered' : 'none' }),
@@ -348,6 +421,50 @@ export const TerminalNoDeps = TerminalDef.make({
       .attr('aria-label', 'Terminal')
       .class(styles.root)
       .children(
+        h.div.class(styles.toolbar).attr('data-terminal-toolbar', '').children(
+          h.button
+            .attr('type', 'button')
+            .class(styles.toolbarButton)
+            .attr('aria-label', 'Split terminal right')
+            .attr('data-tip', 'Split right')
+            .attr('data-terminal-action', 'splitRight')
+            .on('click', TerminalMessage.ToolbarPressed({ action: 'splitRight' }))
+            .children(h.span.class(classes(iconMasks.splitRight, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+          h.button
+            .attr('type', 'button')
+            .class(styles.toolbarButton)
+            .attr('aria-label', 'Split terminal down')
+            .attr('data-tip', 'Split down')
+            .attr('data-terminal-action', 'splitDown')
+            .on('click', TerminalMessage.ToolbarPressed({ action: 'splitDown' }))
+            .children(h.span.class(classes(iconMasks.splitDown, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+          h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
+          h.button
+            .attr('type', 'button')
+            .class(styles.toolbarButton)
+            .attr('aria-label', 'New terminal')
+            .attr('data-tip', 'New terminal')
+            .attr('data-terminal-action', 'new')
+            .on('click', TerminalMessage.ToolbarPressed({ action: 'new' }))
+            .children(h.span.class(classes(iconMasks.plus, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+          h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
+          h.button
+            .attr('type', 'button')
+            .class(styles.toolbarButton)
+            .attr('aria-label', 'Close terminal')
+            .attr('data-tip', 'Kill terminal')
+            .attr('data-terminal-action', 'close')
+            .on('click', TerminalMessage.ToolbarPressed({ action: 'close' }))
+            .children(h.span.class(classes(iconMasks.trash, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+          h.button
+            .attr('type', 'button')
+            .class(styles.toolbarButton)
+            .attr('aria-label', 'Hide terminal drawer')
+            .attr('data-tip', 'Hide terminal')
+            .attr('data-terminal-action', 'hide')
+            .on('click', TerminalMessage.ToolbarPressed({ action: 'hide' }))
+            .children(h.span.class(classes(iconMasks.close, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+        ),
         model.command &&
           h.div.class(styles.phoneHeader).children(
             PanelParts.header(h, {

@@ -16,6 +16,7 @@ import { devicesSettingsSection } from '@notrecode/relay/ui-metadata'
 import { secretsSettingsLink } from '@notrecode/secret-stores/ui-metadata'
 import { browsersSettingsSection, signOutTimerSettingsSection } from '@notrecode/web-auth/ui-metadata'
 import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
@@ -123,6 +124,11 @@ describe('Settings’ list arranged by `web.settingsNav`', () => {
     assert.strictEqual(rest?.title, 'Plugins')
     assert.strictEqual(arranged.length, 3)
     assert.strictEqual(rest?.sections.length, listed().length - 3, 'every section the headings leave out, once')
+  })
+
+  it('gives a named section the icon the arrangement maps it to', () => {
+    const arranged = SettingsFilters.arrange(listed(), [{ title: '', sections: [{ section: 'general', icon: 'palette' }] }])
+    assert.strictEqual(arranged[0]?.sections[0]?.icon, iconMasks.palette)
   })
 
   it('keeps the built-in headings while nothing is arranged', () => {

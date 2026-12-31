@@ -1,5 +1,6 @@
 import { SettingsCategory, settingsCategoryTitles, type SettingsNav } from '@notrecode/runtime-contracts/settings-category'
 import { settingLabel } from '@notrecode/web-plugin/settings-form/labels'
+import { iconMasks, isMask } from './icons.ts'
 import type { SettingsIndex, SettingsSection } from './settings-groups.ts'
 
 /**
@@ -98,7 +99,9 @@ const arrange = (sections: ReadonlyArray<SettingsSection>, nav: SettingsNav): Re
   return headings.flatMap(heading => {
     const listed = heading.sections.flatMap(entry => {
       const section = sections.find(each => each.value === entry.section)
-      return section === undefined ? [] : [entry.label === undefined ? section : { ...section, label: entry.label }]
+      if (section === undefined) return []
+      const icon = entry.icon === undefined || !isMask(entry.icon) ? section.icon : iconMasks[entry.icon]
+      return [entry.label === undefined && icon === section.icon ? section : { ...section, ...(entry.label === undefined ? {} : { label: entry.label }), icon }]
     })
     const grouped = heading.rest === true ? [...listed, ...rest] : listed
     const first = grouped[0]

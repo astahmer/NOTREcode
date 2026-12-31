@@ -191,6 +191,11 @@ export const BottomDock = Schema.Struct({
   collapsed: Schema.Boolean,
   height: Schema.Number.check(Schema.isBetween(bottomHeightBounds)),
   maximized: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `false`: the bottom dock's list draws no group header (tab strip, maximize and hide): its panel is the whole strip, as
+   * t3code's terminal drawer is; the panel carries its own controls. Omitted means the header shows.
+   */
+  header: Schema.optionalKey(Schema.Boolean),
 })
 export type BottomDock = typeof BottomDock.Type
 
