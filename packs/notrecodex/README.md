@@ -11,31 +11,64 @@ NOTREcode; it is configuration, never a fork.
 
 ## What it changes
 
-It enables these built-in plugins:
+The pack names every built-in plugin. It turns on only the 47 that match a
+Codex feature, each listed below with where Codex has it. The sources were read
+in openai/codex at `cfbdbdc` on 2026-12-31.
 
-- `cli-repl`, `cli-headless`
-- `threads`, `sessions`, `agent-loop`, `agent-runtimes`, `ai-accounts`
-- `models`, `policies`
-- `workspace`, `checkpoints`, `reviews`, `code-viewer`
-- `processes`, `delegation`, `side-chat`, `agent-plan`, `goals`
-- `instructions`, `skills`, `external-hooks`, `mcp`, `memory`, `usage`
+| Plugin                 | Codex feature                                                         | Source in openai/codex                             |
+| ---------------------- | --------------------------------------------------------------------- | -------------------------------------------------- |
+| `cli-repl`             | Terminal chat composer and slash commands                             | `codex-rs/tui/src/slash_command.rs`                |
+| `cli-headless`         | `codex exec`, the headless run                                        | `codex-rs/exec`                                    |
+| `threads`              | `/new`, `/resume`, `/rename`, `/fork`, `/archive`, `/delete`          | `codex-rs/thread-store`                            |
+| `sessions`             | `/import` from Claude Code                                            | `codex-rs/external-agent-migration`                |
+| `runs`                 | The rollout journal a session resumes from                            | `codex-rs/rollout`                                 |
+| `agent-loop`           | The turn loop and `/compact`                                          | `codex-rs/core`                                    |
+| `agent-runtimes`       | Model providers (OpenAI, Ollama, LM Studio)                           | `codex-rs/model-provider`                          |
+| `ai-accounts`          | Sign in with ChatGPT, `/logout`                                       | `codex-rs/login`                                   |
+| `models`               | `/model` and reasoning effort                                         | `codex-rs/models-manager`                          |
+| `policies`             | `/permissions` and exec policy rules                                  | `codex-rs/execpolicy`                              |
+| `decide`               | Auto-review of denied commands, `/auto-review`                        | `codex-rs/guardian-context`                        |
+| `tools`                | The shell and `apply_patch` tools                                     | `codex-rs/apply-patch`                             |
+| `web-tools`            | The `web_search` tool                                                 | `codex-rs/tools/src/tool_spec.rs`                  |
+| `artifacts`            | Image input and `view_image`                                          | `codex-rs/attachment-store`                        |
+| `workspace`            | `/cd`, `/pwd`, `/worktree`                                            | `codex-rs/worktree`                                |
+| `reviews`              | `/review`                                                             | `codex-rs/tui/src/slash_command.rs`                |
+| `code-viewer`          | `/diff` with untracked files                                          | `codex-rs/tui/src/get_git_diff.rs`                 |
+| `diagrams`             | Mermaid diagrams in answers                                           | `codex-rs/mermaid`                                 |
+| `processes`            | Background terminals, `/ps`                                           | `codex-rs/core/src/tools/handlers/unified_exec`    |
+| `processes-supervisor` | `/stop` for every background terminal                                 | `codex-rs/core/src/tools/handlers/unified_exec`    |
+| `delegation`           | Subagents, `/agents`, `/multi-agents`                                 | `codex-rs/prompts/src/multi_agent_instructions.rs` |
+| `agent-presets`        | Agent roles                                                           | `codex-rs/agent-roles`                             |
+| `side-chat`            | `/side`, `/btw`                                                       | `codex-rs/tui/src/slash_command.rs`                |
+| `agent-plan`           | `/plan` and the plan tool                                             | `codex-rs/collaboration-mode-templates`            |
+| `goals`                | `/goal`                                                               | `codex-rs/features/src/lib.rs`                     |
+| `triggers`             | Goal and subagent turns that start themselves when the thread is idle | `codex-rs/core/src/codex_thread.rs`                |
+| `instructions`         | `AGENTS.md` and `/init`                                               | `codex-rs/tui/src/slash_command.rs`                |
+| `skills`               | `/skills`                                                             | `codex-rs/skills`                                  |
+| `prompt-stash`         | `/presets`, reusable prompts                                          | `codex-rs/tui/src/slash_command.rs`                |
+| `external-hooks`       | `/hooks`                                                              | `codex-rs/hooks`                                   |
+| `mcp`                  | MCP servers and `codex mcp-server`                                    | `codex-rs/codex-mcp`                               |
+| `memory`               | `/memories`                                                           | `codex-rs/memories`                                |
+| `usage`                | `/usage` and token use in `/status`                                   | `codex-rs/tui/src/slash_command.rs`                |
+| `thread-titles`        | Generated thread titles                                               | `codex-rs/tui/src/app/thread_title.rs`             |
+| `config`               | `config.toml`, `/config`, `/debug-config`                             | `codex-rs/config`                                  |
+| `plugin-manager`       | `/plugins` and the marketplace                                        | `codex-rs/plugin`                                  |
+| `doctor`               | `codex doctor`                                                        | `codex-rs/cli/src/doctor`                          |
+| `health`               | `/warnings`                                                           | `codex-rs/tui/src/slash_command.rs`                |
+| `secrets`              | Stored credentials                                                    | `codex-rs/secrets`                                 |
+| `secret-stores`        | Keyring credential storage                                            | `codex-rs/keyring-store`                           |
+| `cloud-sessions`       | Codex cloud tasks                                                     | `codex-rs/cloud-client`                            |
+| `web-app`              | The desktop app, `/app`                                               | `codex-rs/cli/src/app_cmd.rs`                      |
+| `web-auth`             | The desktop app's sign-in to the local server                         | `codex-rs/websocket-auth`                          |
+| `web`                  | The desktop app's preferences                                         | `codex-rs/cli/src/desktop_app/mod.rs`              |
+| `ui-host`              | The side panels of the TUI and the desktop app                        | `codex-rs/tui/src/sidebar_tab_strip.rs`            |
+| `docklayout`           | The desktop app's panel layout                                        | `codex-rs/tui/src/sidebar_chooser.rs`              |
+| `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 
-It disables the 99 NOTREcode-only built-ins the Phase 0 audit flags off:
+It turns the other 110 built-ins off: Codex has no equivalent of them.
+A plugin with no row in this table stays off; a test fails when the two
+disagree.
 
-- `acp`, `activity`, `advisor`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`, `backlog`
-- `backup`, `best-of`, `branch-map`, `browser-use`, `bubblify`, `budgets`, `cache`, `carrier-iroh`, `carrier-lan`, `catch-up`
-- `chat-bridge`, `chat-discord`, `chat-slack`, `cli-chat`, `code-intel`, `codex-resets`, `comments`, `compositions`, `compute`, `compute-hetzner`
-- `compute-local`, `compute-microvm`, `compute-ssh`, `decisions`, `device-cockpit`, `disk`, `draft-names`, `drafts`, `drop`, `dsh-compat`
-- `evals`, `fabric`, `federation`, `federation-discovery`, `fleet`, `fork-sync`, `guards`, `handoff`, `host-monitor`, `host-open`
-- `inspect`, `integration-queue`, `invites`, `keep-awake`, `launcher`, `leftovers`, `members`, `multiplayer`, `notreui`, `plans`
-- `pools`, `portals`, `pr-cockpit`, `pr-steward`, `presence`, `project-checks`, `project-scripts`, `projects`, `references`, `relay`
-- `replay`, `secret-sharing`, `secret-vaults`, `self-improve`, `share-links`, `shared-panels`, `shared-work`, `skill-bench`, `spaces`, `starters`
-- `swarm`, `tailscale`, `task-collab`, `team`, `terminal`, `thread-notify`, `timestamps`, `toolchain`, `tui-mcp`, `tunnel`
-- `tweet-context`, `ui-kit`, `vision`, `watchtower`, `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`
-
-`cli-repl`, `participants`, and the core and TUI surface plugins stay on
-(`config`, `storage-libsql`, `threads`, `runs`, `models`, `agent-loop`,
-`tools-core`, `plugin-manager`, `web-app`, `web-auth`, `docklayout`, `tui`).
 It sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal
 chat on the current folder like `codex`. The Codex CLI is the intended default
 runtime through `agent-runtimes`; no setting names a default runtime yet, so
@@ -55,6 +88,11 @@ Only, Auto and Full Access (`ask`, `auto-edit`, `full-access`) with
 from `approvals.presets`: Read Only, Auto and Full Access as data, picked with
 `/approvals` in the TUI (`/permissions` shows the mode in effect and the deny
 policies).
+
+It draws Codex's default status line: `tui.statusLine` lists the model,
+the reasoning effort, the folder and the thread name, as Codex's
+`model-with-reasoning`, `current-dir` and `thread-name`
+(`codex-rs/tui/src/chatwidget.rs`, `DEFAULT_STATUS_LINE_ITEMS`).
 
 ## Preview, install and leave
 
