@@ -17,18 +17,27 @@ import {
 } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
 
-/** The built-in t3code layout with the NOTREt3 thread sidebar in its left dock: the pack's own layout preset. */
-const notret3Layout = {
-  ...t3codeLayoutPreset,
-  id: 'notret3',
-  document: {
-    ...t3codeLayoutPreset.document,
-    layout: {
-      ...t3codeLayoutPreset.document.layout,
-      panels: { ...t3codeLayoutPreset.document.layout.panels, p2: { id: 'p2', kind: 'notret3-sidebar.threads', params: {} } },
+/**
+ * The built-in t3code layout with the NOTREt3 thread sidebar in its left dock, 256 px wide and with no header over it, as
+ * t3code draws it: the pack's own layout preset. Read back as JSON, the shape the decoded settings hold.
+ */
+const notret3Layout: Schema.Json = JSON.parse(
+  JSON.stringify({
+    ...t3codeLayoutPreset,
+    id: 'notret3',
+    document: {
+      ...t3codeLayoutPreset.document,
+      layout: {
+        ...t3codeLayoutPreset.document.layout,
+        panels: { ...t3codeLayoutPreset.document.layout.panels, p2: { id: 'p2', kind: 'notret3-sidebar.threads', params: {} } },
+        docks: {
+          ...t3codeLayoutPreset.document.layout.docks,
+          left: { group: 'g2', collapsed: false, width: 256, rail: false, header: false },
+        },
+      },
     },
-  },
-}
+  }),
+)
 
 /** The shipped NOTREt3 pack folder: a configuration of built-in plugins, never a fork. */
 const packFolder = (path: Path.Path) => path.join(import.meta.dirname, '..', '..', '..', 'packs', 'notret3')
@@ -91,7 +100,15 @@ describe('the NOTREt3 pack', () => {
         assert.isAbove(row.feature.length, 0, `${row.id} names a t3code feature`)
         assert.isAbove(row.source.length, 0, `${row.id} names where t3code documents it`)
       }
-      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash', 'notret3-header', 'notret3-sidebar'])
+      assert.includeMembers(enabled, [
+        'threads',
+        'agent-runtimes',
+        'notret3-themes',
+        'notret3-prompt-links',
+        'notret3-stash',
+        'notret3-header',
+        'notret3-sidebar',
+      ])
       // NOTREcode-only plugins with no t3code counterpart are off.
       assert.includeMembers(disabled, ['inbox', 'workflows', 'members', 'code-intel', 'themes', 'acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
       assert.deepStrictEqual(
@@ -124,6 +141,7 @@ describe('the NOTREt3 pack', () => {
             'thread.rail': { hidden: ['core:rail'] },
             'thread.context': { hidden: ['core:context'] },
             'shell.phone-nav': { hidden: ['core:phone-nav'] },
+            'shell.sidebar-top': { hidden: ['core:history', 'core:new-thread', 'core:palette'] },
           },
           'threads.phoneHeader': 'crumb',
           'web.contextPlacement': 'card',
@@ -223,7 +241,7 @@ describe('the NOTREt3 pack', () => {
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
             assert.deepInclude(JSON.parse(yield* fs.readFileString(configFile)).plugins.builtin.web.config, {
               theme: { mode: 'system', name: 'notret3-default' },
-              layoutPreset: 't3code',
+              layoutPreset: 'notret3',
               keymapActive: { web: 't3code' },
             })
             assert.deepEqual(JSON.parse(yield* fs.readFileString(configFile)).plugins.builtin.threads.config.snoozePresets, [
