@@ -17,6 +17,7 @@ import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection, TuiConnectFailed } from './lazy-connection.ts'
 import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { tuiKeymapOf } from './setting.ts'
 import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
@@ -78,6 +79,7 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
   const statusLine = read?.settings.tui?.statusLine ?? null
   const terminalTitle = read?.settings.tui?.terminalTitle ?? null
   const look = read?.settings.tui?.look ?? {}
+  const keymap = read === undefined ? [] : yield* tuiKeymapOf(read.settings)
   const vim = read?.settings.tui?.composer?.vim ?? false
   const interfaceMode = read?.settings.cli?.defaultInterface ?? null
   // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
@@ -104,6 +106,7 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
     statusLine,
     terminalTitle,
     look,
+    keymap,
     project: options.project ?? null,
     vim,
     interfaceMode,

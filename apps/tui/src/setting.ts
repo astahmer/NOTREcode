@@ -1,4 +1,5 @@
-import { installationHomeOf, readFileSettings, type TuiLook } from '@notrecode/runtime-contracts/cli-settings'
+import { type FileSettingsRead, installationHomeOf, readFileSettings, type TuiLook } from '@notrecode/runtime-contracts/cli-settings'
+import type { TuiKeymapBinding } from './app/model.ts'
 import type { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { Effect, Path } from 'effect'
 
@@ -18,7 +19,37 @@ export interface TuiFileSection {
   readonly terminalTitle: TerminalTitleSetting | null
   /** `tui.look`: how the frame draws; `{}` when unset (the panes look). */
   readonly look: TuiLook
+  /** The `tui` bindings of the active `web.keymapActive.tui` preset and `web.keymapBindings`, overrides first; empty when unset. */
+  readonly keymap: ReadonlyArray<TuiKeymapBinding>
 }
+
+/**
+ * The bindings the TUI runs from the shared keymap settings: the presets `web.keymapPresets` declares, the one
+ * `web.keymapActive.tui` names and the person's `web.keymapBindings`, resolved for the `tui` surface the way the web shell
+ * resolves its own. A value that does not decode counts as unset. The keymap contract loads only when a keymap is set, so
+ * a terminal without one starts without it (the thin TUI's size budget, `apps/cli/test/thin-import-graph.test.ts`).
+ */
+export const tuiKeymapOf = (settings: FileSettingsRead['settings']): Effect.Effect<ReadonlyArray<TuiKeymapBinding>> =>
+  settings.web?.keymapActive === undefined && settings.web?.keymapBindings === undefined
+    ? Effect.succeed([])
+    : Effect.promise(() => import('@notrecode/runtime-contracts/keymap')).pipe(
+        Effect.map(keymap =>
+          keymap
+            .resolveKeymap({
+              presets: keymap.decodeKeymapPresets(settings.web?.keymapPresets),
+              active: keymap.decodeKeymapActive(settings.web?.keymapActive),
+              overrides: keymap.decodeKeymapBindings(settings.web?.keymapBindings),
+              surface: 'tui',
+            })
+            .bindings.map(binding => ({
+              key: binding.key,
+              command: binding.command,
+              input: binding.input ?? {},
+              inComposer: keymap.whenHolds(binding.when, { composerFocus: true }),
+              elsewhere: keymap.whenHolds(binding.when, { composerFocus: false }),
+            })),
+        ),
+      )
 
 /**
  * The `tui` section of the installation's config.json, in one read. Unreadable means unset.
@@ -41,6 +72,7 @@ export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>
       statusLine: read.settings.tui?.statusLine ?? null,
       terminalTitle: read.settings.tui?.terminalTitle ?? null,
       look: read.settings.tui?.look ?? {},
+      keymap: yield* tuiKeymapOf(read.settings),
     } satisfies TuiFileSection
   }).pipe(
     Effect.orElseSucceed((): TuiFileSection => ({
@@ -51,5 +83,6 @@ export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>
       statusLine: null,
       terminalTitle: null,
       look: {},
+      keymap: [],
     })),
   )

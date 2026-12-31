@@ -175,8 +175,11 @@ The pack declares a `codex` keymap preset in `web.keymapPresets` and activates
 it for the TUI with `web.keymapActive: { "tui": "codex" }`; `web.keymapBindings`
 is left for the person's own overrides. The bindings are data on the shared
 keymap contract (`packages/runtime-contracts/src/keymap.ts`), written with
-`surface: "tui"`; the web shell reads only the `web` surface today and the TUI's
-own keymap reader is not built yet. Every `command` is a typed command id that
+`surface: "tui"`. `notre tui` reads them at start (`apps/tui/src/setting.ts`,
+`tuiKeymapOf`) and runs a bound press as the command it names before its own
+keys; `composerFocus` holds while the composer has the keys and Vim editing is
+off. A `super+` key never reaches a terminal program, so those bindings stay
+inert in the TUI. Every `command` is a typed command id that
 NOTREcode already declares on the TUI controller (`apps/tui/src/app/ui-control.ts`
 and `apps/tui/src/app/key-help.ts`), never a new command.
 

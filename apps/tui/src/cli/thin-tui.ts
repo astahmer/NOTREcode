@@ -129,6 +129,7 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
     statusLine: file.statusLine,
     terminalTitle: file.terminalTitle,
     look: file.look,
+    keymap: file.keymap,
     vim: file.vim ?? false,
     interfaceMode: file.interfaceMode ?? null,
   })
@@ -165,6 +166,7 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         statusLine: settings.value.statusLine,
         terminalTitle: settings.value.terminalTitle,
         look: settings.value.look,
+        keymap: settings.value.keymap,
         project: target.value.project,
         home: (yield* (yield* Host).env).HOME ?? null,
         version: yield* CliVersion,
@@ -260,6 +262,7 @@ export const runLocalTui = (
         statusLine: settings.value.statusLine,
         terminalTitle: settings.value.terminalTitle,
         look: settings.value.look,
+        keymap: settings.value.keymap,
         project,
         home: env.HOME ?? null,
         version: yield* CliVersion,

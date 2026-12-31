@@ -44,8 +44,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 737 700 B since 2026-12-31: a look's marks, approval words and two footer rows (thin TUI 737 079 B).
  * 738 400 B since 2026-12-31: voice dictation into the composer (thin TUI 737 773 B).
  * 743 200 B since 2026-12-31: the /raw and /tui slash commands (thin TUI 742 625 B).
+ * 745 000 B since 2026-12-31: the TUI reads the shared keymap settings; the keymap contract loads lazily, only when one is set (thin TUI 744 440 B).
  */
-const budgetBytes = 743_200
+const budgetBytes = 745_000
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

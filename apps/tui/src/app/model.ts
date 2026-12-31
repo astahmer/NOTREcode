@@ -201,6 +201,19 @@ export interface ThreadChoice {
   readonly model: string | null
 }
 
+/**
+ * One `tui` keymap binding as the terminal runs it: the key, the command id and its input, and whether its `when` holds
+ * with the composer holding the keys (`composerFocus`) and without, decided once when the keymap is read so the key
+ * layer never evaluates an expression.
+ */
+export interface TuiKeymapBinding {
+  readonly key: string
+  readonly command: string
+  readonly input: Readonly<Record<string, Schema.Json>>
+  readonly inComposer: boolean
+  readonly elsewhere: boolean
+}
+
 export interface Model {
   readonly width: number
   readonly height: number
@@ -366,6 +379,8 @@ export interface Model {
   readonly statusLine: StatusLineSetting | null
   /** `tui.look`: how the frame draws (`TuiLook`); `{}` is the panes look. */
   readonly look: TuiLook
+  /** The resolved `tui` keymap (`web.keymapActive.tui`, `web.keymapBindings`): a press it binds runs its command first. */
+  readonly keymap: ReadonlyArray<TuiKeymapBinding>
   /** `tui.terminalTitle`: null when unset (off); an empty item list is off too. */
   readonly terminalTitle: TerminalTitleSetting | null
   /** The last outcome of `tui.statusLine.command`, for the frame it draws. */
@@ -467,6 +482,7 @@ const initialModel = (options: {
   version: '',
   statusLine: null,
   look: {},
+  keymap: [],
   terminalTitle: null,
   statusLineResult: null,
   statusFacts: { effort: null, approval: null, branch: null },

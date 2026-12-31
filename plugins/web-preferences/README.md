@@ -26,7 +26,8 @@ installation has on.
 (`page.sidebar.collapse`, `page.panel.open`, `page.thread.mark`) or operation id, `when` an optional context expression
 (`composerFocus && !terminalFocus`), `surface` `web`, `tui` or `any`, and `input` optional command input where `{threadId}`
 becomes the focused thread’s id. `web.keymapActive` picks the active preset per surface; `web.keymapBindings` holds the
-person’s own bindings on top, replacing the preset binding of the same command. The built-in `t3code` keymap preset is
+person’s own bindings on top, replacing the preset binding of the same command. `notre tui` reads the same three settings
+for the `tui` surface at start and answers a bound press with the TUI command it names. The built-in `t3code` keymap preset is
 always available first, with the default shell keys mapped onto the page’s typed commands. A bound chord is answered
 before the shell’s own binding for that key and runs the same typed command a palette row or WebMCP call does;
 `page.layout.bottom.toggle` is the typed command for the bottom panel’s show/hide (`Ctrl+Alt+J`, its Hide button and the

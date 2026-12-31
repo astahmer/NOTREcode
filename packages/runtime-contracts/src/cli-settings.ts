@@ -231,8 +231,22 @@ const TuiFileSettings = Schema.Struct({
   ),
 })
 
+/**
+ * `<home>/config.json`'s keymap settings, which the TUI reads for its own surface. Each stays unknown here and is decoded
+ * by its own reader (`decodeKeymapPresets`…), so one bad keymap value drops that value, never the whole file.
+ */
+const WebKeymapFileSettings = Schema.Struct({
+  keymapPresets: Schema.optionalKey(Schema.Unknown),
+  keymapActive: Schema.optionalKey(Schema.Unknown),
+  keymapBindings: Schema.optionalKey(Schema.Unknown),
+})
+
 /** The sections of `<home>/config.json` an entry point reads without booting: the one Schema every fast reader shares. */
-const FileSettings = Schema.Struct({ cli: Schema.optionalKey(CliFileSettings), tui: Schema.optionalKey(TuiFileSettings) })
+const FileSettings = Schema.Struct({
+  cli: Schema.optionalKey(CliFileSettings),
+  tui: Schema.optionalKey(TuiFileSettings),
+  web: Schema.optionalKey(WebKeymapFileSettings),
+})
 type FileSettings = typeof FileSettings.Type
 
 const decodeFileSettings = Schema.decodeUnknownOption(Schema.fromJsonString(FileSettings))

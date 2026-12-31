@@ -9,7 +9,7 @@ import type * as Commands from './app/commands.ts'
 import { FeatureRegistry } from './app/features/index.ts'
 import { Layout } from './app/layout.ts'
 import { step } from './app/loop.ts'
-import { type Command, type Model, type Msg, TuiModel } from './app/model.ts'
+import { type Command, type Model, type Msg, type TuiKeymapBinding, TuiModel } from './app/model.ts'
 import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { type TuiAction, TuiActions } from './app/actions.ts'
@@ -50,6 +50,8 @@ export interface TuiOptions {
   readonly terminalTitle?: TerminalTitleSetting | null
   /** `tui.look`: the frame, marks, tool rows, approval and footer it draws; unset is the panes look. */
   readonly look?: TuiLook
+  /** The resolved `tui` keymap a pack or person set; unset binds only the terminal's own keys. */
+  readonly keymap?: ReadonlyArray<TuiKeymapBinding>
   /** The project folder the terminal acts on, when the entry knows it. */
   readonly project?: string | null
   /** The person's home folder: the welcome block writes a project under it as `~/…`. */
@@ -173,6 +175,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         statusLine: options.statusLine ?? null,
         terminalTitle: options.terminalTitle ?? null,
         look: options.look ?? {},
+        keymap: options.keymap ?? [],
         panes: { intent: options.look?.startPane === 'transcript' ? 'transcript' : 'auto' },
         project: options.project ?? null,
         home: options.home ?? null,
