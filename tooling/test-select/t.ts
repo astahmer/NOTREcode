@@ -90,7 +90,8 @@ const parse = Effect.fn('t arguments')(function* (args: ReadonlyArray<string>) {
   return { files, base, budgetSeconds, allowLocal, help } satisfies Request
 })
 
-const isSystem = (file: string) => file.endsWith('.system.test.ts')
+// Vitest also assigns direct children of these two test folders to its system project.
+const isSystem = (file: string) => file.endsWith('.system.test.ts') || /^poc\/(?:interop|machine-home-handoff)\/test\/[^/]*\.test\.ts$/u.test(file)
 
 /** What one run starts, and what it leaves out by name. */
 export interface Plan {
@@ -185,7 +186,7 @@ const planEdit = Effect.fn('t plan')(function* (input: { readonly root: string; 
   const guards = new Set(gate.filter(file => !answer.changed.includes(file)))
   // The map is main's: it can name a test file this checkout deleted or does not have yet.
   const files = yield* Effect.filter(
-    selection.files.filter(file => !guards.has(file)),
+    selection.files.filter(file => !guards.has(file) && !isSystem(file)),
     file => fs.exists(path.join(input.root, file)),
     { concurrency: 32 },
   )
@@ -199,7 +200,7 @@ const planEdit = Effect.fn('t plan')(function* (input: { readonly root: string; 
     fileOverheadSeconds: 1,
     text: file => fs.readFileString(path.join(input.root, file)).pipe(Effect.orElseSucceed(() => '')),
   })
-  const system = yield* Effect.filter(answer.changed.filter(isSystem), file => fs.exists(path.join(input.root, file)))
+  const system = yield* Effect.filter(new Set([...answer.changed, ...selection.files].filter(isSystem)), file => fs.exists(path.join(input.root, file)))
 
   return { files: cut.files, left: cut.deferred?.files ?? [], system, unsure, tree: [...guards].toSorted() } satisfies Plan
 })
