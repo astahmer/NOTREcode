@@ -106,6 +106,7 @@ export const makeLanguageHost = Effect.fn('language host make')(function* (optio
             script,
             maxMemoryBytes: options.lua?.maxMemoryBytes ?? 64 * 1024 * 1024,
             callTimeoutMs: Number(Duration.toMillis(callTimeout)),
+            node: host.nodeVersion !== undefined,
           })
         }
       }

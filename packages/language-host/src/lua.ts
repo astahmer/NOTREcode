@@ -9,12 +9,63 @@ export interface LuaStart {
   readonly maxMemoryBytes: number
   /** CPU time one call may spend in Lua before it is stopped (a loop that never yields included). */
   readonly callTimeoutMs: number
+  /** Running on Node, whose wasm loader must not mistake another test's browser globals for its own environment. */
+  readonly node: boolean
 }
 
 /** Lua's standard libraries the VM opens: no `io`, `os`, `package` or `debug`; `dofile`/`loadfile`/`load` are removed. */
 const libraries = ['_G', 'table', 'string', 'math', 'utf8', 'coroutine'] as const
 
 const registry = -1001000
+
+/** What wasmoon's Emscripten loader sniffs in Node to choose where `glue.wasm` lives and which environment it is in. */
+const loaderGlobals = ['window', 'document', 'location', 'self', 'importScripts'] as const
+
+/** Serializes the short windows in which those globals are hidden, so two starts never restore them under each other. */
+let loading: Promise<void> = Promise.resolve()
+
+/**
+ * Runs one wasmoon load or engine start with any browser globals hidden on Node, then puts them back. Unit files share a
+ * worker (`isolate: false`), and a DOM file's `document` or `location` otherwise sends Emscripten to a URL or makes it
+ * read `location.href` as a file path, failing the plugin at once; the browser runtime keeps its globals.
+ */
+const withoutBrowserGlobals = <A>(node: boolean, run: () => Promise<A>): Promise<A> => {
+  if (!node) return run()
+  // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `loading` must hold this load's gate before the chain starts
+  const current = loading
+  let release: () => void = () => {}
+  loading = new Promise<void>(resolve => {
+    release = resolve
+  })
+  return current.then(async () => {
+    const hidden = new Map<string, PropertyDescriptor>()
+    for (const name of loaderGlobals) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+      if (descriptor === undefined) continue
+      if (descriptor.configurable) {
+        Object.defineProperty(globalThis, name, {
+          value: undefined,
+          configurable: true,
+          enumerable: descriptor.enumerable ?? false,
+          writable: true,
+        })
+        hidden.set(name, descriptor)
+      } else if (descriptor.writable === true) {
+        Reflect.set(globalThis, name, undefined)
+        hidden.set(name, descriptor)
+      }
+    }
+    try {
+      return await run()
+    } finally {
+      for (const [name, descriptor] of hidden) {
+        if (descriptor.configurable) Object.defineProperty(globalThis, name, descriptor)
+        else Reflect.set(globalThis, name, 'value' in descriptor ? descriptor.value : undefined)
+      }
+      release()
+    }
+  })
+}
 
 /** Runs the plugin script, then keeps its handlers in Lua and lets the host dispatch to them by contribution name. */
 const prelude = (script: string) => `
@@ -78,12 +129,15 @@ export const startLua = Effect.fn('lua start')(function* (
 ): Effect.fn.Return<{ readonly hello: Hello; readonly transport: Transport }, LanguagePluginFault, Scope.Scope> {
   const plugin = options.plugin
   const wasmoon = yield* Effect.tryPromise({
-    try: () => import('wasmoon'),
+    try: () => withoutBrowserGlobals(options.node, () => import('wasmoon')),
     catch: error => Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @notrecode/language-host.'),
   })
   const engine = yield* Effect.acquireRelease(
     Effect.tryPromise({
-      try: () => new wasmoon.LuaFactory().createEngine({ openStandardLibs: false, injectObjects: false, enableProxy: false, traceAllocations: true }),
+      try: () =>
+        withoutBrowserGlobals(options.node, () =>
+          new wasmoon.LuaFactory().createEngine({ openStandardLibs: false, injectObjects: false, enableProxy: false, traceAllocations: true }),
+        ),
       catch: error => Bind.fault(plugin, `the Lua VM did not start: ${String(error)}`, 'Check that WebAssembly is available on this runtime.'),
     }),
     vm => Effect.sync(() => vm.global.close()),
