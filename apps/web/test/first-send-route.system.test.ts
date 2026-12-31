@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import type { Page, WebSocket } from '@playwright/test'
+import { Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
@@ -16,6 +16,51 @@ import { openFolds } from '@notrecode/web-testing/folds'
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
 const prompt = 'first send on the saved route'
+
+/** Listen before navigation so even a list delivered during reload counts. Keep only envelope tags and sizes. */
+const reloadUntilListed = (page: Page) =>
+  Effect.gen(function* () {
+    const listed = yield* Deferred.make<void>()
+    const sockets: WebSocket[] = []
+    const recent: string[] = []
+    let frames = 0
+    let loaded = false
+    const received = ({ payload }: { readonly payload: string | Buffer }) => {
+      const text = String(payload)
+      frames++
+      const tag = /"_tag":"([A-Za-z]{1,48})"/u.exec(text)?.[1] ?? 'untagged'
+      recent.push(`${tag}(${text.length})`)
+      if (recent.length > 12) recent.shift()
+      if (text.includes('"isDefault":true')) Deferred.doneUnsafe(listed, Effect.void)
+    }
+    const connected = (socket: WebSocket) => {
+      sockets.push(socket)
+      socket.on('framereceived', received)
+    }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        page.off('websocket', connected)
+        for (const socket of sockets) socket.off('framereceived', received)
+      }),
+    )
+    page.on('websocket', connected)
+    yield* Effect.gen(function* () {
+      yield* Effect.promise(() => page.reload({ timeout: 0 }))
+      loaded = true
+      yield* Deferred.await(listed)
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: '45 seconds',
+        orElse: () =>
+          Effect.die(
+            new Error(
+              `First send timed out waiting for ${loaded ? 'the default agent' : 'reload'}. ` +
+                `Sockets: ${sockets.length}. Received frames: ${frames}. Recent tags (characters): ${recent.join(', ') || 'none'}`,
+            ),
+          ),
+      }),
+    )
+  }).pipe(Effect.scoped)
 
 /** Executable `claude` on `PATH`, answering from the agent-runtimes fixture: never a real provider CLI. */
 const claudeShim = (directory: string) =>
@@ -103,17 +148,7 @@ describe('web: the first send of a new thread', () => {
           const page = yield* open(desktop)
           // Reloaded with a listener on its socket: the send waits until the agent list (the default agent, which has no
           // model) has reached the page, the state the QA page was in. A send before it named no agent and always worked.
-          const listed = Effect.promise(
-            () =>
-              new Promise<void>(resolve =>
-                page.on('websocket', socket =>
-                  socket.on('framereceived', frame => {
-                    if (String(frame.payload).includes('"isDefault":true')) resolve()
-                  }),
-                ),
-              ),
-          )
-          yield* Effect.all([listed, Effect.promise(() => page.reload())], { concurrency: 'unbounded' })
+          yield* reloadUntilListed(page)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeAttached(page, '#message-draft')
           yield* seeText(page, '#model-chip [data-part="chip-label"]', 'sonnet')
