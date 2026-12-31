@@ -161,6 +161,7 @@ describe('tui.slashAliases', () => {
         assert.deepInclude(aliases, {
           mcp: 'mcp.servers.list',
           daemon: 'serve.status',
+          recap: 'catchUp.recap',
           worktree: 'workspaces.startThread',
         })
         assert.deepStrictEqual(aliases, slashAliases, 'every alias the pack declares reaches the TUI')
@@ -168,6 +169,12 @@ describe('tui.slashAliases', () => {
         for (const name of Object.keys(aliases)) assert.isDefined(rows.get(name), `/${name} is offered in the TUI`)
         assert.strictEqual(operationOf(rows.get('mcp')), 'mcp.servers.list')
         assert.strictEqual(operationOf(rows.get('daemon')), 'serve.status')
+        assert.strictEqual(operationOf(rows.get('recap')), 'catchUp.recap')
+        assert.strictEqual(
+          contributedOperationOf(rows.get('feedback')),
+          'installation.feedback',
+          '/feedback is the doctor composer command',
+        )
         yield* Fiber.interrupt(tui)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     30_000,

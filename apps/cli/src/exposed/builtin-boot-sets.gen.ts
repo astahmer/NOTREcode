@@ -369,6 +369,7 @@ export const builtinContributors: Contributors = {
   "installation.backup": ["mcp","self-improve"],
   "installation.doctor": ["ai-accounts","keep-awake","secret-stores","skills","workspace"],
   "installation.dropLocalChanges": ["mcp","members","self-improve","tools"],
+  "installation.feedback": ["mcp","members","self-improve","tools"],
   "installation.fetchUpdates": ["mcp","self-improve"],
   "installation.keepLocalChanges": ["mcp","members","self-improve","tools"],
   "installation.recentBackup": ["mcp","self-improve"],

@@ -88,7 +88,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"chat-discord","enabled":false,"conditional":false,"people":false,"operations":[],"requires":[]},
   {"id":"chat-slack","enabled":false,"conditional":false,"people":false,"operations":[],"requires":[]},
   {"id":"backup","enabled":true,"conditional":false,"people":false,"operations":["installation.backup","installation.restore*"],"requires":[]},
-  {"id":"doctor","enabled":true,"conditional":false,"people":false,"operations":["installation.doctor"],"requires":[]},
+  {"id":"doctor","enabled":true,"conditional":false,"people":false,"operations":["installation.doctor","installation.feedback"],"requires":[]},
   {"id":"toolchain","enabled":true,"conditional":false,"people":false,"operations":["toolchain.*"],"requires":[]},
   {"id":"secrets","enabled":true,"conditional":false,"people":false,"operations":["secrets.list"],"requires":[]},
   {"id":"secret-stores","enabled":true,"conditional":false,"people":false,"operations":["secrets.backends","secrets.set","secrets.remove","secrets.lookup","secrets.backend.*"],"requires":[]},

@@ -7,14 +7,16 @@ import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { healthList } from '@notrecode/runtime-contracts/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'
 import { Host, LockHolder, ProcessStanding } from '@notrecode/host'
-import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Cause, Clock, Config, Effect, FileSystem, Option, Path, Random, Schema } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { ConfigLayers, InvalidConfig, RuntimeProfile } from '@notrecode/runtime/config'
 import { distributionBuiltins } from '@notrecode/runtime/builtins'
 import { LeftoverBuiltins } from '@notrecode/runtime/builtin-leftovers'
-import { type DoctorFinding, installationDoctor } from '@notrecode/runtime-contracts/doctor'
+import { type DoctorFinding, InstallationFeedbackFailed, installationDoctor, installationFeedback } from '@notrecode/runtime-contracts/doctor'
+import { notrecodeVersion } from '@notrecode/runtime-contracts/build-stamp'
+import { redactText } from '@notrecode/runtime-contracts/redaction'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Toolchain } from '@notrecode/toolchain/toolchain'
 import { runtimeInfo } from '@notrecode/runtime/runtime-operations'
@@ -194,6 +196,15 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool',
+      operation: installationFeedback.id,
+      cli: { path: ['feedback'] },
+      render: {
+        _tag: 'Text',
+        lines: ['Wrote diagnostic bundle to {path}', 'Nothing was uploaded or sent; share it only if you choose to.'],
+      },
+    },
   ],
 })
 
@@ -214,7 +225,7 @@ const lkgRootOf = Effect.fn('doctor lkg root')(function* (home: string) {
 export const doctorPlugin = definePlugin({
   id: 'doctor',
   version: '0.1.0',
-  operations: [installationDoctor],
+  operations: [installationDoctor, installationFeedback],
   setup: Effect.gen(function* () {
     const config = yield* RuntimeConfig
     const fs = yield* FileSystem.FileSystem
@@ -633,6 +644,67 @@ export const doctorPlugin = definePlugin({
       return yield* Toolchain.read({ spawner, project: config.project })
     })
 
+    const maxLogTailChars = 64 * 1024
+
+    const feedbackLogs = Effect.fn('doctor feedback logs')(function* () {
+      const logsDirectory = path.join(config.home, 'logs')
+      const listed = yield* fs.readDirectory(logsDirectory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+      const files = listed
+        .filter(name => name.endsWith('.log'))
+        .toSorted()
+        .map(name => ({ name: `logs/${name}`, file: path.join(logsDirectory, name) }))
+      const supervisor = { name: 'processes/supervisor.log', file: path.join(config.home, 'processes', 'supervisor.log') }
+      if (yield* fs.exists(supervisor.file).pipe(Effect.orElseSucceed(() => false))) files.push(supervisor)
+      const read = yield* Effect.forEach(files, entry =>
+        Effect.gen(function* () {
+          const text = yield* fs.readFileString(entry.file).pipe(Effect.option)
+          if (Option.isNone(text)) return undefined
+          const tail = text.value.length > maxLogTailChars ? text.value.slice(-maxLogTailChars) : text.value
+
+          return { file: entry.name, bytes: text.value.length, truncated: tail.length < text.value.length, text: tail }
+        }),
+      )
+
+      return read.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+    })
+
+    const feedbackBundle = Effect.fn('doctor feedback')(function* () {
+      const kernel = yield* Kernel
+      const now = yield* Clock.currentTimeMillis
+      const [report, runtime, logs] = yield* Effect.all([kernel.invoke(installationDoctor, {}), kernel.invoke(runtimeInfo, {}), feedbackLogs()])
+      const stamp = new Date(now)
+        .toISOString()
+        .replaceAll(':', '-')
+        .replace(/\.\d{3}Z$/u, 'Z')
+      const suffix = (yield* Random.nextIntBetween(0, 0xffff_ffff)).toString(16).padStart(8, '0')
+      const directory = path.join(config.home, 'feedback')
+      const target = path.join(directory, `notrecode-diagnostics-${stamp}-${suffix}.json`)
+      const payload = {
+        format: 'notrecode.feedback',
+        version: 1,
+        generatedAt: new Date(now).toISOString(),
+        notrecode: { version: notrecodeVersion, commit: globalThis.NOTRE_SOURCE_COMMIT ?? null },
+        runtime,
+        doctor: report,
+        logs,
+      }
+      const text = `${JSON.stringify(payload, (_key: string, value: Schema.Json) => (typeof value === 'string' ? redactText(value).text : value), 2)}\n`
+      yield* fs
+        .makeDirectory(directory, { recursive: true })
+        .pipe(Effect.andThen(fs.writeFileString(target, text, { mode: 0o600 })))
+        .pipe(
+          Effect.mapError(
+            error =>
+              new InstallationFeedbackFailed({
+                message: `the diagnostic bundle could not be written under ${directory}: ${error.message}`,
+                hint: `Check that ${config.home} is writable (the doctor's home check says why), then run /feedback again.`,
+              }),
+          ),
+        )
+
+      return { path: target, bytes: new TextEncoder().encode(text).length }
+    })
+
     /**
      * The one-letter shortcuts plugins claim (`cli.aliases` on an exposure). Two plugins claiming one letter at one level
      * is kept by neither, so `notre <letter>` runs nothing; this names both and the setting that settles it, and skips a
@@ -783,6 +855,7 @@ export const doctorPlugin = definePlugin({
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),
       }),
+      contribute(installationFeedback).impl({ name: 'bundle', run: () => feedbackBundle() }),
       contributeUi({
         plugin: 'doctor',
         entries: [
@@ -796,6 +869,17 @@ export const doctorPlugin = definePlugin({
             icon: 'shield',
             section: 'commands',
             run: { _tag: 'Operation', operation: 'installation.doctor', input: {} },
+          },
+          {
+            _tag: 'ComposerCommand',
+            plugin: 'doctor',
+            id: 'doctor.feedback',
+            slash: 'feedback',
+            title: 'Feedback',
+            description: 'Write a local diagnostic bundle for a report; nothing is uploaded or sent. Runs only when the person asked.',
+            icon: 'shield',
+            section: 'commands',
+            run: { _tag: 'Operation', operation: 'installation.feedback', input: {} },
           },
         ],
       }),

@@ -9,7 +9,7 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { threadsSeen } from '@notrecode/threads/seen'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Schema } from 'effect'
-import { CatchUpUnavailable, catchUpInstallation, catchUpRecap, operations } from './contracts.ts'
+import { CatchUpUnavailable, catchUpInstallation, catchUpRecap, operations, recapRender } from './contracts.ts'
 import { makeInstallationCheck } from './check.ts'
 import { type Counted, RecapCount, TurnRow } from './fold.ts'
 import { sinceYouLeftRow } from './ui-metadata.ts'
@@ -56,13 +56,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: catchUpRecap.id,
       cli: { positional: ['threadId'] },
-      render: {
-        _tag: 'Text',
-        lines: [
-          'since seq {after}: {turns} turns · {toolCalls} tool calls · {changedFiles.length} files · {status}[[ · {subagentsRunning|unless:0} subagents still running]]',
-          '[[{lastAnswer}]]',
-        ],
-      },
+      render: recapRender,
     },
     {
       _tag: 'Tool',

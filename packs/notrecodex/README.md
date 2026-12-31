@@ -11,7 +11,7 @@ NOTREcode; it is configuration, never a fork.
 
 ## What it changes
 
-The pack names every built-in plugin. It turns on only the 48 that match a
+The pack names every built-in plugin. It turns on only the 49 that match a
 Codex feature, each listed below with where Codex has it. The sources were read
 in openai/codex at `cfbdbdc` on 2026-12-31.
 
@@ -53,7 +53,7 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `thread-titles`        | Generated thread titles                                               | `codex-rs/tui/src/app/thread_title.rs`             |
 | `config`               | `config.toml`, `/config`, `/debug-config`                             | `codex-rs/config`                                  |
 | `plugin-manager`       | `/plugins` and the marketplace                                        | `codex-rs/plugin`                                  |
-| `doctor`               | `codex doctor`                                                        | `codex-rs/cli/src/doctor`                          |
+| `doctor`               | `codex doctor`, `/feedback`                                           | `codex-rs/cli/src/doctor`                          |
 | `health`               | `/warnings`                                                           | `codex-rs/tui/src/slash_command.rs`                |
 | `secrets`              | Stored credentials                                                    | `codex-rs/secrets`                                 |
 | `secret-stores`        | Keyring credential storage                                            | `codex-rs/keyring-store`                           |
@@ -65,8 +65,9 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `docklayout`           | The desktop app's panel layout                                        | `codex-rs/tui/src/sidebar_chooser.rs`              |
 | `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 | `voice`                | `/voice`, dictation into the composer                                 | `codex-rs/voice-host`                              |
+| `catch-up`             | `/recap`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 
-It turns the other 110 built-ins off: Codex has no equivalent of them.
+It turns the other 109 built-ins off: Codex has no equivalent of them.
 A plugin with no row in this table stays off; a test fails when the two
 disagree.
 
@@ -77,10 +78,22 @@ the pack sets no model route.
 
 It binds Codex's TUI slash names to NOTREcode's existing commands, screens and
 operations through `cli-repl.aliases`: `/delete` → `/purge`, `/mcp` →
-`mcp.servers.list`, `/rename` → `threads.rename`, `/worktree` →
-`workspaces.startThread`, and more. Names NOTREcode already offers (`/clear`,
-`/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A Codex name with
-no existing operation is not bound.
+`mcp.servers.list`, `/rename` → `threads.rename`, `/recap` → `catchUp.recap`,
+`/worktree` → `workspaces.startThread`, and more. Names NOTREcode already offers
+(`/clear`, `/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A
+Codex name with no existing operation is not bound.
+
+`/recap` uses the `catch-up` plugin's `catchUp.recap` operation, which counts
+the current thread's turns, tool calls, changed files, how the newest turn
+ended and the first line of the last answer, without a model. Codex's
+model-written recap cell is not generated; the counts come from the messages.
+
+`/feedback` is the `doctor` plugin's composer command (`installation.feedback`):
+it writes a local JSON diagnostic bundle under `<home>/feedback/` — the doctor
+report, runtime details and recent log tails, with credential-shaped text
+redacted — and prints its path. It never uploads or sends anything by itself,
+so Codex's upload-to-maintainers and its category and note form are not
+offered (`codex-rs/feedback`); share the file yourself if you choose to.
 
 Two Codex TUI names are commands in the TUI itself rather than aliases: `/raw
 [on|off]` toggles Codex's raw output mode, drawing the transcript as plain

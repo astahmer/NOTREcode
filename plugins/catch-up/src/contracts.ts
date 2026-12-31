@@ -56,6 +56,15 @@ export const catchUpRecap = defineOperation({
   error: CatchUpUnavailable,
 })
 
+/** How `notre catch-up recap`, the TUI's `/recap` and the palette print a recap: the counts, then the last answer's first line. */
+export const recapRender = {
+  _tag: 'Text',
+  lines: [
+    'since seq {after}: {turns} turns · {toolCalls} tool calls · {changedFiles|count} files · {status}[[ · {subagentsRunning|unless:0} subagents still running]]',
+    '[[{lastAnswer}]]',
+  ],
+} as const
+
 const Lines = Schema.Struct({ source: Schema.String, text: Schema.String })
 
 export const InstallationCheck = Schema.Struct({

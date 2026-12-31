@@ -57,6 +57,7 @@ const enabledIds = [
   'docklayout',
   'themes',
   'voice',
+  'catch-up',
 ]
 
 /** The core and surface plugins the pack must never disable: boot, the TUI and the desktop-app shell need them. */
@@ -94,6 +95,7 @@ const expectedAliases = {
   mcp: 'mcp.servers.list',
   memories: 'memory',
   ps: 'processes',
+  recap: 'catchUp.recap',
   rename: 'threads.rename',
   warnings: 'health',
   worktree: 'workspaces.startThread',
@@ -124,6 +126,8 @@ describe('the NOTREcodex pack', () => {
       assert.include(document.readme ?? '', 'notre packs install packs/notrecodex')
       assert.include(document.readme ?? '', 'notre packs remove notrecodex')
       assert.include(document.readme ?? '', 'cli-repl.aliases')
+      assert.include(document.readme ?? '', '/recap')
+      assert.include(document.readme ?? '', '/feedback')
       assert.isTrue(yield* fs.exists(path.join(folder, 'README.md')))
 
       const plugins = document.plugins ?? []
@@ -132,7 +136,7 @@ describe('the NOTREcodex pack', () => {
       const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
       const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
       assert.deepStrictEqual(enabled, enabledIds, 'only the built-ins that match a Codex feature are on')
-      assert.strictEqual(disabled.length, 110, 'every built-in with no Codex feature is turned off')
+      assert.strictEqual(disabled.length, 109, 'every built-in with no Codex feature is turned off')
       assert.deepStrictEqual(disabled, [...new Set(disabled)])
       assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
       assert.deepStrictEqual(ids, [...enabled, ...disabled])

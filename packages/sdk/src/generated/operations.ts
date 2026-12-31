@@ -196,6 +196,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "installation.databaseSizes",
   "installation.doctor",
   "installation.dropLocalChanges",
+  "installation.feedback",
   "installation.fetchUpdates",
   "installation.keepLocalChanges",
   "installation.recentBackup",
@@ -1437,6 +1438,7 @@ export interface ExposedOperations {
   readonly "installation.databaseSizes": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly measuredAt: number | null; readonly since: number | null; readonly fileBytes: number | null; readonly freeBytes: number | null; readonly tables: ReadonlyArray<{ readonly name: string; readonly rows: number; readonly bytes: number; readonly indexBytes: number; readonly bytesPerDay: number | null; readonly indexes: ReadonlyArray<{ readonly name: string; readonly bytes: number }> }>; readonly next?: string } }
   readonly "installation.doctor": { readonly kind: "query"; readonly input: { readonly diskWarnMegabytes?: number }; readonly output: { readonly worst: "ok" | "warn" | "fail"; readonly findings: ReadonlyArray<{ readonly check: string; readonly status: "ok" | "warn" | "fail" | "skipped"; readonly summary: string; readonly hint: string | null }> } }
   readonly "installation.dropLocalChanges": { readonly kind: "mutation"; readonly input: { readonly confirm?: boolean }; readonly output: { readonly applied: boolean; readonly files: ReadonlyArray<string>; readonly status: Status } }
+  readonly "installation.feedback": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly path: string; readonly bytes: number } }
   readonly "installation.fetchUpdates": { readonly kind: "mutation"; readonly input: unknown; readonly output: Status }
   readonly "installation.keepLocalChanges": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<string>; readonly kept: string; readonly reapply: string; readonly status: Status } }
   readonly "installation.recentBackup": { readonly kind: "mutation"; readonly input: { readonly maxAgeHours: number; readonly take?: boolean }; readonly output: { readonly archive: string; readonly createdAt: number; readonly taken: boolean } }
