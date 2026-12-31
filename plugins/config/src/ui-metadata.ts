@@ -32,6 +32,24 @@ export const portableSettingsSection = {
 } satisfies UiContribution
 
 /**
+ * Settings › Keybindings: the active keymap's actions with their keys, and Record, Unassign and Reset per action, written
+ * to the person's own `web.keymapBindings` (VS Code's Keyboard Shortcuts editor, t3code's Keybindings settings).
+ */
+export const keybindingsSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'config',
+  id: 'keybindings',
+  title: 'Keybindings',
+  group: 'harness',
+  category: 'general',
+  rank: 0,
+  icon: 'command',
+  keywords: 'keys keyboard shortcuts keymap rebind record hotkeys chord unassign reset',
+  description: 'Every action of the active keymap with its keys: record a new chord, unassign one, or reset it to the default.',
+  source: { _tag: 'Island', module: '@notrecode/config/ui/keybindings' },
+} satisfies UiContribution
+
+/**
  * The History panel: every remembered settings change, who made it, before and after, and Revert as a new change. A log
  * a person reads and acts on, so a rail panel (`opensIn: 'main'`) rather than a Settings section; Settings keeps
  * Profiles and Export and import.

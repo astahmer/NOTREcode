@@ -67,6 +67,7 @@ export const pluginIslands = {
   '@notrecode/compositions/ui/operation-chip': () => import('@notrecode/compositions/ui/operation-chip'),
   '@notrecode/compositions/ui/operations': () => import('@notrecode/compositions/ui/operations'),
   '@notrecode/config/ui/history': () => import('@notrecode/config/ui/history'),
+  '@notrecode/config/ui/keybindings': () => import('@notrecode/config/ui/keybindings'),
   '@notrecode/config/ui/portable': () => import('@notrecode/config/ui/portable'),
   '@notrecode/config/ui/profiles': () => import('@notrecode/config/ui/profiles'),
   '@notrecode/decide/ui/decisions': () => import('@notrecode/decide/ui/decisions'),

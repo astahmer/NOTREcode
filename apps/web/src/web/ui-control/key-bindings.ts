@@ -1,3 +1,4 @@
+import { type KeyPress, webChordOfPress } from '@notrecode/runtime-contracts/key-press'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 
 /**
@@ -84,59 +85,20 @@ const contributed = (
   return { bindings, clashes }
 }
 
-const punctuationKeys = new Map([
-  ['BracketLeft', '['],
-  ['BracketRight', ']'],
-  ['Comma', ','],
-  ['Period', '.'],
-  ['Slash', '/'],
-  ['Minus', '-'],
-  ['Equal', '='],
-  ['Enter', 'Enter'],
-  ['NumpadEnter', 'Enter'],
-])
-
-/** The key a physical code names in the shell's grammar: a letter, a digit, Enter or a punctuation mark a page binds. */
-const keyNameOf = (code: string): string | undefined => {
-  const letter = /^Key([A-Z])$/u.exec(code)?.[1]
-  if (letter !== undefined) return letter
-  const digit = /^Digit([0-9])$/u.exec(code)?.[1]
-  if (digit !== undefined) return digit
-  return punctuationKeys.get(code)
-}
-
 /**
  * A press as a chord in the shell's grammar, when it holds `Mod` or `Alt` (`Mod+Shift+D`, `Mod+[`, `Alt+1`): what a
  * plugin's page command key (`PageCommand.keys`), the page's own keys and an active keymap binding are matched against.
- * Read from the physical key, so Alt on a Mac (which types `∂` for D) still names D. Undefined for a press with neither,
- * or a key the page's grammar does not name.
+ * Read from the physical key, so Alt on a Mac (which types `∂` for D) still names D (`webChordOfPress`).
  */
-const chordOf = (event: {
-  readonly metaKey: boolean
-  readonly ctrlKey: boolean
-  readonly altKey: boolean
-  readonly shiftKey: boolean
-  readonly code: string
-}): string | undefined => {
-  const key = keyNameOf(event.code)
-  const mod = event.metaKey || event.ctrlKey
-  if (key === undefined || (!mod && !event.altKey)) return undefined
-  return [mod ? 'Mod' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(part => part !== '').join('+')
-}
+const chordOf = (event: KeyPress): string | undefined => webChordOfPress(event)
 
 /**
  * A press of a letter or a digit with no modifier held (`C`, `1`): what a keymap binding that names a bare key is matched
  * against, outside a text field only (`webKeyChordProblem` takes a bare key only with `!editableFocus` in its `when`).
  */
-const bareKeyOf = (event: {
-  readonly metaKey: boolean
-  readonly ctrlKey: boolean
-  readonly altKey: boolean
-  readonly shiftKey: boolean
-  readonly code: string
-}): string | undefined => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return undefined
-  return /^(?:Key[A-Z]|Digit[0-9])$/u.test(event.code) ? keyNameOf(event.code) : undefined
+const bareKeyOf = (event: KeyPress): string | undefined => {
+  const chord = webChordOfPress(event, { bare: true })
+  return chord !== undefined && /^[A-Z0-9]$/u.test(chord) ? chord : undefined
 }
 
 /** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */

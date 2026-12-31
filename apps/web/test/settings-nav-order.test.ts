@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { accountsSettingsSection, harnessesSettingsSection } from '@notrecode/ai-accounts/ui-metadata'
 import { agentsSettingsLink } from '@notrecode/agents/ui-metadata'
-import { portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
+import { keybindingsSettingsSection, portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { forkSettingsSection } from '@notrecode/fork-sync/ui-metadata'
 import { mcpServersSettingsSection } from '@notrecode/mcp/ui-metadata'
@@ -44,6 +44,7 @@ const declared = [
   secretsSettingsLink,
   portableSettingsSection,
   mcpServersSettingsSection,
+  keybindingsSettingsSection,
   profileSettingsSection,
   harnessesSettingsSection,
   modelsSettingsSection,
@@ -67,7 +68,7 @@ const headings = () => SettingsFilters.group(listed()).map(group => [group.title
 describe('Settings’ left list order', () => {
   it('puts people and sharing under one heading right after General, You first and the sign-out timer last', () => {
     assert.deepStrictEqual(headings(), [
-      ['General', ['General', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
+      ['General', ['General', 'Keybindings', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
       ['People & sharing', ['You', 'Members', 'Sharing', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
       ['Agents & models', ['Accounts', 'Models', 'Agent list', 'Agent CLIs', 'MCP servers', 'Secrets', 'Profiles', 'Export and import']],
     ])

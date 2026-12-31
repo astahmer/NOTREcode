@@ -13,6 +13,7 @@
     "./tui/profiles": "./src/tui/profiles.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/history": "./src/ui/history.ts",
+    "./ui/keybindings": "./src/ui/keybindings.ts",
     "./ui/portable": "./src/ui/portable.ts",
     "./ui/profiles": "./src/ui/profiles.ts",
     "./save-target": "./src/ui/save-target.ts",
