@@ -1820,6 +1820,9 @@ importers:
 
   packages/outside-sync:
     dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
@@ -3680,6 +3683,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
+      '@notrecode/outside-sync':
+        specifier: workspace:*
+        version: link:../../packages/outside-sync
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
