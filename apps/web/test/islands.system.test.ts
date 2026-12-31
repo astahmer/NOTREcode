@@ -124,11 +124,11 @@ const clickSelector = (page: Page, selector: string) => Effect.promise(() => pag
  * A phone gives every control a 44 px touch target (`button-classes.ts`, `press.phone`). A control drawn smaller extends
  * its hit area with ::after (`fingerReach`, 3f17524d359): for that one the check is where a tap lands across both axes.
  */
-const seeTouchTarget = (page: Page, selector: string) =>
+const seeTouchTarget = (page: Page, selector: string, probe = false) =>
   Effect.gen(function* () {
     const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
     assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    if (box.height >= 44 && box.width >= 44) return
+    if (!probe && box.height >= 44 && box.width >= 44) return
     const misses = yield* Effect.promise(() =>
       page
         .locator(selector)
@@ -143,7 +143,17 @@ const seeTouchTarget = (page: Page, selector: string) =>
             [x + 21.5, y],
             [x, y - 21.5],
             [x, y + 21.5],
-          ].filter(([left, top]) => !control.contains(document.elementFromPoint(left ?? x, top ?? y)))
+          ].flatMap(([left = x, top = y]) => {
+            const hit = document.elementFromPoint(left, top)
+            if (control.contains(hit)) return []
+            const path: string[] = []
+            for (let node = hit; node; node = node.parentElement) {
+              const classes = Array.from(node.classList, name => `.${name}`).join('')
+              path.push(node.localName + (node.id ? `#${node.id}` : classes))
+              if (node.id) break
+            }
+            return [{ left, top, landedOn: path.reverse().join(' > ') || 'outside viewport' }]
+          })
         }),
     )
     assert.deepStrictEqual(misses, [], `${selector} keeps a 44 px target on a phone (drawn ${box.width}×${box.height})`)
@@ -151,7 +161,7 @@ const seeTouchTarget = (page: Page, selector: string) =>
 
 /** The actions each panel draws, and the confirmation each write opens: measured on a phone, asserted below. */
 const workspaceActions = ['[data-action="toggle-project"]', '[data-action="menu"]', '[data-menu-items] [data-action="remove"]']
-const checkpointActions = ['[data-checkpoint-action="diff"]', '[data-checkpoint-action="rewind"]', '#page-dialog-confirm', '#page-dialog-cancel']
+const checkpointActions = ['[data-checkpoint-action="rewind"]', '#page-dialog-confirm', '#page-dialog-cancel']
 const processActions = ['[data-action="start"]', '[data-process-action="logs"]', '[data-process-action="stop"]', '[data-action="close-logs"]']
 const healthActions = ['[data-health-action="dismiss"]', '[data-action="doctor"]']
 const backupActions = ['[data-action="backup"]', '[data-action="preview"]']
@@ -300,7 +310,9 @@ describe('web: registry islands', () => {
 
             // Its diff: the files changed since the checkpoint, the patch itself, and how many messages arrived after its
             // seq. The hunk is the fixture's own line, so the panel is reviewable without opening the workspace.
-            yield* clickSelector(page, '[data-checkpoint] [data-checkpoint-action="diff"]')
+            const diffButton = '[data-checkpoint] [data-checkpoint-action="diff"]'
+            if (phone(viewport)) yield* seeTouchTarget(page, diffButton, true)
+            yield* clickSelector(page, diffButton)
             yield* seeAttached(page, '[data-checkpoint-diff]')
             yield* seeText(page, '[data-checkpoint-diff]', 'panel.txt')
             yield* seeAttached(page, '[data-checkpoint-patch]')
@@ -515,7 +527,6 @@ const detach = (page: Page, selector: string) => Effect.promise(() => page.locat
 
 /** The actions the Skills panel draws, measured at 44 px on a phone. */
 const skillsActions = [
-  '[data-action="find-importable"]',
   '[data-skill-open="tdd"]',
   '[data-skill-file="SKILL.md"]',
   '[data-skill-drawer="tdd"] [data-skill-action="remove"]',
@@ -602,6 +613,7 @@ describe('web: the Skills, Memory and Instructions panels and the Settings secti
             yield* read(page, '[data-skill="repo-map"]', 'project')
             yield* read(page, '[data-skill="tdd"]', 'installed')
             yield* shootSkills('skills-01-list')
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-action="find-importable"]', true)
 
             // The row opens the drawer: `skills.get` returns the SKILL.md body, which it renders as Markdown.
             yield* clickSelector(page, '[data-skill-open="tdd"]')
