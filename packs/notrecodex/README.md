@@ -136,6 +136,22 @@ and `/model` as a numbered list under the composer. Option 2 is NOTREcode's
 pack does not offer Codex's `commands that start with` answer. The OpenAI
 logo splash and the name Codex stay out (decision X3 of the NOTREcodex plan).
 
+It lays out the web shell like the Codex desktop app, as `web.*` settings: the
+`neutral` theme (Codex's dark grey with a blue accent) following the system's
+light or dark, your messages untinted, a left rail of Threads, Plugins,
+Automations and Skills only (`web.railKinds`, with `discover` named Plugins
+and `triggers` named Automations through `web.panelNames`), no usage meter,
+context ring, context column or status row (`web.regions`), no line under a
+turn and no time beside a tool row (`agent-loop.turnSummary`), no tabs, view
+header, row marks, model chip, share button, turn rail, date dividers, answer
+receipts, composer extras or status bar (`web.hiddenParts`), the context
+column folded to its toggle like the app's side panel
+(`web.contextColumnStartsFolded`),
+and a phone bar of Threads, New, Search and More (`web.phoneBar`; the app has
+no phone layout). The app's screens are compared with its official
+screenshots, since the app needs a ChatGPT sign-in (pairs
+`web-codex-vs-notrecodex-*.png`).
+
 ## Preview, install and leave
 
 From a NOTREcode checkout, run:

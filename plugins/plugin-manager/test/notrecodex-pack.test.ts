@@ -101,6 +101,18 @@ const expectedAliases = {
   worktree: 'workspaces.startThread',
 }
 
+/** The settings that lay the web shell out like the Codex desktop app, in the pack's order. */
+const webSettings = [
+  'web.theme',
+  'web.tintOwnMessages',
+  'web.railKinds',
+  'web.panelNames',
+  'web.regions',
+  'web.phoneBar',
+  'web.hiddenParts',
+  'web.contextColumnStartsFolded',
+]
+
 const profile = builtinsOf(['config', 'plugin-manager'])
 
 describe('the NOTREcodex pack', () => {
@@ -149,6 +161,33 @@ describe('the NOTREcodex pack', () => {
         'approvals.mode': 'auto-edit',
         'approvals.cycle': ['ask', 'auto-edit', 'full-access'],
         'approvals.cycleFullAccess': 'always',
+        // The Codex desktop app's layout as web settings: its dark grey, the rail it draws and no meters around the composer.
+        'web.theme': { mode: 'system', name: 'neutral' },
+        'web.tintOwnMessages': false,
+        'web.railKinds': ['discover', 'triggers', 'skills'],
+        'web.panelNames': { discover: 'Plugins', triggers: 'Automations' },
+        'web.regions': {
+          'thread.composer.start': { hidden: ['core:quota'] },
+          'thread.composer.meter': { hidden: ['core:quota', 'usage.meter'] },
+          'thread.composer.end': { hidden: ['core:context'] },
+          'thread.context': { hidden: ['core:context'] },
+          'shell.statusbar': { hidden: ['core:status-row'] },
+        },
+        'web.phoneBar': { places: ['threads', 'new', 'search', 'more'] },
+        // What the app does not draw: tabs, a view header, row marks, the model chip, share, receipts, a status bar.
+        'web.hiddenParts': [
+          'sidebar-header',
+          'thread-row-marks',
+          'tabs',
+          'route-chip',
+          'share',
+          'turn-rail',
+          'date-dividers',
+          'answer-receipts',
+          'composer-extras',
+          'status-bar',
+        ],
+        'web.contextColumnStartsFolded': true,
         'tui.statusLine': { items: ['model-effort', 'folder', 'thread-name'] },
       })
       // Codex's terminal as data: one column, the prompt between rules, a numbered approval list and two footer rows.
@@ -163,6 +202,8 @@ describe('the NOTREcodex pack', () => {
       })
       assert.notInclude(JSON.stringify(look), 'Codex', 'the name Codex stays out of what NOTREcodex draws (decision X3)')
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
+      // The app draws no line under a turn and no time beside a tool row.
+      assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'agent-loop')?.config, { turnSummary: { footer: false, toolTiming: false } })
       for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
@@ -260,6 +301,7 @@ describe('the NOTREcodex pack', () => {
                 'add approvals.mode',
                 'add approvals.cycle',
                 'add approvals.cycleFullAccess',
+                ...webSettings.map(key => `add ${key}`),
                 'add tui.statusLine',
                 'add tui.look',
               ],
@@ -274,6 +316,7 @@ describe('the NOTREcodex pack', () => {
               'approvals.mode',
               'approvals.cycle',
               'approvals.cycleFullAccess',
+              ...webSettings,
               'tui.statusLine',
               'tui.look',
             ])
