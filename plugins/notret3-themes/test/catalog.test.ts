@@ -9,8 +9,9 @@ import { themeCatalog } from '../src/index.ts'
 const schemes = ['light', 'dark'] as const
 
 describe('the NOTREt3 theme catalog', () => {
-  it('ports the five t3code palettes under notret3- ids, each with a light and a dark scheme', () => {
+  it('ports t3code\'s default look and its five palettes under notret3- ids, each with a light and a dark scheme', () => {
     expect(themeCatalog.map(theme => [theme.id, theme.title])).toEqual([
+      ['notret3-default', 'Default'],
       ['notret3-chat', 'Chat'],
       ['notret3-grove', 'Grove'],
       ['notret3-ocean', 'Ocean'],

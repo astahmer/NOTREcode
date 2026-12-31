@@ -1,6 +1,6 @@
 # @notrecode/notret3-themes
 
-The five built-in colour palettes of t3code, ported as `Theme` UI contributions for the NOTREt3 pack (plan N5). Off by
+t3code's default look and its five named colour palettes, ported as `Theme` UI contributions for the NOTREt3 pack (plan N5). Off by
 default: the NOTREt3 pack turns the plugin on (`plugins.builtin.notret3-themes.enabled: true`). Turning it off leaves the
 built-in themes and every other plugin's themes, as a `Theme` contribution is only data. A theme is seventeen colour roles
 per scheme; `@notrecode/design/theme` places them on NOTREcode's semantic colours and fits every text role to WCAG AA.
@@ -13,13 +13,14 @@ is `@notrecode/notret3-themes/palette`: `PaletteDocument` is the Schema every do
 NOTREcode's theme roles. Another pack or plugin ships `Theme` contributions by importing its own palette documents and
 calling the same loader, with no mapping code of its own.
 
-| Theme id        | Name  | t3code palette | Schemes     |
-| --------------- | ----- | -------------- | ----------- |
-| `notret3-chat`  | Chat  | `t3-chat`      | light, dark |
-| `notret3-grove` | Grove | `grove`        | light, dark |
-| `notret3-ocean` | Ocean | `ocean`        | light, dark |
-| `notret3-ember` | Ember | `ember`        | light, dark |
-| `notret3-iris`  | Iris  | `iris`         | light, dark |
+| Theme id          | Name    | t3code palette                                                               | Schemes     |
+| ----------------- | ------- | ---------------------------------------------------------------------------- | ----------- |
+| `notret3-default` | Default | built-in default (`T3_CODE_LIGHT_THEME_COLORS`, `T3_CODE_DARK_THEME_COLORS`) | light, dark |
+| `notret3-chat`    | Chat    | `t3-chat`                                                                    | light, dark |
+| `notret3-grove`   | Grove   | `grove`                                                                      | light, dark |
+| `notret3-ocean`   | Ocean   | `ocean`                                                                      | light, dark |
+| `notret3-ember`   | Ember   | `ember`                                                                      | light, dark |
+| `notret3-iris`    | Iris    | `iris`                                                                       | light, dark |
 
 The ids carry the `notret3-` prefix (plain `ember` is taken by `plugins/themes`) and the names are NOTREcode's own: the
 pack carries no T3 wordmark, logo or "T3 Code"/"T3 Chat" name (plan N3).
@@ -54,7 +55,7 @@ then fits the text, status inks, field and selection edges, moving only OKLCH li
 inks (`*-ink`) are derived by the design package (12 % over the page) rather than copied from t3code's own
 `errorSurface`, `errorForeground`, `warningSurface` and `warningForeground`. A palette document that leaves roles out
 (the minimal t3code palette: only `canvas` and `accent` seeds and a few overrides) gets t3code's standard palette roles
-for those appearance defaults; the five shipped documents carry every t3code role for both schemes.
+for those appearance defaults; the six shipped documents carry every t3code role for both schemes.
 
 ### t3code tokens with no NOTREcode role
 

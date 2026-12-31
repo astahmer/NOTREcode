@@ -2,16 +2,18 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi, type ThemeContribution } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import chat from '../palettes/notret3-chat.json' with { type: 'json' }
+import defaultPalette from '../palettes/notret3-default.json' with { type: 'json' }
 import ember from '../palettes/notret3-ember.json' with { type: 'json' }
 import grove from '../palettes/notret3-grove.json' with { type: 'json' }
 import iris from '../palettes/notret3-iris.json' with { type: 'json' }
 import ocean from '../palettes/notret3-ocean.json' with { type: 'json' }
 import { loadPaletteThemes } from './palette.ts'
 
-/** The five ported palettes, in the order Settings › Appearance offers them. */
+/** The six ported palettes, in the order Settings › Appearance offers them: t3code's own default look first, then its five named themes. */
 export const themeCatalog: ReadonlyArray<ThemeContribution> = loadPaletteThemes({
   plugin: 'notret3-themes',
   palettes: [
+    ['notret3-default', defaultPalette],
     ['notret3-chat', chat],
     ['notret3-grove', grove],
     ['notret3-ocean', ocean],

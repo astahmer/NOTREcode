@@ -17,7 +17,7 @@ const layoutBase = definePlugin({
 })
 
 describe('the NOTREt3 themes plugin', () => {
-  it.effect('registers the five themes as Theme UI contributions', () =>
+  it.effect('registers the six themes as Theme UI contributions', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([layoutBase, notret3ThemesPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
@@ -26,7 +26,7 @@ describe('the NOTREt3 themes plugin', () => {
         themes.map(theme => [theme._tag === 'Theme' ? theme.id : '', theme._tag === 'Theme' ? theme.title : '']),
         themeCatalog.map(theme => [theme.id, theme.title]),
       )
-      assert.lengthOf(themes, 5)
+      assert.lengthOf(themes, 6)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
