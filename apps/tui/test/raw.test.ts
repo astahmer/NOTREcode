@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
+import { Look } from '../src/app/look.ts'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'
@@ -69,9 +70,7 @@ const linesOf = (model: Model, width = 60): string =>
 
 const transcript = (): ReadonlyArray<Message> => [
   message(1, human, [text('Please **format** this\n\nfor copying')]),
-  message(2, agent, [
-    text('- first item\n- second item\n\n| Col | Value |\n| --- | --- |\n| code | `x = 1` |\n\n```sh\necho hi\n```'),
-  ]),
+  message(2, agent, [text('- first item\n- second item\n\n| Col | Value |\n| --- | --- |\n| code | `x = 1` |\n\n```sh\necho hi\n```')]),
   message(3, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'read', input: { path: 'README.md' } }]),
   message(4, agent, [{ _tag: 'ToolResult', callId: 'c1', output: 'the needle', isError: false }]),
 ]
@@ -154,6 +153,37 @@ describe('/raw', () => {
     const repeated = [message(1, agent, [text('same answer')]), message(2, agent, [text('same answer')])]
     assert.include(linesOf(base(repeated)), 'the same answer as above')
     assert.strictEqual(linesOf(base(repeated, { raw: true })), 'same answer\nsame answer')
+  })
+
+  it('draws a command as a terminal does when the look sets rawCommands, as the Codex CLI raw mode does', () => {
+    const look = {
+      approvalRecord: { once: '✔ You **approved** codex to run {command} **this time**', thread: '', rejected: '' },
+      rawCommands: { command: '$ ', ok: '✓', failed: '✗ ({code})', took: ' • {duration}' },
+    }
+    const shell = (
+      callId: string,
+      command: string,
+      output: { readonly status: string; readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly durationMs?: number },
+    ): ReadonlyArray<Message> => [
+      message(1, agent, [{ _tag: 'ToolCall', callId, tool: 'shell.run', input: { command } }]),
+      message(2, agent, [{ _tag: 'ToolResult', callId, output: { _tag: 'Completed', stdoutDropped: 0, stderrDropped: 0, ...output }, isError: false }]),
+    ]
+    const ran = shell('c1', "printf 'hello\\n' > notes.txt", { status: 'exited', exitCode: 0, stdout: '', stderr: '', durationMs: 0 })
+    const said = [...ran, message(3, agent, [text('Created `notes.txt`.')])]
+    assert.strictEqual(
+      linesOf(base(said, { raw: true, look, decisions: { c1: 'once' } }), 80),
+      ["You approved codex to run printf 'hello\\n' > notes.txt this time", '', "$ printf 'hello\\n' > notes.txt", '✓ • 0ms', '', 'Created `notes.txt`.'].join(
+        '\n',
+      ),
+    )
+    const failed = shell('c2', 'false', { status: 'exited', exitCode: 2, stdout: 'out\n', stderr: 'err\n', durationMs: 1250 })
+    assert.strictEqual(linesOf(base(failed, { raw: true, look }), 80), ['$ false', 'out', 'err', '✗ (2) • 1.25s'].join('\n'))
+    // A clean exit with no length known draws no end line, as the Codex CLI does.
+    const untimed = shell('c3', 'true', { status: 'exited', exitCode: 0, stdout: '', stderr: '' })
+    assert.strictEqual(linesOf(base(untimed, { raw: true, look }), 80), '$ true')
+    // Without the field the call stays its name, input and JSON result.
+    assert.include(linesOf(base(failed, { raw: true }), 80), 'shell.run {"command":"false"}')
+    assert.strictEqual(Look.commandDuration(125_000), '2m 05s')
   })
 
   it.effect('tui.transcript.raw sets raw mode and its state is in the snapshot', () =>

@@ -609,11 +609,13 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
         const detach = yield* detachOf(input)
+        const startedAt = yield* Clock.currentTimeMillis
+        const took = Effect.map(Clock.currentTimeMillis, now => ({ durationMs: Math.max(0, now - startedAt) }))
         if (input.background !== true && !keepOnTimeout && detach === undefined) {
           const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) }).pipe(
             Effect.onInterrupt(() => leaveOutput(tails)),
           )
-          return { _tag: 'Completed', ...outcome, ...output(tails) } as const
+          return { _tag: 'Completed', ...outcome, ...output(tails), ...(yield* took) } as const
         }
         if (input.background !== true) {
           const timeoutMs = timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? limits.shellMaxTimeoutMs
@@ -648,7 +650,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
             if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
 
-            return { _tag: 'Completed', ...outcome, ...output(tails) } as const
+            return { _tag: 'Completed', ...outcome, ...output(tails), ...(yield* took) } as const
           })
           // A command whose own timeout comes first is ended by it, so only a message moves it.
           const waited = detach?.afterMs === null && !keepOnTimeout ? Effect.never : Effect.sleep(waitMs)

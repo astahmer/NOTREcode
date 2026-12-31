@@ -596,7 +596,11 @@ export const ShellJob = Schema.Struct({ jobId: Schema.String, command: Schema.St
 export type ShellJob = typeof ShellJob.Type
 
 export const ShellRunResult = Schema.Union([
-  Schema.TaggedStruct('Completed', ShellOutput.fields),
+  Schema.TaggedStruct('Completed', {
+    ...ShellOutput.fields,
+    /** How long the command ran, from its start to its end: what a terminal view says after the exit mark. */
+    durationMs: Schema.optionalKey(Count),
+  }),
   Schema.TaggedStruct('Started', { jobId: Schema.String }),
   Schema.TaggedStruct('Backgrounded', { jobId: Schema.String, ...ShellOutput.fields }),
 ])

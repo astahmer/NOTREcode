@@ -379,17 +379,35 @@ const toolGroups = (items: ReadonlyArray<Item>, look: TuiLook): ReadonlyMap<numb
 const rawText = (text: string, width: number, theme: Theme): ReadonlyArray<Line> =>
   text === '' ? [] : Text.wrap(text, Math.max(1, width)).map(row => (row === '' ? { spans: [] } : { spans: [{ text: row, style: theme.text }] }))
 
-/** One item as `/raw` draws it: message text and Markdown source verbatim, tool input and output plain, no headings. */
-const rawItemRows = (item: Item, width: number, theme: Theme): ReadonlyArray<Line> =>
-  Match.valueTags(item, {
+/**
+ * One item as `/raw` draws it: message text and Markdown source verbatim, tool input and output plain, no headings. A look
+ * with `rawCommands` reads it as the Codex CLI's raw mode does: a blank line between items, a command as `$ <command>`
+ * with its output and end line, and the approval record and the turn line kept.
+ */
+const rawItemRows = (item: Item, width: number, theme: Theme, look: TuiLook, above: boolean, decisions: Model['decisions']): ReadonlyArray<Line> => {
+  const terminal = look.rawCommands !== undefined
+  const rows = Match.valueTags(item, {
     User: item => [...rawText(item.text, width, theme), ...item.files.flatMap(file => rawText(file.name, width, theme))],
     Prose: item => rawText(item.text, width, theme),
     Tool: item => {
+      const decision = terminal ? decisions[item.callId] : undefined
+      const record = decision === undefined ? null : Look.record(look, decision, item.tool, item.input)
+      // Plain words for selection: the mark is decoration (the Codex CLI's raw record has none).
+      const words = record?.flatMap(part => (part.kind === 'mark' ? [] : [part.text])).join('') ?? ''
+      const recorded = words === '' ? [] : [...rawText(words, width, theme), { spans: [] }]
+      const command = Look.rawCommand(look, item.input, item.result?.output)
+      if (command !== null)
+        return [
+          ...recorded,
+          ...rawText(command.command, width, theme),
+          ...rawText(command.output.replace(/\n$/u, ''), width, theme),
+          ...(command.end === null ? [] : [{ spans: [{ text: command.end.text, style: command.end.ok ? theme.ok : theme.error }] }]),
+        ]
       const input =
         item.input === null || typeof item.input !== 'object' || Array.isArray(item.input) || Object.keys(item.input).length === 0
           ? ''
           : ` ${JSON.stringify(item.input)}`
-      const rows: Array<Line> = [...rawText(`${item.tool}${input}`, width, theme)]
+      const rows: Array<Line> = [...recorded, ...rawText(`${item.tool}${input}`, width, theme)]
       if (item.result !== undefined) {
         const output = typeof item.result.output === 'string' ? item.result.output : json(item.result.output)
         rows.push(...rawText(output, width, theme))
@@ -397,10 +415,12 @@ const rawItemRows = (item: Item, width: number, theme: Theme): ReadonlyArray<Lin
       return rows
     },
     Notice: item => rawText(item.text, width, theme),
-    // A turn's "Worked for" line is decoration the look draws, not text the thread holds.
-    Turn: () => [],
+    // A turn's "Worked for" line is decoration the look draws, not text the thread holds, unless the look keeps it.
+    Turn: item => (terminal ? rawText(Look.turnLine(look, item.key, item.ms, item.at), width, theme) : []),
     Failure: item => [...rawText(item.reason, width, theme), ...(item.hint === undefined ? [] : rawText(item.hint, width, theme))],
   })
+  return terminal && above && rows.length > 0 ? [{ spans: [] }, ...rows] : rows
+}
 
 /** The rows one item draws at `width`, top first; `above` is whether anything was drawn before it. */
 const itemRows = (
@@ -416,7 +436,7 @@ const itemRows = (
   raw: boolean,
   decisions: Model['decisions'] = {},
 ): ReadonlyArray<Line> => {
-  if (raw) return rawItemRows(item, width, theme)
+  if (raw) return rawItemRows(item, width, theme, look, above, decisions)
   const mark = selected ? '›' : ' '
   const rows: Array<Line> = []
   return Match.valueTags(item, {

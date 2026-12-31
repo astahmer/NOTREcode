@@ -1233,6 +1233,12 @@
       ],
       "turnLine": "▸ {verb} for {duration} • {time12}",
       "durations": "exact",
+      "rawCommands": {
+        "command": "$ ",
+        "ok": "✓",
+        "failed": "✗ ({code})",
+        "took": " • {duration}"
+      },
       "approvalRecord": {
         "once": "✔ You **approved** NOTREcodex to run {command} **this time**",
         "thread": "✔ You **approved** NOTREcodex to run {command} **every time in this thread**",

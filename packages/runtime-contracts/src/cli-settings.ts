@@ -190,6 +190,14 @@ export const TuiLook = Schema.Struct({
    */
   approvalRecord: Schema.optionalKey(Schema.Struct({ once: Schema.String, thread: Schema.String, rejected: Schema.String })),
   /**
+   * How `/raw` draws a call whose input names a `command` and whose result holds its `stdout` and `stderr`, as a terminal
+   * shows it: `command` before the command (`$ `), the output as it was printed, then `ok` or `failed` (`{code}` is the
+   * exit code) followed by `took` when the run's length is known (`{duration}`: `250ms`, `1.25s`, `2m 05s`). A look that
+   * sets it also keeps the approval record and the turn line in `/raw`. Unset draws the tool's name, its input and its
+   * result as JSON.
+   */
+  rawCommands: Schema.optionalKey(Schema.Struct({ command: Schema.String, ok: Schema.String, failed: Schema.String, took: Schema.String })),
+  /**
    * The approval menu's rows between `Yes` and `No`: `remember: "thread"` also lets the same tool run unasked in this
    * thread, `mode` approves and then switches the thread to that approval mode (`approvals.setMode`, whose refusal shows as
    * a notice). `{tool}` in a label is the tool's name.

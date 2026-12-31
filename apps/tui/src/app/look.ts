@@ -182,6 +182,38 @@ const record = (look: TuiLook, decision: Decision, tool: string, input: Schema.J
   return parts
 }
 
+/** A command's length as a terminal says it after its exit mark: `250ms`, `1.25s`, `2m 05s` (the Codex CLI's `format_duration`). */
+const commandDuration = (ms: number): string => {
+  const whole = Math.max(0, Math.floor(ms))
+  if (whole < 1000) return `${whole}ms`
+  if (whole < 60_000) return `${(whole / 1000).toFixed(2)}s`
+  return `${Math.floor(whole / 60_000)}m ${String(Math.floor((whole % 60_000) / 1000)).padStart(2, '0')}s`
+}
+
+/** A call `/raw` draws as a terminal does (`rawCommands`): the command line, what it printed and how it ended. */
+export interface RawCommand {
+  readonly command: string
+  readonly output: string
+  /** Null while it runs, or when it ended well with no length known: the terminal draws no end line then. */
+  readonly end: { readonly ok: boolean; readonly text: string } | null
+}
+
+const rawCommand = (look: TuiLook, input: Schema.Json, output: Schema.Json | undefined): RawCommand | null => {
+  const words = look.rawCommands
+  if (words === undefined || !isJsonObject(input) || typeof input.command !== 'string') return null
+  if (output !== undefined && !(isJsonObject(output) && typeof output.stdout === 'string' && typeof output.stderr === 'string')) return null
+  const command = `${words.command}${input.command}`
+  if (output === undefined) return { command, output: '', end: null }
+  const printed = [output.stdout, output.stderr].filter(text => text !== '').join('')
+  const code = typeof output.exitCode === 'number' ? output.exitCode : null
+  const took = typeof output.durationMs === 'number' ? words.took.replaceAll('{duration}', commandDuration(output.durationMs)) : ''
+  const ok = code === 0
+  // As the Codex CLI does, a clean exit with no length says nothing; a failure always says its code.
+  if (ok && took === '') return { command, output: printed, end: null }
+  const head = ok ? words.ok : words.failed.replaceAll('{code}', code === null ? String(output.status ?? '?') : String(code))
+  return { command, output: printed, end: { ok, text: `${head}${took}` } }
+}
+
 /**
  * One line for a run of finished calls, in the order each tool first ran: `Ran 2 shell commands, read 1 file`. Only the
  * first verb takes a capital, as a sentence does.
@@ -234,6 +266,8 @@ export class Look {
   static readonly modeLabel = modeLabel
   static readonly argument = argument
   static readonly record = record
+  static readonly rawCommand = rawCommand
+  static readonly commandDuration = commandDuration
   static readonly summary = summary
   static readonly described = described
   static readonly menuAnswers = menuAnswers
