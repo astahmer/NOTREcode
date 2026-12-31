@@ -154,7 +154,9 @@ and approval receipts, composer extras or status bar (`web.hiddenParts`), the co
 column folded to its toggle like the app's side panel
 (`web.contextColumnStartsFolded`),
 and a phone bar of Threads, New, Search and More (`web.phoneBar`; the app has
-no phone layout). The app's screens are compared with its official
+no phone layout). A thread with changes shows Commit in its header, which opens
+the app's commit dialog: branch, changes, a message and Commit, Commit and push
+or Commit and create PR (the workspace plugin's, on every installation). The app's screens are compared with its official
 screenshots, since the app needs a ChatGPT sign-in (pairs
 `web-codex-vs-notrecodex-*.png`).
 

@@ -53,6 +53,8 @@ const branchPlaces = new Map(
     'plugins/branch-map/src/ui/branch-map.ts': 2,
     // The Branch line of the Changes card.
     'plugins/workspace/src/ui-metadata.ts': 1,
+    // The Branch row of the Commit dialog.
+    'plugins/workspace/src/ui/commit-dialog.ts': 1,
     // The slash command /tree (Branches).
     'plugins/threads/src/portable.ts': 1,
     // The icon names `git` and `branch` a NOTREui card may write.

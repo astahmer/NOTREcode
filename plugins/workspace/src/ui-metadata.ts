@@ -155,6 +155,24 @@ export const workspaceChip = {
 } satisfies UiContribution
 
 /**
+ * The header's Commit, after the Codex desktop app's top bar (openai/codex #11356): it draws while the thread's own
+ * workspace has something to commit and opens the "Commit your changes" dialog (`ui/commit-dialog.ts`). Pinned: a
+ * phone's ⋯ menu would close as the dialog opens.
+ */
+export const commitChip = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'thread.header.actions',
+  id: 'workspace.commit',
+  title: 'Commit',
+  pinned: true,
+  before: ['workspace.chip'],
+  when: [{ param: 'context', not: 'column' }],
+  requires: ['workspaces.snapshot', 'workspaces.forgeInspection'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/commit-dialog' },
+} satisfies UiContribution
+
+/**
  * VISION 5.18: the newest finished turn offers Land in its footer (dshfiles' turn-end land offer), drawn by the chip's
  * own component with its command and question. `when` keeps it off every older turn before its code loads.
  */
