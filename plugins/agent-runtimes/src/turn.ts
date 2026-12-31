@@ -307,7 +307,7 @@ const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
  * The way out of a turn whose CLI moved its own session onto a model this installation does not allow its account. The
  * move is the CLI's (Claude Code's fast mode switches a model that takes no fast mode to one that does, and its
  * `switchModelsOnFlag` moves a turn its safety check flags onto an older fallback model), so the turn ends on it: turn
- * the disable, or bless the model in the installation's list for that CLI. The session is kept, so running the turn
+ * the switch off, or bless the model in the installation's list for that CLI. The session is kept, so running the turn
  * again resumes it on the model the thread asked for.
  */
 const modelStopHint = (input: SpentTurn & { readonly account: string | null }) =>

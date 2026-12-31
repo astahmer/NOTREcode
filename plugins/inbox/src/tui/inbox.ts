@@ -6,7 +6,7 @@ import { InboxActions, type InboxItem, inboxList } from '../contracts.ts'
  * The Inbox screen: what waits for the person, "needs you" first, as `inbox.list` answers it. Enter opens the row's
  * thread, `r` marks it read, and a row whose notice offers a one-press answer takes it on `a` (approve) or `d` (deny);
  * the first action that asks for a confirmation runs on `u`, after the second press. Keys come from the notice's own
- * action ids, so a plugin that publishes a notice (a sign-in request, a release) needs no code here.
+ * action ids, so a plugin that publishes a notice (a access request, a release) needs no code here.
  */
 
 /** What a row's keys read: the item, the notice they answer, and the actions it offers now. */

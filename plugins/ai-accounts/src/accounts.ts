@@ -161,7 +161,7 @@ type ChooseInput = Omit<SelectInput, 'kind' | 'thread'> & {
 
 /**
  * The stored quota evaluated at `now`, with the runtime's own exhaustion folded in. A spent window holds the account
- * until the reset it names, and a agent CLI refusal holds it on its own: the later of the two wins, so a shorter refusal
+ * until the reset it names, and an agent CLI refusal holds it on its own: the later of the two wins, so a shorter refusal
  * never shortens a known reset, and a cool-down recorded for an unknown reset keeps holding as far as it reaches. A
  * window whose reset passed is spent no more, and the headroom left is the one of the windows still running.
  *
@@ -1624,7 +1624,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     )
     const admitted = !input.windows.some(window => window.status === 'rejected')
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
-    // The CLI just admitted a turn: a cool-down a agent CLI refusal set no longer holds.
+    // The CLI just admitted a turn: a cool-down an agent CLI refusal set no longer holds.
     else if (admitted && state.exhaustedUntil !== null) yield* deps.store.markExhausted(account.id, null, null)
     yield* saveReading(account, value)
     // Only a signed-in subscription session reports plan windows.
@@ -1927,7 +1927,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * Why routing skips an account for `route` (the model, its provider's lane, or the kind a CLI turn runs as), or null
-   * while it serves it. A hold recorded without a lane (a agent CLI's refusal) skips the account as before; a reading that
+   * while it serves it. A hold recorded without a lane (an agent CLI's refusal) skips the account as before; a reading that
    * names lanes skips only the ones spent, so a spent API credit never takes the Vibe lane with it.
    */
   const quotaRefusal = (input: {

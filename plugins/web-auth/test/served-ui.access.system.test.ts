@@ -97,7 +97,7 @@ const decideInTheInbox = (browser: Browser, url: string, match: string, viewport
       yield* Effect.promise(() => page.locator('#open-notifications:visible').click({ timeout: 15_000 }))
       yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click({ timeout: 15_000 }))
     }
-    // The panel opens on For you, as the bell does; a sign-in request waits under Needs action.
+    // The panel opens on For you, as the bell does; a access request waits under Needs action.
     yield* Effect.promise(() => page.locator('#notification-inbox [data-inbox-view="needs-action"]').click({ timeout: 15_000 }))
     const row = page.locator('#notification-inbox li', { hasText: match })
     const decision = row.getByRole('button', { name: action, exact: true })

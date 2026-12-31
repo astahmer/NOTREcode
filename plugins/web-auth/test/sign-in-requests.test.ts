@@ -112,7 +112,7 @@ const accessLayer = (home: string, variables: Readonly<Record<string, string>>) 
     Layer.provide(environment({ NOTRECODE_HOME: home, NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SECRET_ALICE: token, ...variables })),
   )
 
-describe('sign-in requests approved by the owner', () => {
+describe('access requests approved by the owner', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
     it.effect(
       'a browser asks, the owner approves, and its status call returns a session that calls threads.list',

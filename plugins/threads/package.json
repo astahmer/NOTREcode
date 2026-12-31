@@ -342,7 +342,7 @@
       },
       {
         "screen": "purge",
-        "title": "Purge",
+        "title": "Delete",
         "slash": "purge",
         "module": "./tui/purge",
         "operations": [

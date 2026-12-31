@@ -176,7 +176,7 @@ const listArea = AccessDef.fragment((h, model: Model) => {
   return h.ul.class(panelClasses.list).children(model.requests.map(request => rowView(h, model, request)))
 })
 
-/** The waiting sign-in requests, refreshed every two seconds while the panel is open. */
+/** The waiting access requests, refreshed every two seconds while the panel is open. */
 export const AccessRequestsNoDeps = AccessDef.make({
   init: $ => $.set({ requests: [], read: 'reading', busy: '', notice: '', error: '' }).run(Load.make()),
   update: {

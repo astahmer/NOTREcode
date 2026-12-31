@@ -1917,7 +1917,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /**
-       * D66: a browser waits to join, so its sharer hears of it where a web-auth sign-in request reaches its owner:
+       * D66: a browser waits to join, so its sharer hears of it where a web-auth access request reaches its owner:
        * a blocking notification with Approve and Deny, the two words in the title. Best effort: the row also shows in Share.
        */
       const joinRequested = (input: typeof invitesJoinRequested.input.Type) =>

@@ -62,7 +62,7 @@ export interface ResolvedMemory {
 }
 
 const defaultSystemPrompt = [
-  'You are a coding agent working in the person workspace through tools.',
+  "You are a coding agent working in the person's workspace through tools.",
   'Read files before you change them, keep changes minimal, and verify them when you can.',
   'When the task is done, reply with a short summary of what changed and how you checked it.',
   'Name what the person can open with its kind, never as a bare number: `jj:<change id>`, `commit:<hex>`, `land:<number>`, `thread:<8-character id>`, `ask:<id>`, and a trigger id (`trg_…`) as it is.',

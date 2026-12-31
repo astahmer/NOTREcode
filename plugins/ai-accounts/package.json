@@ -177,7 +177,7 @@
       },
       {
         "screen": "harnesses",
-        "title": "Harnesses",
+        "title": "Agent CLIs",
         "slash": "harnesses",
         "module": "./tui/harnesses",
         "operations": [

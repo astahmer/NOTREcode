@@ -138,7 +138,7 @@ describe('web sign-in route', () => {
     }),
   )
 
-  scenario('a sign-in request is same-origin, shows its match code, and its status hands over one session', ({ client, url, kernel }) =>
+  scenario('a access request is same-origin, shows its match code, and its status hands over one session', ({ client, url, kernel }) =>
     Effect.gen(function* () {
       const cross = yield* answer(client, HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: 'Mallory' })))
       assert.strictEqual(cross.status, 403, 'a request without Origin is refused')

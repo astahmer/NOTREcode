@@ -105,7 +105,7 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
 
-  it('serves the sign-in requests the Access requests panel lists to @admin only, never to a client token', () => {
+  it('serves the access requests the Access requests panel lists to @admin only, never to a client token', () => {
     const owner = expand(['@default', '@ui', '@admin'])
     const ui = expand(['@default', '@ui'])
     for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess']) {

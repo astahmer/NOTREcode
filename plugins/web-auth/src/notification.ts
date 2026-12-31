@@ -3,7 +3,7 @@ import { type NotificationAction, NotificationKinds, type ProducedNotificationKi
 import { Schema } from 'effect'
 import { webApproveAccess, webDenyAccess } from './contracts.ts'
 
-/** The producer identity a sign-in request is published under; the center accepts the kind from this owner only. */
+/** The producer identity a access request is published under; the center accepts the kind from this owner only. */
 export const webAccessProducer: Participant = { id: 'web-auth', kind: 'service' }
 
 const decisions = [

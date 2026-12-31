@@ -31,7 +31,7 @@ const readKey = Subscription.keyOf('notification-inbox', ['for-you', 0])
  * Two halves, because the well is two things. The first is markup, and a scene proves it: the well names the row it
  * belongs to (`aria-labelledby`), and the row's title is what that name resolves to. The second is layout and focus, and
  * only a browser answers it: the test builds the scene viewer in memory with one extra scene — the phone scene's rows,
- * the sign-in request carrying the long body a real notification can carry, and a short mention beside it — and at 390 px
+ * the access request carrying the long body a real notification can carry, and a short mention beside it — and at 390 px
  * tabs into the panel, presses `End`, and reads where the evidence and the page sit afterwards.
  *
  * The long body is declared here rather than in `plugins/inbox/ui/scenes.ts` because every shipped scene's evidence is
@@ -58,12 +58,12 @@ const itemsOf = (id: string): ReadonlyArray<InboxItem> => {
   return Schema.decodeUnknownSync(Schema.Struct({ items: Schema.Array(InboxItem) }))(fixture.reply.ok ? fixture.reply.output : undefined).items
 }
 
-/** The rows the browser case draws: the sign-in request's own row with a body that fills the well, and a short mention. */
+/** The rows the browser case draws: the access request's own row with a body that fills the well, and a short mention. */
 const longRecord = (): ReadonlyArray<InboxItem> => {
   const rows = itemsOf('inbox-phone')
   const signIn = rows.find(row => row.id === 'inbox-web-access')
   const mention = rows.find(row => row.id === 'inbox-mention')
-  assert.isDefined(signIn, 'the phone scene carries the sign-in request')
+  assert.isDefined(signIn, 'the phone scene carries the access request')
   assert.isDefined(mention, 'the phone scene carries the mention')
   return [{ ...signIn, body: longBody }, mention]
 }
@@ -248,7 +248,7 @@ describe('the Notifications evidence well', () => {
   it('names the well after the row it belongs to, and nothing else', () => {
     const rows = itemsOf('inbox-phone')
     const signIn = rows[0]
-    assert.isDefined(signIn, 'the phone scene opens with the sign-in request')
+    assert.isDefined(signIn, 'the phone scene opens with the access request')
     // `start` is `make` without the end check: this case is about the markup a row draws, not about work it started.
     const panel = HtmlScene.start(inboxOn(), {})
     panel
