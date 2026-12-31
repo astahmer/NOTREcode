@@ -8,6 +8,13 @@
       "surfaces": ["cli", "agent"],
       "operations": ["checks.list"],
       "settings": ["project-checks.checks"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/project-checks/artifacts/checks-declare.txt", "plugins/project-checks/artifacts/checks-list.txt"]
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -36,6 +43,15 @@
           "scenes": ["project-checks-populated", "project-checks-phone"],
           "screenshots": ["apps/web/artifacts/scene-project-checks-populated-1280-dark.png", "apps/web/artifacts/scene-project-checks-phone-390-dark.png"],
           "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": [
+            "plugins/project-checks/artifacts/checks-run.txt",
+            "plugins/project-checks/artifacts/checks-runs.txt",
+            "plugins/project-checks/artifacts/checks-get.txt"
+          ]
         }
       },
       "proof": [
@@ -90,6 +106,13 @@
       "surfaces": ["cli", "agent", "server"],
       "operations": ["checks.done"],
       "settings": ["project-checks.requireFor"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/project-checks/artifacts/checks-done.txt"]
+        }
+      },
       "proof": [
         {
           "kind": "unit",

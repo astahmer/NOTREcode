@@ -8,6 +8,13 @@
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["traces.list", "traces.get"],
       "settings": ["tracing.enabled", "tracing.store", "tracing.otlp", "tracing.includeDatabase"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/traces-list.txt", "plugins/tracing/artifacts/traces-get.txt"]
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -67,7 +74,11 @@
       "operations": ["traces.stops"],
       "settings": ["tracing.stops"],
       "evidence": {
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/tracing/artifacts/traces-stops.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/traces-stops.txt"]
+        }
       },
       "proof": [
         {
