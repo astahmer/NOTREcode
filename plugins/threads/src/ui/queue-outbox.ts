@@ -1,6 +1,7 @@
 import { Pending } from '@notrecode/threads/web/attachments'
 import { outbox, type OutboxEntry } from '@notrecode/web-plugin/outbox'
-import { Schema, type Stream } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { Effect, Schema, Stream } from 'effect'
 import { Uploading } from './uploading.ts'
 
 /**
@@ -45,10 +46,24 @@ const Body = Schema.Struct({
 
 const store = outbox('queue', Body)
 
+// Keep progress separate so a long upload never rewrites the attachments. A closed tab stops renewing it.
+const uploads = outbox('queue-upload', Uploading)
+const progress = (threadId: string, id: string) => {
+  const pulse = uploads.read(threadId).find(entry => entry.id === id)
+  return pulse && WallClock.currentTimeMillis() - pulse.at < 10_000 ? pulse.body : null
+}
+
+const publish = (threadId: string, entry: QueueEntry) => {
+  if (entry.uploading === null) uploads.drop(threadId, entry.id)
+  else uploads.put(threadId, { id: entry.id, person: entry.person, at: WallClock.currentTimeMillis(), body: entry.uploading })
+}
+
 const read = (threadId: string): ReadonlyArray<QueueEntry> =>
   threadId === ''
     ? []
-    : store.read(threadId).map(({ id, person, at, body }) => ({ ...body, id, person, at, state: 'checking', uploading: null, kept: true, held: '' }))
+    : store.read(threadId).map(({ id, person, at, body }) => ({
+        ...body, id, person, at, state: 'checking', uploading: progress(threadId, id), kept: true, held: '',
+      }))
 
 const written = (threadId: string, entry: QueueEntry): QueueEntry => {
   const { id, person, at, text, files, place, annotations } = entry
@@ -65,7 +80,17 @@ const keep = (threadId: string, before: ReadonlyArray<QueueEntry>, after: Readon
   if (before === after) return after
   const known = new Set(before.map(entry => entry.id))
   const left = new Set(after.map(entry => entry.id))
-  for (const entry of before) if (!left.has(entry.id)) store.drop(threadId, entry.id)
+  for (const entry of before) {
+    if (!left.has(entry.id)) {
+      store.drop(threadId, entry.id)
+      uploads.drop(threadId, entry.id)
+    } else if (entry.state === 'sending' && entry.uploading !== null && after.find(next => next.id === entry.id)?.state !== 'sending') {
+      uploads.drop(threadId, entry.id)
+    }
+  }
+  for (const entry of after) {
+    if (entry.state === 'sending' && before.find(old => old.id === entry.id)?.uploading !== entry.uploading) publish(threadId, entry)
+  }
   return after.map(entry => (known.has(entry.id) || entry.kept ? entry : written(threadId, entry)))
 }
 
@@ -79,8 +104,14 @@ const merged = (threadId: string, entries: ReadonlyArray<QueueEntry>): ReadonlyA
   const known = new Set(entries.map(entry => entry.id))
   const gone = (entry: QueueEntry) => entry.kept && entry.state !== 'queued' && !ids.has(entry.id)
   const added = stored.filter(entry => !known.has(entry.id))
-  if (added.length === 0 && !entries.some(gone)) return entries
-  return [...entries.map(entry => (gone(entry) ? { ...entry, state: 'checking' as const, kept: false } : entry)), ...added]
+  const updated = entries.map(entry => {
+    if (gone(entry)) return { ...entry, state: 'checking' as const, kept: false, uploading: null }
+    if (entry.state !== 'checking' && entry.state !== 'unconfirmed') return entry
+    const uploading = stored.find(row => row.id === entry.id)?.uploading ?? null
+    if (uploading?.done === entry.uploading?.done && uploading?.total === entry.uploading?.total) return entry
+    return { ...entry, uploading, state: uploading ? ('checking' as const) : entry.state }
+  })
+  return added.length === 0 && updated.every((entry, index) => entry === entries[index]) ? entries : [...updated, ...added]
 }
 
 /** The queued messages this browser holds until the server confirmed them, one set per thread. */
@@ -88,5 +119,8 @@ export const QueueOutbox = {
   read,
   keep,
   merged,
-  changes: (threadId: string): Stream.Stream<void> => store.changes(threadId),
+  progress,
+  renew: (threadId: string, entry: QueueEntry) =>
+    Stream.tick('5 seconds').pipe(Stream.tap(() => Effect.sync(() => publish(threadId, entry))), Stream.drain),
+  changes: (threadId: string): Stream.Stream<void> => Stream.merge(store.changes(threadId), uploads.changes(threadId)),
 } as const

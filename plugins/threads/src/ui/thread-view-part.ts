@@ -4909,7 +4909,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (message.state === 'queued' || message.state === 'posted')
         return first ? firstArrived(model, model.ownSend?.lost === true) : only(arrivedFrom(model, message))
       if (entry?.state !== 'checking') return only(model)
-      if (entry.kept || first) return only(withEntry(model, entry.id, { state: 'unconfirmed' }))
+      if (entry.kept || first) {
+        const uploading = QueueOutbox.progress(message.threadId, entry.id)
+        return only(withEntry(model, entry.id, { state: uploading ? 'checking' : 'unconfirmed', uploading }))
+      }
       // Another tab let go of it and the server does not have it: it was deleted, or its words are back in that composer.
       return only(message.state === 'missing' ? withoutEntry(model, entry.id) : model)
     },
@@ -6245,6 +6248,13 @@ const subscriptions = <M>(
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}facts`, model.threadId, threadId => OpenThreadFacts.follow(threadId).pipe(Stream.map(wrap))),
+                ...model.queuing
+                  .filter(entry => entry.state === 'sending' && entry.uploading !== null)
+                  .map(entry =>
+                    Subscription.make(`${prefix}upload/${entry.id}`, [model.threadId, entry.uploading?.done, entry.uploading?.total], () =>
+                      QueueOutbox.renew(model.threadId, entry),
+                    ),
+                  ),
                 Subscription.make(`${prefix}outbox`, model.threadId, threadId =>
                   QueueOutbox.changes(threadId).pipe(Stream.map(() => wrap(ThreadViewMessage.QueueOutboxChanged({ threadId })))),
                 ),
