@@ -1,5 +1,6 @@
 import { densityNames } from '@notrecode/design/tokens'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
+import { PagePart } from '@notrecode/runtime-contracts/page-parts'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Schema } from 'effect'
@@ -201,6 +202,13 @@ const WebConfig = Schema.Struct({
       default: false,
     }),
   ),
+  hiddenParts: Schema.optionalKey(
+    Schema.Array(PagePart).annotate({
+      description:
+        'The fixed parts of the page to leave out, for a calmer page with one thread list and one conversation: `activity-rail` (the column of views left of the sidebar), `history-buttons`, `sidebar-header` (the sidebar view\'s name, grip and menu), `thread-list-tools` (the icons and filter chips above the thread list), `thread-row-marks` (a row\'s state, creator, project and model marks), `tabs`, `thread-launchers` (Side chat, Changes, Files, VCS in the thread header), `route-chip` (the model in the thread header), `share`, `turn-rail`, `column-handle`, `context-column`, `date-dividers`, `answer-receipts` (`Answered on…` under a reply), `composer-extras` (the agent and status buttons, auto-retry and the run meter under the composer), `status-bar`, `thread-search` (the search field above the thread list), `list-sections` (the section headings of the thread list), `row-actions` (the Done and ⋯ buttons of a thread row), `archived-link`, `message-actions` (the copy button under a message), `run-outcome` (`Approved by…` under a turn), `work-fold` (the `Worked for…` line above open tool rows and its Collapse), `composer-more` (the ⋯ beside the model) and `folder-chip` (the folder under the composer). The command palette still opens every view a hidden part led to. Every open page follows a change.',
+      default: [],
+    }),
+  ),
   searchOpensIn: Schema.optionalKey(
     Schema.Literals(['palette', 'screen']).annotate({
       description:
@@ -323,6 +331,8 @@ export const webBuiltin = {
     'density',
     'clockStyle',
     'floatingPhoneLook',
+    'hiddenParts',
+    'contextColumnStartsFolded',
     'searchOpensIn',
     'quickActions',
     'searchPins',

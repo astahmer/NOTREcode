@@ -4,6 +4,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
+import { HiddenParts } from '@notrecode/web-plugin/hidden-parts'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { Effect, Option, Schedule, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
@@ -110,6 +111,15 @@ const clockStyle = followWebSettings(['web.clockStyle']).pipe(
   }),
 )
 
+/** `web.hiddenParts`, followed live: a browser hides what it hid last before the first read answers. */
+const hiddenParts = Stream.concat(
+  Stream.suspend(() => Stream.make([HiddenParts.remembered()])),
+  followWebSettings(['web.hiddenParts']),
+).pipe(
+  Stream.mapEffect(([value]) => HiddenParts.set(Option.getOrElse(HiddenParts.decode(value), () => []))),
+  Stream.drain,
+)
+
 const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
   Stream.switchMap(([on]) =>
     recording(on !== false).pipe(
@@ -132,6 +142,7 @@ const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient
   phoneLook,
   density,
   clockStyle,
+  hiddenParts,
   recorder,
 ]
 

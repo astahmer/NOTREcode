@@ -12,3 +12,12 @@ shown and reordered like any other item; Settings is offered there and starts hi
 `web.floatingPhoneLook` (off by default) switches a phone to the floating look: the bottom bar as a dock, pickers as sheets
 from the bottom, calmer lists and headers. The page loads that look's code only while it is on (`PhoneLook`,
 `@notrecode/web-plugin/phone-look`). `web.phoneBar`, which zen sets, keeps its own bar and takes the rest of the look.
+
+`web.hiddenParts` (empty by default) leaves out fixed parts of the page that no slot lists, so `web.regions` cannot hide
+them: the activity rail, the sidebar's header and list tools, a thread row's marks, the tabs, the thread header's launchers,
+model chip and share button, the turn rail, the column handle, the context column, date dividers, answer receipts, the
+composer's extras, the status bar, the thread search, the list's section headings, a row's actions, the archived link,
+a message's copy button, a turn's outcome line, the open work fold, the composer's ⋯ and its folder chip (`PagePart`, `@notrecode/runtime-contracts/page-parts`). The page names them in
+`data-hidden-parts` on its root and loads their rules only once one is hidden (`HiddenParts`,
+`@notrecode/web-plugin/hidden-parts`); the command palette still opens every view a hidden part led to. A pack that
+copies a calmer tool sets it.
