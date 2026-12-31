@@ -1,6 +1,8 @@
 import { runtimeInfo } from '@notrecode/runtime'
+import { wrapToWidth } from '@notrecode/cli-plugin/cell-width'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { Config, Effect, Option, Schema } from 'effect'
+import { Config, Effect, Option, Schema, Stdio } from 'effect'
+import * as Terminal from 'effect/Terminal'
 import { withCaller } from '../caller.ts'
 import { contextVariables } from '../context-env.ts'
 import { Output, render } from '../output.ts'
@@ -160,8 +162,17 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
         { ...runtime, mode, statusItems },
         Effect.gen(function* () {
           const settings = yield* CliSettings
-          // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
-          const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+          // The CLI boot can leave width unmeasured. Ask only an interactive, non-verbose screen for its columns.
+          const interactive = !settings.verbose && (yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdoutIsTerminal))
+          const measured =
+            interactive && (settings.width ?? 0) <= 0 ? yield* Effect.flatMap(Terminal.Terminal, terminal => terminal.columns) : (settings.width ?? 0)
+          const width = measured > 0 ? measured : 80
+          const fit = (text: string, indent = '') => {
+            if (!interactive || presentation.cellWidth(text) <= width) return [text]
+            // Give each recovery command a fresh line before wrapping the surrounding explanation.
+            const parts = text.trimStart().split(/ (?=(?:run|or) notre )|(?<=,) (?=notre )/u)
+            return parts.flatMap(part => wrapToWidth(part, width - indent.length).map(line => indent + line))
+          }
           const userHome = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
           const short = (value: string) => tildify(value, userHome)
           // One column for every block of the screen, so `home` and `approvals` start their values in the same cell.
@@ -174,12 +185,16 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
 
           // What a person needs first: can this installation do its work, and if not, the one command that changes that.
           const verdict = (statusItems ?? []).find(item => item.section === verdictSection)
-          const label = (role: 'ok' | 'warning' | 'error' | 'info', word: string) => presentation.statusLabel(role, { color: settings.color, word })
+          const label = (role: 'ok' | 'warning' | 'error' | 'info' | 'idle', word: string) => {
+            // Measure before adding ANSI colour sequences.
+            const plain = presentation.statusLabel(role, { word })
+            return presentation.statusLabel(role, { color: settings.color, glyph: false, word: fit(plain).join('\n') })
+          }
           yield* out.line(
             verdict !== undefined
               ? label(roleOf(verdict.tone), verdict.text)
               : info.trust !== null && info.trust.status !== 'trusted'
-                ? `${label('warning', 'needs you')} — run notre trust to load this project`
+                ? fit(`${label('warning', 'needs you')} — run notre trust to load this project`).join('\n')
                 : label('ok', 'ready'),
           )
 
@@ -213,7 +228,12 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
 
           yield* out.line('')
           yield* out.line('Model & approvals')
-          yield* print(sectionLines('Model & approvals'))
+          for (const line of sectionLines('Model & approvals')) {
+            const text = line.trimStart()
+            const space = text.indexOf(' ')
+            if (interactive && space > 0) yield* print(block([{ key: text.slice(0, space), value: text.slice(space + 1).trimStart() }]))
+            else yield* out.line(line)
+          }
           yield* print(block([{ key: 'approvals', value: approvalValue(info.approvals) }]))
 
           if (settings.verbose) {
@@ -230,22 +250,20 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
           yield* out.line('')
           if (activity._tag !== 'Idle' && activity.rows.length > 0) {
             yield* out.line('Activity')
-            yield* print(activity.rows)
+            yield* print(activity.rows.flatMap(line => fit(line, '  ')))
           }
           if (statusItems === null)
             // Nothing was readable: say that, never that nothing runs — the two are different answers.
-            yield* out.line(presentation.statusLabel('warning', { color: settings.color, word: 'activity is unreadable: ui.statusItems is not served here' }))
-          else if (activity._tag === 'Idle') yield* out.line(presentation.statusLabel('idle', { color: settings.color, word: 'nothing runs here' }))
+            yield* out.line(label('warning', 'activity is unreadable: ui.statusItems is not served here'))
+          else if (activity._tag === 'Idle') yield* out.line(label('idle', 'nothing runs here'))
           else if (activity._tag === 'Unread')
-            yield* out.line(
-              presentation.statusLabel('warning', { color: settings.color, word: 'part of the activity did not answer: run `notre status` again' }),
-            )
+            yield* out.line(label('warning', 'part of the activity did not answer: run `notre status` again'))
 
           // Every other block a plugin's item names (`Elsewhere`…), in the order the plugins declared them.
           for (const section of sections.filter(each => !coreSections.includes(each.title))) {
             yield* out.line('')
             yield* out.line(section.title)
-            yield* print(section.lines)
+            yield* print(section.lines.flatMap(line => fit(line, '  ')))
           }
 
           // Where this command ran, when a turn exported it into an agent's shell.
