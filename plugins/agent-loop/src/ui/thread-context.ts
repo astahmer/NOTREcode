@@ -331,6 +331,7 @@ const styles = {
     justifyContent: 'center',
     width: '24px',
     height: '24px',
+    touch: { minWidth: 'tap', minHeight: 'tap' },
     padding: 0,
     border: 0,
     borderRadius: 'full',
