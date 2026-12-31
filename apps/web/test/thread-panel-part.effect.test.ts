@@ -175,6 +175,12 @@ const NewPageHeadingOnlyHost = newPageHost('ThreadPanelNewPageHeadingOnlyHost', 
 const NewPageNoProjectHost = newPageHost('ThreadPanelNewPageNoProjectHost', '')
 const NewPagePhoneHost = newPageHost('ThreadPanelNewPagePhoneHost', '/srv/alpha', true)
 
+/** An open thread of project alpha, for the header's `project / title` crumb a stripless layout shows. */
+const crumbHost = (name: string, phone: boolean) =>
+  hostWith(name, model => ({ ...model, phoneProject: { thread: model.threadView.threadId, project: '/srv/alpha', image: null } }), phone)
+const CrumbHost = crumbHost('ThreadPanelCrumbHost', false)
+const CrumbPhoneHost = crumbHost('ThreadPanelCrumbPhoneHost', true)
+
 /** `threads.phoneHeader: 'project'` answered for an open thread's phone panel. */
 const phoneHeaderProject = { 'threads.phoneHeader': 'project' }
 const OpenPhoneHost = hostWith('ThreadPanelOpenPhoneHost', model => ({ ...model, phoneHeader: 'project' }), true)
@@ -621,6 +627,20 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-part="context-strip-below"] [data-context-part="strip"]')
       yield* appeared(element, '[data-part="thread-request"] [data-run-control-island]')
       assert.isNull(element.querySelector('[data-ui-item="core:context"] [data-context-part="strip"]'), 'no strip between the card and the composer')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('an open thread’s heading carries its project crumb on a desktop, and a phone heading names the thread alone', () =>
+    Effect.gen(function* () {
+      const element = yield* mountWith(CrumbHost, 'thread-panel-crumb')
+      const title = yield* appeared(element, '#thread-title', /Fix login$/u)
+      const crumb = title.querySelector('[data-part="thread-crumb"]')
+      assert.instanceOf(crumb, HTMLElement, 'the heading holds the crumb a stripless layout shows')
+      assert.include(crumb.textContent, 'alpha', 'the crumb names the project')
+      assert.instanceOf(crumb.querySelector('[data-project-mark]'), HTMLElement, 'the crumb leads with the project mark')
+      const phone = yield* mountWith(CrumbPhoneHost, 'thread-panel-crumb-phone')
+      const phoneTitle = yield* appeared(phone, '#thread-title', 'Fix login')
+      assert.isNull(phoneTitle.querySelector('[data-part="thread-crumb"]'), 'a phone header has its own project line')
     }).pipe(Effect.scoped),
   )
 
