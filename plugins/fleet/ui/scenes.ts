@@ -392,6 +392,12 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [hosts(roster), toolsOf(updating), thread, ...readings],
     },
-    { id: 'fleet-hosts-phone', label: 'The same machines on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), tools, thread, ...readings] },
+    {
+      id: 'fleet-hosts-phone',
+      label: 'The same machines on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [hosts(roster), tools, thread, ...readings],
+    },
   ],
 })

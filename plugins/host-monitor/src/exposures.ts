@@ -143,8 +143,16 @@ export const hostMonitorExposureEntries = [
     operation: 'host.watch',
     reason: 'the open Machine panel’s push feed; host.metrics, host.processes and host.limits are the same reading as tools',
   },
-  { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'seam for another installation: a paired installation answers host.metrics for its own machine' },
-  { _tag: 'Internal', operation: 'peers.host.processes', reason: 'seam for another installation: a paired installation answers host.processes for its own machine' },
+  {
+    _tag: 'Internal',
+    operation: 'peers.host.metrics',
+    reason: 'seam for another installation: a paired installation answers host.metrics for its own machine',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'peers.host.processes',
+    reason: 'seam for another installation: a paired installation answers host.processes for its own machine',
+  },
   { _tag: 'Internal', operation: 'host.programs', reason: 'read by tracing, which keeps the largest programs with each stop (traces.stops)' },
   // The runtime composition seam the dashboard attributes a claude or codex process to its thread with: each agent
   // runtime adds its own row, and nobody is offered it as a tool.

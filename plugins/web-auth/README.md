@@ -133,14 +133,14 @@ and Docker Desktop's dashboards behave on localhost:
 | ------------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
 | `localSignIn`            | `false` | Ask for sign-in on this machine too; by default a loopback bind lets this machine's page straight in.    |
 | `publicUrl`              | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
-| `loginTtlSeconds`        | `600`   | How long a sign-in link stays redeemable (30–3600).                                                        |
+| `loginTtlSeconds`        | `600`   | How long a sign-in link stays redeemable (30–3600).                                                      |
 | `sessionDays`            | `7`     | How long a browser session lives (1–365), capped by `sessionMaxDays`.                                    |
 | `sessionMaxDays`         | `7`     | The longest a session may live, and what `web.extend` may reach without a person's approval (1–365).     |
 | `sessionIdleHours`       | `8`     | Hours a session may go unused before it is signed out (1–720).                                           |
 | `deviceDays`             | `90`    | Days a paired device may go unused before it is signed out (1–730); each use pushes its end out.         |
-| `requestTtlSeconds`      | `300`   | How long an owner-approved access request waits (1–3600).                                               |
-| `requestLimitPerAddress` | `5`     | Pending access requests one address may hold; more are refused with HTTP 429.                           |
-| `requestLimit`           | `20`    | Pending access requests the installation may hold; more are refused with HTTP 429.                      |
+| `requestTtlSeconds`      | `300`   | How long an owner-approved access request waits (1–3600).                                                |
+| `requestLimitPerAddress` | `5`     | Pending access requests one address may hold; more are refused with HTTP 429.                            |
+| `requestLimit`           | `20`    | Pending access requests the installation may hold; more are refused with HTTP 429.                       |
 | `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
 | `tailnetLogins`          | `[]`    | Tailscale logins that open the page through `tailscale serve` as the owner, with no link.                |
 
@@ -165,7 +165,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 
 | Operation                                                                                      | Kind     | Exposure        | Purpose                                                                             |
 | ---------------------------------------------------------------------------------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
-| `web.login`                                                                                    | mutation | `@admin`        | Mint a single-use sign-in link (with a terminal QR code).                             |
+| `web.login`                                                                                    | mutation | `@admin`        | Mint a single-use sign-in link (with a terminal QR code).                           |
 | `web.redeem`                                                                                   | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
 | `web.sessions`                                                                                 | query    | `@admin`        | List browser sessions; never a token.                                               |
 | `web.revoke`                                                                                   | mutation | `@admin`        | End a session; `confirm: true` required.                                            |

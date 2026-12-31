@@ -142,11 +142,7 @@ export const ViewedFilesReadProblem = (h: ReviewH, options: { readonly viewed: V
         .class(styles.readProblemText)
         .attr('role', 'alert')
         .children(`${again ? 'The marks could not be read again' : 'The marks could not be read'}: ${viewed.failure}`),
-      h.button
-        .attr('type', 'button')
-        .class(buttonClasses.secondarySm)
-        .on('click', gotViewedFilesMessage(ViewedFilesMessage.RetriedRead()))
-        .children('Retry'),
+      h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', gotViewedFilesMessage(ViewedFilesMessage.RetriedRead())).children('Retry'),
     )
 }
 

@@ -592,7 +592,11 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     operation: fleetTunnel.id,
     reason: 'a portal on a process placed on a worker opens it; the loopback listener it answers is only useful on this machine',
   },
-  { _tag: 'Internal', operation: fleetExec.id, reason: 'the agent-runtimes plugin streams a remote turn through it; arbitrary programs are not exposed to clients' },
+  {
+    _tag: 'Internal',
+    operation: fleetExec.id,
+    reason: 'the agent-runtimes plugin streams a remote turn through it; arbitrary programs are not exposed to clients',
+  },
 ]
 
 /** Declared as data, so a home that disables the fleet has neither the panel nor the count and the shell knows nothing about them. */

@@ -28,7 +28,7 @@
         {
           "kind": "scene",
           "file": "plugins/device-cockpit/test/views/device/device-panel.scene.test.ts",
-          "test": "shows the finding state, then the grouped list with running devices first and physical devices never offered Stop"
+          "test": "shows the finding state, then the grouped list with running devices first and physical devices never offered Power off"
         },
         {
           "kind": "scene",

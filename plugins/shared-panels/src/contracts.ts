@@ -71,7 +71,7 @@ export const sharedPanelsChange = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Set or remove keys of one shared panel as the agent, all of them or none. Runs only when the user asked for the change, or the panel was made for the agent to keep (a page or a board it made). A kind whose writers are `anyone` takes any key; a kind only people write takes the agent's keys, under `agent/`; nobody else's own values (`me/`, `person/`) are ever written. Each change names the `revision` of the key it was made on, as sharedPanels.get read it (0 for a new key): when somebody changed the key since, nothing is saved and `conflicts` gives those keys as they are now, to read and try again.",
+    "Set or remove keys of one shared panel as the agent, all of them or none. Runs only when the person asked for the change, or the panel was made for the agent to keep (a page or a board it made). A kind whose writers are `anyone` takes any key; a kind only people write takes the agent's keys, under `agent/`; nobody else's own values (`me/`, `person/`) are ever written. Each change names the `revision` of the key it was made on, as sharedPanels.get read it (0 for a new key): when somebody changed the key since, nothing is saved and `conflicts` gives those keys as they are now, to read and try again.",
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,

@@ -482,9 +482,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     // Recorded under this epoch so a daemon that dies with the run still in flight is reaped by the next one; a run
     // directory the caller asked to keep is not recorded, because keeping it is the point.
     if (options.keepRunDirectories !== true)
-      yield* cleanup
-        .acquire({ kind: 'root', key: `runs/${name}`, title: `the run folder ${name}`, path: input.directory })
-        .pipe(Effect.mapError(toWorkerError))
+      yield* cleanup.acquire({ kind: 'root', key: `runs/${name}`, title: `the run folder ${name}`, path: input.directory }).pipe(Effect.mapError(toWorkerError))
     // No run started in it yet, so a cache pass would see an unheld directory and delete it under the coming run.
     materialized.add(name)
     yield* Effect.forEach(

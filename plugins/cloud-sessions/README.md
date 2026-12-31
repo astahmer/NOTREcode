@@ -14,7 +14,7 @@ An experiment, **off by default**: `notre plugins enable cloud-sessions`. It als
 | `cloud.check`    | mutation | the same, a person only     | `session`, `found` (`running`, `ended`, `not-there`): what a person saw at the provider. It sends nothing                                         |
 | `cloud.start`    | mutation | person confirms             | Preview a Codex turn and follow it with `--confirm`                                                                                               |
 | `cloud.send`     | mutation | person confirms             | Follow up on the same account and remote thread (Codex), or queue a message to a Claude Code session with `--confirm`                             |
-| `cloud.stop`     | mutation | owner                       | Request an stop and wait for evidence of the outcome (Codex); a Claude Code session is stopped on its page                                   |
+| `cloud.stop`     | mutation | owner                       | Request a stop and wait for evidence of the outcome (Codex); a Claude Code session is stopped on its page                                         |
 
 ## Starting Codex
 
@@ -49,12 +49,12 @@ Lists show 50 names at most, with the total and how many are left out.
 
 A plain `claude --cloud` can upload a copy of the repository, with the history of all branches ([Anthropic's page](https://code.claude.com/docs/en/claude-code-on-the-web)):
 
-| Folder       | `upload`        | Why                                                                  |
-| ------------ | --------------- | -------------------------------------------------------------------- |
-| No remote    | `yes`           | Nothing to clone from                                                |
-| `github.com` | `maybe`         | When the Claude GitHub App has no access, which is not readable here |
+| Folder          | `upload`        | Why                                                                  |
+| --------------- | --------------- | -------------------------------------------------------------------- |
+| No remote       | `yes`           | Nothing to clone from                                                |
+| `github.com`    | `maybe`         | When the Claude GitHub App has no access, which is not readable here |
 | Another machine | `only-if-asked` | Needs `CCR_FORCE_BUNDLE=1`                                           |
-| No commit    | `no`            | Nothing to work on                                                   |
+| No commit       | `no`            | Nothing to work on                                                   |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` before the command stops the upload ([documented](https://code.claude.com/docs/en/env-vars)); every command shown here carries it.
 

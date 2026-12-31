@@ -30,7 +30,7 @@ All four are exposed: agent tool, MCP tool, generated `notre integrations …` c
 
 | Id                     | Kind         | What                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `integrations.enqueue` | mutation     | Queues a thread for integration. Idempotent: a thread already queued or running returns that entry. Runs only when the person asked. A landing enqueued without a `description` lands under the thread's title.                                                                                                            |
+| `integrations.enqueue` | mutation     | Queues a thread for integration. Idempotent: a thread already queued or running returns that entry. Runs only when the person asked. A landing enqueued without a `description` lands under the thread's title.                                                                                                          |
 | `integrations.list`    | query        | Queued and settled entries in queue order (`enqueuedAt`, then insertion), filtered by `id`, `thread`, `target` or `status`.                                                                                                                                                                                              |
 | `integrations.cancel`  | mutation     | Takes the full id or any unique prefix of at least 8 characters (what `integrations.list` prints); a queued entry becomes `cancelled` at once, a running one is cancelled through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry is refused, an ambiguous prefix names its candidates. |
 | `integrations.watch`   | subscription | The matching entries now, then every change (a new entry, a status move).                                                                                                                                                                                                                                                |
@@ -42,16 +42,16 @@ happened, or how to recover when it not landed. The statuses are `queued`, `runn
 
 ## Configuration (`integration-queue.*`, `plugins.builtin.integration-queue.config`)
 
-| Key             | Default | Meaning                                                                                                                                                                                                               |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note.                                                                                                       |
-| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                                                                                                                                  |
-| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                                                                                                                      |
-| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                                                                                                                         |
-| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                  |
-| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.              |
+| Key             | Default | Meaning                                                                                                                                                                                                                     |
+| --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note.                                                                                                             |
+| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                                                                                                                                        |
+| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                                                                                                                            |
+| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                                                                                                                               |
+| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                        |
+| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.                    |
 | `hostLockPath`  | off     | An absolute path on this machine's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per machine, never inside a workspace or `TMPDIR`. |
-| `queues`        | none    | The landing queues of other repositories, by name: `{ ledger, repo }` ([below](#the-landing-queues-of-other-repositories)).                                                                                           |
+| `queues`        | none    | The landing queues of other repositories, by name: `{ ledger, repo }` ([below](#the-landing-queues-of-other-repositories)).                                                                                                 |
 
 ## The landing queues of other repositories
 
@@ -84,15 +84,15 @@ Durable Object in [`apps/landing-store-worker`](../../apps/landing-store-worker/
 
 The fleet setting `integration-queue.fleet.leases` chooses it. Where fleet machines take landing leases (`landing.claim`):
 
-| Value                                                                              | Store                                                                                 |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| absent (the default)                                                               | Claims are refused and the central consumer alone lands.                              |
-| `"local"`                                                                          | Leases in `leases.json` beside the ledger.                                            |
+| Value                                                                              | Store                                                                                    |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| absent (the default)                                                               | Claims are refused and the central consumer alone lands.                                 |
+| `"local"`                                                                          | Leases in `leases.json` beside the ledger.                                               |
 | `{"url": "https://<worker>/queues/<name>", "token": "secret:LANDING_STORE_TOKEN"}` | The shared Cloudflare store; each machine resolves the token from its own secrets store. |
 
 | Id                 | What                                                                                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `landing.claim`    | Claims up to `max` queued lines for one machine on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first.               |
+| `landing.claim`    | Claims up to `max` queued lines for one machine on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first.            |
 | `landing.renew`    | Extends a live lease; `Lost` once it expired and its lines went back to the queue.                                                                  |
 | `landing.pushTurn` | Takes the one push turn for a live lease and answers the fence its settle must carry; `Busy` names the lease holding it.                            |
 | `landing.settle`   | Ends a lease with its lines' ledger rows: `pushed` (needs the fence), `refused` or `host-failed` (queued again). `Fenced` or `Lost`: not this push. |
@@ -299,7 +299,7 @@ copy of the ledger in its own `landq/`, so `status`, `wait` and the panel read a
 
 | Key                   | What                                                                                                                              |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for machines that share a disk (no server, nothing to pay).                  |
+| `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for machines that share a disk (no server, nothing to pay).               |
 | `landing_store_token` | The file holding the store's bearer token, readable by the queue's user only. Never the token itself. A `file://` store has none. |
 
 `own_authors` (space-separated e-mail addresses, empty by default) lists the queue's own commit authors beside the checkout's `git config user.email` and `jj config get user.email`; the plugin setting is `integration-queue.ownAuthors`.

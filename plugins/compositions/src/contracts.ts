@@ -110,7 +110,8 @@ const VersionRow = Schema.Struct({ version: Schema.Int, author: Schema.String, m
 export const compositionsHistory = defineOperation({
   id: 'compositions.history',
   kind: 'query',
-  description: 'Stored composition versions, newest first, with who saved each and why. Two versions compare with `compositions.diff` and one restores with `compositions.rollback`.',
+  description:
+    'Stored composition versions, newest first, with who saved each and why. Two versions compare with `compositions.diff` and one restores with `compositions.rollback`.',
   input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
   output: Schema.Struct({ active: Schema.NullOr(Schema.Int), versions: Schema.Array(VersionRow) }),
   error: Errors,

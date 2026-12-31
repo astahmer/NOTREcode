@@ -42,7 +42,9 @@ const readValue = Effect.gen(function* () {
     return Redacted.make(text)
   }
   const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(
-    Effect.catchTag('QuitError', () => Effect.fail(failure('no secret was typed', 'Run `notre secrets set --for <provider>` again, or pipe the secret on stdin.'))),
+    Effect.catchTag('QuitError', () =>
+      Effect.fail(failure('no secret was typed', 'Run `notre secrets set --for <provider>` again, or pipe the secret on stdin.')),
+    ),
   )
   const text = Redacted.value(typed)
   if (text.length === 0) return yield* noValue

@@ -146,7 +146,7 @@
         {
           "kind": "unit",
           "file": "plugins/web-auth/test/sign-in-requests.test.ts",
-          "test": "a non-admin token can neither list nor approve sign-in requests"
+          "test": "a non-admin token can neither list nor approve access requests"
         },
         {
           "kind": "unit",

@@ -80,7 +80,7 @@ const suggest = (input: {
         ]
       : []),
     ...(input.afterChanges > 0 && input.userVisible >= input.afterChanges
-      ? [{ kind: 'changes' as const, text: `${TextKit.plural({ count: input.userVisible, one: 'change a person can see' })} landed upstream` }]
+      ? [{ kind: 'changes' as const, text: `${TextKit.plural({ count: input.userVisible, one: 'visible change' })} landed upstream` }]
       : []),
   ]
 }

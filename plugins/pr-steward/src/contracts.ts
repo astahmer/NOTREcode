@@ -101,7 +101,9 @@ export class MergeRefused extends Schema.TaggedError<MergeRefused>()('MergeRefus
   id: Schema.String,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('A person merges: run `notre pr-steward merge <id> --approved` yourself once the pull request is open and green.')),
+    Schema.withConstructorDefault(
+      Effect.succeed('A person merges: run `notre pr-steward merge <id> --approved` yourself once the pull request is open and green.'),
+    ),
   ),
 }) {}
 

@@ -324,7 +324,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/questions.test.ts",
-          "test": "an agent asks, the call waits, the person answers, and the agent gets the choice; the inbox shows the question"
+          "test": "an agent asks, the call waits, the user answers, and the agent gets the choice; the inbox shows the question"
         },
         {
           "kind": "unit",

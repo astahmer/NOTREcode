@@ -1290,8 +1290,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       .remove(directory, { recursive: true })
       .pipe(
         Effect.mapError(
-          () =>
-            new InvalidAccount({ message: `the account is removed but its profile ${directory} could not be deleted`, hint: 'Delete the folder by hand.' }),
+          () => new InvalidAccount({ message: `the account is removed but its profile ${directory} could not be deleted`, hint: 'Delete the folder by hand.' }),
         ),
       )
 

@@ -122,7 +122,7 @@ Use identical synthetic repositories, prompts, shell access, limits and validato
 | incidents | many calls   | read 8 incidents, look up the owning team, post to that team's thread |
 | drafts    | many calls   | read 14 threads, archive those whose newest status is done            |
 | nightly   | large result | count failures by cause in 240 messages and name the slowest          |
-| trigger   | few calls    | disable one of 12 triggers with similar names                        |
+| trigger   | few calls    | disable one of 12 triggers with similar names                         |
 | create    | few calls    | create a thread and post one message                                  |
 | lookup    | few calls    | read one value                                                        |
 

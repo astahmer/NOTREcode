@@ -59,7 +59,10 @@ export const makeGh = (gh: GithubGh, target: { readonly gh: string; readonly rep
   }
   return {
     view: Effect.flatMap(run(['pr', 'view', '--json', viewFields]), text =>
-      Effect.mapError(decodeView(text), error => new GhFailed({ command: 'gh pr view', message: `gh pr view printed no readable pull request JSON: ${error.message}` })),
+      Effect.mapError(
+        decodeView(text),
+        error => new GhFailed({ command: 'gh pr view', message: `gh pr view printed no readable pull request JSON: ${error.message}` }),
+      ),
     ),
     updateBranch: Effect.asVoid(run(['pr', 'update-branch'])),
     merge: (method: 'merge' | 'squash' | 'rebase') => Effect.asVoid(run(['pr', 'merge', `--${method}`])),

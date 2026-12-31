@@ -507,9 +507,7 @@ describe('Pull request panel: chosen lines', () => {
           IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't1', title: 'Queue merges' } }),
           IslandEvents.RunCommand({ command: 'composer.type', input: { text: prompt, append: true, paragraph: true, thread: 't1' } }),
         )
-      s.expect(inBar(HtmlLocator.role('status'))).toHaveText(
-        'The lines were added to the composer of “Queue merges”: write your question there, then send it.',
-      )
+      s.expect(inBar(HtmlLocator.role('status'))).toHaveText('The lines were added to the composer of “Queue merges”: write your question there, then send it.')
       s.expect(bar).toExist()
 
       s.click(inBar(button('Clear')))
@@ -560,9 +558,7 @@ describe('Pull request panel: chosen lines', () => {
             IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't1', title: 'Queue merges' } }),
             IslandEvents.RunCommand({ command: 'composer.type', input: { text: prompt, append: true, paragraph: true, thread: 't1' } }),
           )
-        s.expect(inBar(HtmlLocator.role('status'))).toHaveText(
-          'The line was added to the composer of “Queue merges”: write your question there, then send it.',
-        )
+        s.expect(inBar(HtmlLocator.role('status'))).toHaveText('The line was added to the composer of “Queue merges”: write your question there, then send it.')
       }),
   )
 

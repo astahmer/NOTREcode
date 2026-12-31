@@ -112,8 +112,7 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
   return yield* Match.valueTags(options.source, {
     Local: local =>
       Effect.gen(function* () {
-        if (!(yield* fs.exists(local.path)))
-          return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing folder, or install from git or npm.')
+        if (!(yield* fs.exists(local.path))) return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing folder, or install from git or npm.')
 
         return { root: local.path, resolved: {} satisfies Resolved, tag: false }
       }),

@@ -9,7 +9,7 @@ import { WatchModel } from '../src/watch-model.ts'
 /**
  * The Subscriptions and Subscribers cards (owner, 2026-12-18: a card beside the thread, not a panel): the shared reader
  * draws what the thread hears and who hears it, from one `threads.subscriptions` answer; Mute and Resume change one pair
- * through `threads.mute` and Stop ends it through `threads.unsubscribe`.
+ * through `threads.mute` and Unsubscribe ends it through `threads.unsubscribe`.
  */
 
 const entry = { thread: 'th-child', title: 'Child', muted: false, state: null, source: 'create', origin: 'created here', events: ['turn-end'], since: 0 }
@@ -20,7 +20,7 @@ describe('the Subscriptions card', () => {
     assert.deepStrictEqual(subscriptionsCard.query.input, { thread: '{threadId}' })
   })
 
-  it('draws one row per subscribed thread, and names the Stop command on it', () => {
+  it('draws one row per subscribed thread, and names the Unsubscribe command on it', () => {
     const view = ContextCards.view({ card: subscriptionsCard, answer: { thread: 'th-lead', watching: [entry], watchers: [] }, threadId: 'th-lead', now: 0 })
     assert.deepStrictEqual(
       view?.rows.map(row => [row.label, row.detail]),
@@ -47,7 +47,7 @@ describe('the Subscriptions card', () => {
       view?.rows[0]?.actions?.map(action => [action.title, action.input]),
       [
         ['Resume', { subscriberThreadId: 'th-lead', threadId: 'th-child', muted: false }],
-        ['Stop', { threadId: 'th-child', subscriberThreadId: 'th-lead' }],
+        ['Unsubscribe', { threadId: 'th-child', subscriberThreadId: 'th-lead' }],
       ],
     )
   })
@@ -65,7 +65,7 @@ describe('the Subscriptions card', () => {
       view?.rows[0]?.actions?.map(action => [action.title, action.input]),
       [
         ['Mute', { subscriberThreadId: 'th-lead', threadId: 'th-child', muted: true }],
-        ['Stop', { threadId: 'th-child', subscriberThreadId: 'th-lead' }],
+        ['Unsubscribe', { threadId: 'th-child', subscriberThreadId: 'th-lead' }],
       ],
     )
   })

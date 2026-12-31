@@ -368,7 +368,10 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })),
             )
             if (Number(code) !== 0)
-              yield* Effect.fail({ message: `${row.name} (${row.pid}) could not be signalled`, hint: 'It may have stopped already, or it runs as another account.' })
+              yield* Effect.fail({
+                message: `${row.name} (${row.pid}) could not be signalled`,
+                hint: 'It may have stopped already, or it runs as another account.',
+              })
           }),
         )
 

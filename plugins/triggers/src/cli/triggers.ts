@@ -63,7 +63,9 @@ export const wakeCommand = defineCliCommand({
   }),
   flags: Schema.Struct({
     event: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Narrow it: run state, pull request event (merged, closed, review, checks, comment, push), event type, webhook event.' }),
+      Schema.String.annotate({
+        description: 'Narrow it: run state, pull request event (merged, closed, review, checks, comment, push), event type, webhook event.',
+      }),
     ),
     match: Schema.optionalKey(
       Schema.String.annotate({

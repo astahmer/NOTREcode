@@ -198,7 +198,9 @@ describe('the visual review window', () => {
         .fire(comment, 'keydown', { key: ' ' })
         .expectIgnored()
         .fire(comment, 'keydown', { key: 'Enter', ctrl: true })
-        .expectHas(SendReview.make({ ...sending, custom: 'Comment on the whole visual review: Does it work offline too?', comment: 'Does it work offline too?' }))
+        .expectHas(
+          SendReview.make({ ...sending, custom: 'Comment on the whole visual review: Does it work offline too?', comment: 'Does it work offline too?' }),
+        )
         // Not sent: what was written is still there, and the next press sends it.
         .resolve(SendReview, VisualReviewMessage.SendFailed({ message: 'offline' }))
         .emitted(VisualReviewEvents.Changed({ sent: false }))

@@ -20,7 +20,8 @@ const HostMonitorConfig = Schema.Struct({
     description: 'Draw a small meter beside the CPU, RAM and Disk values in the status bar. Default false: the values alone.',
   }),
   processScope: Schema.optionalKey(Schema.Literals(['notrecode', 'all'])).annotate({
-    description: 'Which processes the Machine panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.',
+    description:
+      'Which processes the Machine panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.',
   }),
 })
 type HostMonitorConfig = typeof HostMonitorConfig.Type

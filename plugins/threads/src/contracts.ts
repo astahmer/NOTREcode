@@ -183,7 +183,8 @@ export const threadsList = defineOperation({
         'Only the threads recorded with this kind of link (`delegation`, `side-chat`, …), also a kind lists leave out; omit for every thread a list shows.',
     }),
     roots: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Only the threads not started from an unarchived one: what a list draws at its top level, reading the threads below it with `parent` when a row opens.',
+      description:
+        'Only the threads not started from an unarchived one: what a list draws at its top level, reading the threads below it with `parent` when a row opens.',
     }),
     rootsPerProject: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'With `roots`, also the threads whose parent is in another project or in none; what a list about projects draws at its top level.',

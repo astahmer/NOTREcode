@@ -499,7 +499,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
           "kind": "scene",
-          "test": "puts a Fix checks prompt into the linked thread’s message box: opens the thread, then types the prompt, sending nothing"
+          "test": "puts a Fix checks prompt into the linked thread’s composer: opens the thread, then types the prompt, sending nothing"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
@@ -509,7 +509,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/thread-pull-requests/thread-pull-requests-panel-actions.scene.test.ts",
           "kind": "scene",
-          "test": "opens this thread and types a Resolve conflicts prompt into its message box, sending nothing"
+          "test": "opens this thread and types a Resolve conflicts prompt into its composer, sending nothing"
         },
         {
           "kind": "screenshot",
@@ -553,7 +553,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel-actions.scene.test.ts",
           "kind": "scene",
-          "test": "starts a thread on the branch, busy while it runs, then opens it with nothing typed in its message box"
+          "test": "starts a thread on the branch, busy while it runs, then opens it with nothing typed in its composer"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
@@ -750,7 +750,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
           "kind": "scene",
-          "test": "puts a prompt about one thread in the linked thread’s message box, sending nothing"
+          "test": "puts a prompt about one thread in the linked thread’s composer, sending nothing"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
@@ -833,7 +833,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
           "kind": "scene",
-          "test": "adds a comment’s discussion to a new thread, with the context in its message box and the note beside the comment"
+          "test": "adds a comment’s discussion to a new thread, with the context in its composer and the note beside the comment"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
@@ -843,7 +843,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
           "kind": "scene",
-          "test": "chooses which of several linked threads gets a discussion and adds it to the picked thread’s message box"
+          "test": "chooses which of several linked threads gets a discussion and adds it to the picked thread’s composer"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
@@ -887,7 +887,7 @@
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
           "kind": "scene",
-          "test": "adds every open remark to a new thread’s message box from the conversation, opens the thread and names it in the note"
+          "test": "adds every open remark to a new thread’s composer from the conversation, opens the thread and names it in the note"
         },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",

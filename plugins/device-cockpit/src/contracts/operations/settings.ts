@@ -17,7 +17,7 @@ export const deviceCockpitSettingsSave = defineOperation({
   id: 'deviceCockpit.settings.save',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Save a patch of Device Cockpit settings. Runs only when the user asked.',
+  description: 'Save a patch of Device Cockpit settings. Runs only when the person asked.',
   input: DeviceCockpitSettingsPatch,
   output: DeviceCockpitSettings,
   error: DeviceCockpitOperationError,

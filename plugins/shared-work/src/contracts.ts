@@ -78,7 +78,9 @@ export const sharedInvite = defineOperation({
   kind: 'mutation',
   personOnly: 'invite a contributor',
   description: 'Prepare one protected contributor invitation. Runs only when the person asked.',
-  input: Schema.Struct({ name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,38}$/u)).annotate({ description: 'Contributor username to invite.' }) }),
+  input: Schema.Struct({
+    name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,38}$/u)).annotate({ description: 'Contributor username to invite.' }),
+  }),
   output: Schema.Struct({ name: Schema.String, endsAt: Schema.Int }),
   error: SharedWorkFailure,
 })

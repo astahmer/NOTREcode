@@ -91,7 +91,10 @@ export type SharedLedger = HostLedger & { readonly leases: SharedLeases; readonl
 
 const refused = (error: LandingStoreUnavailable | LandingQueueBusy) => new LandingQueueUnavailable({ message: error.message, hint: error.hint })
 const broken = (error: { readonly message: string }) =>
-  new LandingQueueUnavailable({ message: `the ledger's copy could not be written: ${error.message}`, hint: 'Check that this machine can write the queue folder.' })
+  new LandingQueueUnavailable({
+    message: `the ledger's copy could not be written: ${error.message}`,
+    hint: 'Check that this machine can write the queue folder.',
+  })
 
 const isMark = (state: LandingStatus): state is (typeof MarkInput.Type)['state'] => state !== 'running' && state !== 'host-failed'
 const isSettled = (state: LandingStatus): state is Settled['state'] => state !== 'cancelled'

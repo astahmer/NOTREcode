@@ -22,12 +22,12 @@ Load it with:
 - `@notrecode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
 - `@notrecode/workspace` (optional but recommended) — makes the file half cheap and exact.
 
-| Operation            | Kind     | Notes                                                                                                                                                                                                                         |
-| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operation            | Kind     | Notes                                                                                                                                                                                                                           |
+| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata (one commit id per repository when the workspace spans several), or a content-addressed file snapshot. Reads the tree, so it says "runs only when the person asked". |
-| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                             |
-| `checkpoints.diff`   | query    | What changed since a checkpoint, a message or a turn: added/modified/removed files with `+`/`-` line counts, the bounded unified patch, plus how many messages arrived after its seq (capped at 500, `truncated` says so).    |
-| `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                        |
+| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                               |
+| `checkpoints.diff`   | query    | What changed since a checkpoint, a message or a turn: added/modified/removed files with `+`/`-` line counts, the bounded unified patch, plus how many messages arrived after its seq (capped at 500, `truncated` says so).      |
+| `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                          |
 
 Every failure is typed with a `hint`: `CheckpointDiffInvalid`, `CheckpointSinceUnavailable`, `CheckpointNotFound`,
 `CheckpointNothingToRewind`, `CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`,

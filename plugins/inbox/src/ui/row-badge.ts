@@ -97,7 +97,8 @@ export class ReadThread extends Command.Service<ReadThread>()('inbox-row-badge/R
           }),
           Effect.match({
             onSuccess: () => RowBadgeMessage.MarkedRead(),
-            onFailure: error => RowBadgeMessage.Failed({ message: `Could not mark these notifications read (${describeError(error)}); open the inbox to retry.` }),
+            onFailure: error =>
+              RowBadgeMessage.Failed({ message: `Could not mark these notifications read (${describeError(error)}); open the inbox to retry.` }),
           }),
         )
     }),

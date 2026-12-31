@@ -15,13 +15,13 @@ channel; publishing and listing work without federation loaded, search needs it.
 
 ## Operations
 
-| Id                     | Kind     | What                                                                                                                                                                                                                         |
-| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discovery.publish`    | mutation | `{ kind, name, ref, description?, endpoint?, operations?, tags?, ttlSeconds? }`: sign an entry for what this installation offers. Refused `publishOff` unless `federation-discovery.publish` lists the kind.                 |
-| `discovery.list`       | query    | This installation's own entries, each with `verified` (the signature re-checked), `revokedAt` and its source; `includeRevoked` shows withdrawn ones.                                                                         |
+| Id                     | Kind     | What                                                                                                                                                                                                                                         |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discovery.publish`    | mutation | `{ kind, name, ref, description?, endpoint?, operations?, tags?, ttlSeconds? }`: sign an entry for what this installation offers. Refused `publishOff` unless `federation-discovery.publish` lists the kind.                                 |
+| `discovery.list`       | query    | This installation's own entries, each with `verified` (the signature re-checked), `revokedAt` and its source; `includeRevoked` shows withdrawn ones.                                                                                         |
 | `discovery.search`     | mutation | Search locally plus every other installation in `federation-discovery.peers` (or `peers`), over the signed federation channel. Every answer is verified here before it is shown; `sources` reports per-source counts, rejections and errors. |
-| `discovery.revoke`     | mutation | `{ id, reason?, confirm: true }`: sign a revocation for an entry this installation published. Destructive (needs the opt-in); other installations drop it on their next search.                                                            |
-| `discovery.peerSearch` | query    | Served to other installations: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; other installations reach it through `discovery.search`.                                                                      |
+| `discovery.revoke`     | mutation | `{ id, reason?, confirm: true }`: sign a revocation for an entry this installation published. Destructive (needs the opt-in); other installations drop it on their next search.                                                              |
+| `discovery.peerSearch` | query    | Served to other installations: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; other installations reach it through `discovery.search`.                                                          |
 
 One `exposeTools` declaration in [src/plugin.ts](src/plugin.ts): every published operation is an agent tool, an MCP tool,
 a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four declare the
@@ -61,11 +61,11 @@ Config (`plugins.builtin.federation-discovery.config` / `federation-discovery.*`
 | Key                 | Default | What                                                     |
 | ------------------- | ------- | -------------------------------------------------------- |
 | `publish`           | `[]`    | Kinds this installation may publish. Nothing by default. |
-| `peers`             | `[]`    | Other installation urls searched by default.                           |
+| `peers`             | `[]`    | Other installation urls searched by default.             |
 | `ttlSeconds`        | 86400   | Default TTL of a published entry.                        |
 | `maxTtlSeconds`     | 2592000 | Longest TTL a publish may name (clamped).                |
 | `maxEntries`        | 500     | Live entries kept before publish refuses `indexFull`.    |
-| `peerTimeoutMillis` | 5000    | One other installation answer’s budget.                                |
+| `peerTimeoutMillis` | 5000    | One other installation answer’s budget.                  |
 
 Enable it with `notre plugins enable federation-discovery`, then for example:
 

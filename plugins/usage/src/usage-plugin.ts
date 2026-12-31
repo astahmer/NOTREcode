@@ -301,9 +301,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
               ),
               Effect.flatMap(([main]) =>
                 main === undefined || main.file === ''
-                  ? Effect.fail(
-                      archiveFailure('an in-memory database has no folder to archive beside', 'Run it against an installation: notre usage archive.'),
-                    )
+                  ? Effect.fail(archiveFailure('an in-memory database has no folder to archive beside', 'Run it against an installation: notre usage archive.'))
                   : Effect.succeed(context.path.join(context.path.dirname(main.file), 'archive', 'usage')),
               ),
               Effect.flatMap(use),

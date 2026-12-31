@@ -1292,7 +1292,10 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   onSome: next => next({ thread }),
                 })
               if (route === 'other installation-only' && (yield* peerRoute(input.thread)) === 'refused') {
-                return yield* new ThreadNotFound({ thread: input.thread, hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself' })
+                return yield* new ThreadNotFound({
+                  thread: input.thread,
+                  hint: 'the thread moved; retry so the other installation follows the owner-signed redirect itself',
+                })
               }
               if (route !== 'remote') {
                 const thread = yield* local(parsed === undefined ? input.thread : parsed.thread)

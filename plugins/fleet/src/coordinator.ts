@@ -1748,8 +1748,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       .origin(input.workerId)
       .pipe(
         Effect.mapError(
-          error =>
-            new WorkerUnavailable({ workerId: input.workerId, message: `no local address could be opened for it: ${error.message}`, hint: 'Retry.' }),
+          error => new WorkerUnavailable({ workerId: input.workerId, message: `no local address could be opened for it: ${error.message}`, hint: 'Retry.' }),
         ),
       )
     const stopAt = roster.hoursEndAt(input.workerId, WallClock.currentTimeMillis())

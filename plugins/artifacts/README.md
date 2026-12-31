@@ -68,7 +68,7 @@ Research, references and council: [research/chat-file-delivery-2026-12-24.md](..
 | `maxInlineTextChars`  | 400 000    | text attachment characters inlined into a prompt                                                                                                                       |
 | `maxImagesPerRequest` | 8          | images sent per model request (newest first); older ones are described                                                                                                 |
 | `allowPrivateUrls`    | false      | let `url` sources reach loopback, link-local, private and unique-local addresses                                                                                       |
-| `allowHosts`          | []         | network names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                                                               |
+| `allowHosts`          | []         | network names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                                                            |
 | `maxRedirects`        | 5          | redirects a `url` source follows; each hop passes the address guard                                                                                                    |
 | `allowRemotePaths`    | false      | let remote callers (MCP, transport tokens, relay devices) attach files by `path`, inside the workspace root only (Design 8)                                            |
 | `fetchTimeoutSeconds` | 15         | download deadline for a `url` source                                                                                                                                   |

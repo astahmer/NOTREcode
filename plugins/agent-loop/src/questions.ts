@@ -2620,8 +2620,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
             WHERE id = ${question.id} AND status = 'open' RETURNING id`,
         storageFailure,
       )
-      if (saved.length === 0)
-        return yield* new QuestionRefused({ message: 'this mockup set is no longer open', hint: 'Read it with `notre questions get`.' })
+      if (saved.length === 0) return yield* new QuestionRefused({ message: 'this mockup set is no longer open', hint: 'Read it with `notre questions get`.' })
       const next: Question = { ...question, mockup }
       yield* announce([next])
 

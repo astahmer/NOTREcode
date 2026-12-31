@@ -538,7 +538,10 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               'That run parked on a wait this plugin does not own; read it with runs.get and answer it with runs.approve.',
             )
           if (key !== undefined && key !== step.key)
-            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the plan approval that is waiting (notre plans show), or omit `key`.')
+            return yield* refused(
+              `plan ${row.id} waits on step ${step.key}, not ${key}`,
+              'Answer the plan approval that is waiting (notre plans show), or omit `key`.',
+            )
           const gate = PlanRules.mayApprove({
             participant: invocation.participant,
             owner: row.owner,

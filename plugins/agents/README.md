@@ -15,7 +15,7 @@ history.
 | `agents.enable`    | Turns an agent on or off: an agent that is off is left out of the `@` menu and mentions.                                                                      |
 | `agents.remove`    | Removes an agent (`confirm: true`); its threads stay. The built-in `@default` cannot be removed.                                                              |
 | `agents.threads`   | The threads an agent ran in, newest first, with how many and when it last ran.                                                                                |
-| `agents.events`    | Its history: created, edited (which fields), enabled or off, removed, each thread it started.                                                               |
+| `agents.events`    | Its history: created, edited (which fields), enabled or off, removed, each thread it started.                                                                 |
 
 The Agents panel (`Open Agents` in the palette) lists the loop's own agents beside an editor with Settings, Threads and
 Events tabs. Start thread runs `page.thread.new { agent }`: a new tab whose first message runs that agent.

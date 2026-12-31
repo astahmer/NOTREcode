@@ -136,7 +136,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | The preset that sets every plugin for a calm phone app             | Zen mode                         | `simple mode`; one panel alone                             |
 | One panel shown alone, its layout kept behind it                   | Focus panel                      | zen (that is the preset); `focus mode`                     |
 | A panel whose content everyone in the thread changes               | shared panel                     | shared state, live panel, surface                          |
-| A look-only person's request to be let edit a thread                | ask to edit                      | request access, edit access                                |
+| A look-only person's request to be let edit a thread               | ask to edit                      | request access, edit access                                |
 | The right to change a thread's shared panels, nothing else         | edit                             | write access, panel access                                 |
 | A place a person made in their thread list for threads             | thread folder                    | group (the list makes those), a project's folder           |
 | A short step-by-step look at a view's toolbar controls             | walkthrough                      | `tour`, `guided tour`                                      |

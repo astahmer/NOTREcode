@@ -229,7 +229,8 @@ const endWords = (model: ReviewsModel) => {
       ? { title: 'No visual review waits in this thread', note: 'Other threads wait on the reviews below.' }
       : { title: 'No visual review waits', note: 'When an agent asks for one in this thread, it opens here.' }
   const left = model.reviews.filter(waits).length
-  if (left > 0) return { title: left === 1 ? 'One more visual review waits' : `${String(left)} more visual reviews wait`, note: 'Asked since you sent the last one.' }
+  if (left > 0)
+    return { title: left === 1 ? 'One more visual review waits' : `${String(left)} more visual reviews wait`, note: 'Asked since you sent the last one.' }
   if (!model.reviews.every(question => question.status === 'answered'))
     return { title: 'No visual review waits any more', note: 'The agent took back what you had not answered.' }
   return { title: length === 1 ? 'The visual review is sent' : `All ${String(length)} visual reviews are sent`, note: 'The agent reads your answers now.' }

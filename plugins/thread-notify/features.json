@@ -108,7 +108,7 @@
         {
           "kind": "unit",
           "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
-          "test": "Stop these notices emits the page unsubscribe command for the target and subscriber"
+          "test": "Unsubscribe emits the page unsubscribe command for the target and subscriber"
         },
         {
           "kind": "system",

@@ -138,7 +138,7 @@ describe('ThreadPullRequests.link', () => {
     }),
   )
 
-  it.effect('names the plugin to turn on when no code host is registered, for an address and for a number', () =>
+  it.effect('names the plugin to enable when no code host is registered, for an address and for a number', () =>
     Effect.gen(function* () {
       const server = yield* makeThreadLinksTestServer({
         threads: [{ id: 't1', project: '/work/octo-repo', createdAt: created, updatedAt: created }],

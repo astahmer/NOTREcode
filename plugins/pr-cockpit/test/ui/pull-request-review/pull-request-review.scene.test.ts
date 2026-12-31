@@ -2152,10 +2152,7 @@ describe('Pull request panel: fix all open remarks', () => {
           .expect(fixAllButton)
           .toHaveText('Fix 2 open remarks in new thread')
           .expect(fixAllButton)
-          .toHaveAttribute(
-            'data-tip',
-            "Starts a thread on this pull request's branch and puts the 2 open remarks in its composer, for you to review and send",
-          )
+          .toHaveAttribute('data-tip', "Starts a thread on this pull request's branch and puts the 2 open remarks in its composer, for you to review and send")
 
         const diff = yield* filesScene({ activity })
         diff.expect(fixAllButton).toHaveText('Fix 2 open remarks in new thread')

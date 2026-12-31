@@ -90,13 +90,13 @@ never from input.
 
 ## Configuration (`drop` plugin options)
 
-| Option         | Default | Meaning                                                                                         |
-| -------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| `maxBytes`     | 20 MiB  | Largest file; never above `artifacts.maxBytes`, which refuses first.                            |
-| `ttlSeconds`   | 86400   | Default lifetime, clamped to 60 s – 7 days.                                                     |
-| `preview`      | `false` | Put an 80-character preview of a **text** drop in the notification body. Secrets never get one. |
-| `receiveFrom`  | `known` | `known` / `ask` / `off`; enforced on every inbound other installation drop by the outbox's hand-over.         |
-| `agentSecrets` | `false` | Let an agent open or accept a secret.                                                           |
+| Option         | Default | Meaning                                                                                               |
+| -------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `maxBytes`     | 20 MiB  | Largest file; never above `artifacts.maxBytes`, which refuses first.                                  |
+| `ttlSeconds`   | 86400   | Default lifetime, clamped to 60 s – 7 days.                                                           |
+| `preview`      | `false` | Put an 80-character preview of a **text** drop in the notification body. Secrets never get one.       |
+| `receiveFrom`  | `known` | `known` / `ask` / `off`; enforced on every inbound other installation drop by the outbox's hand-over. |
+| `agentSecrets` | `false` | Let an agent open or accept a secret.                                                                 |
 
 ## Operations
 

@@ -340,7 +340,7 @@ describe('enableGitHubAutoMerge', () => {
           _tag: 'ForgeRequestFailed',
           unknown: true,
           message:
-            'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
+            'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
         }),
       })
       expect(calls.filter(call => call.operationName === 'PrCockpitEnablePullRequestAutoMerge')).toHaveLength(1)
@@ -445,7 +445,7 @@ describe('disableGitHubAutoMerge', () => {
           _tag: 'ForgeRequestFailed',
           unknown: true,
           message:
-            'GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
+            'GitHub did not confirm disabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
         }),
       })
       expect(calls.filter(call => call.operationName === 'PrCockpitDisablePullRequestAutoMerge')).toHaveLength(1)

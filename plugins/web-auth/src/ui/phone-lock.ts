@@ -207,7 +207,9 @@ const form = PhoneLockDef.fragment((h, model: Model, status: PhonePinStatus) =>
       h.p
         .attr('id', 'phone-lock-state')
         .class(styles.state)
-        .children(status.configured ? `Enabled: your phones lock after ${minutesWords(status.afterMinutes)} unused.` : 'Disabled: your phones never ask for a PIN.'),
+        .children(
+          status.configured ? `Enabled: your phones lock after ${minutesWords(status.afterMinutes)} unused.` : 'Disabled: your phones never ask for a PIN.',
+        ),
       status.configured && status.phone && pinField(h, model, { id: 'phone-lock-current', label: 'Current PIN', value: model.current, typed: 'TypedCurrent' }),
       pinField(h, model, {
         id: 'phone-lock-new',

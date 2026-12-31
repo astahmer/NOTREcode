@@ -7,7 +7,8 @@ import { PrStewardSettings } from './settings.ts'
  */
 export const prStewardBuiltin = {
   id: 'pr-steward',
-  description: 'Watches GitHub pull requests for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.',
+  description:
+    'Watches GitHub pull requests for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.',
   enabledByDefault: false,
   config: PrStewardSettings,
   manifest: {

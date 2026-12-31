@@ -666,7 +666,10 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         Effect.gen(function* () {
           const host = input.host === undefined ? hosts[0] : hosts.find(candidate => candidate.name === input.host)
           if (host === undefined)
-            return yield* imageFailure(`no microVM machine named ${input.host ?? ''}`, `Configured machines: ${hosts.map(candidate => candidate.name).join(', ')}.`)
+            return yield* imageFailure(
+              `no microVM machine named ${input.host ?? ''}`,
+              `Configured machines: ${hosts.map(candidate => candidate.name).join(', ')}.`,
+            )
           const recipe = input.recipe ?? {}
           const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const fs = yield* FileSystem.FileSystem

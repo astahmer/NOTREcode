@@ -268,8 +268,7 @@ export const joinTeamPanel = {
   title: 'Join a team',
   category: 'people',
   icon: 'users',
-  description:
-    'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are enabled first.',
+  description: 'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are enabled first.',
   keywords: 'join team code invite link teammate',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/join-team' },
 } satisfies UiContribution

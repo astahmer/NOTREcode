@@ -118,7 +118,7 @@ export interface FederatedInstallationOptions {
   /** The URL peers reach this installation at, as host records and invitations carry it. */
   readonly url: string
   /** Wraps the HTTP client peer calls use, with the installation key (see `InstallationOptions.peerHttpClient`). */
-  readonly peerHttpClient?: InstallationOptions['other installationHttpClient']
+  readonly peerHttpClient?: InstallationOptions['peerHttpClient']
 }
 
 /**

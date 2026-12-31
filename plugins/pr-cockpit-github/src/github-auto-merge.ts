@@ -73,7 +73,7 @@ export const enableGitHubAutoMerge = Effect.fn('github auto merge enable')(funct
   }
   const outcome = yield* context.runMutation(
     pullRequest,
-    { name: 'enable auto-merge', lost: 'turning on auto-merge for' },
+    { name: 'enable auto-merge', lost: 'enabling auto-merge for' },
     GITHUB_ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION,
     { pullRequestId: found.id, mergeMethod, expectedHeadOid: action.expectedHeadSha },
     data => Option.exists(decodeEnableData(data), answer => answer.enablePullRequestAutoMerge !== null),
@@ -105,7 +105,7 @@ export const disableGitHubAutoMerge = Effect.fn('github auto merge disable')(fun
   }
   const outcome = yield* context.runMutation(
     pullRequest,
-    { name: 'disable auto-merge', lost: 'turning off auto-merge for' },
+    { name: 'disable auto-merge', lost: 'disabling auto-merge for' },
     GITHUB_DISABLE_PULL_REQUEST_AUTO_MERGE_MUTATION,
     { pullRequestId: found.id },
     data => Option.exists(decodeDisableData(data), answer => answer.disablePullRequestAutoMerge !== null),

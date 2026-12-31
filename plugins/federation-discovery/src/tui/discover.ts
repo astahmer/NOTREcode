@@ -163,7 +163,9 @@ const revokeInput = (row: ScreenRow): Schema.Json => {
   if (row.key === 'nothing-published') throw new Error(NOTHING_PUBLISHED)
   const key = keyOf(row)
   if (key.id === '')
-    throw new Error('this row is another installation that could not answer, not a publication: pick one of the entries above, or press esc to leave the filter')
+    throw new Error(
+      'this row is another installation that could not answer, not a publication: pick one of the entries above, or press esc to leave the filter',
+    )
   if (key.revokedAt !== null)
     throw new Error(
       `that ${key.kind} is revoked already: publish it again with \`notre tool discovery.publish kind=${key.kind} name=… ref=…\`; other installations drop this one on their next search`,

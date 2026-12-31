@@ -26,7 +26,7 @@ const setThreadMode = Effect.fnUntraced(function* (threadId: string, mode: 'buil
   const kernel = yield* Kernel
   const hint = 'Load the config built-in (it serves config.set), or run `notre config set agent-loop.mode <build|plan> --thread <id>`.'
   if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
-    return yield* new AgentLoopFailure({ message: "config.set is not loaded, so the only reads setting of the thread cannot be saved", hint })
+    return yield* new AgentLoopFailure({ message: 'config.set is not loaded, so the only reads setting of the thread cannot be saved', hint })
   yield* Participants.asPartOf('agent-loop')(
     kernel.invokeEncoded('config.set', { key: 'agent-loop.mode', value: mode, scope: 'thread', thread: threadId }),
   ).pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread's only reads setting failed: ${error._tag}`, hint })))

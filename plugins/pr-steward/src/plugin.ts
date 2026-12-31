@@ -231,7 +231,9 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
               Effect.fail(new MergeRefused({ id: input.id, message, ...(hint === undefined ? {} : { hint }) })),
             )
           if (!Participants.actsAsPerson(invocation.participant))
-            return yield* refuse(`${invocation.participant.kind} ${invocation.participant.id} may not merge ${input.id}: only a person merges a stewarded pull request`)
+            return yield* refuse(
+              `${invocation.participant.kind} ${invocation.participant.id} may not merge ${input.id}: only a person merges a stewarded pull request`,
+            )
           const gh = ghOf(row.config)
           const view = yield* gh.view
           if (view.state !== 'OPEN') return yield* refuse(`${input.id} is ${view.state}, not open`)

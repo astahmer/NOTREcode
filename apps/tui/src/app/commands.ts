@@ -247,10 +247,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         emit({ _tag: 'Steered', mode: result.mode ?? command.mode, runId: result.runId, delivered: result.delivered, queuedFor: result.queuedFor }),
       ),
     Interrupt: (command): Effect.Effect<void, unknown> =>
-      Effect.andThen(
-        connection.invoke(agentInterrupt, { runId: command.runId, reason: 'stopped from the TUI' }),
-        emit({ _tag: 'Notice', text: 'stopped' }),
-      ),
+      Effect.andThen(connection.invoke(agentInterrupt, { runId: command.runId, reason: 'stopped from the TUI' }), emit({ _tag: 'Notice', text: 'stopped' })),
     // Bound to the call the card showed (multiplayer M6): a call that changed since is refused, nothing recorded.
     Approve: (command): Effect.Effect<void, unknown> =>
       Effect.asVoid(

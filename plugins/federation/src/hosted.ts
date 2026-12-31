@@ -23,7 +23,10 @@ export const federationPublicUrl = Effect.fn('federation public url')(function* 
   if (settings.publicUrl !== undefined) return settings.publicUrl
   const address = yield* Effect.serviceOption(RuntimeServerAddress)
   if (Option.isNone(address))
-    return yield* new FederationAddressUnfixed({ message: 'federation needs the URL other installations reach this installation at', hint: `${publicUrlHint}.` })
+    return yield* new FederationAddressUnfixed({
+      message: 'federation needs the URL other installations reach this installation at',
+      hint: `${publicUrlHint}.`,
+    })
   const server = address.value
   const everyAddress = server.host === '0.0.0.0' || server.host === '::'
   if (server.port === 0 || everyAddress)

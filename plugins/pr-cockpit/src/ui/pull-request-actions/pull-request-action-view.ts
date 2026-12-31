@@ -247,9 +247,7 @@ const OutcomeNote = <M>(h: Html.H<M>, options: PullRequestActionPlaceOptions<M>)
         .class(styles.note)
         .attr('role', 'status')
         .attr('data-pr-action-outcome', 'handed-off')
-        .children(
-          `Prompt put in the composer of ${outcome.threadTitle === null ? 'the thread' : `“${outcome.threadTitle}”`}: review it there, then send it.`,
-        )
+        .children(`Prompt put in the composer of ${outcome.threadTitle === null ? 'the thread' : `“${outcome.threadTitle}”`}: review it there, then send it.`)
   }
 }
 

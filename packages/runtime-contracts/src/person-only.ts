@@ -29,7 +29,9 @@ export const personOnlyGuard = contributeEach({
     name: 'person-only',
     guard: () =>
       Effect.map(Effect.all([Effect.service(CurrentInvocation), callerIsPerson]), ([{ participant }, person]) =>
-        person ? Verdict.allow : Verdict.deny(`${named(participant)} cannot call ${operation.id}: only a person may. Ask the person to ${operation.personOnly}.`),
+        person
+          ? Verdict.allow
+          : Verdict.deny(`${named(participant)} cannot call ${operation.id}: only a person may. Ask the person to ${operation.personOnly}.`),
       ),
   }),
 })
