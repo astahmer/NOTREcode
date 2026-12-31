@@ -4,7 +4,7 @@
   "name": "notret3",
   "description": "A NOTREcode distribution that works and looks as close as possible to t3code: it enables the plugins t3code has an equivalent of.",
   "version": "0.1.0",
-  "readme": "# NOTREt3\n\nNOTREt3 is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to t3code. It turns\non the plugins t3code has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREt3 is not affiliated with, sponsored by or endorsed by\n> T3 Tools Inc. It is derived from the behaviour of t3code, whose code is\n> MIT-licensed; that licence covers the code, not its marks or trade dress. The\n> pack uses no T3 logos, app icons or wordmarks, and does not use the names\n> \"T3 Code\" or \"T3 Chat\".\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `threads`, `projects`, `inbox`\n- `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`\n- `reviews`, `code-viewer`, `terminal`\n- `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`\n\nIt disables no plugin yet; the NOTREcode-only plugins the pack turns off come\nfrom the gap audit.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notret3\n    notre packs install packs/notret3\n    notre packs remove notret3\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "readme": "# NOTREt3\n\nNOTREt3 is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to t3code. It turns\non the plugins t3code has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREt3 is not affiliated with, sponsored by or endorsed by\n> T3 Tools Inc. It is derived from the behaviour of t3code, whose code is\n> MIT-licensed; that licence covers the code, not its marks or trade dress. The\n> pack uses no T3 logos, app icons or wordmarks, and does not use the names\n> \"T3 Code\" or \"T3 Chat\".\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `threads`, `projects`, `inbox`\n- `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`\n- `reviews`, `code-viewer`, `terminal`\n- `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`\n- `notret3-themes`: the five t3code palettes as NOTREcode themes\n- `notret3-prompt-links`: links that open a new thread with a drafted prompt,\n  never sent on their own\n\nIt sets `project-scripts` to read a project's `t3.json` actions next to its\nNOTREcode scripts, paints the web UI with the Chat theme (`web.theme`), and\npicks the t3code layout (`web.layoutPreset`) and key bindings\n(`web.keymapActive`). Removing the pack puts each of these settings back as it\nwas.\n\nIt turns off the NOTREcode plugins t3code has no equivalent of: the multi-user\nand federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the\nfleet and compute plugins, the chat bridges, the planning and memory extras\n(`plans`, `backlog`, `memory`, `spaces`…) and\nNOTREcode's developer tools (`watchtower`, `evals`, `ui-kit`…).\n`notre packs preview packs/notret3` lists every plugin it changes. Turn any of\nthem back on with `notre plugins enable <id>`.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notret3\n    notre packs install packs/notret3\n    notre packs remove notret3\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
   "plugins": [
     {
       "id": "threads"
@@ -52,7 +52,330 @@
       "id": "skills"
     },
     {
-      "id": "project-scripts"
+      "id": "project-scripts",
+      "config": {
+        "sources": ["notrecode", "t3json"]
+      }
+    },
+    {
+      "id": "notret3-themes"
+    },
+    {
+      "id": "notret3-prompt-links"
+    },
+    {
+      "id": "acp",
+      "enabled": false
+    },
+    {
+      "id": "activity",
+      "enabled": false
+    },
+    {
+      "id": "advisor",
+      "enabled": false
+    },
+    {
+      "id": "agent-mail",
+      "enabled": false
+    },
+    {
+      "id": "agent-plan",
+      "enabled": false
+    },
+    {
+      "id": "agent-presets",
+      "enabled": false
+    },
+    {
+      "id": "agent-toolkit",
+      "enabled": false
+    },
+    {
+      "id": "agents",
+      "enabled": false
+    },
+    {
+      "id": "approved-command",
+      "enabled": false
+    },
+    {
+      "id": "assist",
+      "enabled": false
+    },
+    {
+      "id": "backlog",
+      "enabled": false
+    },
+    {
+      "id": "backup",
+      "enabled": false
+    },
+    {
+      "id": "best-of",
+      "enabled": false
+    },
+    {
+      "id": "branch-map",
+      "enabled": false
+    },
+    {
+      "id": "browser-use",
+      "enabled": false
+    },
+    {
+      "id": "bubblify",
+      "enabled": false
+    },
+    {
+      "id": "budgets",
+      "enabled": false
+    },
+    {
+      "id": "cache",
+      "enabled": false
+    },
+    {
+      "id": "carrier-iroh",
+      "enabled": false
+    },
+    {
+      "id": "catch-up",
+      "enabled": false
+    },
+    {
+      "id": "chat-bridge",
+      "enabled": false
+    },
+    {
+      "id": "chat-discord",
+      "enabled": false
+    },
+    {
+      "id": "chat-slack",
+      "enabled": false
+    },
+    {
+      "id": "cloud-sessions",
+      "enabled": false
+    },
+    {
+      "id": "codemode",
+      "enabled": false
+    },
+    {
+      "id": "codex-resets",
+      "enabled": false
+    },
+    {
+      "id": "comments",
+      "enabled": false
+    },
+    {
+      "id": "compositions",
+      "enabled": false
+    },
+    {
+      "id": "compute",
+      "enabled": false
+    },
+    {
+      "id": "compute-hetzner",
+      "enabled": false
+    },
+    {
+      "id": "compute-local",
+      "enabled": false
+    },
+    {
+      "id": "compute-microvm",
+      "enabled": false
+    },
+    {
+      "id": "compute-ssh",
+      "enabled": false
+    },
+    {
+      "id": "decide",
+      "enabled": false
+    },
+    {
+      "id": "decisions",
+      "enabled": false
+    },
+    {
+      "id": "draft-names",
+      "enabled": false
+    },
+    {
+      "id": "drafts",
+      "enabled": false
+    },
+    {
+      "id": "drop",
+      "enabled": false
+    },
+    {
+      "id": "dsh-compat",
+      "enabled": false
+    },
+    {
+      "id": "evals",
+      "enabled": false
+    },
+    {
+      "id": "external-hooks",
+      "enabled": false
+    },
+    {
+      "id": "fabric",
+      "enabled": false
+    },
+    {
+      "id": "federation",
+      "enabled": false
+    },
+    {
+      "id": "federation-discovery",
+      "enabled": false
+    },
+    {
+      "id": "fleet",
+      "enabled": false
+    },
+    {
+      "id": "fork-sync",
+      "enabled": false
+    },
+    {
+      "id": "guards",
+      "enabled": false
+    },
+    {
+      "id": "inspect",
+      "enabled": false
+    },
+    {
+      "id": "integration-queue",
+      "enabled": false
+    },
+    {
+      "id": "memory",
+      "enabled": false
+    },
+    {
+      "id": "multiplayer",
+      "enabled": false
+    },
+    {
+      "id": "participants",
+      "enabled": false
+    },
+    {
+      "id": "plans",
+      "enabled": false
+    },
+    {
+      "id": "policies",
+      "enabled": false
+    },
+    {
+      "id": "pools",
+      "enabled": false
+    },
+    {
+      "id": "presence",
+      "enabled": false
+    },
+    {
+      "id": "project-checks",
+      "enabled": false
+    },
+    {
+      "id": "prompt-stash",
+      "enabled": false
+    },
+    {
+      "id": "references",
+      "enabled": false
+    },
+    {
+      "id": "secret-sharing",
+      "enabled": false
+    },
+    {
+      "id": "self-improve",
+      "enabled": false
+    },
+    {
+      "id": "shared-panels",
+      "enabled": false
+    },
+    {
+      "id": "shared-work",
+      "enabled": false
+    },
+    {
+      "id": "skill-bench",
+      "enabled": false
+    },
+    {
+      "id": "spaces",
+      "enabled": false
+    },
+    {
+      "id": "swarm",
+      "enabled": false
+    },
+    {
+      "id": "task-collab",
+      "enabled": false
+    },
+    {
+      "id": "team",
+      "enabled": false
+    },
+    {
+      "id": "tui-mcp",
+      "enabled": false
+    },
+    {
+      "id": "tweet-context",
+      "enabled": false
+    },
+    {
+      "id": "ui-kit",
+      "enabled": false
+    },
+    {
+      "id": "vision",
+      "enabled": false
+    },
+    {
+      "id": "watchtower",
+      "enabled": false
+    },
+    {
+      "id": "web-tools",
+      "enabled": false
+    },
+    {
+      "id": "webmcp",
+      "enabled": false
+    },
+    {
+      "id": "whiteboard",
+      "enabled": false
     }
-  ]
+  ],
+  "settings": {
+    "web.theme": {
+      "mode": "system",
+      "name": "notret3-chat"
+    },
+    "web.layoutPreset": "t3code",
+    "web.keymapActive": {
+      "web": "t3code"
+    }
+  }
 }

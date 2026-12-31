@@ -1,18 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import {
-  PackDocument,
-  packsInstall,
-  packsList,
-  packsPreview,
-  packsRemove,
-  pluginsConfigure,
-  pluginsDisable,
-  pluginsInfo,
-} from '../src/contracts.ts'
-import { scratch, session } from './harness.ts'
+import { PackDocument, packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, pluginsDisable, pluginsInfo } from '../src/contracts.ts'
+import { managerBuiltins, scratch, session } from './harness.ts'
 
 /** The shipped NOTREt3 pack folder: a configuration of built-in plugins, never a fork. */
 const packFolder = (path: Path.Path) => path.join(import.meta.dirname, '..', '..', '..', 'packs', 'notret3')
@@ -68,11 +60,41 @@ describe('the NOTREt3 pack', () => {
         'mcp',
         'skills',
         'project-scripts',
+        'notret3-themes',
+        'notret3-prompt-links',
       ])
       for (const plugin of document.plugins ?? []) {
-        assert.notStrictEqual(plugin.enabled, false, `${plugin.id}: the skeleton disables no plugin yet`)
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
+      const disabled = (document.plugins ?? []).filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
+      // The NOTREcode-only plugins of the gap audit are off; the core and the t3code counterparts stay on.
+      assert.includeMembers(disabled, ['acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
+      for (const core of [
+        'config',
+        'storage-libsql',
+        'threads',
+        'runs',
+        'models',
+        'agent-loop',
+        'plugin-manager',
+        'web-app',
+        'web-auth',
+        'docklayout',
+        'members',
+        'code-intel',
+      ]) {
+        assert.notInclude(disabled, core, `${core} stays on`)
+      }
+      assert.deepStrictEqual(
+        (document.plugins ?? []).find(plugin => plugin.id === 'project-scripts')?.config,
+        { sources: ['notrecode', 't3json'] },
+        "project-scripts reads a project's t3.json",
+      )
+      assert.deepStrictEqual(
+        document.settings,
+        { 'web.theme': { mode: 'system', name: 'notret3-chat' }, 'web.layoutPreset': 't3code', 'web.keymapActive': { web: 't3code' } },
+        'the Chat theme, the t3code layout and the t3code keymap',
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -86,10 +108,14 @@ describe('the NOTREt3 pack', () => {
         const folder = packFolder(path)
         const { document } = yield* decodePack(folder)
         const ids = (document.plugins ?? []).map(plugin => plugin.id)
+        const enabledIds = (document.plugins ?? []).filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
+        const disabledIds = ids.filter(id => !enabledIds.includes(id))
         const configFile = path.join(dirs.home, 'config.json')
 
         yield* session({
           home: dirs.home,
+          // The pack sets settings, which the config plugin's registry checks.
+          profile: { builtins: () => withConfigBuiltin(managerBuiltins) },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             // Previous settings: one of the pack's plugins switched off on purpose, and one configured.
@@ -111,33 +137,40 @@ describe('the NOTREt3 pack', () => {
               'every plugin of the pack exists as a built-in on this runtime',
             )
             assert.deepStrictEqual(
-              plan.items.map(item => item.kind),
-              ids.map(() => 'plugin'),
+              plan.items.filter(item => item.kind === 'plugin').map(item => item.id),
+              ids,
             )
             assert.deepStrictEqual(
-              plan.items.map(item => item.id),
-              ids,
+              plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
+              ['add web.theme', 'add web.layoutPreset', 'add web.keymapActive'],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
             assert.deepStrictEqual(installed.installed, [], 'every plugin is a built-in')
-            assert.deepStrictEqual(installed.enabled, ids)
-            assert.deepStrictEqual(installed.items.filter(item => item.action === 'skip'), [])
+            assert.deepStrictEqual(installed.enabled, enabledIds)
+            assert.deepStrictEqual(
+              installed.items.filter(item => item.action === 'skip'),
+              [],
+            )
             assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'notret3.json')))
-            for (const id of ids) {
+            for (const id of enabledIds) {
               const info = yield* kernel.invoke(pluginsInfo, { id })
               assert.notStrictEqual(info.status, 'disabled', `${id} is enabled by the pack`)
             }
+            for (const id of disabledIds) {
+              assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled', `${id} is turned off by the pack`)
+            }
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
+            assert.deepInclude(JSON.parse(yield* fs.readFileString(configFile)).plugins.builtin.web.config, {
+              theme: { mode: 'system', name: 'notret3-chat' },
+              layoutPreset: 't3code',
+              keymapActive: { web: 't3code' },
+            })
 
             const removed = yield* kernel.invoke(packsRemove, { name: 'notret3', confirm: true })
             assert.strictEqual(removed.pack, 'notret3')
-            assert.strictEqual(
-              (yield* kernel.invoke(pluginsInfo, { id: 'project-scripts' })).status,
-              'disabled',
-              'project-scripts is back off',
-            )
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-scripts' })).status, 'disabled', 'project-scripts is back off')
             assert.strictEqual(
               (yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' })).status,
               'disabled',
@@ -150,7 +183,8 @@ describe('the NOTREt3 pack', () => {
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
-    // One runtime boot, the install generation and the removal generation.
-    30_000,
+    // One runtime boot, the install generation and the removal generation: 21.5 s warm and 70 s cold on an 8-core host
+    // at load 28-34 (2026-12-31); 30 s timed out under that load.
+    90_000,
   )
 })
