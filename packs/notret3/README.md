@@ -110,8 +110,9 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.regions`: no status bar under the page; a thread header with only
   its project and title, the run state and the three toggles; a message box
   with attach, the model, send and nothing under it; no timeline rail; the
-  details card instead of the docked thread details; no phone navbar, as
-  t3code draws them
+  details card instead of the docked thread details; no phone navbar; a
+  sidebar top bar with its toggle alone and no header over the thread
+  sidebar, as t3code draws them
 
 Removing the pack puts each of these settings back as it was.
 
