@@ -61,11 +61,15 @@ describe('a one-shot query through the shared daemon', () => {
           fs.readFileString(path.join(dirs.home, 'servers', 'last-query.json')),
           text => Schema.decodeUnknownSync(Schema.fromJsonString(LastQueryRoute))(text).route,
         )
-        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') => notre({ home: dirs.home, project: dirs.project, args, sharedServer })
+        const script = path.join(dirs.root, 'prompt.json')
+        yield* fs.writeFileString(script, JSON.stringify([{ text: ['one-shot answer'] }]))
+        const env = { NOTRECODE_SCRIPTED_MODEL: script }
+        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') =>
+          notre({ home: dirs.home, project: dirs.project, args, sharedServer, env })
         const created = yield* run(['threads', 'new', 'served by the daemon'], 'off')
         assert.strictEqual(created.exitCode, 0, created.stderr)
 
-        const daemon = yield* spawnDaemon({ home: dirs.home, env: daemonKnobs })
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...daemonKnobs, ...env } })
         const pid = Number(daemon.pid)
         yield* Effect.addFinalizer(() => killDaemons([pid]))
         const slot = yield* eventually(readServer(dirs.home), 'the daemon publishes its server.json', patient)
@@ -74,6 +78,12 @@ describe('a one-shot query through the shared daemon', () => {
           info._tag === 'Some' ? info.value.projects.map(project => project.project) : undefined,
         )
         assert.deepStrictEqual(yield* hosted, [], 'nothing asked the daemon for this project yet')
+
+        // The auto query below proves the same home, project and script can reach this daemon.
+        const prompt = yield* run(['-p', 'answer once'], 'auto')
+        assert.strictEqual(prompt.exitCode, 0, prompt.stderr)
+        assert.include(prompt.stdout, 'one-shot answer')
+        assert.deepStrictEqual(yield* hosted, [], 'a foreground prompt must not boot the project on the running daemon')
 
         const local = yield* run(['threads', 'list', '--json'], 'off')
         assert.strictEqual(local.exitCode, 0, local.stderr)
@@ -97,7 +107,7 @@ describe('a one-shot query through the shared daemon', () => {
         assert.strictEqual(anyCursor(fallback.stdout), anyCursor(local.stdout), 'with the daemon gone the read runs in-process, same bytes')
         assert.include(['no-daemon', 'fallback'], yield* lastRoute, 'a killed daemon leaves either no slot or one that does not answer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // A daemon boot, its project boot, and four `notre` processes from sources.
+    // A daemon boot, its project boot, and five `notre` processes from sources.
     180_000,
   )
 
