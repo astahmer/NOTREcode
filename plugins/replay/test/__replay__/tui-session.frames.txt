@@ -315,9 +315,9 @@
 │/ search              ││ local                                                │
 │● Say hello           ││  Say hello                                           │
 │                      ││                                                      │
-│                      ││ default                                              │
-│                      ││  Hello from the agent.                               │
-│                      ││  ── Answered on <machine> · scripted/default ──      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -334,7 +334,7 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ✓ done  default · scripted/default  pair 11111111           enter send
+ remote  ✓ done  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 13 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐

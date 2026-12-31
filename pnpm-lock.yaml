@@ -635,6 +635,9 @@ importers:
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../plugins/usage
+      '@notrecode/voice':
+        specifier: workspace:*
+        version: link:../../plugins/voice
       '@notrecode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower

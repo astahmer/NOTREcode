@@ -8,6 +8,7 @@ import { centredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -216,20 +217,18 @@ const styles = {
   step: css.class({
     display: 'flex',
     alignItems: 'center',
+    justifyContent: 'flex-start',
     gap: 1,
     width: '100%',
     minHeight: '36px',
     paddingInline: 1.5,
     borderWidth: 0,
     borderRadius: 0,
-    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     fontSize: 'base',
     fontWeight: 'normal',
     textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&:disabled': { color: 'fg-subtle', cursor: 'default', backgroundColor: 'transparent' },
     phone: { minHeight: 'tap' },
@@ -322,7 +321,7 @@ export const CommitDialogNoDeps = Def.make({
           .attr('data-commit-step', row.step)
           .attr('disabled', refusal !== '' || model.running || model.said !== '' ? '' : undefined)
           .attr('data-tip', refusal === '' ? undefined : refusal)
-          .class(styles.step)
+          .class(classes(buttonClasses.ghost, styles.step))
           .on('click', Message.Picked({ step: row.step }))
           .children(
             h.span.class(classes(styles.stepIcon, row.icon)).attr('aria-hidden', 'true'),
@@ -356,22 +355,13 @@ export const CommitDialogNoDeps = Def.make({
                   .popup(h.div.class(classes(centredPanel.popup, phoneTargets)))
                   .attr('aria-labelledby', id('title'))
                   .children(
-                    h.div
-                      .class(centredPanel.header)
-                      .children(
-                        h.span
-                          .class(centredPanel.badge)
-                          .attr('aria-hidden', 'true')
-                          .children(h.span.class(classes(styles.badgeIcon, iconMasks.commit))),
-                        h.button
-                          .attr('type', 'button')
-                          .attr('data-commit-close', '')
-                          .attr('aria-label', 'Close')
-                          .attr('data-tip', 'Close')
-                          .class(buttonClasses.iconSm)
-                          .on('click', Message.Closed())
-                          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-                      ),
+                    h.div.class(centredPanel.header).children(
+                      h.span
+                        .class(centredPanel.badge)
+                        .attr('aria-hidden', 'true')
+                        .children(h.span.class(classes(styles.badgeIcon, iconMasks.commit))),
+                      closeButton(h, { onPress: Message.Closed() }).attr('data-commit-close', '').attr('data-tip', 'Close'),
+                    ),
                     h.h2.attr('id', id('title')).class(centredPanel.title).children('Commit your changes'),
                     h.div.class(centredPanel.body).children(
                       h.div.class(styles.row).children(
@@ -398,17 +388,20 @@ export const CommitDialogNoDeps = Def.make({
                               ),
                       ),
                       // jj has no staging area and a git commit here takes every change: the switch says so, on and still.
-                      h.div.class(styles.toggle).attr('data-tip', 'Every change in the workspace is committed').children(
-                        switchControl(h, {
-                          id: id('unstaged'),
-                          label: 'Include unstaged',
-                          checked: true,
-                          disabled: true,
-                          onToggle: Message.Refreshed(),
-                          showLabel: true,
-                          labelAfter: true,
-                        }).attr('data-commit-unstaged', ''),
-                      ),
+                      h.div
+                        .class(styles.toggle)
+                        .attr('data-tip', 'Every change in the workspace is committed')
+                        .children(
+                          switchControl(h, {
+                            id: id('unstaged'),
+                            label: 'Include unstaged',
+                            checked: true,
+                            disabled: true,
+                            onToggle: Message.Refreshed(),
+                            showLabel: true,
+                            labelAfter: true,
+                          }).attr('data-commit-unstaged', ''),
+                        ),
                       h.label.class(styles.field).children(
                         'Commit message',
                         h.textarea
@@ -454,12 +447,7 @@ export const CommitDialogNoDeps = Def.make({
                             .class(styles.continue)
                             .on('click', Message.Continued())
                             .children(model.running ? 'Working…' : 'Continue')
-                        : h.button
-                            .attr('type', 'button')
-                            .attr('data-commit-done', '')
-                            .class(styles.continue)
-                            .on('click', Message.Closed())
-                            .children('Done'),
+                        : h.button.attr('type', 'button').attr('data-commit-done', '').class(styles.continue).on('click', Message.Closed()).children('Done'),
                     ),
                   ),
               ),

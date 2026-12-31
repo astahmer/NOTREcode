@@ -150,6 +150,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"catch-up","enabled":true,"conditional":false,"people":false,"operations":["catchUp.*"],"requires":["threads"]},
   {"id":"themes","enabled":true,"conditional":false,"people":false,"operations":[],"requires":[]},
   {"id":"notret3-themes","enabled":false,"conditional":false,"people":false,"operations":[],"requires":[]},
+  {"id":"notrecodex-themes","enabled":false,"conditional":false,"people":false,"operations":[],"requires":[]},
   {"id":"tailscale","enabled":false,"conditional":false,"people":false,"operations":["tailscale.*"],"requires":[]},
   {"id":"tunnel","enabled":false,"conditional":false,"people":false,"operations":["tunnel.*"],"requires":[]},
   {"id":"disk","enabled":true,"conditional":false,"people":false,"operations":["disk.usage","disk.scan","disk.preview","disk.reclaim","disk.headroom","disk.rootAssign","disk.roots"],"requires":[]},

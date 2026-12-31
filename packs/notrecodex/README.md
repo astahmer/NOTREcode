@@ -68,7 +68,7 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `catch-up`             | `/recap`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 | `notrecodex-themes`    | The default colours, Codex's accent on dark and light                 | `codex-rs/tui/src/style.rs`                        |
 
-It turns the other 111 built-ins off: Codex has no equivalent of them.
+It turns the other 112 built-ins off: Codex has no equivalent of them.
 A plugin with no row in this table stays off; a test fails when the two
 disagree.
 
