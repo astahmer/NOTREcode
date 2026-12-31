@@ -155,6 +155,7 @@ const placementsOf = Effect.gen(function* () {
     conditional: entry.enabledWhen !== undefined,
     people: entry.people === true,
     operations: entry.manifest?.capabilities?.operations ?? [],
+    requires: runtime.requiredPlugins(entry.manifest ?? {}).map(required => required.id),
   }))
 })
 

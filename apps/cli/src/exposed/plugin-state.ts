@@ -47,16 +47,36 @@ export type OffState = 'disabled' | 'builtin-off'
 
 /**
  * Why a built-in is off beyond its own switch, and the command that changes that: a people built-in waits for sharing on
- * a solo home (multiplayer M34), which `notre sharing start` turns on for every people built-in at once.
+ * a solo home (multiplayer M34), which `notre sharing start` turns on for every people built-in at once; a built-in that
+ * is on needs a plugin the person switched off by hand, which the boot leaves out with it (`enabledBuiltinIds`), and only
+ * that plugin's own switch brings both back.
  */
-export interface OffReason {
-  /** The words a refusal says after "off while" (`only you use this installation`). */
-  readonly why: string
-  readonly command: string
-}
+export type OffReason =
+  | {
+      readonly kind: 'solo'
+      /** The words a refusal says after "off while" (`only you use this installation`). */
+      readonly why: string
+      readonly command: string
+    }
+  | {
+      readonly kind: 'requires'
+      /** The plugin switched off by hand that this one requires, directly or through another requirement. */
+      readonly plugin: string
+      /** The words a refusal says after "off because" (`the threads plugin it requires is disabled`). */
+      readonly why: string
+      readonly command: string
+    }
 
 /** A people built-in a solo home leaves out. */
-const soloReason: OffReason = { why: 'only you use this installation', command: 'notre sharing start' }
+const soloReason: OffReason = { kind: 'solo', why: 'only you use this installation', command: 'notre sharing start' }
+
+/** A built-in left out because `plugin`, which it requires, is switched off by hand. */
+const requiresReason = (plugin: string): OffReason => ({
+  kind: 'requires',
+  plugin,
+  why: `the ${plugin} plugin it requires is disabled`,
+  command: `notre plugins enable ${plugin}`,
+})
 
 /** A plugin's state, with the reason a built-in is off when it is more than its switch. */
 export interface PluginStatus {
@@ -135,6 +155,8 @@ export interface BuiltinPlacement {
   readonly people: boolean
   /** Its manifest's `capabilities.operations` prefixes (`traces.*`, `hooks.*`). */
   readonly operations: ReadonlyArray<string>
+  /** The plugin ids its manifest's `requires.plugins` names: one switched off by hand leaves this one out of the boot. */
+  readonly requires: ReadonlyArray<string>
 }
 
 /** One command group a built-in's exposed operations fill (`accounts` for `ai-accounts`), as `builtinGroups` lists it. */
@@ -173,13 +195,34 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
 }
 
 /**
- * Whether `id` is a built-in of this build that is off: a switch this installation records for it first, else the default
- * of the entry this build declares (`isBuiltinEnabled`, the boot's own decision). A recorded switch answers alone, which is
+ * The first built-in `id` requires, directly or through another requirement, that this installation switched off by hand:
+ * the boot turns on every other requirement (`closeOverRequirements`) and leaves out an entry whose requirement stays off
+ * (`enabledBuiltinIds`), so this one is off too, and only that plugin's own switch brings it back. `undefined` when every
+ * requirement this build ships can load.
+ */
+const requirementSwitchedOff = (id: string, placements: ReadonlyArray<BuiltinPlacement>, layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>) => {
+  const byId = new Map(placements.map(each => [each.id, each]))
+  const seen = new Set([id])
+  const pending = [id]
+  while (pending.length > 0) {
+    for (const required of byId.get(pending.shift() ?? '')?.requires ?? []) {
+      if (seen.has(required) || !byId.has(required)) continue
+      if (builtinSettings(required, layers).enabled === false) return required
+      seen.add(required)
+      pending.push(required)
+    }
+  }
+  return undefined
+}
+
+/**
+ * Whether `id` is a built-in of this build that is off by its own switch or default: a switch this installation records
+ * for it first, else the default of the entry this build declares (`isBuiltinEnabled`, the boot's own decision). A recorded switch answers alone, which is
  * how a built-in the CLI profile composes is named without loading it; the rest is the generated placements, and only a
  * conditional entry with a recorded config asks the runtime's catalogue (`./builtin-condition.ts`). An entry that is on,
  * or an id nothing declares, answers `absent`, so the caller keeps its generic line.
  */
-const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
+const ownBuiltinState = Effect.fn('own builtin state')(function* (options: {
   readonly id: string
   readonly settings: typeof PluginEntry.Type
   /** The config layers, read for the sharing setting a people built-in answers to without the runtime. */
@@ -213,6 +256,24 @@ const builtinPluginState = Effect.fn('builtin plugin state')(function* (options:
   )
 
   return loads ? { state: 'absent' } : { state: 'builtin-off', reason: soloReason }
+})
+
+/**
+ * Whether `id` is a built-in of this build that is off, its own switch first and then its requirements: one that is on
+ * still is off while a plugin it requires is switched off by hand (`requirementSwitchedOff`), with that plugin as the
+ * reason.
+ */
+const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
+  readonly id: string
+  readonly settings: typeof PluginEntry.Type
+  readonly layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>
+  readonly project: string
+}): Effect.fn.Return<PluginStatus, never, FileSystem.FileSystem | Path.Path> {
+  const own = yield* ownBuiltinState(options)
+  if (own.state === 'builtin-off') return own
+  const blocked = requirementSwitchedOff(options.id, yield* builtinPlacements, options.layers)
+
+  return blocked === undefined ? own : { state: 'builtin-off', reason: requiresReason(blocked) }
 })
 
 /**

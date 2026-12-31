@@ -6,6 +6,7 @@ import { Config, Effect, Option, Schema, Stream } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { builtinOperations } from '../exposed/builtin-operations.gen.ts'
+import type { OffReason } from '../exposed/plugin-state.ts'
 import { formats } from '../format.ts'
 import { onServer, ownedCall } from '../on-server.ts'
 import { ServerCalls } from '../remote.ts'
@@ -79,10 +80,12 @@ const offOwnerOf = (id: string) =>
  * The hint for an operation whose plugin is off: its own switch turns it on, and a people built-in a solo home leaves out
  * (multiplayer M34) also names why and `notre sharing start` beside it (PR #82 review 2, point 1).
  */
-const offHint = (off: { readonly plugin: string; readonly reason?: { readonly why: string; readonly command: string } }, id: string) =>
+const offHint = (off: { readonly plugin: string; readonly reason?: OffReason }, id: string) =>
   off.reason === undefined
     ? `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`
-    : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: turn it on alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which turns it on with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
+    : off.reason.kind === 'requires'
+      ? `The ${off.plugin} plugin serves ${id} and is off because ${off.reason.why}: turn ${off.reason.plugin} on with \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
+      : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: turn it on alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which turns it on with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
 
 const findOperation = Effect.fn('operation find')(function* (id: string) {
   const operations = yield* registry

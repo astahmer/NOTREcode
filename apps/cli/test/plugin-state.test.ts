@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { isBuiltinEnabled } from '@notrecode/runtime'
+import { isBuiltinEnabled, requiredPlugins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, type Schema } from 'effect'
 import { builtinPlacements } from '../src/exposed/builtin-operations.gen.ts'
 import { offOwnerOf, pluginState } from '../src/exposed/plugin-state.ts'
@@ -18,7 +18,7 @@ const cliEntries = await Effect.runPromise(
  */
 
 /** Why a solo home leaves a people built-in off, and the command that turns sharing on. */
-const solo = { why: 'only you use this installation', command: 'notre sharing start' }
+const solo = { kind: 'solo', why: 'only you use this installation', command: 'notre sharing start' }
 
 const inScratch = <A, E>(config: Schema.Json | undefined, test: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>, recognised?: Schema.Json) =>
   Effect.gen(function* () {
@@ -43,6 +43,7 @@ describe('the pre-boot plugin state', () => {
         conditional: entry.enabledWhen !== undefined,
         people: entry.people === true,
         operations: entry.manifest?.capabilities?.operations ?? [],
+        requires: requiredPlugins(entry.manifest ?? {}).map(required => required.id),
       })),
     )
   })
@@ -88,6 +89,27 @@ describe('the pre-boot plugin state', () => {
       assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { members: { enabled: true } } } }, pluginState('members')), { state: 'enabled' })
       // A built-in that is not a people one never asks about sharing.
       assert.deepStrictEqual(yield* inScratch(undefined, pluginState('threads')), { state: 'absent' })
+    }),
+  )
+
+  it.effect('a built-in that is on is off while a plugin it requires is switched off by hand, and names that plugin (q7m2xk4d)', () =>
+    Effect.gen(function* () {
+      // `threads` off by hand: the boot turns on no requirement a person switched off and leaves `inbox` out with it
+      // (`enabledBuiltinIds`), so `notre inbox list` must name threads, not answer `unknown command "inbox"`.
+      const threadsOff = { plugins: { builtin: { threads: { enabled: false } } } }
+      const becauseThreads = { kind: 'requires', plugin: 'threads', why: 'the threads plugin it requires is disabled', command: 'notre plugins enable threads' }
+      assert.deepStrictEqual(yield* inScratch(threadsOff, pluginState('inbox')), { state: 'builtin-off', reason: becauseThreads })
+      assert.deepStrictEqual(yield* inScratch(threadsOff, offOwnerOf(['inbox', 'list'])), { plugin: 'inbox', state: 'builtin-off', reason: becauseThreads })
+      // Through another requirement: delegation needs triggers, which needs threads.
+      assert.deepStrictEqual(yield* inScratch(threadsOff, pluginState('delegation')), { state: 'builtin-off', reason: becauseThreads })
+      // Its own switch on changes nothing while the requirement stays off.
+      const inboxOn = { plugins: { builtin: { threads: { enabled: false }, inbox: { enabled: true } } } }
+      assert.deepStrictEqual(yield* inScratch(inboxOn, pluginState('inbox')), { state: 'builtin-off', reason: becauseThreads })
+      // Its own switch off is the whole answer: no requirement reason.
+      const bothOff = { plugins: { builtin: { threads: { enabled: false }, inbox: { enabled: false } } } }
+      assert.deepStrictEqual(yield* inScratch(bothOff, pluginState('inbox')), { state: 'builtin-off' })
+      // A requirement off by default is turned on by the boot (`closeOverRequirements`): not a reason.
+      assert.deepStrictEqual(yield* inScratch(undefined, pluginState('inbox')), { state: 'absent' })
     }),
   )
 

@@ -105,7 +105,7 @@ A one-off test ran 70 singles and 20 groups of eight, each asked 82 reads, the p
 
 Evidence and file lines: [the audit](../../verification/quality/composition-2026-12-24.md).
 
-- [ ] **NOT STARTED** `notre inbox list` with `threads` off says `unknown command "inbox"`: a built-in that is off only because one it requires is off should name the plugin to turn on, as one turned off directly does ^q7m2xk4d
+- [x] **DONE** `notre inbox list` with `threads` off says `unknown command "inbox"`: a built-in that is off only because one it requires is off should name the plugin to turn on, as one turned off directly does. The generated placements carry each built-in's `requires`, and the pre-boot guard answers `builtin-off` with the requirement switched off by hand as the reason (`the inbox plugin is built in and off because the threads plugin it requires is disabled … Enable threads: notre plugins enable threads`). Proof: `apps/cli/test/plugin-state.test.ts` and `apps/cli/test/plugins-command-state.test.ts` (23 passed, 4 red without the fix). ^q7m2xk4d
 - [ ] **NOT STARTED** The server and project start sets are data on the built-in's own entry, not three lists of plugin names (`surfaces.ts`, `capabilities.ts`, `profile.ts`) ^w3h8vn5r
 - [ ] **NOT STARTED** `packages/runtime` stops importing 15 plugins: generated mounts move to the distribution, six plugins hand their part in ^c9t4pz6j
 - [ ] **NOT STARTED** A built-in moved out of the repository keeps its screens: lend plugin files `Button`, `Layer`, `inlineError`, `wall-clock` and `threads/contracts` first ^f5y1gs8b

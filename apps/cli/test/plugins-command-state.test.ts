@@ -139,6 +139,27 @@ describe('a built-in plugin that is off', () => {
   )
 
   live(
+    'a built-in left out because a plugin it requires is off names that plugin (q7m2xk4d)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Turned off by hand, as an import or an edit does: `plugins disable threads` would refuse while inbox needs it.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { threads: { enabled: false } } } }))
+        const refused = yield* notre(dirs, ['inbox', 'list'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
+        assert.strictEqual(refused.failure?.code, 'unknown_command')
+        assert.include(refused.failure?.message ?? '', 'the inbox plugin is built in and off because the threads plugin it requires is disabled')
+        assert.include(refused.failure?.message ?? '', 'notre inbox list is not a command')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins enable threads')
+        assert.notInclude(refused.failure?.message ?? '', 'unknown command "inbox"')
+      }),
+    120_000,
+  )
+
+  live(
     'a group whose plugin ships off names it, and `notre help <group>` answers the same way (M4)',
     () =>
       Effect.gen(function* () {
