@@ -1,5 +1,5 @@
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
-import { ApprovalCycleMode, approvalCycleSteps } from '@notrecode/runtime-contracts/approvals'
+import { ApprovalCycleMode, ApprovalPreset, approvalCycleSteps } from '@notrecode/runtime-contracts/approvals'
 import { Effect, Option, Predicate, Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the person asked for this change.'
@@ -773,6 +773,42 @@ export const approvalsSetMode = defineOperation({
   error: ApprovalModeNotSaved,
 })
 
+/** No permission preset has that id; the list comes from `approvals.listPresets`. */
+export class ApprovalPresetNotFound extends Schema.TaggedError<ApprovalPresetNotFound>()('ApprovalPresetNotFound', {
+  preset: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const approvalsListPresets = defineOperation({
+  id: 'approvals.listPresets',
+  kind: 'query',
+  ownerOnly: true,
+  description:
+    'Lists the configured permission presets (`approvals.presets`): each has an id, a label and description, the two Codex axes it pairs (`sandboxMode`: read-only, workspace-write, danger-full-access; `approvalPolicy`: untrusted, on-request, never) and the NOTREcode approval mode it applies. Also returns the effective mode, where it came from, and the active preset id (`null` while a step such as `auto-review` has no preset). Read-only.',
+  input: ModeScope,
+  output: Schema.Struct({
+    presets: Schema.Array(ApprovalPreset),
+    active: Schema.NullOr(Schema.NonEmptyString),
+    mode: ApprovalMode,
+    source: Schema.Literals(['thread', 'parent', 'project', 'default']),
+    /** The scope the answer is for, echoed so a caller (the TUI screen) can switch that same thread or project. */
+    scope: ModeScope,
+  }),
+})
+
+export const approvalsSetPreset = defineOperation({
+  id: 'approvals.setPreset',
+  kind: 'mutation',
+  personOnly: 'change the approval mode themselves: `notre approvals set-preset`',
+  ownerOnly: true,
+  description:
+    'Switches `thread` or `project` (default: the calling scope) to a permission preset from `approvals.listPresets`: sets the approval mode the preset maps to. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+  input: Schema.Struct({ preset: Schema.NonEmptyString, ...ModeScope.fields }),
+  output: Schema.Struct({ preset: Schema.String, mode: ApprovalMode, scope: ModeScope }),
+  error: Schema.Union([ApprovalModeNotSaved, ApprovalPresetNotFound]),
+})
+
 /** One call `auto-review` refused: recorded in the thread as data and in the approvals plugin for one retry. */
 export const ApprovalDenial = Schema.Struct({
   id: Schema.String,
@@ -949,7 +985,15 @@ export const shellGuardOperations = [shellGuard, shellReadingProgram] as const
 export const historyOperations = [workspaceFileAt] as const
 /** What a Force stop asks of the shell: the agent loop calls these, and no agent gets them as tools. */
 export const shellThreadOperations = [shellThreadJobs, shellEndThreadJobs] as const
-export const approvalOperations = [approvalsGetMode, approvalsSetMode, approvalsRetryDenied, approvalsCycleMode, approvalCycleSteps] as const
+export const approvalOperations = [
+  approvalsGetMode,
+  approvalsSetMode,
+  approvalsListPresets,
+  approvalsSetPreset,
+  approvalsRetryDenied,
+  approvalsCycleMode,
+  approvalCycleSteps,
+] as const
 /**
  * Opening any path on the machine, for the owner alone: registered by the plugin and reachable from the owner's page
  * and the CLI, but never in `toolOperations`, so no agent (a guest's included) gets them as tools.

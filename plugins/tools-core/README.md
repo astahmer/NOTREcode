@@ -22,13 +22,40 @@ File and shell tools as kernel operations, plus the default approval policy. Age
 | `shell.threadJobs`      | query    | The background jobs of one thread, running and ended since the server started, and the running ones no thread started. Internal: `agent.backgroundCommands` and `delegation.threadBackgroundJobs` read it.                                                                                                                                                                                                                                             |
 | `approvals.getMode`     | query    | Effective mode for a thread/project (or the calling scope) and where it came from: `ask`, `auto-edit`, `auto-review`, `full-access` (`full-auto` is its older name).                                                                                                                                                                                                                                                                                   |
 | `approvals.setMode`     | mutation | Sets or clears a thread/project mode. Humans only.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `approvals.listPresets` | query    | Lists the named permission presets (`approvals.presets`) as data with both Codex axes (`sandboxMode`, `approvalPolicy`), the NOTREcode mode each maps to, and which preset is active. Read-only.                                                                                                                                                                                                                                                       |
+| `approvals.setPreset`   | mutation | Switches a thread or project to a named permission preset, setting the approval mode it maps to. Humans only. Runs only when the user asked.                                                                                                                                                                                                                                                                                                           |
 | `approvals.cycleMode`   | mutation | Moves the mode (or the contributed `plan` step) one entry along `approvals.cycle` for a thread or project and returns the mode now in effect. Humans only.                                                                                                                                                                                                                                                                                             |
 | `approvals.retryDenied` | mutation | Allows exactly one retry of a recent auto-review denial, by id or the newest of the calling thread. Runs only when the user asked.                                                                                                                                                                                                                                                                                                                     |
 | `approvals.cycleSteps`  | query    | The steps plugins contribute to the approval cycle as data (agent-plan contributes `plan`).                                                                                                                                                                                                                                                                                                                                                            |
 
 Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`PathOutsideWorkspace`, `FileNotFound`,
 `NotAFile`, `BinaryFile`, `FileTooLarge`, `FileNotRead`, `FileExists`, `EditFailed` with `lines`/`candidates`,
-`PatchFailed`, `InvalidPattern`, `FsFailure`, `ShellFailure`, `JobNotFound`, `ApprovalModeChangeDenied`).
+`PatchFailed`, `InvalidPattern`, `FsFailure`, `ShellFailure`, `JobNotFound`, `ApprovalModeChangeDenied`,
+`ApprovalPresetNotFound`).
+
+## Permission presets
+
+Presets are data in `approvals.presets` (installation setting, editable by a person or a pack): each names an `id`, a
+`label`, a `description`, the two Codex axes (`sandboxMode` and `approvalPolicy`) and the NOTREcode `mode` it applies.
+`approvals.listPresets` and `approvals.setPreset` are exposed on every channel; the TUI `/approvals` screen lists them
+and applies the picked one to the open thread. The default list is Codex's three:
+
+| Preset      | `sandboxMode`        | `approvalPolicy` | NOTREcode mode | Effect in NOTREcode                                                        |
+| ----------- | -------------------- | ---------------- | -------------- | -------------------------------------------------------------------------- |
+| Read Only   | `read-only`          | `untrusted`      | `ask`          | Every edit and command asks; reads run unasked.                            |
+| Auto        | `workspace-write`    | `on-request`     | `auto-edit`    | Workspace file edits run; commands and edits of `.notrecode` settings ask. |
+| Full Access | `danger-full-access` | `never`          | `full-access`  | Nothing asks: tools, processes and MCP writes run unasked.                 |
+
+Switching a preset only sets the approval mode; the two Codex axes are recorded on the preset and shown by
+`approvals.listPresets`, not enforced by a preset switch. Gaps against Codex's sandboxing:
+
+- Codex's per-command OS sandbox (Seatbelt on macOS, Landlock/bubblewrap on Linux, Windows sandbox) is not selected by a
+  preset here. `tools-core`'s `tools.sandbox` already enforces bubblewrap/Seatbelt on `shell.run` when its own `mode` is
+  `enforce`, and `compute-microvm` offers VM/container isolation for whole machines; `compute-local` is a plain worker
+  process on the machine. Mapping: `read-only` and `workspace-write` correspond to `compute-microvm` isolation (without a
+  per-command read-only/workspace-write filesystem policy inside the VM), `danger-full-access` to `compute-local` (no
+  isolation). No Windows sandbox exists.
+- `policies` deny rules and `approved-command`/`guards` stay separate policy layers, independent of the selected preset.
 
 ## Plugins, services, layers (`@notrecode/tools-core`)
 
@@ -117,8 +144,8 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    (file edits run), `auto-review` (each call `ask` would park goes to `decide.ask` first: a pass runs it, a fail records
    the denial in the thread as an `approvals.denial` data part and refuses it; `approvals.retryDenied` allows one retry of
    a recent denial), `full-access` (nothing asks; `full-auto` is its older name). `approvals.autoReview.enabled` turns
-   auto-review on (off by default); `approvals.cycle` is the ordered list Shift+Tab in the REPL and `/permissions` cycle
-   through, with `plan` contributed as data by `agent-plan` and `full-access` following `approvals.cycleFullAccess`
+   auto-review on (off by default); `approvals.cycle` is the ordered list Shift+Tab in the REPL and the web composer's `/permissions`
+   cycle through, with `plan` contributed as data by `agent-plan` and `full-access` following `approvals.cycleFullAccess`
    (`started-with` default, `always`, `never`). A person changes a thread's mode from the chip
    in its composer (`src/ui/approval-mode-chip.ts`) or the Approval mode panel. Commands (`shell.run`, `shell.kill`,
    `processes.start/stop/restart`) and every operation that declares `asksAs` run unasked only in `full-access`; so does a

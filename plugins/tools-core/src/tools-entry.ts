@@ -117,6 +117,7 @@ export const toolsPlugins = (config: ToolsConfig) => {
       if (defaults?.approvalCycle !== undefined) options.cycle = defaults.approvalCycle
       if (defaults?.cycleFullAccess !== undefined) options.cycleFullAccess = defaults.cycleFullAccess
       if (defaults?.autoReview !== undefined) options.autoReview = defaults.autoReview
+      if (defaults?.approvalPresets !== undefined) options.presets = defaults.approvalPresets
       const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
       if (Option.isSome(sql)) options.projectModes = yield* makeProjectModes(sql.value)
       options.threadModes = threadModes

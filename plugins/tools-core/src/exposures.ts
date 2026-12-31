@@ -34,6 +34,30 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'approvals.listPresets',
+    cli: { positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'active preset: {active|default:none} · mode {mode} (from {source})',
+        {
+          each: 'presets',
+          lines: ['{id}\t{label}\tmode {mode}\tsandbox {sandboxMode}\tapproval {approvalPolicy}\t{description}'],
+          empty: 'no permission presets configured: set approvals.presets',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.setPreset',
+    cli: { positional: ['preset', threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['preset {preset} → approval mode {mode}'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'approvals.cycleMode',
     cli: { positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['approval mode {mode}'] },

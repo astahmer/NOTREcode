@@ -48,6 +48,14 @@ operations through `cli-repl.aliases`: `/delete` → `/purge`, `/mcp` →
 `/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A Codex name with
 no existing operation is not bound.
 
+It also selects Codex's permission choices: `approvals.mode` is `auto-edit`
+(Auto: workspace edits run, commands ask), and `approvals.cycle` walks Read
+Only, Auto and Full Access (`ask`, `auto-edit`, `full-access`) with
+`approvals.cycleFullAccess` set to `always`. The three presets themselves come
+from `approvals.presets`: Read Only, Auto and Full Access as data, picked with
+`/approvals` in the TUI (`/permissions` shows the mode in effect and the deny
+policies).
+
 ## Preview, install and leave
 
 From a NOTREcode checkout, run:

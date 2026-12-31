@@ -1,4 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@notrecode/runtime'
+import { ApprovalPreset, approvalPresetDefaults } from '@notrecode/runtime-contracts/approvals'
 import { SettingText } from '@notrecode/runtime-contracts/settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@notrecode/runtime/schemas'
@@ -171,6 +172,14 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
       'Let `auto-review` review calls through `decide.ask` instead of asking a person: a pass runs the call, a fail records the denial in the thread and refuses it. Off by default; `auto-review` joins the cycle only while this is on.',
     default: false,
     jsonSchema: { type: 'boolean' },
+    scopes: installationOnly,
+  },
+  {
+    path: ['approvals', 'presets'],
+    description:
+      'Named permission presets as data: each has an id, a label, a description, a Codex sandbox mode (read-only, workspace-write, danger-full-access), an approval policy (untrusted, on-request, never) and the NOTREcode approval mode it applies (ask, auto-edit, auto-review, full-access). `/permissions` lists them and `approvals.setPreset` switches to one. Default: Read Only, Auto and Full Access.',
+    default: [...approvalPresetDefaults],
+    jsonSchema: jsonSchemaOf(Schema.Array(ApprovalPreset)),
     scopes: installationOnly,
   },
   {

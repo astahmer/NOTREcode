@@ -64,6 +64,7 @@ export const runtimeSettings: RuntimeSettingTable = {
   'approvals.cycle': { apply: 'live', person: true },
   'approvals.cycleFullAccess': { apply: 'live', person: true },
   'approvals.autoReview.enabled': { apply: 'live', person: true },
+  'approvals.presets': { apply: 'live', person: true },
   // Read by bare `notre` each time it starts.
   'cli.defaultInterface': live,
   // Read before any `notre` parses its words, so the next command line uses it.

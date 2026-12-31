@@ -322,6 +322,7 @@ const withRuntimeServices = <R>(options: {
         approvalCycle: config.approvals.cycle,
         cycleFullAccess: config.approvals.cycleFullAccess,
         autoReview: config.approvals.autoReview,
+        approvalPresets: config.approvals.presets,
       }),
     )
   }),

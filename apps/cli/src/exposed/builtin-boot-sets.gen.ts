@@ -208,6 +208,7 @@ export const builtinContributors: Contributors = {
   "approvals.cycleSteps": ["agent-plan"],
   "approvals.retryDenied": ["mcp","members","self-improve"],
   "approvals.setMode": ["mcp","self-improve"],
+  "approvals.setPreset": ["mcp","self-improve"],
   "approvals.takeBack": ["mcp","members","self-improve"],
   "artifacts.copyNamed": ["mcp","members","self-improve"],
   "artifacts.deliver": ["mcp","members","self-improve"],

@@ -38,6 +38,62 @@ const approvalCycleFullAccessValues = ['started-with', 'always', 'never'] as con
 export const ApprovalCycleFullAccess = Schema.Literals(approvalCycleFullAccessValues)
 export type ApprovalCycleFullAccess = typeof ApprovalCycleFullAccess.Type
 
+/**
+ * The two Codex permission axes, kept as data on a preset: the sandbox mode (`sandbox_mode`) and the approval policy
+ * (`approval_policy`). NOTREcode's OS sandbox is `tools-core`'s `tools.sandbox` (bubblewrap on Linux, Seatbelt on macOS);
+ * a preset's sandbox mode records what it means, while its `mode` is what NOTREcode enforces.
+ */
+const approvalSandboxModes = ['read-only', 'workspace-write', 'danger-full-access'] as const
+const ApprovalSandboxMode = Schema.Literals(approvalSandboxModes)
+
+const approvalPolicies = ['untrusted', 'on-request', 'never'] as const
+const ApprovalPolicy = Schema.Literals(approvalPolicies)
+
+/**
+ * A named permission preset: its Codex label and description, the two axes it pairs, and the NOTREcode approval mode it
+ * maps onto. Presets are data (`approvals.presets`), so a pack or a person can change the list without new code.
+ */
+export const ApprovalPreset = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  description: Schema.String,
+  /** The approval mode NOTREcode enforces while this preset is selected. */
+  mode: ApprovalMode,
+  /** Codex's `sandbox_mode`: what the preset expects the OS sandbox to allow. */
+  sandboxMode: ApprovalSandboxMode,
+  /** Codex's `approval_policy`: when the preset asks a person. */
+  approvalPolicy: ApprovalPolicy,
+})
+export type ApprovalPreset = typeof ApprovalPreset.Type
+
+/** The three Codex presets, in Codex's order. */
+export const approvalPresetDefaults: ReadonlyArray<ApprovalPreset> = [
+  {
+    id: 'read-only',
+    label: 'Read Only',
+    description: 'Read files in the workspace; edits and commands ask for approval.',
+    mode: 'ask',
+    sandboxMode: 'read-only',
+    approvalPolicy: 'untrusted',
+  },
+  {
+    id: 'auto',
+    label: 'Auto',
+    description: 'Edit files in the workspace and run commands; approval is required for commands and anything outside the workspace.',
+    mode: 'auto-edit',
+    sandboxMode: 'workspace-write',
+    approvalPolicy: 'on-request',
+  },
+  {
+    id: 'full-access',
+    label: 'Full Access',
+    description: 'Use with caution: edit files outside the workspace and use the network without asking.',
+    mode: 'full-access',
+    sandboxMode: 'danger-full-access',
+    approvalPolicy: 'never',
+  },
+]
+
 /** What `approvals.cycleMode` returns: an approval mode, or the id of a contributed step such as `plan`. */
 export const ApprovalCycleMode = Schema.Literals(['ask', 'auto-edit', 'auto-review', 'full-auto', 'full-access', 'plan'] as const)
 export type ApprovalCycleMode = typeof ApprovalCycleMode.Type

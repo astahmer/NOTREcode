@@ -4,7 +4,7 @@ import type { PluginApiShimFailed } from '@notrecode/plugin-host'
 import type { Authenticated, Presentation } from '@notrecode/transport'
 import { Context, type Effect, type FileSystem, type Option, type Path, type Ref, Schema, type Scope, type Stream } from 'effect'
 import type { HttpClient, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { ApprovalCycleFullAccess, ApprovalMode } from './approvals.ts'
+import type { ApprovalCycleFullAccess, ApprovalMode, ApprovalPreset } from './approvals.ts'
 import type { ConfigResolveFailed, ResolvedSetting } from './config-resolve.ts'
 import type { runsHostHeld } from './held-runs.ts'
 
@@ -31,6 +31,7 @@ export interface RuntimeConfigShape {
     readonly cycle: ReadonlyArray<string>
     readonly cycleFullAccess: ApprovalCycleFullAccess
     readonly autoReview: { readonly enabled: boolean }
+    readonly presets: ReadonlyArray<ApprovalPreset>
   }
 }
 
@@ -470,5 +471,7 @@ export class RuntimeDefaults extends Context.Service<
     readonly approvalCycle?: ReadonlyArray<string>
     readonly cycleFullAccess?: ApprovalCycleFullAccess
     readonly autoReview?: { readonly enabled: boolean }
+    /** `approvals.presets`: the named permission presets as data. */
+    readonly approvalPresets?: ReadonlyArray<ApprovalPreset>
   }
 >()('notrecode/runtime/RuntimeDefaults') {}
