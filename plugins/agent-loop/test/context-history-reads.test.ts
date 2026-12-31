@@ -3,8 +3,9 @@ import { assert, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { messagesList, messagesSend, threadsCreate, threadsFork } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, PromptRead, threadsCreate, threadsFork } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, type Scope } from 'effect'
+import { threadMessages } from '../src/context.ts'
 import { agentContext, agentRun, agentTools } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
@@ -64,7 +65,7 @@ live('agent.context reads only the messages that landed since its last read of t
 )
 
 /** Holds the next `messages.list` call on the armed thread until `release`, and says on `reached` that it waits. */
-const heldRead = (armed: Ref.Ref<string | undefined>, reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+const heldRead = (armed: Ref.Ref<string | undefined>, reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>, cursor?: number) =>
   definePlugin({
     id: 'fixture-held-read',
     version: '1.0.0',
@@ -74,7 +75,7 @@ const heldRead = (armed: Ref.Ref<string | undefined>, reached: Deferred.Deferred
         band: 'innermost',
         wrap: next => input =>
           Effect.gen(function* () {
-            if (input.thread === (yield* Ref.get(armed))) {
+            if (input.thread === (yield* Ref.get(armed)) && (cursor === undefined || input.cursor === cursor)) {
               yield* Ref.set(armed, undefined)
               yield* Deferred.succeed(reached, undefined)
               yield* Deferred.await(release)
@@ -124,6 +125,59 @@ live('a thread read again while many others are read keeps its older messages', 
         assert.include(during, 'the first of busy')
         assert.include(during, 'the third of busy')
         assert.include(JSON.stringify((yield* read(busy)).messages), 'the first of busy', 'and the short history is not remembered')
+      }),
+    )
+  }),
+)
+
+live('the model receives the entire prompt when eight other histories displace a pending read', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const armed = yield* Ref.make<string | undefined>(undefined)
+    const reached = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const prompts: Array<string> = []
+    yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        agentLoop: { defaultModel: 'scripted/default' },
+        turns: [
+          request => {
+            prompts.push(JSON.stringify(request.messages))
+            return { text: ['answered'] }
+          },
+        ],
+        // The third row is the overlap with the cached history. Ignore unrelated reads during turn startup.
+        plugins: [heldRead(armed, reached, release, 2)],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const send = (thread: string, text: string) => kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] })
+        const others = yield* Effect.forEach(
+          Array.from({ length: 8 }, (_, index) => `neighbor ${index}`),
+          title => kernel.invoke(threadsCreate, { title }).pipe(Effect.tap(thread => send(thread.id, title))),
+        )
+        const { id } = yield* kernel.invoke(threadsCreate, { title: 'prompt under pressure' })
+        const prefix = ['oldest instruction', 'middle constraint', 'overlap marker']
+        yield* Effect.forEach(prefix, text => send(id, text))
+        // The model reads a separate history from the caller of agent.context.
+        yield* threadMessages(id).pipe(Effect.provideService(PromptRead, true))
+        yield* send(id, 'current question')
+        yield* Ref.set(armed, id)
+        const turn = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: id, wait: true }))
+        yield* Effect.raceFirst(
+          Deferred.await(reached),
+          Fiber.join(turn).pipe(Effect.andThen(Effect.die(new Error('The turn ended before reading the cached prompt overlap')))),
+        )
+        yield* Effect.forEach(others, thread => kernel.invoke(agentContext, { threadId: thread.id }))
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(turn)
+
+        assert.lengthOf(prompts, 1)
+        const prompt = prompts[0] ?? ''
+        for (const text of [...prefix, 'current question']) assert.include(prompt, text)
+        assert.notInclude(prompt, 'neighbor ')
       }),
     )
   }),
