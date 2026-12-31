@@ -23,6 +23,12 @@ export const recordKind = {
   wsClose: 11,
   /** Credit granted for response bytes or WebSocket frames on that stream: a u32 count of bytes the owner may now write. */
   window: 12,
+  /**
+   * A piece of a WebSocket frame too large for one record; the frame's last piece is a plain `wsText` or `wsBinary`.
+   * Text is cut between characters, so each piece is whole UTF-8.
+   */
+  wsTextPart: 13,
+  wsBinaryPart: 14,
 } as const
 
 type RecordKind = keyof typeof recordKind
@@ -91,6 +97,8 @@ export type PortalWireRecord =
   | { readonly _tag: 'Reset'; readonly stream: number; readonly reason: string }
   | { readonly _tag: 'WsText'; readonly stream: number; readonly text: string }
   | { readonly _tag: 'WsBinary'; readonly stream: number; readonly bytes: Uint8Array }
+  | { readonly _tag: 'WsTextPart'; readonly stream: number; readonly text: string }
+  | { readonly _tag: 'WsBinaryPart'; readonly stream: number; readonly bytes: Uint8Array }
   | { readonly _tag: 'WsClose'; readonly stream: number; readonly close: PortalWsClose }
   | { readonly _tag: 'Window'; readonly stream: number; readonly bytes: number }
 
@@ -133,6 +141,8 @@ const payloadOf = (record: PortalWireRecord): Uint8Array =>
     Body: body => body.bytes,
     Data: data => data.bytes,
     WsBinary: binary => binary.bytes,
+    WsBinaryPart: part => part.bytes,
+    WsTextPart: part => encoder.encode(part.text),
     Head: head => encoder.encode(Schema.encodeSync(HeadJson)(head.head)),
     HeadFull: full => {
       const head = encoder.encode(Schema.encodeSync(HeadJson)(full.head))
@@ -161,6 +171,8 @@ const codeOf = {
   WsBinary: recordKind.wsBinary,
   WsClose: recordKind.wsClose,
   Window: recordKind.window,
+  WsTextPart: recordKind.wsTextPart,
+  WsBinaryPart: recordKind.wsBinaryPart,
 } satisfies { readonly [K in PortalWireRecord['_tag']]: number }
 
 /** Frames one record, refusing what the other side would reject instead of sending it. */
@@ -237,6 +249,10 @@ export const decodeWire = (bytes: Uint8Array, options: { readonly maxPayload?: n
         return Effect.succeed({ _tag: 'WsText', stream, text: decoder.decode(payload) } as const)
       case 'wsBinary':
         return Effect.succeed({ _tag: 'WsBinary', stream, bytes: payload } as const)
+      case 'wsTextPart':
+        return Effect.succeed({ _tag: 'WsTextPart', stream, text: decoder.decode(payload) } as const)
+      case 'wsBinaryPart':
+        return Effect.succeed({ _tag: 'WsBinaryPart', stream, bytes: payload } as const)
       case 'wsClose':
         return Effect.map(decodeJson<PortalWsClose>(kind, payload, WsCloseJson), close => ({ _tag: 'WsClose', stream, close }) as const)
       case 'window':
@@ -244,3 +260,108 @@ export const decodeWire = (bytes: Uint8Array, options: { readonly maxPayload?: n
         return Effect.succeed({ _tag: 'Window', stream, bytes: new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0) } as const)
     }
   })
+
+/** The cut points of `bytes` in pieces of at most `size`, never inside a UTF-8 character (continuation bytes are `10xxxxxx`). */
+const utf8Pieces = (bytes: Uint8Array, size: number): ReadonlyArray<Uint8Array> => {
+  const pieces: Array<Uint8Array> = []
+  let offset = 0
+  while (offset < bytes.length) {
+    let end = Math.min(offset + size, bytes.length)
+    while (end < bytes.length && end > offset + 1 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1
+    pieces.push(bytes.subarray(offset, end))
+    offset = end
+  }
+  return pieces
+}
+
+const binaryPieces = (bytes: Uint8Array, size: number): ReadonlyArray<Uint8Array> => {
+  const pieces: Array<Uint8Array> = []
+  for (let offset = 0; offset < bytes.length; offset += size) pieces.push(bytes.subarray(offset, offset + size))
+  return pieces
+}
+
+/**
+ * One WebSocket text or binary frame as the records that carry it: one record when it fits, else `*Part` records and
+ * a last plain one. A dev server's HMR update or a large binary message is often above one record.
+ */
+const frameRecords = (
+  stream: number,
+  frame: Exclude<PortalWsFrame, { readonly _tag: 'Close' }>,
+  options: { readonly maxPayload?: number | undefined } = {},
+): ReadonlyArray<PortalWireRecord> => {
+  const room = (options.maxPayload ?? defaultMaxPayload) - headerBytes
+  if (frame._tag === 'Binary') {
+    if (frame.bytes.length <= room) return [{ _tag: 'WsBinary', stream, bytes: frame.bytes }]
+    const pieces = binaryPieces(frame.bytes, room)
+    return pieces.map((bytes, index) => (index === pieces.length - 1 ? { _tag: 'WsBinary', stream, bytes } : { _tag: 'WsBinaryPart', stream, bytes }))
+  }
+  const bytes = encoder.encode(frame.text)
+  if (bytes.length <= room) return [{ _tag: 'WsText', stream, text: frame.text }]
+  const pieces = utf8Pieces(bytes, room)
+  return pieces.map((piece, index) => {
+    const text = decoder.decode(piece)
+    return index === pieces.length - 1 ? { _tag: 'WsText', stream, text } : { _tag: 'WsTextPart', stream, text }
+  })
+}
+
+/** A frame's pieces received so far on one stream. */
+export interface WsAssembly {
+  readonly maxBytes: number
+  kind: 'Text' | 'Binary' | undefined
+  texts: Array<string>
+  bytes: Array<Uint8Array>
+  size: number
+}
+
+const emptyAssembly = (maxBytes: number): WsAssembly => ({ maxBytes, kind: undefined, texts: [], bytes: [], size: 0 })
+
+type WsPieceRecord = Extract<PortalWireRecord, { readonly _tag: 'WsText' | 'WsBinary' | 'WsTextPart' | 'WsBinaryPart' }>
+
+/**
+ * Adds one received piece: answers the whole frame on its last record, `undefined` while pieces are still coming. A text
+ * piece after a binary one, or a frame above `maxBytes`, is a peer this side will not follow.
+ */
+const assemble = (assembly: WsAssembly, record: WsPieceRecord): Effect.Effect<PortalWsFrame | undefined, PortalWireInvalid> =>
+  Effect.suspend(() => {
+    const kind = record._tag === 'WsText' || record._tag === 'WsTextPart' ? 'Text' : 'Binary'
+    if (assembly.kind !== undefined && assembly.kind !== kind)
+      return Effect.fail(invalid('unexpected', `a ${kind.toLowerCase()} piece arrived inside a ${assembly.kind.toLowerCase()} WebSocket frame`))
+    assembly.size += 'text' in record ? record.text.length * 3 : record.bytes.length
+    if (assembly.size > assembly.maxBytes) return Effect.fail(tooLarge(assembly.size, assembly.maxBytes))
+    if ('text' in record) assembly.texts.push(record.text)
+    else assembly.bytes.push(record.bytes)
+    if (record._tag === 'WsTextPart' || record._tag === 'WsBinaryPart') {
+      assembly.kind = kind
+      return Effect.succeed(undefined)
+    }
+    const frame: PortalWsFrame =
+      kind === 'Text' ? { _tag: 'Text', text: assembly.texts.join('') } : { _tag: 'Binary', bytes: joinBytes(assembly.bytes) }
+    assembly.kind = undefined
+    assembly.texts = []
+    assembly.bytes = []
+    assembly.size = 0
+    return Effect.succeed(frame)
+  })
+
+const joinBytes = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+  if (parts.length === 1 && parts[0] !== undefined) return parts[0]
+  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return out
+}
+
+/** A WebSocket frame above what one stream's window holds, refused before anything of it is sent. */
+const frameTooLarge = (cost: number, limit: number) =>
+  invalid('too-large', `a WebSocket frame of ${cost} bytes exceeds the portal's ${limit}-byte frame limit`)
+
+/** A WebSocket frame larger than one record: cut into pieces on one side, put together on the other. */
+export class PortalWsPieces {
+  static readonly records = frameRecords
+  static readonly assembly = emptyAssembly
+  static readonly assemble = assemble
+  static readonly tooLarge = frameTooLarge
+}

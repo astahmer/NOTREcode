@@ -267,6 +267,48 @@ describe('portal mux', () => {
     30_000, // a real WebSocket plus 300 HTTP exchanges on the same channel; this machine runs under load 20-45.
   )
 
+  it.live('carries a WebSocket frame larger than one record both ways, text split on whole characters', () =>
+    provided(
+      Effect.gen(function* () {
+        const { client, hostRecordMax } = yield* harness()
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        if (upgraded._tag !== 'Upgraded') return assert.fail('the upgrade was refused')
+        const frames = yield* Queue.unbounded<PortalWsFrame>()
+        yield* upgraded.frames.pipe(
+          Stream.runForEach(frame => Queue.offer(frames, frame)),
+          Effect.forkScoped,
+        )
+
+        // 20,000 bytes is the frame that closed `notre portals attach` with 1011; four records' worth both ways.
+        const binary = bytesOf({ seed: 7, size: 20_000 })
+        yield* upgraded.send({ _tag: 'Binary', bytes: binary })
+        assert.deepStrictEqual(yield* Queue.take(frames), { _tag: 'Binary', bytes: binary })
+
+        // Three-byte and four-byte characters straddle every record boundary unless the split respects them.
+        const text = 'é€😀'.repeat(6_000)
+        yield* upgraded.send({ _tag: 'Text', text })
+        assert.deepStrictEqual(yield* Queue.take(frames), { _tag: 'Text', text })
+        assert.isAtMost(yield* Ref.get(hostRecordMax), defaultMaxPayload, 'every record stays within the channel limit')
+
+        yield* upgraded.send({ _tag: 'Close', code: 1000, reason: 'test done' })
+      }),
+    ),
+  )
+
+  it.live('refuses a WebSocket frame larger than one window with a reason instead of stalling', () =>
+    provided(
+      Effect.gen(function* () {
+        const { client } = yield* harness()
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        if (upgraded._tag !== 'Upgraded') return assert.fail('the upgrade was refused')
+        const refused = yield* Effect.flip(upgraded.send({ _tag: 'Binary', bytes: new Uint8Array(2 * 1024 * 1024) }))
+        assert.strictEqual(refused._tag, 'PortalWireInvalid')
+        if (refused._tag === 'PortalWireInvalid') assert.strictEqual(refused.reason, 'too-large')
+        yield* upgraded.send({ _tag: 'Close', code: 1000, reason: 'test done' })
+      }),
+    ),
+  )
+
   it.live('rewrites an upstream Location and strips notrecode cookies, authorization and the browser Host', () =>
     provided(
       Effect.gen(function* () {
@@ -361,6 +403,26 @@ describe('portal mux', () => {
           [...Array.from({ length: total }, (_, index) => index), 'Close'],
           'reading again delivers every frame in order',
         )
+      }),
+    ),
+  )
+
+  it.live('a dev server frame larger than one window closes both ends with 1009 and the reason', () =>
+    provided(
+      Effect.gen(function* () {
+        const { app, client } = yield* slowPair({ total: 1, size: 2 * 1024 * 1024 })
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        if (upgraded._tag !== 'Upgraded') return assert.fail('the upgrade was refused')
+        const frames = yield* Stream.runCollect(upgraded.frames)
+        assert.strictEqual(frames.length, 1)
+        const [viewer] = frames
+        assert.strictEqual(viewer?._tag, 'Close')
+        if (viewer?._tag === 'Close') {
+          assert.strictEqual(viewer.code, 1009)
+          assert.include(viewer.reason, 'frame limit')
+        }
+        const told = yield* Queue.take(app.received)
+        assert.strictEqual(told._tag === 'Close' ? told.code : told._tag, 1009, 'the dev server reads why its socket closed')
       }),
     ),
   )

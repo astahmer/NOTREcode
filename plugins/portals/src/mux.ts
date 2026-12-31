@@ -5,6 +5,8 @@ import {
   type PortalWsFrame,
   type PortalWireRecord,
   PortalWireInvalid,
+  PortalWsPieces,
+  type WsAssembly,
   decodeWire,
   defaultMaxPayload,
   encodeWire,
@@ -32,8 +34,15 @@ const windowStepBytes = 256 * 1024
 /** What a queued frame costs besides its content, so a flood of tiny or empty frames is bounded too. */
 const frameOverheadBytes = 64
 
-/** The credit one WebSocket frame takes, counted the same on both sides. A close always goes through. */
+/**
+ * The credit one WebSocket frame takes, at most one window (`streamWindowBytes`, the most a viewer grants before it
+ * reads), counted the same on both sides: a larger frame could never be paid for, so it is refused instead of stalling
+ * the socket. A close always goes through.
+ */
 const frameCost = (frame: PortalWsFrame) => (frame._tag === 'Close' ? 0 : frameOverheadBytes + (frame._tag === 'Text' ? frame.text.length : frame.bytes.length))
+
+/** What a receiver gathers of one frame's pieces at most: text is counted as three bytes per UTF-16 unit. */
+const assemblyBytes = 3 * streamWindowBytes
 
 /** The owner reset one stream: the local app refused, or the exchange failed midway. */
 class PortalStreamRefused extends Schema.TaggedError<PortalStreamRefused>()('PortalStreamRefused', {
@@ -186,6 +195,8 @@ interface HostStream {
   readonly frames: Queue.Queue<PortalWsFrame, Cause.Done>
   /** Bytes the viewer allowed for this stream's `Data` records and WebSocket frames; the viewer returns them with `Window`. */
   readonly credit: Semaphore.Semaphore
+  /** The viewer's WebSocket frame whose pieces are still arriving. */
+  readonly assembly: WsAssembly
 }
 
 /**
@@ -258,16 +269,16 @@ export const serveMux = Effect.fn('mux serve')(function* <E, R = never>(
         for (;;) {
           const frames = yield* answer.receive
           for (const frame of frames) {
+            if (frame._tag === 'Close') return yield* write({ _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } })
+            if (frameCost(frame) > streamWindowBytes) {
+              // 1009 is WebSocket's own "message too big": both ends read why the socket closed.
+              const close = { code: 1009, reason: short(PortalWsPieces.tooLarge(frameCost(frame), streamWindowBytes).message) }
+              yield* answer.send({ _tag: 'Close', ...close })
+              return yield* write({ _tag: 'WsClose', stream: streamId, close })
+            }
             // Not read until the viewer took what it already has: the local app then waits on its own socket.
             yield* state.credit.take(frameCost(frame))
-            yield* write(
-              frame._tag === 'Close'
-                ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
-                : frame._tag === 'Text'
-                  ? { _tag: 'WsText', stream: streamId, text: frame.text }
-                  : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
-            )
-            if (frame._tag === 'Close') return
+            yield* Effect.forEach(PortalWsPieces.records(streamId, frame, { maxPayload }), write, { discard: true })
           }
         }
       })
@@ -342,6 +353,7 @@ export const serveMux = Effect.fn('mux serve')(function* <E, R = never>(
               body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
               frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
               credit: yield* Semaphore.make(0),
+              assembly: PortalWsPieces.assembly(assemblyBytes),
             }
             yield* Ref.update(streams, map => new Map(map).set(open.stream, state))
             yield* guarded(open.stream, runStream(open.stream, open.request, state)).pipe(Effect.forkScoped)
@@ -361,15 +373,20 @@ export const serveMux = Effect.fn('mux serve')(function* <E, R = never>(
             if (state !== undefined) yield* state.credit.release(grant.bytes)
           }),
         ),
-        Match.tag('WsText', 'WsBinary', 'WsClose', frame =>
+        Match.tag('WsText', 'WsBinary', 'WsTextPart', 'WsBinaryPart', piece =>
           Effect.gen(function* () {
-            const state = (yield* Ref.get(streams)).get(frame.stream)
+            const state = (yield* Ref.get(streams)).get(piece.stream)
             if (state === undefined) return
-            if (frame._tag === 'WsClose') {
-              yield* Queue.offer(state.frames, { _tag: 'Close', ...frame.close })
-              yield* Queue.end(state.frames)
-            } else if (frame._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: frame.text })
-            else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: frame.bytes })
+            const frame = yield* PortalWsPieces.assemble(state.assembly, piece)
+            if (frame !== undefined) yield* Queue.offer(state.frames, frame)
+          }),
+        ),
+        Match.tag('WsClose', close =>
+          Effect.gen(function* () {
+            const state = (yield* Ref.get(streams)).get(close.stream)
+            if (state === undefined) return
+            yield* Queue.offer(state.frames, { _tag: 'Close', ...close.close })
+            yield* Queue.end(state.frames)
           }),
         ),
         Match.tag('Reset', reset =>
@@ -423,6 +440,10 @@ interface ClientStream {
   readonly frames: Queue.Queue<PortalWsFrame, PortalStreamRefused | PortalChannelClosed | Cause.Done>
   /** Bytes the consumer took since the last `Window`, so credit is returned in quarter-megabyte steps. */
   readonly consumed: Ref.Ref<number>
+  /** The owner's WebSocket frame whose pieces are still arriving. */
+  readonly assembly: WsAssembly
+  /** One frame's pieces go out together, so two sends on this stream never interleave theirs. */
+  readonly sending: Semaphore.Semaphore
 }
 
 export interface ClientMuxOptions<E = never> {
@@ -486,8 +507,12 @@ export const clientMux = Effect.fn('client mux')(function* <E>(options: ClientMu
             yield* forget(reset.stream)
           }),
         ),
-        Match.tag('WsText', text => Queue.offer(stream.frames, { _tag: 'Text', text: text.text })),
-        Match.tag('WsBinary', binary => Queue.offer(stream.frames, { _tag: 'Binary', bytes: binary.bytes })),
+        Match.tag('WsText', 'WsBinary', 'WsTextPart', 'WsBinaryPart', piece =>
+          Effect.gen(function* () {
+            const frame = yield* PortalWsPieces.assemble(stream.assembly, piece)
+            if (frame !== undefined) yield* Queue.offer(stream.frames, frame)
+          }),
+        ),
         Match.tag('WsClose', close =>
           Effect.gen(function* () {
             yield* Queue.offer(stream.frames, { _tag: 'Close', ...close.close })
@@ -534,6 +559,8 @@ export const clientMux = Effect.fn('client mux')(function* <E>(options: ClientMu
         body: yield* Queue.unbounded<Uint8Array, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
         frames: yield* Queue.unbounded<PortalWsFrame, PortalStreamRefused | PortalChannelClosed | Cause.Done>(),
         consumed: yield* Ref.make(0),
+        assembly: PortalWsPieces.assembly(assemblyBytes),
+        sending: yield* Semaphore.make(1),
       }
       yield* Ref.update(streams, map => new Map(map).set(streamId, stream))
       const release = permits.release(1).pipe(Effect.andThen(forget(streamId)))
@@ -644,14 +671,11 @@ export const clientMux = Effect.fn('client mux')(function* <E>(options: ClientMu
           Stream.tap(frame => consume(streamId, stream, frameCost(frame))),
           Stream.ensuring(Effect.andThen(leave(streamId), release)),
         ),
-        send: (frame: PortalWsFrame) =>
-          write(
-            frame._tag === 'Close'
-              ? { _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } }
-              : frame._tag === 'Text'
-                ? { _tag: 'WsText', stream: streamId, text: frame.text }
-                : { _tag: 'WsBinary', stream: streamId, bytes: frame.bytes },
-          ),
+        send: (frame: PortalWsFrame) => {
+          if (frame._tag === 'Close') return write({ _tag: 'WsClose', stream: streamId, close: { code: frame.code, reason: frame.reason } })
+          if (frameCost(frame) > streamWindowBytes) return Effect.fail(PortalWsPieces.tooLarge(frameCost(frame), streamWindowBytes))
+          return stream.sending.withPermit(Effect.forEach(PortalWsPieces.records(streamId, frame, { maxPayload }), write, { discard: true }))
+        },
       } satisfies PortalUpgrade<E>
     })
 
