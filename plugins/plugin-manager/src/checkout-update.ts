@@ -155,7 +155,7 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
 })
 
 const notCheckout =
-  'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre upgrade` names the command that updates this kind of install.'
+  'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre update` names the command that updates this kind of install.'
 
 /** The owner and repository a GitHub remote names, from any of the URL shapes git accepts; `null` for another host. */
 const githubPath = (remote: string): string | null => {
@@ -597,7 +597,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     Effect.gen(function* () {
       if (!(yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))) return `${directory} does not exist: ${pointAt}.`
       if (!(yield* isWorkTree(directory)))
-        return `${directory} is not a git checkout, so there is nothing to fetch there: ${pointAt}, or run \`notre upgrade\` for this kind of install.`
+        return `${directory} is not a git checkout, so there is nothing to fetch there: ${pointAt}, or run \`notre update\` for this kind of install.`
 
       return null
     })
@@ -785,7 +785,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * what the command and the server say to each other is heard only after the build, so the server never speaks it first.
    */
   const apply = Effect.fn('checkout update apply')(function* (input?: { readonly moved?: Moved | undefined }) {
-    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
+    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre update` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
@@ -894,7 +894,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   /** The checkout a keep or a drop acts on, with its local changes as a person's check would see them. */
   const changesIn = Effect.fn('checkout changes read')(function* () {
-    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
+    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre update` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')

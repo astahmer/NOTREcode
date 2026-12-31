@@ -99,7 +99,7 @@ const openingRows = (status: string, install: Installation, version: string): Re
   ...install.update.map((line, index) => ({ key: index === 0 ? 'update' : '', value: line })),
 ]
 
-/** `notre upgrade --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
+/** `notre update --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
 const runInstallUpdate = Effect.fn('install update run')(function* (options: {
   readonly version: string
   readonly yes: boolean
@@ -127,9 +127,9 @@ const runInstallUpdate = Effect.fn('install update run')(function* (options: {
             key: 'next',
             value:
               install.kind === 'bun-binary'
-                ? '`notre upgrade --run --source <checkout>` rebuilds this binary'
+                ? '`notre update --run --source <checkout>` rebuilds this binary'
                 : install.kind === 'source'
-                  ? 'update the checkout (the commands above), then `notre upgrade`'
+                  ? 'update the checkout (the commands above), then `notre update`'
                   : 'reinstall notre with npm, pnpm or nix to get an update command',
           },
         ],
@@ -144,7 +144,7 @@ const runInstallUpdate = Effect.fn('install update run')(function* (options: {
           ...openingRows(presentation.statusLabel('warning', { word: 'not run yet' }), install, options.version),
           { key: 'would run', value: result.command },
           { key: 'changed', value: 'nothing · the update command above ran nowhere' },
-          { key: 'next', value: '`notre upgrade --run --yes` runs it' },
+          { key: 'next', value: '`notre update --run --yes` runs it' },
         ],
         out.line,
       ),
@@ -152,7 +152,7 @@ const runInstallUpdate = Effect.fn('install update run')(function* (options: {
   if (result.exitCode !== 0)
     return yield* cliErrors.failure(
       `\`${result.command}\` failed (exit ${result.exitCode}): ${result.output.trim().split('\n').slice(-3).join(' · ')}`,
-      'Fix what the output names and run `notre upgrade --run --yes` again, or run the command yourself.',
+      'Fix what the output names and run `notre update --run --yes` again, or run the command yourself.',
     )
   // New code is installed: the unit that started with the old build must restart, or the machine serves the old one.
   const service = yield* serviceLines
@@ -195,7 +195,7 @@ const previewCandidate = Effect.fn('preview candidate')(function* (options: {
   if (booted.exitCode !== 0 || candidate === undefined)
     return yield* cliErrors.failure(
       `the new build does not start: ${booted.stderr.trim().split('\n').at(-1) ?? `exit ${booted.exitCode}`}`,
-      'Fix the build (`node apps/cli/build.ts` in the checkout) and run `notre upgrade` again; nothing changed.',
+      'Fix the build (`node apps/cli/build.ts` in the checkout) and run `notre update` again; nothing changed.',
       'not_applied',
     )
   const opened = yield* capture({ command: options.node, args: [entry, 'plugins', 'list', '--json'], cwd: options.workdir, env, timeout: '60 seconds' })
@@ -230,11 +230,11 @@ const verdictOf = (options: { readonly running: string; readonly candidate: stri
 const Mode = Schema.Literals(['check', 'apply'])
 
 /**
- * `notre upgrade [--check]`. Names the install kind and the command that fetches new code. With a checkout (or `--from`
+ * `notre update [--check]`. Names the install kind and the command that fetches new code. With a checkout (or `--from`
  * a built dist) it builds the candidate, previews the migrations it will apply, refuses a downgrade (an older version, or
  * data it does not know), and promotes it through the LKG gate; `--check` stops after the preview and changes nothing.
  */
-const upgrade = (options: {
+const update = (options: {
   /** The running CLI's version (`notre --version`). */
   readonly version: string
   readonly mode: typeof Mode.Type
@@ -259,7 +259,7 @@ const upgrade = (options: {
         Effect.gen(function* () {
           yield* out.line(`rolled back ${report.target} to notre ${report.version}`)
           yield* out.line(`kept        notre ${report.previous?.version ?? 'unknown'} as ${report.target}.previous`)
-          yield* out.line('next       `notre --version` shows the restored version; `notre upgrade --rollback` again returns to the newer one')
+          yield* out.line('next       `notre --version` shows the restored version; `notre update --rollback` again returns to the newer one')
         }),
       )
     }
@@ -313,7 +313,7 @@ const upgrade = (options: {
               { key: 'changed', value: 'nothing · the newest release is not newer than this binary' },
               {
                 key: 'next',
-                value: '`notre upgrade --check` reports again after a release is published; `notre upgrade --rollback` restores the previous binary',
+                value: '`notre update --check` reports again after a release is published; `notre update --rollback` restores the previous binary',
               },
             ],
             out.line,
@@ -351,8 +351,8 @@ const upgrade = (options: {
               {
                 key: 'next',
                 value: report.applied
-                  ? `\`notre --version\` shows notre ${report.version}; \`notre upgrade --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `notre ${report.previous.version}`}`
-                  : '`notre upgrade` installs it',
+                  ? `\`notre --version\` shows notre ${report.version}; \`notre update --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `notre ${report.previous.version}`}`
+                  : '`notre update` installs it',
               },
             ],
             out.line,
@@ -367,7 +367,7 @@ const upgrade = (options: {
           [
             ...openingRows(presentation.statusLabel('idle', { word: 'nothing previewed' }), install, version),
             { key: 'changed', value: 'nothing · this installation holds no build to preview' },
-            { key: 'next', value: '`notre upgrade --from <dist>` previews and promotes a build you already have' },
+            { key: 'next', value: '`notre update --from <dist>` previews and promotes a build you already have' },
           ],
           out.line,
         ),
@@ -384,7 +384,7 @@ const upgrade = (options: {
       if (built.exitCode !== 0 || !(yield* fs.exists(path.join(dist, 'notre.mjs'))))
         return yield* cliErrors.failure(
           `the build failed (exit ${built.exitCode}): ${built.stderr.trim().split('\n').slice(-3).join(' · ')}`,
-          `Fix it and run \`node apps/cli/build.ts\` in ${checkout.value} until it passes, then \`notre upgrade\` again.`,
+          `Fix it and run \`node apps/cli/build.ts\` in ${checkout.value} until it passes, then \`notre update\` again.`,
         )
     }
     const preview = yield* previewCandidate({ dist, node, workdir, home: paths.home })
@@ -424,7 +424,7 @@ const upgrade = (options: {
           [
             ...previewRows,
             { key: 'changed', value: 'nothing · --check stops after the preview' },
-            { key: 'next', value: verdict.downgrade ? '`notre upgrade` would refuse it' : '`notre upgrade` gates and promotes it' },
+            { key: 'next', value: verdict.downgrade ? '`notre update` would refuse it' : '`notre update` gates and promotes it' },
           ],
           out.line,
         ),
@@ -443,4 +443,4 @@ const upgrade = (options: {
     return yield* lkg.promote({ from: Option.some(dist), source: checkout, binaries: options.binaries, tests: [] })
   }).pipe(Effect.scoped)
 
-export const upgradeCommand = { upgrade, installation }
+export const updateCommand = { update, installation }

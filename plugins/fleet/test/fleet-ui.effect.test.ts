@@ -275,8 +275,8 @@ describe('fleet: the Fleet panel', () => {
         { absence: away('wsl-box', { mayRejoin: true }), badge: 'Offline · no answer', command: 'notre worker join ws://100.64.0.1:7350 --id wsl-box' },
         { absence: away('wsl-box', {}), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
         { absence: away('wsl-box', { refused: 'signed-out', mayRejoin: true }), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
-        { absence: away('wsl-box', { refused: 'worker-outdated', mayRejoin: true }), badge: 'Needs an update', command: 'notre upgrade' },
-        { absence: away('wsl-box', { refused: 'server-outdated', mayRejoin: true }), badge: 'Server needs an update', command: 'notre upgrade' },
+        { absence: away('wsl-box', { refused: 'worker-outdated', mayRejoin: true }), badge: 'Needs an update', command: 'notre update' },
+        { absence: away('wsl-box', { refused: 'server-outdated', mayRejoin: true }), badge: 'Server needs an update', command: 'notre update' },
       ]
       for (const { absence, badge, command } of cases) {
         const absent = roster.map(entry => (entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 86_400_000, absence } : entry))
@@ -349,7 +349,7 @@ describe('fleet: the Fleet panel', () => {
         .toHaveText('Needs an update')
         .click(Locator.attr('data-fleet-quick-update', 'family-mac'))
         .expect(inHost('family-mac', Locator.attr('data-fleet-absence', 'worker-outdated')))
-        .toHaveText(/notre upgrade/)
+        .toHaveText(/notre update/)
         .expect(inHost('family-mac', Locator.attr('data-fleet-hours-line')))
         .toHaveText('00:00–08:00')
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))

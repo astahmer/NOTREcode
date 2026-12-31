@@ -5,7 +5,7 @@ import { Signature } from 'effect/crypto'
 import { cryptography, generateReleaseKey, signDist, signatureFile, sumsFile } from '../sign.ts'
 
 /**
- * `tooling/release-sign` writes the one artifact `notre upgrade` checks: `SHA256SUMS.sig`, base64 of the Ed25519 signature
+ * `tooling/release-sign` writes the one artifact `notre update` checks: `SHA256SUMS.sig`, base64 of the Ed25519 signature
  * over the exact bytes of `SHA256SUMS`. The workflow's step cannot run here (`Unverified: release-cli.yml signing step`),
  * so what these tests prove is what it produces: a key it mints signs a dist's checksum file, any reader holding the
  * public half verifies it, and one byte of change stops verifying.

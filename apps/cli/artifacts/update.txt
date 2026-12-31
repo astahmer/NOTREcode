@@ -1,15 +1,15 @@
-$ notre upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)
+$ notre update … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)
 
-$ notre upgrade --check --from <tmp>/dist   # the data misses one migration
+$ notre update --check --from <tmp>/dist   # the data misses one migration
 installed  source · <checkout> · notre 0.0.1
 update     jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only
            pnpm install
 candidate  notre 0.0.1 · <tmp>/dist
 migrations 9 pending (each applied when its plugin first runs): ai-accounts/001-ai-accounts, checkpoints/001-checkpoints, memory/001-memory-notes, sessions/001-sessions-index, sessions/002-sessions-imports, threads/004-threads-links, watchtower/001-watchtower, workspace-jj/001-jj-workspaces, workspace-jj/002-jj-workspace-recipes
-next       `notre upgrade` gates and promotes it
+next       `notre update` gates and promotes it
 [exit 0]
 
-$ notre upgrade --from <tmp>/dist
+$ notre update --from <tmp>/dist
 installed  source · <checkout> · notre 0.0.1
 update     jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only
            pnpm install
@@ -19,17 +19,17 @@ gating <hash> …
 promoted 0.0.1-<build> (notre 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
 [exit 0]
 
-$ notre upgrade --check --from <tmp>/dist   # the data has a migration from a newer build
+$ notre update --check --from <tmp>/dist   # the data has a migration from a newer build
 installed  source · <checkout> · notre 0.0.1
 update     jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only
            pnpm install
 candidate  notre 0.0.1 · <tmp>/dist
 migrations 8 pending (each applied when its plugin first runs): ai-accounts/001-ai-accounts, checkpoints/001-checkpoints, memory/001-memory-notes, sessions/001-sessions-index, sessions/002-sessions-imports, watchtower/001-watchtower, workspace-jj/001-jj-workspaces, workspace-jj/002-jj-workspace-recipes
 downgrade  the data has migrations this build does not know: threads/9999-from-a-newer-build
-next       `notre upgrade` would refuse it
+next       `notre update` would refuse it
 [exit 0]
 
-$ notre upgrade --from <tmp>/dist
+$ notre update --from <tmp>/dist
 installed  source · <checkout> · notre 0.0.1
 update     jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only
            pnpm install

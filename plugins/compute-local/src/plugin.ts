@@ -129,7 +129,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
       const unavailable = (hint: string) => registerAdapter(notConfigured({ ...info(options.costMicrosPerHour ?? 0), configured: false, hint }))
       if (!path.isAbsolute(nodePath)) return unavailable(`nodePath must be an absolute path, got ${nodePath}; set compute-local.nodePath (notre config edit).`)
       const command = yield* workerCommand({ nodePath, workerMain: options.workerMain })
-      if (command === undefined) return unavailable('This installation has no fleet worker to start: run `notre upgrade`, then restart the server.')
+      if (command === undefined) return unavailable('This installation has no fleet worker to start: run `notre update`, then restart the server.')
       const tools = options.tools ?? ['node']
       const adapter = yield* makeLocal(options, input =>
         Effect.gen(function* () {

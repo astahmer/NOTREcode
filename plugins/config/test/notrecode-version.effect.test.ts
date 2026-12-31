@@ -204,13 +204,13 @@ describe('Settings › General › About', () => {
             status({
               checkout: null,
               unavailable:
-                'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre upgrade` names the command that updates this kind of install.',
+                'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre update` names the command that updates this kind of install.',
             }),
           ),
         )
         .expect(Locator.attr('id', 'config-version-state'))
         .toHaveText(
-          'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre upgrade` names the command that updates this kind of install.',
+          'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre update` names the command that updates this kind of install.',
         )
       // A remote that is not GitHub's links no commit page: the id alone still dates it.
       const unlinked = yield* HtmlScene.make(ConfigNoDeps, every)

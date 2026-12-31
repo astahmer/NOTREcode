@@ -37,7 +37,7 @@ const reasons = {
   'fleet-work': 'it runs fleet work',
   hours: 'it is outside its allowed hours',
   paused: 'it is paused',
-  outdated: 'its NOTREcode is too old to update tools. Run notre upgrade there, then start its worker again',
+  outdated: 'its NOTREcode is too old to update tools. Run notre update there, then start its worker again',
   failed: 'it did not answer',
 } satisfies Record<HostToolsWaiting['cause'], string>
 

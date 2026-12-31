@@ -7,8 +7,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerR
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * T10 (`plans/17-verification-debt.md`): `notre upgrade --check` names the update route the install it runs from needs.
- * `apps/cli/test/upgrade-prefixes.system.test.ts` proves that for an npm and a pnpm install; neither is a compiled
+ * T10 (`plans/17-verification-debt.md`): `notre update --check` names the update route the install it runs from needs.
+ * `apps/cli/test/update-prefixes.system.test.ts` proves that for an npm and a pnpm install; neither is a compiled
  * binary, and the binary is the one kind that reads its own install kind from a module URL (`/$bunfs/…`) instead of
  * `argv[1]`. So this file builds the release binary the repository ships on Linux (`apps/cli/build.ts`, Bun bytecode),
  * copies it into a disposable install directory, and runs it against a release fixture answering on loopback — the
@@ -19,7 +19,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * The Node bundle from the same build is the negative control: the same invocation on it cannot answer `bun-binary`.
  *
  * Nix stays owed (`plans/17`: no derivation to install). `--allow-unsigned` here is the fixture's own standing: a
- * release fixture has no copy of the release key, and Y15 owns the signature path (`upgrade-signature.test.ts`).
+ * release fixture has no copy of the release key, and Y15 owns the signature path (`update-signature.test.ts`).
  */
 
 const root = new URL('../../../', import.meta.url)
@@ -140,9 +140,9 @@ describe('the release fixture a bun-binary check reads', () => {
 /**
  * The shipping contract for this install kind, in the two places a person reads it: the rebuild route
  * (`apps/cli/src/lkg/install-kind.ts`) and the release it would install (`apps/cli/src/lkg/swap.ts`), both printed by
- * `notre upgrade --check`. Neither fetches the asset: a check resolves, and only an apply downloads and renames.
+ * `notre update --check`. Neither fetches the asset: a check resolves, and only an apply downloads and renames.
  */
-describe('notre upgrade --check from a packaged bun binary', () => {
+describe('notre update --check from a packaged bun binary', () => {
   it.live.skipIf(!releaseTargets.includes(hostTarget))(
     'names the rebuild route of the compiled install it runs from, and the release it would install, without fetching either',
     () =>
@@ -185,7 +185,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           }
           // A release fixture holds no copy of the release key (`Y15`), so the checksum beside it is unsigned: the
           // explicit opt-in is what a fixture release needs, never what a real one gets by default.
-          const checked = yield* run(install, ['upgrade', '--check', '--allow-unsigned'], { cwd: work, env })
+          const checked = yield* run(install, ['update', '--check', '--allow-unsigned'], { cwd: work, env })
           assert.strictEqual(checked.exitCode, 0, checked.stderr)
 
           const answer = kindOf(checked.stdout)
@@ -198,7 +198,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           assert.include(
             checked.stdout,
             [
-              'update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+              'update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre update --from <checkout>/apps/cli/dist',
               `           cp <checkout>/apps/cli/dist/notre-bun-bytecode ${install}`,
             ].join('\n'),
             `a compiled install names its own rebuild: ${checked.stdout}`,
@@ -207,7 +207,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           // The release the binary would install instead: resolved, from this machine's asset, and not downloaded.
           assert.include(checked.stdout, `release    would install notre ${fixtureVersion} · ${hostTarget} · sha256 ${fixtureDigest.slice(0, 12)}…`)
           assert.include(checked.stdout, 'verified   SHA256SUMS · unsigned')
-          assert.include(checked.stdout, 'next       `notre upgrade` installs it')
+          assert.include(checked.stdout, 'next       `notre update` installs it')
 
           // Nothing was fetched and nothing replaced: the check read the list and the checksums, the bytes are the same
           // bytes, and the install directory holds the one binary it started with.
@@ -224,7 +224,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           // `argv[1]` and not a `/$bunfs/` module URL, so the Bun kind assertion above is about the compiled artifact and
           // not about anything the fixture, the flags or the home would answer on their own.
           const wrapper = path.join(dist, 'notre.mjs')
-          const fromWrapper = yield* run(globalThis.process.execPath, [wrapper, 'upgrade', '--check', '--allow-unsigned'], { cwd: work, env })
+          const fromWrapper = yield* run(globalThis.process.execPath, [wrapper, 'update', '--check', '--allow-unsigned'], { cwd: work, env })
           assert.strictEqual(fromWrapper.exitCode, 0, fromWrapper.stderr)
           const wrapperAnswer = kindOf(fromWrapper.stdout)
           assert.notStrictEqual(wrapperAnswer.kind, 'bun-binary', `a Node bundle is not a compiled binary: ${fromWrapper.stdout}`)
@@ -233,7 +233,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           assert.notInclude(fromWrapper.stdout, 'release    ', 'and resolves no release')
           assert.deepEqual(yield* Ref.get(fixture.requests), requested, 'the negative control reached the fixture not at all')
 
-          // 5. The recording a person reads (`artifacts/upgrade-binary-check.txt`), from these two runs and no others: the
+          // 5. The recording a person reads (`artifacts/update-binary-check.txt`), from these two runs and no others: the
           //   proof command in its header, the output verbatim, and the volatile parts as placeholders. Refreshed with
           //   `NOTRECODE_SCREENSHOTS=1`; a normal run compares, so a change in what `notre` prints turns this red.
           const scrub = (text: string) =>
@@ -249,16 +249,16 @@ describe('notre upgrade --check from a packaged bun binary', () => {
               .split(hostTarget)
               .join('<asset>')
           const transcript = [
-            '$ <install>/bin/notre upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback',
+            '$ <install>/bin/notre update --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback',
             scrub(checked.stdout.trimEnd()),
             '[exit 0]',
             '',
-            '$ node <dist>/notre.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build',
+            '$ node <dist>/notre.mjs update --check --allow-unsigned   # the negative control: the Node bundle of the same build',
             scrub(fromWrapper.stdout.trimEnd()),
             '[exit 0]',
             '',
           ].join('\n')
-          const recording = path.join(project, 'apps/cli/artifacts/upgrade-binary-check.txt')
+          const recording = path.join(project, 'apps/cli/artifacts/update-binary-check.txt')
           if (globalThis.process.env['NOTRECODE_SCREENSHOTS'] === '1') yield* fs.writeFileString(recording, transcript)
           assert.strictEqual(yield* fs.readFileString(recording), transcript, `refresh ${recording} with NOTRECODE_SCREENSHOTS=1`)
         }),

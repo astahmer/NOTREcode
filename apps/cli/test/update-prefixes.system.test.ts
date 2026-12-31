@@ -5,8 +5,8 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * T10 (`plans/17-verification-debt.md`): `notre upgrade --check` names the update command the install it runs from needs.
- * The detection fixtures (`apps/cli/test/upgrade.test.ts`) prove the classification from hand-written `InstallFacts`;
+ * T10 (`plans/17-verification-debt.md`): `notre update --check` names the update command the install it runs from needs.
+ * The detection fixtures (`apps/cli/test/update.test.ts`) prove the classification from hand-written `InstallFacts`;
  * this file proves the same claim from installs that are real: one bundle, `npm pack`ed, installed into a scratch npm
  * global prefix and a scratch pnpm global directory, each run as the `notre` it puts on PATH. No registry is reached
  * (`npm_config_offline=true`, the tarball only) and no prefix of this machine is touched.
@@ -33,7 +33,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const installedKind = /^installed {2}(\S+) · (.*) · notre (\S+)$/mu
 const updateLine = (command: string) => `update     ${command}`
 
-describe('notre upgrade --check on a packed install', () => {
+describe('notre update --check on a packed install', () => {
   it.live(
     'names the npm command inside an npm global prefix and the pnpm command inside a pnpm global directory',
     () =>
@@ -100,7 +100,7 @@ describe('notre upgrade --check on a packed install', () => {
           // 4. What each install answers. The home and the working directory are empty, so nothing but the install kind
           // and the command can shape the answer.
           const check = (command: string, options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly entry?: string }) =>
-            run(command, [...(options.entry === undefined ? [] : [options.entry]), 'upgrade', '--check'], {
+            run(command, [...(options.entry === undefined ? [] : [options.entry]), 'update', '--check'], {
               cwd: options.cwd,
               env: { ...options.env, HOME: home, NOTRECODE_HOME: home, NOTRECODE_SHARED_SERVER: 'off' },
             })

@@ -10,7 +10,7 @@ import { ReleaseSwap } from '../src/lkg/swap.ts'
 import { verifyReleaseSums } from '../src/release-key.ts'
 
 /**
- * `notre upgrade` on a released binary trusted `SHA256SUMS` alone, and a checksum published beside the bytes proves only
+ * `notre update` on a released binary trusted `SHA256SUMS` alone, and a checksum published beside the bytes proves only
  * that the two agree: whoever can publish can publish both. The release now carries `SHA256SUMS.sig`, an Ed25519
  * signature over the exact bytes of `SHA256SUMS`, signed by the release workflow's key whose public half is a constant in
  * the CLI. A local release fixture (the GitHub releases shape, over loopback) signed by a key this test injects stands in
@@ -119,7 +119,7 @@ const installation = () =>
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 
-describe('notre upgrade: the release signature', () => {
+describe('notre update: the release signature', () => {
   it.effect('a release signed by the release key installs', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

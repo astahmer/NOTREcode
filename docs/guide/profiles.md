@@ -179,7 +179,7 @@ Every refusal names the fix, so a profile that cannot be composed never becomes 
 | a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it |
 | an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts` |
 | a part the profile never sets               | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets         |
-| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `notre upgrade`, or a version 1 `notre profiles export` |
+| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `notre update`, or a version 1 `notre profiles export` |
 | both `extends` and `use`                    | `ProfileOverlayIncomplete`  | one parent aliases `use: ["full"]`; keep one spelling   |
 
 ```text

@@ -5,8 +5,8 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * T10 (`plans/17-verification-debt.md`): `notre upgrade --run` names the update command the install it runs from needs, and
- * runs nothing without `--yes`. `apps/cli/test/upgrade-prefixes.system.test.ts` proves the same classification from
+ * T10 (`plans/17-verification-debt.md`): `notre update --run` names the update command the install it runs from needs, and
+ * runs nothing without `--yes`. `apps/cli/test/update-prefixes.system.test.ts` proves the same classification from
  * installs npm and pnpm actually made; this file proves it from the two layouts those installers write, with one build:
  * `detectInstallation` reads where the code runs, so a bundle under `<prefix>/lib/node_modules/…` is an npm install and a
  * bundle under `<…>/pnpm/global/5/node_modules/…` is a pnpm one.
@@ -37,7 +37,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 /** The line a run prints for the install kind it recognized, and the one command it would run. */
 const installedKind = /^installed {2}(\S+) · (.*) · notre (\S+)$/mu
 
-describe('notre upgrade --run from a real install layout', () => {
+describe('notre update --run from a real install layout', () => {
   it.live(
     'names the npm command inside an npm prefix and the pnpm command inside a pnpm global directory, and runs neither',
     () =>
@@ -55,7 +55,7 @@ describe('notre upgrade --run from a real install layout', () => {
           yield* fs.makeDirectory(bin, { recursive: true })
 
           // One build serves both layouts: the bundle plus its stamp, exactly as a release emits it. `--no-web` keeps the
-          // build off the web assets' path: `upgrade --run` reads the install kind, never the UI.
+          // build off the web assets' path: `update --run` reads the install kind, never the UI.
           const dist = yield* cliBundle
 
           // Each installer's layout. The stamp travels with the copy: it records provenance, and it must not change the
@@ -75,7 +75,7 @@ describe('notre upgrade --run from a real install layout', () => {
           yield* Effect.forEach(Object.keys(markers), name => run('chmod', ['755', path.join(bin, name)], { cwd: scratch }))
 
           const upgrade = (entry: string) =>
-            run('node', [entry, 'upgrade', '--run'], {
+            run('node', [entry, 'update', '--run'], {
               cwd: work,
               // The fake installers first, so a spawn would hit them; the rest of PATH still resolves `node`'s tools.
               env: {
@@ -104,10 +104,10 @@ describe('notre upgrade --run from a real install layout', () => {
           for (const answer of [fromNpm, fromPnpm]) {
             assert.notMatch(answer.stdout, /^ran {8}/mu)
             assert.include(answer.stdout, 'changed    nothing · the update command above ran nowhere')
-            assert.include(answer.stdout, 'next       `notre upgrade --run --yes` runs it')
+            assert.include(answer.stdout, 'next       `notre update --run --yes` runs it')
           }
-          assert.isFalse(yield* fs.exists(markers.npm), '`notre upgrade --run` without --yes spawned npm')
-          assert.isFalse(yield* fs.exists(markers.pnpm), '`notre upgrade --run` without --yes spawned pnpm')
+          assert.isFalse(yield* fs.exists(markers.npm), '`notre update --run` without --yes spawned npm')
+          assert.isFalse(yield* fs.exists(markers.pnpm), '`notre update --run` without --yes spawned pnpm')
         }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
       ),
     // One bundle build (~20 s on the landing host) plus two runs of it.

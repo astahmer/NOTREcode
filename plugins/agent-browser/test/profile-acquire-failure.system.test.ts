@@ -155,7 +155,7 @@ describe('browser profile acquisition', () => {
             const refused = yield* supervisor.session('thread-refused').pipe(Effect.flip)
             assert.instanceOf(refused, BrowserRefused)
             assert.include(refused.message, 'could not start', 'the refusal names what could not start')
-            assert.include(refused.hint, 'notre upgrade', 'the hint repairs the program that is missing: this one is not the browser')
+            assert.include(refused.hint, 'notre update', 'the hint repairs the program that is missing: this one is not the browser')
             assert.deepStrictEqual(yield* profileEntries(root), [], 'a browser that never started leaves no profile')
           } finally {
             yield* supervisor.closeAll

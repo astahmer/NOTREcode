@@ -24,7 +24,7 @@
     "apps/cli/test/sessions.test.ts → ../../../plugins/sessions/test/fixtures.ts",
     "apps/cli/test/setup-pty.system.test.ts → ../../../plugins/sessions/test/fixtures.ts",
     "apps/cli/test/setup.test.ts → ../../../plugins/sessions/test/fixtures.ts",
-    "apps/cli/test/upgrade.test.ts → ../../../packages/cli-plugin/src/presentation.ts",
+    "apps/cli/test/update.test.ts → ../../../packages/cli-plugin/src/presentation.ts",
     "apps/tui/bench/bundle.ts → ../../../tooling/build-externals.ts",
     "apps/tui/bench/bundle.ts → ../../../tooling/composition/distribution-entries.ts",
     "apps/tui/test/activity-partial-filter.test.ts → ../../../plugins/activity/src/contracts.ts",

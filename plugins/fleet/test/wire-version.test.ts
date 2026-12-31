@@ -232,7 +232,7 @@ describe('the fleet wire version handshake', () => {
           assert.strictEqual(outcome.failure._tag, 'WorkerError')
           if (outcome.failure._tag !== 'WorkerError') return
           assert.include(outcome.failure.message, `version ${named},`)
-          assert.include(outcome.failure.hint, 'notre upgrade')
+          assert.include(outcome.failure.hint, 'notre update')
         }),
       ),
     10_000,
@@ -263,7 +263,7 @@ describe('the fleet wire version handshake', () => {
             return
           }
           assert.include(outcome.failure.reason, noCommonVersion, "the coordinator's own sentence reaches the operator")
-          assert.include(outcome.failure.hint, 'notre upgrade', 'the next step is an upgrade on one side')
+          assert.include(outcome.failure.hint, 'notre update', 'the next step is an upgrade on one side')
           assert.notInclude(outcome.failure.hint, 'fresh token', 'a version refusal never spends the enrollment, so no re-enrollment')
         }),
       ),
@@ -288,7 +288,7 @@ describe('the fleet wire version handshake', () => {
           }
           assert.include(outcome.failure.hint, 'fresh token')
           assert.include(outcome.failure.hint, 'notre fleet enroll --worker-id')
-          assert.notInclude(outcome.failure.hint, 'notre upgrade', 'a spent token is not an upgrade problem')
+          assert.notInclude(outcome.failure.hint, 'notre update', 'a spent token is not an upgrade problem')
         }),
       ),
     10_000,

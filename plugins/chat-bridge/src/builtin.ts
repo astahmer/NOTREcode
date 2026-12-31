@@ -153,7 +153,7 @@ const offerOf = <P extends ChatPlatform['platform']>(loaded: Loaded, platform: P
 const notOffered = (name: 'Discord' | 'Slack', pkg: string) =>
   unconfiguredAdapter({
     problem: `no installed package offers the ${name} platform`,
-    hint: `Install the full notrecode build (\`notre upgrade\` names the command), which ships ${pkg}.`,
+    hint: `Install the full notrecode build (\`notre update\` names the command), which ships ${pkg}.`,
   })
 
 /** This server as the lock and the router name it: its host and installation home. */

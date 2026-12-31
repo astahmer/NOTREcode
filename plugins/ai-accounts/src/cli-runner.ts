@@ -427,7 +427,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
               () =>
                 new CliUnavailable({
                   message: 'the worker streamed a frame this plugin does not understand',
-                  hint: 'Update NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry.',
+                  hint: 'Update NOTREcode on this machine and on the worker (`notre update`) so both speak the same fleet protocol, then retry.',
                 }),
             ),
           ),

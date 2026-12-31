@@ -27,7 +27,7 @@ describe('toolchain as its own built-in', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           assert.deepStrictEqual((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, ['toolchain'])
-          for (const id of ['toolchain.requirements', 'toolchain.plan', 'toolchain.upgrade'])
+          for (const id of ['toolchain.requirements', 'toolchain.plan', 'toolchain.update'])
             assert.isTrue(Option.isSome(yield* Effect.option(kernel.operation(id))), `${id} is served`)
         }),
       }).pipe(Effect.scoped, Effect.provide(platform)),

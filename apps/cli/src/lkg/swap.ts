@@ -7,12 +7,12 @@ import { capture } from './process.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * `notre upgrade` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
+ * `notre update` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
  * release on the repository — installed only when it is newer than the running version — then downloads this machine's
  * asset, verifies its SHA-256 against the release `SHA256SUMS`
  * (and its provenance with `gh` when the release came from the repository itself), runs it once so a binary that does
  * not start is refused, and only then renames it over the running one. The bytes it replaced stay beside it as
- * `<binary>.previous`, and a record in the LKG store lets `notre upgrade --rollback` put them back.
+ * `<binary>.previous`, and a record in the LKG store lets `notre update --rollback` put them back.
  *
  * Digests and provenance: `releases.verify` (plugins/ai-accounts) is the fleet path for the same rule — a same-origin
  * checksum detects corruption, never proves who built the bytes — so the swap checks the attestation too and records
@@ -109,7 +109,7 @@ const expectedDigest = (options: { readonly sums: string; readonly asset: string
 const unreachable = (url: string, error: unknown) =>
   cliErrors.failure(
     `cannot read ${url}: ${error instanceof Error ? error.message : String(error)}`,
-    'Check the network and any proxy settings, then run `notre upgrade` again; nothing changed.',
+    'Check the network and any proxy settings, then run `notre update` again; nothing changed.',
   )
 
 const fetchText = Effect.fn('text fetch')(function* (url: string) {
@@ -119,12 +119,12 @@ const fetchText = Effect.fn('text fetch')(function* (url: string) {
     Effect.timeoutOption('2 minutes'),
   )
   if (Option.isNone(response))
-    return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+    return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `notre update` again; nothing changed.')
   const body = yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error)))
   if (response.value.status !== 200)
     return yield* cliErrors.failure(
       `${url} answered HTTP ${String(response.value.status)}`,
-      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
+      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre update` again.',
     )
 
   return body
@@ -137,7 +137,7 @@ const fetchBytes = Effect.fn('bytes fetch')(function* (url: string) {
     Effect.timeoutOption('10 minutes'),
   )
   if (Option.isNone(response))
-    return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+    return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `notre update` again; nothing changed.')
   if (response.value.status !== 200)
     return yield* cliErrors.failure(
       `${url} answered HTTP ${String(response.value.status)}`,
@@ -180,7 +180,7 @@ const verifyProvenance = Effect.fn('provenance verify')(function* (options: { re
   if (verified.exitCode !== 0)
     return yield* cliErrors.failure(
       `${options.repository} did not attest these bytes: ${`${verified.stdout}${verified.stderr}`.trim().split('\n').slice(-2).join(' · ')}`,
-      'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre upgrade` again, or install it by hand from the release page.',
+      'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre update` again, or install it by hand from the release page.',
       'not_applied',
     )
 
@@ -220,11 +220,11 @@ const swapBinary = (options: {
    * The running version (`notre --version`). A release is installed only when it is newer than this: on the newest release
    * a swap would rewrite the same bytes and move the running binary to `.previous`, and a dev build ahead of the latest
    * release would be silently downgraded — which the `--from` path already refuses. `undefined` only for a caller with no
-   * running version to compare (a fixture); `notre upgrade` always passes it.
+   * running version to compare (a fixture); `notre update` always passes it.
    */
   readonly current?: string | undefined
   /**
-   * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `notre upgrade` passes the
+   * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `notre update` passes the
    * release key's (`../release-key.ts`). The swap owns the transport, the caller owns which key counts.
    */
   readonly verifySums?: ((input: { readonly sums: string; readonly sumsUrl: string }) => Effect.Effect<unknown, CliFailure>) | undefined
@@ -235,7 +235,7 @@ const swapBinary = (options: {
     if (Option.isNone(asset))
       return yield* cliErrors.failure(
         `NOTREcode publishes no release binary for ${options.platform}/${options.arch}`,
-        `Covered: ${releases.join(', ')}. Run from a checkout instead (\`pnpm install && node apps/cli/src/main.ts setup --web\`), or \`notre upgrade --run\` for this install's own update command.`,
+        `Covered: ${releases.join(', ')}. Run from a checkout instead (\`pnpm install && node apps/cli/src/main.ts setup --web\`), or \`notre update --run\` for this install's own update command.`,
       )
     const apiUrl = options.apiUrl ?? defaultReleaseApi
     const repository = options.repository ?? defaultReleaseRepository
@@ -307,7 +307,7 @@ const swapBinary = (options: {
     if (!writable)
       return yield* cliErrors.failure(
         `cannot write next to ${options.target}: ${path.dirname(options.target)} is read-only`,
-        "A release binary replaces only an install you can write: reinstall it into a folder you own (~/.local/bin), or run this install kind's own command: `notre upgrade --run`.",
+        "A release binary replaces only an install you can write: reinstall it into a folder you own (~/.local/bin), or run this install kind's own command: `notre update --run`.",
         'not_applied',
       )
 
@@ -316,7 +316,7 @@ const swapBinary = (options: {
     if (actual !== expected.value)
       return yield* cliErrors.failure(
         `the downloaded notre-${asset.value} does not match SHA256SUMS (${actual} is not ${expected.value})`,
-        'Nothing was installed. Run `notre upgrade` again; if it keeps failing the published asset is wrong, so report it.',
+        'Nothing was installed. Run `notre update` again; if it keeps failing the published asset is wrong, so report it.',
         'not_applied',
       )
 
@@ -372,7 +372,7 @@ const swapBinary = (options: {
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
 /**
- * `notre upgrade --rollback`: puts back the binary the last swap replaced, and keeps the one it moves aside as the new
+ * `notre update --rollback`: puts back the binary the last swap replaced, and keeps the one it moves aside as the new
  * previous, so a second `--rollback` returns to it. Three renames in one directory, so no step leaves half a binary.
  */
 const rollbackBinary = Effect.fn('rollback binary')(function* (options: { readonly store: string; readonly target?: string | undefined }) {
@@ -381,7 +381,7 @@ const rollbackBinary = Effect.fn('rollback binary')(function* (options: { readon
   if (!(yield* fs.exists(file)))
     return yield* cliErrors.failure(
       `nothing to roll back: ${options.store} holds no release record`,
-      '`notre upgrade` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
+      '`notre update` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
       'not_applied',
     )
   const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseRecord))(yield* fs.readFileString(file))
@@ -434,6 +434,6 @@ export class ReleaseSwap {
   static readonly targetOf = targetOf
   /** Installs the newest `cli-v*` release over `target`, or with `apply: false` resolves it and changes nothing. */
   static readonly swap = swapBinary
-  /** `notre upgrade --rollback`: puts back the binary the last swap replaced. */
+  /** `notre update --rollback`: puts back the binary the last swap replaced. */
   static readonly rollback = rollbackBinary
 }

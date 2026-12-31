@@ -33,7 +33,7 @@ export const coreCommands = {
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',
-  'upgrade.ts': 'keep: upgrade must run without a kernel',
+  'update.ts': 'keep: update must run without a kernel',
 } satisfies Readonly<Record<string, string>>
 
 /** The one directory the rule reads, relative to the repository root. */

@@ -1,6 +1,6 @@
 /**
  * How this `notre` was installed, from where its code runs. Each kind upgrades differently: a binary cannot replace itself
- * on every install (nix, npm), so `notre upgrade` names the command for the kind instead of guessing (plans/13-cli.md open
+ * on every install (nix, npm), so `notre update` names the command for the kind instead of guessing (plans/13-cli.md open
  * question 6; t3code's `invokeInstallation` was the reference).
  */
 type InstallKind = 'source' | 'bun-binary' | 'npm' | 'nix' | 'unknown'
@@ -24,11 +24,11 @@ export interface Installation {
   readonly kind: InstallKind
   /** What the kind was recognized from. */
   readonly evidence: string
-  /** What updates the code; `notre upgrade` then gates and promotes the result. Empty when there is nothing to fetch. */
+  /** What updates the code; `notre update` then gates and promotes the result. Empty when there is nothing to fetch. */
   readonly update: ReadonlyArray<string>
-  /** Whether `notre upgrade` can build and promote the new code itself (a checkout), or only prints the command. */
+  /** Whether `notre update` can build and promote the new code itself (a checkout), or only prints the command. */
   readonly builds: boolean
-  /** The one command `notre upgrade --run --yes` executes (argv); `null` when the update needs a person (a checkout's VCS, a flake). */
+  /** The one command `notre update --run --yes` executes (argv); `null` when the update needs a person (a checkout's VCS, a flake). */
   readonly run: ReadonlyArray<string> | null
 }
 
@@ -67,7 +67,7 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
       kind: 'bun-binary',
       evidence: facts.execPath,
       update: [
-        'node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+        'node apps/cli/build.ts   # in a NOTREcode checkout; then notre update --from <checkout>/apps/cli/dist',
         `cp <checkout>/apps/cli/dist/notre-bun-bytecode ${facts.execPath}`,
       ],
       builds: false,
@@ -81,7 +81,7 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
   if (facts.checkout !== undefined && facts.updateCommand !== undefined && bareCommand.test(facts.updateCommand))
     return {
       kind: 'source',
-      // The evidence stays the bare checkout: `notre upgrade` builds from that path after the update ran.
+      // The evidence stays the bare checkout: `notre update` builds from that path after the update ran.
       evidence: facts.checkout,
       update: [`${facts.updateCommand}   # NOTRE_UPDATE_COMMAND: the launcher's own update of the checkout it is configured with`],
       builds: true,

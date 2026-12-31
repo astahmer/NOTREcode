@@ -1,16 +1,16 @@
-$ <install>/bin/notre upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback
+$ <install>/bin/notre update --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback
 status     › update available
 installed  bun-binary · <install> · notre <version>
-update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist
+update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre update --from <checkout>/apps/cli/dist
            cp <checkout>/apps/cli/dist/notre-bun-bytecode <install>
 release    would install notre 99.0.0 · <asset> · sha256 aaaaaaaaaaaa…
 verified   SHA256SUMS · unsigned, installed because --allow-unsigned · provenance unchecked: a mirror origin has no attestation to check
-next       `notre upgrade` installs it
+next       `notre update` installs it
 [exit 0]
 
-$ node <dist>/notre.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build
+$ node <dist>/notre.mjs update --check --allow-unsigned   # the negative control: the Node bundle of the same build
 status     · nothing previewed
 installed  unknown · <dist>/notre.mjs · notre <version>
 changed    nothing · this installation holds no build to preview
-next       `notre upgrade --from <dist>` previews and promotes a build you already have
+next       `notre update --from <dist>` previews and promotes a build you already have
 [exit 0]

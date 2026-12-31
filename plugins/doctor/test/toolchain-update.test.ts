@@ -3,7 +3,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { local } from '@notrecode/runtime'
-import { ToolchainPlan, ToolchainUpgrade } from '@notrecode/toolchain/contracts'
+import { ToolchainPlan, ToolchainUpdate } from '@notrecode/toolchain/contracts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -45,7 +45,7 @@ const fixtureHost = (options: { readonly brewFails?: boolean; readonly aptOwnsGi
   })
 
 /**
- * One runtime on a scratch home, with `toolchainUpgrade` set as the installation config says. `path` is the `PATH` its
+ * One runtime on a scratch home, with `toolchainUpdate` set as the installation config says. `path` is the `PATH` its
  * environment holds, where the toolchain plugin looks an executable up to read who installed it.
  */
 const onHost = <A, E>(options: {
@@ -55,7 +55,7 @@ const onHost = <A, E>(options: {
 }) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
-    if (options.upgrades) yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { toolchain: { config: { toolchainUpgrade: true } } } } })
+    if (options.upgrades) yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { toolchain: { config: { toolchainUpdate: true } } } } })
     const variables = new Map([['NOTRECODE_HOME', dirs.home]])
     if (options.path !== undefined) variables.set('PATH', options.path)
     return yield* Effect.gen(function* () {
@@ -64,7 +64,7 @@ const onHost = <A, E>(options: {
   })
 
 const upgradeOf = (kernel: typeof Kernel.Service, input: Record<string, Schema.Json>) =>
-  Effect.map(kernel.invokeEncoded('toolchain.upgrade', input), Schema.decodeUnknownSync(ToolchainUpgrade))
+  Effect.map(kernel.invokeEncoded('toolchain.update', input), Schema.decodeUnknownSync(ToolchainUpdate))
 
 /** The refusal a failed call carries, as a client prints it. */
 const refusalOf = <A, E>(exit: Exit.Exit<A, E>) => {
@@ -106,13 +106,13 @@ describe('toolchain.plan', () => {
         assert.deepStrictEqual(git?.recheck, ['git', '--version'])
         // An absent optional tool is not a problem, so it gets no plan.
         assert.isUndefined(plan.plans.find(each => each.tool === 'jj'))
-        assert.isFalse(plan.upgrades, 'toolchain.upgrade only previews until the installation turns it on')
+        assert.isFalse(plan.upgrades, 'toolchain.update only previews until the installation turns it on')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,
   )
 })
 
-describe('toolchain.upgrade', () => {
+describe('toolchain.update', () => {
   it.live(
     'previews the first step that needs no root and runs nothing without apply',
     () =>
@@ -122,7 +122,7 @@ describe('toolchain.upgrade', () => {
         assert.deepInclude(preview, { tool: 'git', before: '2.43.0', applied: false, exitCode: null, met: false })
         assert.deepStrictEqual(preview.step.command, ['brew', 'upgrade', 'git'])
         assert.include(preview.why, 'no package manager claims', 'nothing claims the fixture git, so the fixed order decided')
-        assert.include(preview.next, 'notre toolchain upgrade git --apply')
+        assert.include(preview.next, 'notre toolchain update git --apply')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,
@@ -134,7 +134,7 @@ describe('toolchain.upgrade', () => {
       Effect.gen(function* () {
         const host = yield* fixtureHost({})
         const exit = yield* onHost({ upgrades: false, use: kernel => Effect.exit(upgradeOf(kernel, { tool: 'git', apply: true })) })
-        assert.include(refusalOf(exit), 'notre config set toolchain.toolchainUpgrade true')
+        assert.include(refusalOf(exit), 'notre config set toolchain.toolchainUpdate true')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,

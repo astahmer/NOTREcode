@@ -14,7 +14,7 @@ interface UpdateRun {
 }
 
 /**
- * `notre upgrade --run`: the install kind's own update command (npm, pnpm, nix profile, a binary rebuilt from a checkout).
+ * `notre update --run`: the install kind's own update command (npm, pnpm, nix profile, a binary rebuilt from a checkout).
  * Without `yes` it is only printed, so nothing changes until the user confirms.
  */
 export const runUpdate = Effect.fn('update run')(function* (options: { readonly installation: Installation; readonly yes: boolean; readonly cwd: string }) {

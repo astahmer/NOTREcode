@@ -400,7 +400,7 @@ describe.concurrent('fleet.exec', () => {
                 assert.notInclude(tags, tag, `an old worker is refused instead of being sent the ${tag} frame`)
               assert.include(failure.message, 'old-1')
               assert.include(failure.message, 'without streamed commands')
-              assert.include(failure.hint, 'notre upgrade')
+              assert.include(failure.hint, 'notre update')
             }),
           )
         }),

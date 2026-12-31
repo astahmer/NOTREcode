@@ -3,7 +3,7 @@ import { serveUnit } from './serve-install.ts'
 
 /**
  * The step an update owes a machine that serves from a systemd user unit: restart it, after draining.
- * A unit keeps running the build it started with, so a self-update (`notre upgrade`) or a harness update this
+ * A unit keeps running the build it started with, so a self-update (`notre update`) or a harness update this
  * installation's server depends on reports success while the server still serves the old code (VISION 34: "an updated
  * machine's managed service is not restarted"); `notre serve` drains on SIGTERM and exits 0, so the restart is the whole
  * hand-over.

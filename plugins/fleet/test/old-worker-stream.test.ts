@@ -124,7 +124,7 @@ describe('fleet streamed commands on a worker built before streamed commands', (
           }
           assert.strictEqual(settled.error._tag, 'WorkerUnavailable')
           assert.include(settled.error.message, oldWorkerId)
-          assert.include(settled.error.hint, 'notre upgrade')
+          assert.include(settled.error.hint, 'notre update')
           // The refusal registers no queue for the request: a leftover one would make a maintenance drain wait on a worker
           // that will never answer.
           assert.strictEqual(cluster.coordinator.outstanding(oldWorkerId), 0, 'the refused stream left nothing outstanding')

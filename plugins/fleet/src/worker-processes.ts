@@ -94,7 +94,7 @@ export const makeWorkerProcesses = Effect.fn('worker processes make')(function* 
             name: '',
             command: '',
             message: `malformed request: ${error.message}`,
-            hint: 'Update the machine and this worker together (notre upgrade).',
+            hint: 'Update the machine and this worker together (notre update).',
           }),
       ),
     )

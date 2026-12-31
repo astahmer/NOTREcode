@@ -775,7 +775,7 @@ export const builtinContributors: Contributors = {
   "threads.watch": ["members","paired-servers"],
   "todos.get": ["members"],
   "todos.write": ["mcp","members","self-improve"],
-  "toolchain.upgrade": ["mcp","self-improve"],
+  "toolchain.update": ["mcp","self-improve"],
   "tools.call": ["self-improve"],
   "tools.exposed": ["activity","agent-loop","agent-mail","agent-plan","agent-presets","agent-toolkit","agents","ai-accounts","annotations","artifacts","assist","backup","branch-map","catch-up","checkpoints","code-intel","code-viewer","codemode","comments","compositions","config","decide","decisions","delegation","disk","docklayout","doctor","drafts","fork-sync","goals","guards","handoff","health","host-monitor","host-open","inbox","instructions","integration-queue","invites","keep-awake","leftovers","members","memory","models","notification-routing","notreui","paired-servers","participants","plans","processes","processes-supervisor","project-scripts","projects","reviews","secret-stores","secrets","self-improve","server-clients","sessions","shared-panels","shared-work","side-chat","skills","starters","terminal","thread-notify","thread-titles","threads","toolchain","tools","triggers","tui-mcp","ui-host","usage","watchtower","web-auth","web-tools","workflows","workspace","workstream"],
   "triggers.admit": ["goals"],

@@ -4,7 +4,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors } from './errors.ts'
 
 /**
- * The key `notre upgrade` trusts. A release ships `SHA256SUMS` beside its binaries, and a checksum published next to the
+ * The key `notre update` trusts. A release ships `SHA256SUMS` beside its binaries, and a checksum published next to the
  * bytes proves only that the two agree: an upload token, a compromised bucket or a rerouted mirror can publish both. So
  * `.github/workflows/release-cli.yml` also writes `SHA256SUMS.sig`, an Ed25519 signature over the exact bytes of
  * `SHA256SUMS`, made with `secrets.NOTRECODE_RELEASE_SIGNING_KEY` (see `tooling/release-sign/`). This module holds the
@@ -41,7 +41,7 @@ const signedBy = (input: { readonly sums: string; readonly signature: string; re
 const unreachable = (url: string, error: unknown) =>
   cliErrors.failure(
     `cannot read ${url}: ${error instanceof Error ? error.message : String(error)}`,
-    'Check the network and any proxy settings, then run `notre upgrade` again; nothing changed.',
+    'Check the network and any proxy settings, then run `notre update` again; nothing changed.',
   )
 
 /**
@@ -55,20 +55,20 @@ const signatureAt = Effect.fn('signature at')(function* (url: string) {
     Effect.timeoutOption('1 minute'),
   )
   if (Option.isNone(response))
-    return yield* cliErrors.failure(`reading ${url} took longer than a minute`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+    return yield* cliErrors.failure(`reading ${url} took longer than a minute`, 'Check the network, then run `notre update` again; nothing changed.')
   const status = response.value.status
   if (status === 404 || status === 403) return Option.none<string>()
   if (status !== 200)
     return yield* cliErrors.failure(
       `${url} answered HTTP ${String(status)}`,
-      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
+      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre update` again.',
     )
 
   return Option.some(yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error))))
 })
 
 /**
- * `notre upgrade`'s signature check: the release's `SHA256SUMS` must be the one the release key signed. `allowUnsigned` is
+ * `notre update`'s signature check: the release's `SHA256SUMS` must be the one the release key signed. `allowUnsigned` is
  * the `--allow-unsigned` flag, which installs a release that is unsigned or signed by someone else — an explicit choice,
  * so the report says it, and it is never on by default.
  */
@@ -96,7 +96,7 @@ export const verifyReleaseSums = (input: {
       if (input.allowUnsigned) return 'unsigned' as const
       return yield* cliErrors.failure(
         `SHA256SUMS.sig does not sign this SHA256SUMS: ${input.sumsUrl} is not the checksum file NOTREcode signed`,
-        'Nothing was installed: the checksum and its signature disagree, so the download may have been altered. Run `notre upgrade` again; if it keeps failing, report it — or pass `--allow-unsigned` to install it anyway.',
+        'Nothing was installed: the checksum and its signature disagree, so the download may have been altered. Run `notre update` again; if it keeps failing, report it — or pass `--allow-unsigned` to install it anyway.',
         'not_applied',
       )
     }

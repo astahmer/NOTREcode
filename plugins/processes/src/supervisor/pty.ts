@@ -142,7 +142,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
     spawned.kill('SIGKILL')
     return yield* new PtyUnavailable({
       message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
-      hint: 'Update notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
+      hint: 'Update notre (`notre update`): its binary needs Bun 1.3.5 or newer to open a terminal.',
     })
   }
   closeTerminal = () => terminal.close()

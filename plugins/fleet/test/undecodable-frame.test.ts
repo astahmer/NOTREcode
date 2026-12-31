@@ -96,7 +96,7 @@ describe('fleet frames that do not decode', () => {
           assert.include(outcome.failure.message, `${undecodableBlobsBytes} bytes`)
           assert.notInclude(outcome.failure.message, secret)
           assert.notInclude(outcome.failure.hint, secret)
-          assert.include(outcome.failure.hint, 'notre upgrade')
+          assert.include(outcome.failure.hint, 'notre update')
 
           const closed = yield* Deferred.await(coordinator.closed).pipe(Effect.timeoutOption('5 seconds'))
           if (Option.isNone(closed)) return assert.fail('the worker left its connection open after a frame it could not decode')

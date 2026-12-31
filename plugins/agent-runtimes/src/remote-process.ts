@@ -117,7 +117,7 @@ const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatc
 
 const frameUnderstood = new ExternalAgentFailure({
   message: 'the worker streamed a frame this agent CLI does not understand',
-  hint: 'Update NOTREcode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry agent.run.',
+  hint: 'Update NOTREcode on this machine and on the worker (`notre update`) so both speak the same fleet protocol, then retry agent.run.',
 })
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))
