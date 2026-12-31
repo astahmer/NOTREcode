@@ -2,7 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { transcriptAction, visitTranscripts } from '../src/transcript-leftovers.ts'
-import { convertTranscript, holdTranscript, transcriptFiles, lockProfile } from '../src/transcript-files.ts'
+import { TranscriptFreeFloor, convertTranscript, holdTranscript, transcriptFiles, lockProfile } from '../src/transcript-files.ts'
+
+/** The tests' temporary folder may be a small tmpfs: the free-space floor has a test of its own below. */
+const anyDisk = Effect.provideService(TranscriptFreeFloor, 0)
 
 it.live('managed transcripts survive gzip and restore under the launch lease, with corruption and concurrent starts blocked', () =>
   Effect.gen(function* () {
@@ -45,7 +48,7 @@ it.live('managed transcripts survive gzip and restore under the launch lease, wi
     assert.isTrue(yield* Effect.isFailure(Effect.scoped(resume)))
     assert.isTrue(yield* fs.exists(archive))
     assert.isFalse(yield* fs.exists(file))
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
 )
 
 it('requires separate opt-ins, honors pins and never deletes uncompressed history', () => {
@@ -99,5 +102,21 @@ it.live('rechecks profile ownership, readers, pins and archive expiry on a fresh
     assert.isEmpty(yield* visitTranscripts(home, compress, [{ account }], criteria, deletion))
     assert.lengthOf(yield* visitTranscripts(home, expire, [{ account }], criteria, deletion), 1)
     assert.isEmpty(yield* fs.readDirectory(dir))
+  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
+)
+
+it.live('refuses to compress when the conversion would leave less than the free-space floor', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* fs.makeTempDirectoryScoped()
+    const dir = path.join(home, 'ai-accounts', 'profiles', 'claude', 'test', 'projects', '-scratch')
+    yield* fs.makeDirectory(dir, { recursive: true })
+    const file = path.join(dir, '11111111-2222-3333-4444-555555555555.jsonl')
+    yield* fs.writeFileString(file, '{}\n')
+    const [entry] = yield* transcriptFiles(path.join(home, 'ai-accounts', 'profiles', 'claude', 'test'))
+    if (!entry) return assert.fail('missing scratch transcript')
+    assert.isTrue(yield* Effect.isFailure(convertTranscript(entry).pipe(Effect.provideService(TranscriptFreeFloor, Number.MAX_SAFE_INTEGER))))
+    assert.deepStrictEqual(yield* fs.readDirectory(dir), ['11111111-2222-3333-4444-555555555555.jsonl'])
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )

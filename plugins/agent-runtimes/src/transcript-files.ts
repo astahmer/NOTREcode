@@ -1,8 +1,9 @@
 import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Sha256 } from '@notrecode/transport/sha256'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Context, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
-const floor = 15 * 1024 ** 3
+/** The free bytes a conversion leaves on the transcript's file system: 15 GiB, the retention plan's floor. A test sets its own. */
+export const TranscriptFreeFloor = Context.Reference<number>('@notrecode/agent-runtimes/TranscriptFreeFloor', { defaultValue: () => 15 * 1024 ** 3 })
 class TranscriptUnavailable extends Schema.TaggedError<TranscriptUnavailable>()('TranscriptUnavailable', {
   message: Schema.String,
   hint: Schema.String,
@@ -143,7 +144,7 @@ export const convertTranscript = Effect.fn('transcript convert')(function* (entr
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = path.dirname(entry.file)
-  if ((yield* freeDiskBytes(dir)) < floor + entry.originalSize + 1024 * 1024) return yield* unsafe()
+  if ((yield* freeDiskBytes(dir)) < (yield* TranscriptFreeFloor) + entry.originalSize + 1024 * 1024) return yield* unsafe()
   const temp = yield* fs.makeTempFileScoped({ directory: dir })
   const expected = entry.hash ?? (yield* fingerprint(entry.file))
   const output = yield* Effect.scoped(
