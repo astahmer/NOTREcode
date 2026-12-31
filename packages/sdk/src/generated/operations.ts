@@ -196,7 +196,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "installation.databaseSizes",
   "installation.doctor",
   "installation.dropLocalChanges",
-  "installation.feedback",
   "installation.fetchUpdates",
   "installation.keepLocalChanges",
   "installation.recentBackup",
@@ -534,7 +533,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "sharing.start",
   "sharing.status",
   "sharing.stop",
-  "shell.endThreadJobs",
   "skills.add",
   "skills.diff",
   "skills.get",
@@ -1438,7 +1436,6 @@ export interface ExposedOperations {
   readonly "installation.databaseSizes": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly measuredAt: number | null; readonly since: number | null; readonly fileBytes: number | null; readonly freeBytes: number | null; readonly tables: ReadonlyArray<{ readonly name: string; readonly rows: number; readonly bytes: number; readonly indexBytes: number; readonly bytesPerDay: number | null; readonly indexes: ReadonlyArray<{ readonly name: string; readonly bytes: number }> }>; readonly next?: string } }
   readonly "installation.doctor": { readonly kind: "query"; readonly input: { readonly diskWarnMegabytes?: number }; readonly output: { readonly worst: "ok" | "warn" | "fail"; readonly findings: ReadonlyArray<{ readonly check: string; readonly status: "ok" | "warn" | "fail" | "skipped"; readonly summary: string; readonly hint: string | null }> } }
   readonly "installation.dropLocalChanges": { readonly kind: "mutation"; readonly input: { readonly confirm?: boolean }; readonly output: { readonly applied: boolean; readonly files: ReadonlyArray<string>; readonly status: Status } }
-  readonly "installation.feedback": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly path: string; readonly bytes: number } }
   readonly "installation.fetchUpdates": { readonly kind: "mutation"; readonly input: unknown; readonly output: Status }
   readonly "installation.keepLocalChanges": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<string>; readonly kept: string; readonly reapply: string; readonly status: Status } }
   readonly "installation.recentBackup": { readonly kind: "mutation"; readonly input: { readonly maxAgeHours: number; readonly take?: boolean }; readonly output: { readonly archive: string; readonly createdAt: number; readonly taken: boolean } }
@@ -1776,7 +1773,6 @@ export interface ExposedOperations {
   readonly "sharing.start": { readonly kind: "mutation"; readonly input: { readonly team?: boolean; readonly join?: boolean }; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2; readonly joined?: ReadonlyArray<string> } }
   readonly "sharing.status": { readonly kind: "query"; readonly input: unknown; readonly output: Status2 }
   readonly "sharing.stop": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2; readonly kept: ReadonlyArray<{ readonly id: string; readonly label: string }> } }
-  readonly "shell.endThreadJobs": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly jobId?: string }; readonly output: { readonly ended: ReadonlyArray<{ readonly warning?: string; readonly jobId: string; readonly name: string; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly startedBy: string }> } }
   readonly "skills.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly files: { readonly [key: string]: string }; readonly pack?: string; readonly source?: { readonly repository: string; readonly path: string; readonly commit: string | null }; readonly replace?: boolean }; readonly output: SkillsAddOutput }
   readonly "skills.diff": { readonly kind: "query"; readonly input: { readonly name: string; readonly commit: string }; readonly output: { readonly name: string; readonly commit: string; readonly patch: string; readonly truncated: boolean } }
   readonly "skills.get": { readonly kind: "query"; readonly input: { readonly thread?: string; readonly name: string; readonly files?: boolean }; readonly output: { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null; readonly instructions: string; readonly contents: { readonly [key: string]: string } | null } }

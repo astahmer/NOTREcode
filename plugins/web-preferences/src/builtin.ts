@@ -190,6 +190,13 @@ const WebConfig = Schema.Struct({
       default: 'none',
     }),
   ),
+  contextColumnStartsFolded: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Start the context column beside a thread folded to its toggle on a device where you have not opened or folded it yet. Your own open or fold on a device always wins. Every open page follows a change.',
+      default: false,
+    }),
+  ),
   floatingPhoneLook: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. Zen mode keeps its own bar.',

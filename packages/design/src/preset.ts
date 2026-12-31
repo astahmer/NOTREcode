@@ -192,6 +192,8 @@ export const notrecodePreset = define.preset(
       phoneLayout: '[data-phone] &',
       /** The compact density (`web.density`, `data-density` on the root): what a recipe draws tighter than its sizes alone. */
       densityCompact: ':root[data-density="compact"] &',
+      /** A quiet theme is painted (`Theme.quiet`, `data-theme-quiet` on `<html>`): the rules that cannot ride on a colour. */
+      quietTheme: ':root[data-theme-quiet] &',
       /**
        * A pane is not the viewport: two dock panels of the same app sit side by side in a 1280 px window, and one of
        * them is 360 px wide on a desk. These ask the nearest inline-size container instead of the window (W1).

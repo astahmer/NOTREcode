@@ -1,3 +1,4 @@
+import { themeQuietMarker } from '@notrecode/design/theme'
 import { Option, Schema } from 'effect'
 
 /**
@@ -67,6 +68,8 @@ const cachedCss = (name: string): string | undefined => {
 }
 
 const writeStyle = (css: string) => {
+  // A quiet theme's rules (`themeQuietMarker`) also says so on `<html>`, for the rules that cannot ride on a colour (the composer's one line).
+  document.documentElement.toggleAttribute('data-theme-quiet', css.includes(themeQuietMarker))
   const found = document.getElementById(styleId)
   const style = found ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: styleId }))
   if (style.textContent !== css) style.textContent = css

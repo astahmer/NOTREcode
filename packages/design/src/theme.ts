@@ -277,17 +277,35 @@ const contrastReport = (scheme: ThemeScheme, paint: ThemePaint): ReadonlyArray<s
     }),
   )
 
-const rule = (id: string, scheme: ThemeScheme, roles: ThemeRoles) => {
+/** The marker a quiet theme's rules carry; `PageTheme` reads it to set `data-theme-quiet` on `<html>`, also from the kept copy. */
+export const themeQuietMarker = '--notre-theme-quiet:1;'
+const agentSlots = [1, 2, 3, 4, 5, 6] as const
+
+/** A quiet theme's identity tones: every agent slot draws the neutral ink on the neutral wash. */
+const quietDeclarations = (paint: ThemePaint) =>
+  agentSlots.map(slot => `--notre-color-agent-${slot}:${paint['fg-muted']};--notre-color-agent-${slot}-subtle:${paint['bg-muted']};`).join('') + themeQuietMarker
+
+const rule = (id: string, scheme: ThemeScheme, roles: ThemeRoles, quiet: boolean) => {
   const paint = semantic({ scheme, roles })
-  const declarations = themedNames.map(name => `--notre-color-${name}:${paint[name]};`).join('')
+  const declarations = themedNames.map(name => `--notre-color-${name}:${paint[name]};`).join('') + (quiet ? quietDeclarations(paint) : '')
   return `:root[data-theme="${id}"][data-scheme="${scheme}"]{${declarations}color-scheme:${scheme};}`
 }
 
 /** The stylesheet that paints a theme: one rule per scheme it gives; a scheme it leaves out keeps the default. */
-const css = (theme: { readonly id: string; readonly light?: ThemeRoles | undefined; readonly dark?: ThemeRoles | undefined }): string => {
+const css = (theme: {
+  readonly id: string
+  readonly light?: ThemeRoles | undefined
+  readonly dark?: ThemeRoles | undefined
+  readonly quiet?: boolean | undefined
+}): string => {
   if (!idPattern.test(theme.id)) throw new Error(`theme id ${theme.id} is not lowercase letters, digits and hyphens`)
-  return [theme.light === undefined ? '' : rule(theme.id, 'light', theme.light), theme.dark === undefined ? '' : rule(theme.id, 'dark', theme.dark)].join('\n')
+  const quiet = theme.quiet === true
+  return [
+    theme.light === undefined ? '' : rule(theme.id, 'light', theme.light, quiet),
+    theme.dark === undefined ? '' : rule(theme.id, 'dark', theme.dark, quiet),
+  ].join('\n')
 }
+
 
 export class ThemeColors {
   static readonly roles = themeRoleNames

@@ -213,6 +213,13 @@ const showingOf = (model: ShellModel): ReadonlyArray<string> => {
  */
 const contextColumnPlace = (state: ContextColumnState): ContextColumnPlace => (state.open === false ? 'folded' : 'column')
 
+/**
+ * The column's state as drawn: what this device kept, where a device that kept no open or fold (`open: null`) takes
+ * `web.contextColumnStartsFolded` (`startsFolded`) as folded. The person's own open or fold always wins.
+ */
+const contextColumnDrawn = (state: ContextColumnState, startsFolded: boolean): ContextColumnState =>
+  state.open === null && startsFolded ? { ...state, open: false } : state
+
 /** The column's width on this device, in px: what it was dragged to, else the default. */
 const contextColumnWidthOf = (state: ContextColumnState): number => state.width ?? ContextColumnBounds.initial
 
@@ -267,6 +274,7 @@ export class ShellRead {
   static readonly showingOf = showingOf
   static readonly scopedOwners = scopedOwners
   static readonly contextColumnPlace = contextColumnPlace
+  static readonly contextColumnDrawn = contextColumnDrawn
   static readonly contextColumnWidth = contextColumnWidthOf
   static readonly pluginUiHeld = pluginUiHeld
   static readonly pluginCommandsHeld = pluginCommandsHeld

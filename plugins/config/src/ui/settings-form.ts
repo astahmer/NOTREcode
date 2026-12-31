@@ -843,6 +843,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.density', label: 'Density' },
       { key: 'web.newestAtBottom', label: 'Newest at the bottom' },
       { key: 'web.floatingPhoneLook', label: 'Floating phone look' },
+      { key: 'web.contextColumnStartsFolded', label: 'Start the context column folded' },
     ],
   },
   {

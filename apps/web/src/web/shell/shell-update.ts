@@ -29,7 +29,7 @@ import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import { type Layout, type Panel, Layouts } from '@notrecode/runtime-contracts/layout'
-import { RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
+import { RememberContextColumn, RememberContextColumnStartsFolded, ContextColumnStore } from './context-column-state.ts'
 import { SideChatPart } from './side-chat-part.ts'
 import { type OpenSideChat, RememberSideChatColumn, SideChatColumnStore, SideChatKey } from './side-chat-state.ts'
 import { HistoryMenu } from './history-menu.ts'
@@ -1613,6 +1613,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout, previous: model.regionLayout })])
       },
       ToggledStatusMenu: (message): ShellStep => step({ ...model, statusMenu: message.open }),
+      ReceivedContextColumnStartsFolded: (message): ShellStep =>
+        step({ ...model, contextColumnStartsFolded: message.folded }, [RememberContextColumnStartsFolded.make({ folded: message.folded })]),
       ToggledContextColumn: (message): ShellStep => {
         const contextColumn = { ...model.contextColumn, open: message.open }
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
@@ -2277,6 +2279,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       statusMenu: false,
       partMenu: null,
       contextColumn: ContextColumnStore.read(),
+      contextColumnStartsFolded: ContextColumnStore.startsFolded(),
       sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',
