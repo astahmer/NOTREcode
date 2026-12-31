@@ -228,6 +228,10 @@ const styles = {
   approval: css.class({
     boxSizing: 'border-box',
     display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    minWidth: 0,
+    maxWidth: '100%',
+    overflowWrap: 'anywhere',
     gap: 1,
     overflow: 'hidden',
     paddingBlock: 1.5,
