@@ -255,7 +255,9 @@ const groupIdsByKind = (ids: ReadonlyArray<string>): ReadonlyMap<string, Readonl
   const groups = new Map<string, Array<string>>()
   for (const id of ids) {
     const kind = id.slice(0, id.indexOf(':'))
-    groups.set(kind, [...(groups.get(kind) ?? []), id])
+    const group = groups.get(kind)
+    if (group === undefined) groups.set(kind, [id])
+    else group.push(id)
   }
   return groups
 }

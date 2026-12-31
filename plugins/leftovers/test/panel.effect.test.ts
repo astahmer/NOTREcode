@@ -1,3 +1,4 @@
+import { Actions } from '../src/actions.ts'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -635,16 +636,58 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('scene: 202 selected copies get one review and bounded, individually checked removals', () =>
+    Effect.gen(function* () {
+      const copies = Array.from({ length: 202 }, (_, index) => leftover({ id: `artifact:${String(index)}`, kind: 'artifact', sizeBytes: 1024 }))
+      const s = yield* opened([...copies, holdingWork])
+      s.click(Locator.attr('data-group-header', 'safe'))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .expect(Locator.attr('data-receipt-run', 'remove'))
+        .toHaveText('Remove 202 copies')
+        .click(Locator.attr('data-receipt-run', 'remove'))
+      for (let offset = 0; offset < copies.length; offset += 50) {
+        const ids = copies.slice(offset, offset + 50).map(item => item.id)
+        const { token } = Actions.receiptOf({ action: 'remove', ids, items: copies })
+        s.expect(Locator.attr('data-removal-progress', ''))
+          .toHaveText(new RegExp(`${String(offset)} of 202`, 'u'))
+          .expectExact(RunLeftovers.make({ action: 'remove', ids, token, thread: '' }))
+          .resolve(RunLeftovers, PanelMessage.Ran({ results: ids.map(id => ({ id, done: true, message: 'Removed' })), freedBytes: ids.length * 1024 }))
+      }
+      s.expect(Locator.attr('data-leftovers-notice', ''))
+        .toHaveText(/Removed 202.*202/u)
+        .resolve(LoadLeftovers, loaded([holdingWork]))
+    }),
+  )
+
+  it.effect('scene: Clean up reviews only safe rows and unreadable copies offer Rescan', () =>
+    Effect.gen(function* () {
+      const blocked = leftover({ id: 'workspace:broken', removable: false, blocker: 'Check the repository and choose Rescan.' })
+      const s = yield* opened([safeCopy, blocked, holdingWork])
+      s.click(Locator.attr('data-leftovers-action', 'clean-up'))
+        .expect(Locator.attr('data-receipt-run', 'remove'))
+        .toHaveText('Remove 1 copy')
+        .click(Locator.attr('data-receipt-cancel', ''))
+        .click(Locator.attr('data-select', blocked.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .expect(Locator.attr('data-receipt-final', ''))
+        .toBeAbsent()
+        .click(Locator.attr('data-receipt-rescan', ''))
+        .resolve(LoadLeftovers, loaded([]))
+    }),
+  )
+
   it.effect('scene: selecting a row shows the bar, and Remove opens a receipt that names what it will do', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
+        .click(Locator.attr('data-select', holdingWork.id))
+        .resolve(url.writing, undefined)
         .expect(Locator.attr('data-selection-bar', ''))
         .toExist()
         .click(Locator.attr('data-bulk-action', 'remove'))
-        .expectExact(PreviewLeftovers.make({ action: 'remove', ids: [safeCopy.id], thread: '' }))
-        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt }))
         .expect(Locator.attr('data-receipt', 'remove'))
         .toExist()
         // The blocked copy is named in the receipt, with the work it holds and the reason, not silently dropped.
@@ -667,30 +710,17 @@ describe('the Leftovers panel', () => {
 
   it.effect('scene: a receipt folds identical names into one ×N row, drops a fact nobody needs, and names the bytes it frees', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
-      // The owner's sheet listed `system-prompt.md` forty times, every row `0 commits · 0 files · ? freed`.
-      const repeated: LeftoverPreview = {
-        action: 'remove',
-        steps: ['remove'],
-        items: [1, 2, 3].map(index => ({
-          id: `artifact:system-prompt-${String(index)}`,
-          title: 'system-prompt.md',
-          path: null,
-          outcome: 'will' as const,
-          commits: 0,
-          files: 0,
-          bytes: 1_024,
-          note: null,
-        })),
-        bytes: 3_072,
-        counts: { will: 3, blocked: 0, skipped: 0 },
-        token: 'artifact:system-prompt:token',
-        blocked: null,
-      }
-      s.click(Locator.attr('data-select', safeCopy.id))
-        .resolve(url.writing, undefined)
-        .click(Locator.attr('data-bulk-action', 'remove'))
-        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: repeated }))
+      const s = yield* opened(
+        [1, 2, 3].map(index =>
+          leftover({
+            id: `artifact:system-prompt-${String(index)}`,
+            kind: 'artifact',
+            title: 'system-prompt.md',
+            sizeBytes: 1024,
+          }),
+        ),
+      )
+      s.click(Locator.attr('data-leftovers-action', 'clean-up'))
         .expect(Locator.attr('data-receipt-run', 'remove'))
         .toHaveText('Remove 3 copies')
         // One row names the three copies once; the count says how many it stands for.
@@ -712,47 +742,21 @@ describe('the Leftovers panel', () => {
   it.effect('scene: a removal reports the free space the volume measurably gained, not the bytes the preview promised', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      const promised: LeftoverPreview = {
-        action: 'remove',
-        steps: ['remove'],
-        items: [
-          { id: safeCopy.id, title: safeCopy.title, path: safeCopy.path ?? null, outcome: 'will', commits: 0, files: 0, bytes: 2_400_000_000, note: null },
-        ],
-        bytes: 2_400_000_000,
-        counts: { will: 1, blocked: 0, skipped: 0 },
-        token: 'workspace:t1:token',
-        blocked: null,
-      }
       s.click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
         .click(Locator.attr('data-bulk-action', 'remove'))
-        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: promised }))
         .click(Locator.attr('data-receipt-run', 'remove'))
         .resolve(RunLeftovers, PanelMessage.Ran({ results: [{ id: safeCopy.id, done: true, message: 'removed' }], freedBytes: 300_000_000 }))
         .expect(Locator.attr('data-leftovers-notice', ''))
-        .toHaveText('1 done. Freed 286.1 MiB.')
+        .toHaveText('Removed 1 · Skipped 0 · Freed 286.1 MiB.')
         .resolve(LoadLeftovers, loaded(items.filter(item => item.id !== safeCopy.id)))
     }),
   )
 
   it.effect('scene: a receipt row whose size nothing measured says nothing about bytes, never `? freed`', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
-      const unmeasured: LeftoverPreview = {
-        action: 'remove',
-        steps: ['remove'],
-        items: [{ id: 'workspace:t9', title: 'agent-unmeasured', path: '/dev/w/t9', outcome: 'will', commits: 0, files: 0, bytes: null, note: null }],
-        bytes: null,
-        counts: { will: 1, blocked: 0, skipped: 0 },
-        token: 'workspace:t9:token',
-        blocked: null,
-      }
-      s.click(Locator.attr('data-select', safeCopy.id))
-        .resolve(url.writing, undefined)
-        .click(Locator.attr('data-bulk-action', 'remove'))
-        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: unmeasured }))
-        .expect(Locator.attr('data-receipt-name', ''))
-        .toHaveText('agent-unmeasured')
+      const s = yield* opened([leftover({ id: 'workspace:t9', title: 'agent-unmeasured', path: '/dev/w/t9' })])
+      s.click(Locator.attr('data-leftovers-action', 'clean-up')).expect(Locator.attr('data-receipt-name', '')).toHaveText('agent-unmeasured')
       // Nothing measured it: the receipt does not claim a number it does not have.
       s.expect(Locator.attr('data-receipt-freed')).toBeAbsent()
       s.expect(Locator.text('? freed')).toBeAbsent()

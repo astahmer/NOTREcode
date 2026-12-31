@@ -778,3 +778,7 @@ installed or run. Ideas only, no code. Built as `threads.folders.*` in [the thre
 | RF5 | Folders always on in the sidebar                                    | `ADAPT`    | One more choice under Display › Group; the list opens as before for whoever wants no folders               |
 | RF6 | Deleting a folder                                                   | `ADAPT`    | It deletes no thread: what it held moves up, and without `confirm` the operation only says what would move |
 | RF7 | Archiving a folder with every session in it                         | `DEFERRED` | It archives many threads in one press, so it needs archive holds, a preview and one undo for all of them   |
+
+### Leftovers removal (31 December)
+
+DECIDED (3v40sd9b, 2ff2941g, 5305t3a5). Adapt macOS Storage Recommendations for the safe set and size, CleanMyMac Smart Scan for one review and visible progress, and Docker Desktop Clean up for explicit confirmation. Keep the existing person-only removal and check each batch against its preview. Preview and removal accept any number of IDs (5s9kvqr2). Only progress is visible between confirmation and completion. Unreadable copies stay until Rescan can establish safety.

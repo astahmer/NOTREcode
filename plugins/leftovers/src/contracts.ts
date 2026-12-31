@@ -462,7 +462,7 @@ export const leftoversRemove = defineOperation({
   description:
     'Removes leftovers listed by leftovers.list: cancels parked runs, stops orphaned processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when the user asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.',
   input: Schema.Struct({
-    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1)).annotate({
       description: 'The ids leftovers.list returned.',
     }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: this removes what the ids name.' }),
@@ -622,7 +622,7 @@ export const leftoversPreview = defineOperation({
     action: LeftoverAction.annotate({
       description: 'What to review: land keeps the work on a bookmark, abandon drops it, rescue copies the ignored files, remove deletes the copy.',
     }),
-    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The ids to review.' }),
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1)).annotate({ description: 'The ids to review.' }),
     olderThanDays: confirmed.olderThanDays,
     project: confirmed.project,
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread whose cleanup this reviews: only its rows can act.' }),

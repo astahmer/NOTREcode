@@ -231,10 +231,10 @@ type Removal = Pick<Leftover, 'removable' | 'blocker' | 'commits'>
 const removalOf = (deps: Deps, workspace: Workspace) =>
   unlandedOf(deps, workspace).pipe(
     Effect.map((commits): Removal => ({ removable: true, blocker: null, commits })),
-    Effect.catch((error): Effect.Effect<Removal> =>
+    Effect.catch((): Effect.Effect<Removal> =>
       Effect.succeed({
         removable: false,
-        blocker: `Its revisions could not be read (${leftoverFailure(error).message}), so unlanded work cannot be ruled out: look at ${workspace.path}, then remove it with \`workspaces.remove\` and \`force: true\`.`,
+        blocker: `This folder was kept because its history could not be read. It may contain work you haven’t saved elsewhere. Check that the repository for ${workspace.path} is available, then choose Rescan.`,
       }),
     ),
   )

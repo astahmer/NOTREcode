@@ -18,6 +18,7 @@ import {
   leftoversLastCleanup,
   leftoversList,
   leftoversOwnerGone,
+  leftoversPreview,
   leftoversReap,
   leftoversRemove,
   leftoversScan,
@@ -82,6 +83,7 @@ const fixturePlugin = (
   options: {
     readonly kinds?: ReadonlyArray<string>
     readonly reaps?: Queue.Queue<ReadonlyArray<string>>
+    readonly entries?: ReadonlyArray<Leftover>
     readonly archived?: boolean
     readonly callers?: Queue.Queue<Participant>
   } = {},
@@ -93,11 +95,13 @@ const fixturePlugin = (
       const kinds = options.kinds ?? ['fixture']
       const archived = options.archived === true
       const scan = (input: { readonly kind: string }) =>
-        Effect.succeed([
-          { ...item(`${input.kind}:a`), ...(archived ? { owner: ownedBy('archived'), path: `/w/${input.kind}:a` } : {}) },
-          item(`${input.kind}:b`, false, 'a fixture blocker says why'),
-          ...(archived ? [{ ...item(`${input.kind}:open`), owner: ownedBy('open') }] : []),
-        ])
+        Effect.succeed(
+          options.entries ?? [
+            { ...item(`${input.kind}:a`), ...(archived ? { owner: ownedBy('archived'), path: `/w/${input.kind}:a` } : {}) },
+            item(`${input.kind}:b`, false, 'a fixture blocker says why'),
+            ...(archived ? [{ ...item(`${input.kind}:open`), owner: ownedBy('open') }] : []),
+          ],
+        )
       return [
         whenLoaded(threadOwners),
         whenLoaded(contribute(leftoversScan).impl({ name: 'fixture', match: { keys: kinds }, run: scan })),
@@ -296,6 +300,25 @@ describe('leftovers', () => {
         ],
       )
       assert.deepStrictEqual(yield* Ref.get(asked), ['/threads/copy'], 'nobody walks a whole repository to weigh a branch')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('previews and removes all 202 selected entries in one confirmed action', () =>
+    Effect.gen(function* () {
+      const ids = Array.from({ length: 202 }, (_, index) => `fixture:${String(index)}`)
+      const reaped = yield* Ref.make<ReadonlyArray<string>>([])
+      const owner = fixturePlugin(reaped, { entries: ids.map(id => item(id)) })
+      const kernel = yield* makeKernel([runtimeFixture, owner, leftoversPlugin({ kinds: ['fixture'] })]).pipe(Effect.provide(NodeServices.layer))
+      const preview = Schema.decodeUnknownSync(leftoversPreview.input)({ action: 'remove', ids })
+      const receipt = yield* kernel.invoke(leftoversPreview, preview)
+      assert.strictEqual(receipt.counts.will, ids.length)
+      const removal = Schema.decodeUnknownSync(leftoversRemove.input)({ ids, confirm: true, expectedToken: receipt.token })
+      const result = yield* kernel.invoke(leftoversRemove, removal)
+      assert.deepStrictEqual(
+        result.outcomes.filter(row => row.removed).map(row => row.id),
+        ids,
+      )
+      assert.deepStrictEqual(yield* Ref.get(reaped), ids)
     }).pipe(Effect.scoped),
   )
 

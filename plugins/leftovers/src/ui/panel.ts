@@ -36,6 +36,7 @@ import {
   leftoversRemove,
   leftoversRescue,
 } from '../contracts.ts'
+import { Actions } from '../actions.ts'
 import { CleanupPlan } from '../plan.ts'
 import { type LeftoverReason, reasonLabels, Reasons } from '../reason.ts'
 
@@ -979,6 +980,9 @@ const PanelModel = Schema.Struct({
   /** What each opened row answered; `null` means its owner listed nothing it could read. */
   details: Schema.Record(Schema.String, Schema.NullOr(LeftoverDetail)),
   receipt: Schema.NullOr(LeftoverPreview),
+  batches: Schema.Array(Schema.Struct({ ids: Schema.Array(Schema.String), token: Schema.String })),
+  removing: Schema.Boolean,
+  freed: Schema.NullOr(Schema.Int),
   results: Schema.Array(ActionResult),
   /** This page is the server's own (loopback): anywhere else a folder would open on a screen nobody sees. */
   here: Schema.Boolean,
@@ -1769,7 +1773,9 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
       h.div
         .class(styles.receiptHead)
         .children(
-          dialog.title(h.h2.class(styles.receiptTitle)).children(receipt.counts.will === 0 ? 'Nothing to do' : `${question}?`),
+          dialog
+            .title(h.h2.class(styles.receiptTitle))
+            .children(receipt.counts.will === 0 ? (receipt.action === 'remove' ? 'These copies were kept' : 'Nothing to do') : `${question}?`),
           about !== '' && dialog.description(h.p.class(styles.receiptBody)).children(about),
           receipt.blocked !== null && h.p.class(styles.blocked).children(receipt.blocked),
         ),
@@ -1818,6 +1824,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
       h.div.class(styles.receiptFoot).children(
         // What cannot be undone and what a failure skips stand right above the button that does it, whatever the list's length.
         receipt.action === 'remove' &&
+          receipt.counts.will > 0 &&
           (!cleanup || final !== null) &&
           h.p
             .attr('data-receipt-final', '')
@@ -1855,14 +1862,29 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
           receipt.counts.will > 0 &&
           short !== null &&
           h.p.attr('data-receipt-final-short', '').class(styles.receiptShort).children(short),
+        model.removing &&
+          h.p
+            .attr('role', 'status')
+            .attr('data-removal-progress', '')
+            .class(styles.receiptBody)
+            .children(
+              `Removing… ${String(model.results.length)} of ${String(receipt.counts.will)} · ${model.freed === null ? 'Space freed unknown' : bytes(model.freed) + ' freed'}`,
+            ),
         h.div.class(styles.receiptActions).children(
-          dialog
-            .initialFocus(h.button)
-            .attr('type', 'button')
-            .attr('data-receipt-cancel', '')
-            .class(classes(buttonClasses.secondarySm, phoneTargets))
-            .on('click', PanelMessage.ClosedReceipt())
-            .children('Cancel'),
+          !model.removing &&
+            dialog
+              .initialFocus(h.button)
+              .attr('type', 'button')
+              .attr('data-receipt-cancel', '')
+              .class(classes(buttonClasses.secondarySm, phoneTargets))
+              .on('click', PanelMessage.ClosedReceipt())
+              .children('Cancel'),
+          receipt.action === 'remove' &&
+            receipt.counts.will === 0 &&
+            Button(h, { props: { type: 'button' }, onPress: PanelMessage.Refreshed() })
+              .attr('data-receipt-rescan', '')
+              .class(classes(buttonClasses.primarySm, phoneTargets))
+              .children('Rescan'),
           receipt.counts.will > 0 &&
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Confirmed() })
               .attr('data-receipt-run', receipt.action)
@@ -2066,6 +2088,21 @@ const shownBy = (values: PanelUrlValues<typeof url.fields>) => ({
   collapsed: [...values.collapsed],
 })
 
+// Review only the displayed snapshot. Freeze each token here, before confirmation, so a later
+// batch can never silently accept changes that arrived while an earlier one was running.
+const removalReview = (model: typeof PanelModel.Type, ids: ReadonlyArray<string>) => {
+  const selected = new Set(ids)
+  const items = model.items.filter(item => selected.has(item.id))
+  const receipt = Actions.receiptOf({ action: 'remove', ids, items })
+  const ready = receipt.items.filter(item => item.outcome === 'will').map(item => item.id)
+  const batches = []
+  for (let offset = 0; offset < ready.length; offset += 50) {
+    const part = ready.slice(offset, offset + 50)
+    batches.push({ ids: part, token: Actions.receiptOf({ action: 'remove', ids: part, items }).token })
+  }
+  return { receipt, batches, notice: '', error: '', results: [] }
+}
+
 export const PanelNoDeps = PanelDef.make({
   init: $ =>
     $.set({
@@ -2094,16 +2131,31 @@ export const PanelNoDeps = PanelDef.make({
       details: {},
       receipt: null,
       results: [],
+      batches: [],
+      removing: false,
+      freed: 0,
       here: false,
     }).run(OpenLeftovers.make({})),
   update: {
     Loaded: ($, { items, kinds, overBudget, asOf, cached, now, title }) =>
       $.evolve({ threadTitle: title ?? null, items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
-    Failed: ($, { message }) => $.evolve({ error: message, busy: false }),
+    Failed: ($, { message }) =>
+      $.evolve({
+        error:
+          $.model.removing && $.model.thread === ''
+            ? `${message} Confirmed removals: ${String($.model.results.filter(row => row.done).length)}. Rescan before trying again.`
+            : message,
+        ...($.model.removing && $.model.thread === '' ? { receipt: null } : {}),
+        batches: [],
+        removing: false,
+        busy: false,
+        notice: '',
+      }),
     // Before a first answer the panel's own words say what failed; beside the rows of an earlier one the line names it.
     ReadFailed: ($, { message }) => $.evolve({ error: $.model.loaded ? `Leftovers could not be read (${message}).` : message, busy: false }),
     Opened: ($, values) => $.evolve({ ...shownBy(values), here: values.here ?? false }).run(LoadLeftovers.make({ refresh: false, thread: values.thread })),
     ReadUrl: ($, values) => {
+      if ($.model.removing) return $.evolve({})
       if (values.thread === $.model.thread) return $.evolve(shownBy(values))
       // Another thread's rows never stay on screen under this one's name while its own are read.
       return $.evolve({ ...shownBy(values), items: [], loaded: false, error: '', expanded: '', receipt: null }).run(
@@ -2124,8 +2176,31 @@ export const PanelNoDeps = PanelDef.make({
         ? next.run(HtmlCommand.scrollIntoView($.model.receipt === null ? ComparedRow : ComparedInReceipt, () => PanelMessage.Shown(), { block: 'nearest' }))
         : next
     },
-    Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
+    Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '', notice: '', batches: [] }),
     Ran: ($, { results, freedBytes }) => {
+      if ($.model.removing) {
+        const all = [...$.model.results, ...results]
+        const freed = $.model.freed === null || freedBytes === undefined ? null : $.model.freed + freedBytes
+        const [next, ...batches] = $.model.batches
+        if (next !== undefined) return $.evolve({ results: all, freed, batches }).run(RunLeftovers.make({ action: 'remove', ...next, thread: '' }))
+        const kept = $.model.receipt?.items.filter(item => item.outcome !== 'will') ?? []
+        const names = new Map($.model.receipt?.items.map(item => [item.id, item.title]))
+        const skipped = [
+          ...all.filter(row => !row.done).map(row => `${names.get(row.id) ?? row.id} — ${row.message}`),
+          ...kept.map(row => `${row.title} — ${row.note ?? 'Already gone.'}`),
+        ]
+        const summary = `Removed ${String(all.filter(row => row.done).length)} · Skipped ${String(skipped.length)}`
+        const space = freed === null ? 'Space freed was not measured.' : `Freed ${bytes(freed)}.`
+        return $.evolve({
+          results: all,
+          receipt: null,
+          removing: false,
+          busy: true,
+          selected: [],
+          freed,
+          notice: [summary, space, ...new Set(skipped)].join(' · '),
+        }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread }))
+      }
       return $.evolve({
         results,
         receipt: null,
@@ -2179,18 +2254,27 @@ export const PanelNoDeps = PanelDef.make({
       const chosen = chosenOf($.model).map(item => item.id)
       const ids = chosen.length > 0 ? chosen : $.model.expanded === '' ? [] : [$.model.expanded]
       if (ids.length === 0) return $.evolve({ notice: 'Select a copy first, or open one.' })
-      return $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids, thread: $.model.thread }))
+      if ($.model.busy || $.model.receipt !== null) return $.evolve({})
+      if (action === 'remove' && $.model.thread === '') return $.evolve(removalReview($.model, ids))
+      return $.evolve({ busy: true, notice: '', error: '' }).run(PreviewLeftovers.make({ action, ids, thread: $.model.thread }))
     },
-    AskedFor: ($, { action, ids }) =>
-      ids.length === 0 ? $.evolve({}) : $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids: [...ids], thread: $.model.thread })),
+    AskedFor: ($, { action, ids }) => {
+      if ($.model.busy || ($.model.receipt !== null && action !== 'rescue') || ids.length === 0) return $.evolve({})
+      if (action === 'remove' && $.model.thread === '') return $.evolve(removalReview($.model, ids))
+      return $.evolve({ busy: true, notice: 'Preparing preview…', error: '' }).run(PreviewLeftovers.make({ action, ids: [...ids], thread: $.model.thread }))
+    },
     Confirmed: $ => {
       const receipt = $.model.receipt
-      if (receipt === null) return $.evolve({ busy: false })
+      if (receipt === null || $.model.busy || receipt.counts.will === 0) return $.evolve({})
       const ids = receipt.items.filter(item => item.outcome === 'will').map(item => item.id)
-      return $.evolve({ busy: true }).run(RunLeftovers.make({ action: receipt.action, ids, token: receipt.token, thread: $.model.thread }))
+      const [first, ...batches] = $.model.batches
+      return $.evolve({ busy: true, removing: receipt.action === 'remove', batches, results: [], freed: 0, error: '' }).run(
+        RunLeftovers.make({ action: receipt.action, ids: first?.ids ?? ids, token: first?.token ?? receipt.token, thread: $.model.thread }),
+      )
     },
-    ClosedReceipt: $ => $.evolve({ receipt: null, busy: false }),
-    Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
+    ClosedReceipt: $ => ($.model.removing ? $.evolve({}) : $.evolve({ receipt: null, batches: [], busy: false })),
+    Refreshed: $ =>
+      $.evolve({ busy: true, receipt: null, batches: [], error: '', notice: '' }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
     Copied: ($, { text }) => $.evolve({ notice: '' }).run(CopyPath.make({ text })),
     CopiedDone: $ => $.evolve({ notice: 'Path copied.' }),
     AskedSaved: ($, { path }) => $.evolve({ notice: '', error: '' }).run(OpenSaved.make({ path })),
@@ -2278,6 +2362,17 @@ export const PanelNoDeps = PanelDef.make({
           // A clean-up's line under the title counts its items in words; a bare number beside a title says nothing.
           count: model.loaded && !narrowed ? model.items.length : undefined,
           actions: [
+            ...(!narrowed && model.loaded
+              ? [
+                  Button(h, {
+                    props: { type: 'button', disabled: model.busy || safe.length === 0 },
+                    onPress: PanelMessage.AskedFor({ action: 'remove', ids: safe.map(item => item.id) }),
+                  })
+                    .attr('data-leftovers-action', 'clean-up')
+                    .class(classes(buttonClasses.primarySm, phoneTargets))
+                    .children('Clean up'),
+                ]
+              : []),
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Refreshed() })
               .attr('data-leftovers-action', 'refresh')
               .class(classes(buttonClasses.secondarySm, phoneTargets))
