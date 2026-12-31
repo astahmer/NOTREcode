@@ -1997,6 +1997,62 @@ const serverDiesMidTurn = (threadTitle: string, text: string, fresh = false, mar
   })
 
 describe('a warm Claude Code turn across a server crash', () => {
+  live('an ordinary turn that spends its plan after reattachment continues once on the next account', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const spent = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_INPUTS: files.inputs,
+        FAKE_WARM_HELD: files.inputs,
+        FAKE_WARM_PROFILES: files.profiles,
+      })
+      const options = {
+        ...dirs,
+        mode: 'claude' as const,
+        keepers: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true, quotaResume: true },
+        plugins: [twoPlans(dirs.home, spent)],
+      }
+      const { threadId, runId } = yield* session(options, serverDiesMidTurn('restart', 'ordinary work', false, true))
+      const keeper = yield* sessionKeeper(dirs.home)
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const drive = yield* Effect.forkChild(kernel.invoke(runsResume, { runId }))
+          // Keep the first account usable until the successor is driving the same live turn.
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* messagesOf(threadId).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: messages => textOf(messages).includes('echo: ordinary work') }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.strictEqual((yield* sessionKeeper(dirs.home)).childPid, keeper.childPid)
+          yield* Ref.set(spent, new Set(['claude-first']))
+          const stopped = yield* Fiber.join(drive).pipe(Effect.timeout('20 seconds'))
+          assert.strictEqual(stopped.state, 'failed')
+          assert.match(stopped.reason ?? '', /plan spent.*goes on by itself/su)
+          yield* openGate(files.gate)
+          const followed = yield* settledRun(`quota-resume-1-${runId}`)
+          assert.strictEqual(followed.state, 'completed', followed.reason ?? '')
+          const said = textOf(yield* messagesOf(threadId))
+          assert.strictEqual(timesIn(said, 'echo: ordinary work'), 1)
+          assert.strictEqual(timesIn(said, `echo: ${heldContinuation}`), 1)
+          assert.lengthOf(yield* kernel.invoke(runsList, { threadId, limit: 10 }), 2, 'one stop starts one follow-up')
+        }),
+      )
+      assert.deepStrictEqual(yield* spawnsOf(files.profiles), [`${dirs.home}/claude-first`, `${dirs.home}/claude-second`])
+      assert.include((yield* spawnsOf(files.spawns))[1] ?? '', '--resume warm-1')
+    }),
+  )
+
   live('the next drive re-attaches to the live session and settles the turn, answering once', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
