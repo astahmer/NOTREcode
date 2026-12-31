@@ -150,6 +150,12 @@ A plan rewritten after its first snapshot carries its date in the file name (`<n
 | ------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [component-reuse](component-reuse.md) | Audit done 2027-01-01; nothing built | Owner ask `0p97w6zs`: the kit's own components to reuse instead of new ones in 20 ranked findings, the two the question-card pass closes once it lands, and the order (the reuse rule in `kit-reuse.test.ts` first, then S, then M and L). |
 
+## 2026-12-30 — invite a friend onto the installation
+
+| Plan                                    | Status                                       | What this file decides or records                                                                                                                                   |
+| --------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [instance-invites](instance-invites.md) | Planned 2026-12-30 (council ×2); S1 building | Inviting a friend onto the whole installation as their own person: one members invite shown as a link or QR, the friend role, named projects, approval and revokes. |
+
 ## 2026-12-27 — two status bar popovers
 
 | Plan                                  | Status                 | What this file decides or records                                                                                                     |

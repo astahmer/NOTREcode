@@ -14,8 +14,8 @@ access links btw?) we should be able to set a number of usage / time expiry and/
 friend come in by giving them some kind of password (think wifi password) or QR code. lets plan this with the council
 first". Status tags as in [plans/README.md](../README.md).
 
-**Resume here** — council rounds 1–2 done (below); the three owner questions in "Waiting on the owner" decide slice 1's
-scope. Nothing is built yet.
+**Resume here** — council rounds 1–2 done (below). S1 is being built (supervisor, 2026-12-30: "Start S1 now"), with
+friend agents off and no owner account lent until Q1 and Q3 are answered (IF14). Q2 is decided: passphrase and card in S2.
 
 ## How access is given today
 
@@ -65,17 +65,19 @@ budgets already scope to a participant (`plugins/budgets/README.md:3`).
 | IF11 | Revoke | `PREFERRED` (council) | "Stop new joins" or "Also remove the people who joined": signs them out, revokes passkeys, and stops their runs, triggers and processes. |
 | IF12 | Machine access | `OPEN` (owner) | Friend threads never get full access and their agents stay in workspaces. Nothing confines a per-person shell today (sandbox off, full-access runtimes bypass permissions). See question Q3. |
 | IF13 | Subscriptions | `OPEN` (owner) | Per-person budgets exist; no per-person account allowlist does. Lending the owner's Claude or ChatGPT plan to another person may break the provider's terms (golden rule 7 wants a recorded source); unread. See question Q1. |
+| IF14 | S1 before Q1/Q3 | `DECIDED` (supervisor for the owner, 2026-12-30) | S1 ships with one setting, `members.friendAgents`, off by default: a friend reads and comments but cannot start runs, and no owner account is used on a friend's behalf. The owner's answers to Q1 and Q3 flip it in S3. |
+| IF15 | Passphrase timing | `DECIDED` (supervisor for the owner, 2026-12-30) | Passphrase and printable card come right after link + QR, in S2. Question Q2 withdrawn. |
 
 ## Waiting on the owner
 
 - Q1 Subscriptions (money, provider terms): friend brings their own accounts (recommended) vs owner lends picked
   accounts with a budget.
-- Q2 Passphrase and card in slice 1 (asked by the owner) vs slice 2 (both seats).
+- ~~Q2 Passphrase and card in slice 1 vs slice 2~~: decided, S2 (IF15).
 - Q3 Machine wall for friend agents: "trusted friends only, no sandbox, owner approves every change" in slice 1 vs
   require `tools.sandbox: enforce` for friend threads before shipping.
 
 ## Slices
 
-- [ ] **S1** link + QR, uses/expiry, match-word approval, `friend` role ceiling before the creator rule, named projects, atomic org bootstrap with preview, `web.memberLogin`, both revokes, access expiry; waits on Q1–Q3. ^fs1kq7vd
-- [ ] **S2** passphrase, printable card, one-time-code choice, `trustedProxies`, installation-wide hash throttle; waits on S1 (or moves into S1 if Q2 says so). ^fs2pw4mc
+- [ ] **S1** link + QR, uses/expiry, match-word approval, `friend` role ceiling before the creator rule, named projects, atomic org bootstrap with preview, `web.memberLogin`, both revokes, access expiry, `members.friendAgents` off (IF14); building. ^fs1kq7vd
+- [ ] **S2** passphrase, printable card, one-time-code choice, `trustedProxies`, installation-wide hash throttle; starts when S1 lands (IF15). ^fs2pw4mc
 - [ ] **S3** per-person account allowlist and the machine wall chosen in Q1/Q3; waits on the owner's answers. ^fs3ac9wz
