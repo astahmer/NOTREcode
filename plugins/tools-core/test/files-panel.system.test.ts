@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Path } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { sceneCapture, writeScreenshotReported } from '@notrecode/web-plugin/testing'
 
 const { captureLink, capturePicture, captureViewport, capturing, sceneClock, serveSandbox } = sceneCapture
@@ -40,6 +42,20 @@ describe('web: the Files panel', () => {
       () =>
         Effect.gen(function* () {
           const pages = yield* serveSandbox()
+          // A separate origin serving the scene ticket with fs.downloadBytes' media type.
+          // No attachment header: the browser must handle the same response as the explorer gets.
+          const bytes = new Uint8Array([0, 255, 13, 10, 128])
+          const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+          const origin = HttpServer.formatAddress(server.address)
+          const ticket = '/plugins/tools-core/download/retry.ts?ticket=scene'
+          yield* server.serve(
+            Effect.map(HttpServerRequest.HttpServerRequest, request =>
+              request.url === ticket
+                ? HttpServerResponse.uint8Array(bytes, { contentType: 'application/octet-stream' })
+                : HttpServerResponse.empty({ status: 404 }),
+            ),
+          )
+          const fs = yield* FileSystem.FileSystem
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch({ args: ['--host-resolver-rules=MAP paired.test 127.0.0.1'] })),
             closed => Effect.promise(() => closed.close()),
@@ -183,9 +199,30 @@ describe('web: the Files panel', () => {
             assert.isNotNull(saved.box)
             if (viewport === '390') assert.isAtLeast(Math.min(saved.box.width, saved.box.height), 44, 'a finger-sized button on a phone')
             yield* shot(saving, viewport, '05-download')
+
+            const explorer = yield* open(browser, pages.url, viewport)
+            const downloaded = yield* Effect.promise(async () => {
+              const before = explorer.url()
+              assert.notEqual(new URL(before).origin, origin)
+              await explorer.evaluate(address => {
+                const meta = document.querySelector<HTMLMetaElement>('meta[name="notrecode-server"]') ?? document.createElement('meta')
+                meta.name = 'notrecode-server'
+                meta.content = address
+                document.head.append(meta)
+              }, origin)
+              const button = await explorer.locator('[data-files-action="download"]').elementHandle()
+              const [file] = await Promise.all([explorer.waitForEvent('download', { timeout: 5_000 }), button.click()])
+              const path = await file.path()
+              assert.strictEqual(file.url(), origin + ticket)
+              assert.strictEqual(file.suggestedFilename(), 'retry.ts')
+              assert.strictEqual(explorer.url(), before)
+              assert.isTrue(await button.isVisible())
+              return path
+            })
+            assert.deepStrictEqual(Array.from(yield* fs.readFile(downloaded)), Array.from(bytes))
           }
         }).pipe(Effect.scoped),
-      // Builds and serves the sandbox, then Chromium at two widths, five pages each.
+      // Builds and serves the sandbox, then Chromium at two widths.
       120_000,
     )
   })
