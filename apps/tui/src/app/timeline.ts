@@ -776,6 +776,26 @@ const echoRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
   ])
 }
 
+/**
+ * Local command notes (`tui.look.notes`): each answer or failure as a line of the transcript with its mark (`• `, `■`),
+ * wrapped under the mark, as the Codex CLI writes an info or error event into its history.
+ */
+const noteRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
+  const marks = model.look.notes
+  if (marks === undefined) return []
+  return model.notes.flatMap((note): ReadonlyArray<TimelineRow> => {
+    const mark = note.tone === 'error' ? marks.error : marks.info
+    const markStyle = note.tone === 'error' ? theme.error : theme.muted
+    const textStyle = note.tone === 'error' ? theme.error : theme.text
+    return Text.wrap(note.text, Math.max(1, width - Text.width(mark))).map((line, index) => ({
+      spans: [
+        { text: index === 0 ? mark : ' '.repeat(Text.width(mark)), style: markStyle },
+        { text: line, style: textStyle },
+      ],
+    }))
+  })
+}
+
 /** The inline card under the transcript: the agent's question, else a parked approval. */
 const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
   const focused = model.focus === 'card'
@@ -1113,6 +1133,7 @@ interface Drawn {
   /** The short model list draws as the card does, from the overlay and the effort read. */
   readonly overlay: Model['overlay']
   readonly echoes: Model['echoes']
+  readonly notes: Model['notes']
   readonly statusFacts: Model['statusFacts']
   readonly error: string
   readonly transcript: Transcript
@@ -1145,6 +1166,7 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     drawn.approvalViews === model.approvalViews &&
     drawn.overlay === model.overlay &&
     drawn.echoes === model.echoes &&
+    drawn.notes === model.notes &&
     drawn.statusFacts === model.statusFacts &&
     drawn.error === model.error
   )
@@ -1184,6 +1206,18 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
       selectable: false,
     })
   }
+  const notes = noteRows(model, width, theme)
+  if (notes.length > 0) {
+    const block = rows.length > 0 ? [{ spans: [] }, ...notes] : notes
+    rows.push(...block)
+    blocks.push({
+      itemKey: 'notes',
+      aliases: [],
+      sourceOffset: 0,
+      rows: block.map((_, row) => ({ itemKey: 'notes', sourceOffset: row, aliases: [], selectable: false })),
+      selectable: false,
+    })
+  }
   const card = cardRows(model, width, theme)
   if (card.length > 0) {
     // The blank row above the card belongs to the card's block, so the rows and the blocks stay one list.
@@ -1210,6 +1244,7 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     approvalViews: model.approvalViews,
     overlay: model.overlay,
     echoes: model.echoes,
+    notes: model.notes,
     statusFacts: model.statusFacts,
     error: model.error,
     transcript,

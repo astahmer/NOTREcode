@@ -800,6 +800,16 @@ export class TuiControl {
    * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
    */
   static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
+    // Codex's `← for agents` hint: left on an empty composer opens the agent picker, as ctrl+o does.
+    if (
+      key.id === 'left' &&
+      model.look.agentsHint !== undefined &&
+      !model.vim.enabled &&
+      model.overlay._tag === 'None' &&
+      KeyHelp.context(model) === 'composer' &&
+      model.composer.text === ''
+    )
+      return TuiControl.keyPress(model, { id: 'ctrl+o', text: '' })
     const bound = keymapPressOf(model, key)
     if (bound !== undefined) return bound
     // Vim editing owns every composer key, arrows and word deletions included, so a shortcut never bypasses it.

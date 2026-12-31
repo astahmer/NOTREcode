@@ -214,6 +214,12 @@ describe('the NOTREcodex pack', () => {
         approval: 'menu',
         status: 'lines',
         hint: '? for shortcuts',
+        overlay: 'bottom',
+        pickerHint: 'enter select · esc back',
+        modeNote: 'Restart to apply. Launch overrides still apply.',
+        notes: { info: '• ', error: '■ ' },
+        agentsHint: '← for agents',
+        warningsHint: '⚠ {count} warning{s} · f2 to view',
       })
       assert.notInclude(JSON.stringify(look), 'Codex', 'the name Codex stays out of what NOTREcodex draws (decision X3)')
       assert.deepStrictEqual(webActive, { tui: 'codex' })
@@ -232,7 +238,10 @@ describe('the NOTREcodex pack', () => {
       assert.strictEqual(new Set(codexBindings.map(binding => binding.key)).size, codexBindings.length, 'no key is bound twice')
       assert.deepInclude(codexBindings, { key: 'ctrl+r', command: 'tui.composer.history.search', surface: 'tui' })
       assert.deepInclude(codexBindings, { key: 'ctrl+t', command: 'tui.panes.set', surface: 'tui', input: { mode: 'transcript' } })
-      assert.isFalse(codexBindings.some(binding => binding.key.includes(' ')), 'the keymap contract keys are single chords')
+      assert.isFalse(
+        codexBindings.some(binding => binding.key.includes(' ')),
+        'the keymap contract keys are single chords',
+      )
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       // The app draws no line under a turn and no time beside a tool row.
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'agent-loop')?.config, { turnSummary: { footer: false, toolTiming: false } })

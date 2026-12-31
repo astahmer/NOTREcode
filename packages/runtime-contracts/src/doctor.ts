@@ -62,7 +62,10 @@ export const installationFeedback = defineOperation({
   exposure: ['default'],
   description:
     'Writes a local diagnostic bundle under `<home>/feedback/` with the doctor report, runtime details and recent log tails, credential-shaped text redacted. Never uploads or sends anything; the answer names the file it wrote. Runs only when the person asked.',
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    /** The report category `/feedback` asked for before writing the bundle, such as `bug`; kept inside the bundle. */
+    category: Schema.optionalKey(Schema.String),
+  }),
   output: InstallationFeedback,
   error: InstallationFeedbackFailed,
 })

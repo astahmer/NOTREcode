@@ -65,6 +65,18 @@ export interface Next {
 const stay = (model: Model): Next => ({ model, commands: [] })
 const run = (model: Model, ...commands: ReadonlyArray<Command>): Next => ({ model, commands })
 
+/** A local command's answer: a transcript note when the look names its marks (`tui.look.notes`), else the status notice. */
+const said = (model: Model, text: string): Model => {
+  if (model.look.notes === undefined) return { ...model, notice: text, error: '' }
+  return { ...model, notice: '', error: '', notes: [...model.notes, { key: `note:${model.notes.length}`, tone: 'info', text }] }
+}
+
+/** A local command's failure: a transcript note when the look names its marks, else the error banner. */
+const failed = (model: Model, text: string): Model => {
+  if (model.look.notes === undefined) return { ...model, notice: '', error: text }
+  return { ...model, notice: '', error: '', notes: [...model.notes, { key: `note:${model.notes.length}`, tone: 'error', text }] }
+}
+
 /** The transcript at the drawn width, and the rows the window has room for: the geometry keys and the mouse move in. */
 const transcriptOfModel = (model: Model) => {
   const frame = Layout.of(model)
@@ -198,6 +210,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
     echoes: id === model.selected ? model.echoes : [],
+    notes: id === model.selected ? model.notes : [],
     decisions: id === model.selected ? model.decisions : {},
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
@@ -763,7 +776,7 @@ const rawNotice = (enabled: boolean): string =>
   enabled ? 'Raw output mode on: transcript text is shown for clean terminal selection.' : 'Raw output mode off: rich transcript rendering restored.'
 
 /** `/raw` and `tui.transcript.raw`: the model answers at once; raw mode is session presentation, never persisted. */
-const withRawMode = (model: Model, enabled: boolean): Next => stay({ ...model, raw: enabled, notice: rawNotice(enabled) })
+const withRawMode = (model: Model, enabled: boolean): Next => stay(said({ ...model, raw: enabled }, rawNotice(enabled)))
 
 const interfaceModeLabel = (mode: 'repl' | 'tui'): string => (mode === 'tui' ? 'Fullscreen' : 'Scrollback')
 
@@ -780,6 +793,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   if (action._tag === 'Screen') return openScreen(model, action.id, undefined, argument.trim())
   if (action._tag === 'Contributed') {
     const command = action.command
+    if (command.slash === 'feedback' && model.look.overlay === 'bottom') return stay({ ...model, overlay: { _tag: 'FeedbackPicker', index: 0, operation: command.operation } })
     const input = ComposerCommands.input(command, model.selected)
     if (input === null) return stay({ ...model, notice: `/${command.slash} acts on a thread: open one first` })
     const tool = action.tool
@@ -852,8 +866,9 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     }
     case 'copy': {
       const copied = lastAssistantText(model)
-      if (copied === null) return stay({ ...model, notice: 'no assistant message to copy' })
-      return { model: { ...model, notice: 'copied the last assistant message' }, commands: [], copy: { _tag: 'Text', text: copied } }
+      if (copied === null) return stay(said(model, 'no assistant message to copy'))
+      if (model.look.overlay === 'bottom') return stay({ ...model, overlay: { _tag: 'CopyPicker', index: 0, rows: Lists.copyPicker(copied) } })
+      return { model: said(model, 'copied the last assistant message'), commands: [], copy: { _tag: 'Text', text: copied } }
     }
     case 'raw': {
       const word = argument.trim().toLowerCase()
@@ -1231,6 +1246,30 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       if (row === undefined) return stay(model)
       return requestInterfaceMode({ ...model, overlay: { _tag: 'None' } }, row.action)
     },
+    CopyPicker: (overlay): Next => {
+      const rows = overlay.rows
+      if (key.id === 'up' || (key.id === 'char' && key.text === 'k'))
+        return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, -1, rows.length) } })
+      if (key.id === 'down' || (key.id === 'char' && key.text === 'j'))
+        return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, 1, rows.length) } })
+      if (key.id === 'char' && key.text === 'g') return stay({ ...model, overlay: { ...overlay, index: 0 } })
+      if (key.id === 'char' && key.text === 'G') return stay({ ...model, overlay: { ...overlay, index: Math.max(0, rows.length - 1) } })
+      const digit = key.id === 'char' && /^[1-9]$/u.test(key.text) ? Number(key.text) - 1 : -1
+      if (key.id !== 'return' && digit === -1) return stay(model)
+      const row = rows[key.id === 'return' ? overlay.index : digit]
+      if (row === undefined) return stay(model)
+      return { model: said({ ...model, overlay: { _tag: 'None' } }, `copied ${row.label.toLowerCase()}`), commands: [], copy: { _tag: 'Text', text: row.text } }
+    },
+    FeedbackPicker: (overlay): Next => {
+      const rows = Lists.feedbackPicker()
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      const digit = key.id === 'char' && /^[1-9]$/u.test(key.text) ? Number(key.text) - 1 : -1
+      if (key.id !== 'return' && digit === -1) return stay(model)
+      const row = rows[key.id === 'return' ? overlay.index : digit]
+      if (row === undefined) return stay(model)
+      return run({ ...model, overlay: { _tag: 'None' }, notice: '' }, { _tag: 'Invoke', operation: overlay.operation, input: JSON.stringify({ category: row.action }) })
+    },
     OpForm: (overlay): Next => {
       if (key.id === 'return') {
         if (overlay.tool.destructive && !overlay.confirming) return stay({ ...model, overlay: { ...overlay, confirming: true } })
@@ -1533,11 +1572,7 @@ const updateCard = (model: Model, key: KeyPress): Next => {
     // the last) answers it, ↑↓ move the mark, Enter answers the marked row, and Esc presses the row keyed `esc`, else
     // cancels the call as the menu's last line says.
     const call = Timeline.items(model).findLast(item => item._tag === 'Tool' && item.status === 'approval')
-    const answers = Look.menuAnswers(
-      model.look,
-      Look.toolWords(model.look, model.pending.tool ?? 'tool').name,
-      call?._tag === 'Tool' ? call.input : undefined,
-    )
+    const answers = Look.menuAnswers(model.look, Look.toolWords(model.look, model.pending.tool ?? 'tool').name, call?._tag === 'Tool' ? call.input : undefined)
     const lettered = letter === '' ? -1 : answers.findIndex(each => each.key === letter)
     const escaped = key.id === 'escape' ? answers.findIndex(each => each.key === 'esc') : -1
     let picked = menuRow(letter, answers.length)
@@ -1701,6 +1736,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return model.focus === 'composer' ? run(model, { _tag: 'EditDraft', text: Pastes.expand(model.composer.text, model.pastes) }) : undefined
     case 'f1':
       return openHelp(model)
+    case 'f2':
+      return ScreenRegistry.entries(model).some(screen => screen.id === 'health') ? openScreen(model, 'health') : undefined
     case 'tab':
       return stay(cycleFocus(model, 1))
     case 'shift+tab':
@@ -1766,6 +1803,8 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (mention !== undefined) return mention
   if (cleared.find.searching) return updateFind(cleared, key)
   if (PromptHistory.searching(cleared)) return updateHistorySearch(cleared, key)
+  // Codex's `← for agents` hint: left on an empty composer opens the agent picker.
+  if (key.id === 'left' && cleared.look.agentsHint !== undefined && cleared.focus === 'composer' && cleared.composer.text === '') return openPicker(cleared)
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
   const contributed = contributedKey(cleared, key)
@@ -1815,12 +1854,19 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
     Match.tag('Picker', picker => Lists.picker(model, picker.query.text).length),
     Match.tag('StatusLinePicker', picker => Lists.statusLinePicker(model, picker.target, picker.selected).length),
     Match.tag('TuiModePicker', () => Lists.tuiModePicker(model).length),
+    Match.tag('CopyPicker', picker => picker.rows.length),
+    Match.tag('FeedbackPicker', () => Lists.feedbackPicker().length),
     Match.orElse(() => undefined),
   )
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
-  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'StatusLinePicker' || overlay._tag === 'TuiModePicker'
+  return overlay._tag === 'Palette' ||
+    overlay._tag === 'Picker' ||
+    overlay._tag === 'StatusLinePicker' ||
+    overlay._tag === 'TuiModePicker' ||
+    overlay._tag === 'CopyPicker' ||
+    overlay._tag === 'FeedbackPicker'
     ? { ...model, overlay: { ...overlay, index } }
     : model
 }
@@ -2092,18 +2138,21 @@ const update = (model: Model, msg: Msg): Next => {
     VimSet: (msg): Next => (model.vim.enabled === msg.enabled ? stay(model) : stay({ ...model, vim: Vim.withEnabled(model.vim, msg.enabled) })),
     SetRaw: (msg): Next => withRawMode(model, msg.enabled),
     SetInterfaceMode: (msg): Next => requestInterfaceMode(model, msg.mode),
-    InterfaceModeSaved: (msg): Next => stay({ ...model, interfaceMode: msg.mode, notice: interfaceModeNotice(msg.mode) }),
+    InterfaceModeSaved: (msg): Next => stay(said({ ...model, interfaceMode: msg.mode }, interfaceModeNotice(msg.mode))),
     InterfaceModeReverted: (msg): Next => stay({ ...model, interfaceMode: msg.mode, notice: '' }),
-    VoiceState: (msg): Next => stay({ ...model, voice: { recording: msg.recording }, notice: msg.notice, error: '' }),
+    VoiceState: (msg): Next => {
+      const next = { ...model, voice: { recording: msg.recording }, error: '' }
+      return stay(msg.notice === '' ? { ...next, notice: '' } : said(next, msg.notice))
+    },
     // The transcript is a draft like typing: inserted at the caret, never sent (no send or run command is emitted).
     VoiceTranscript: (msg): Next =>
       msg.text.trim() === ''
-        ? stay({ ...model, voice: { recording: false }, notice: 'no speech recognized; nothing was inserted' })
+        ? stay(said({ ...model, voice: { recording: false } }, 'no speech recognized; nothing was inserted'))
         : editComposer(
-            { ...model, voice: { recording: false }, focus: 'composer', notice: 'dictated into the composer; review it and press enter to send' },
+            said({ ...model, voice: { recording: false }, focus: 'composer' }, 'dictated into the composer; review it and press enter to send'),
             FieldEditor.insert(model.composer, msg.text),
           ),
-    VoiceFailed: (msg): Next => stay({ ...model, voice: { recording: false }, error: msg.message, notice: '' }),
+    VoiceFailed: (msg): Next => stay(failed({ ...model, voice: { recording: false } }, msg.message)),
     PaletteRun: (msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
@@ -2383,11 +2432,11 @@ const update = (model: Model, msg: Msg): Next => {
     // Items read for a thread the user already left never draw over the open one's.
     StatusItemsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model),
     StatusLineSaved: (msg): Next => {
-      const next: Model = { ...model, statusLine: msg.setting, statusLineResult: null, notice: 'status line saved' }
+      const next: Model = said({ ...model, statusLine: msg.setting, statusLineResult: null }, 'status line saved')
       return run(next, loadStatusItems(next, next.selected), ...statusLineCommands(next))
     },
     TerminalTitleSaved: (msg): Next => {
-      const next: Model = { ...model, terminalTitle: msg.setting, notice: 'terminal title saved' }
+      const next: Model = said({ ...model, terminalTitle: msg.setting }, 'terminal title saved')
       return run(next, ...(TuiStatusLine.needsFacts(next) ? [{ _tag: 'LoadStatusLineFacts' as const, thread: next.selected }] : []))
     },
     StatusLineCommand: (msg): Next => stay({ ...model, statusLineResult: msg.result }),
@@ -2503,6 +2552,19 @@ const update = (model: Model, msg: Msg): Next => {
       return run({ ...model, notice, overlay: { ...overlay, argument: undefined, confirming: null, error: '' } }, screenLoad(spec, model))
     },
     Invoked: (msg): Next => {
+      // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
+      // good, is read again.
+      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.delete'
+      // A look that draws its command answers as transcript notes keeps the screen: no box opens over the transcript.
+      if (model.look.notes !== undefined) {
+        const noted = msg.isError ? failed(model, msg.text) : said(model, msg.text)
+        if (msg.opened !== undefined) {
+          const moving = openThread(noted, msg.opened)
+          return run(moving.model, ...moving.commands, { _tag: 'LoadThreads' })
+        }
+        const reloaded = moved && model.sidebar.archived ? [{ _tag: 'LoadThreads' } as const] : []
+        return run(noted, ...reloaded, { _tag: 'LoadStatusItems', thread: model.selected })
+      }
       const next: Model = {
         ...model,
         notice: '',
@@ -2525,9 +2587,6 @@ const update = (model: Model, msg: Msg): Next => {
         const moving = openThread({ ...model, notice: `${msg.operation}: now in ${msg.opened}` }, msg.opened)
         return run(moving.model, ...moving.commands, { _tag: 'LoadThreads' })
       }
-      // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
-      // good, is read again.
-      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.delete'
       if (msg.isError) return stay(next)
       const reloaded = moved && model.sidebar.archived ? [{ _tag: 'LoadThreads' } as const] : []
       // Any operation the person ran may have changed what the plugins' status items report (`approvals.cycleMode`).

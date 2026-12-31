@@ -131,6 +131,29 @@ export const TuiLook = Schema.Struct({
   /** What the footer says after the mode, such as `? for shortcuts`; unset draws the keys of what the person is doing. */
   hint: Schema.optionalKey(Schema.String),
   /**
+   * `overlay` (default): pickers, command lists and results open in a box over the screen. `bottom`: the slash list,
+   * the item pickers, `/copy` and `/feedback` draw as borderless rows in the bottom pane, as the Codex CLI draws them.
+   */
+  overlay: Schema.optionalKey(Schema.Literals(['overlay', 'bottom'])),
+  /** The hint under a bottom-pane picker. Default `enter select · esc back`. */
+  pickerHint: Schema.optionalKey(Schema.String),
+  /** The hint under the `/copy` picker. Default `↑/↓/j/k select · g/G ends · enter copy · esc close`. */
+  copyHint: Schema.optionalKey(Schema.String),
+  /** The sentence under the `/tui` mode picker, such as `Restart to apply. Launch overrides still apply.` */
+  modeNote: Schema.optionalKey(Schema.String),
+  /**
+   * Marks for a local command's answer drawn in the transcript instead of the status notice and the error banner: `info`
+   * before an answer (`• `) and `error` before a failure (`■ `). Unset keeps the notice and the banner.
+   */
+  notes: Schema.optionalKey(Schema.Struct({ info: Schema.String, error: Schema.String })),
+  /** On the second footer row, the agents key while the composer is empty, such as `← for agents`. */
+  agentsHint: Schema.optionalKey(Schema.String),
+  /**
+   * On the right of the second footer row while open health warnings exist: `{count}` is their number and `{s}` is `s`
+   * unless there is one, such as `⚠ {count} warning{s} · f2 to view`. Unset draws none.
+   */
+  warningsHint: Schema.optionalKey(Schema.String),
+  /**
    * A welcome block at the top of the transcript: `true` draws `✻ NOTREcode`, the agent and model, and the folder; an
    * object sets the mark and title and whether the model line shows. Off by default.
    */

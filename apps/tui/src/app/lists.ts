@@ -164,7 +164,9 @@ const shortName = (id: string): string => id.slice(id.lastIndexOf('/') + 1)
 
 /** A model id as words: `claude-opus-5-6` reads `Claude Opus 5.6`, its trailing number parts joined by dots. */
 const spokenName = (id: string): string => {
-  const words = shortName(id).split(/[-_]/u).filter(word => word !== '')
+  const words = shortName(id)
+    .split(/[-_]/u)
+    .filter(word => word !== '')
   const number = words.findIndex((word, index) => /^\d+$/u.test(word) && words.slice(index).every(rest => /^\d+$/u.test(rest)))
   const named = (number === -1 ? words : words.slice(0, number)).map(word => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
   return [...named, ...(number === -1 ? [] : [words.slice(number).join('.')])].join(' ')
@@ -176,9 +178,17 @@ const spokenName = (id: string): string => {
  */
 const modelName = (model: Model, id: string): string => {
   const spoken = spokenName(id)
-  const firsts = new Set(model.pickers.flatMap(source => source.rows).filter(row => row.available === true).map(row => spokenName(row.id).split(' ')[0]))
+  const firsts = new Set(
+    model.pickers
+      .flatMap(source => source.rows)
+      .filter(row => row.available === true)
+      .map(row => spokenName(row.id).split(' ')[0]),
+  )
   const [first, ...rest] = spoken.split(' ')
-  return firsts.size === 1 && firsts.has(first) && rest.length > 0 && model.pickers.flatMap(source => source.rows).filter(row => row.available === true).length > 1
+  return firsts.size === 1 &&
+    firsts.has(first) &&
+    rest.length > 0 &&
+    model.pickers.flatMap(source => source.rows).filter(row => row.available === true).length > 1
     ? rest.join(' ')
     : spoken
 }
@@ -196,16 +206,14 @@ const modelMenuRows = (model: Model): ReadonlyArray<ModelMenuRow> => {
     .flatMap(source => source.rows)
     .filter(row => row.available === true)
     .slice(0, modelMenuSize)
-    .map(
-      (row): ModelMenuRow => ({
-        key: `model:${row.id}`,
-        label: modelName(model, row.id),
-        detail: row.description ?? row.detail,
-        model: row.id,
-        more: false,
-        current: chosen === row.id,
-      }),
-    )
+    .map((row): ModelMenuRow => ({
+      key: `model:${row.id}`,
+      label: modelName(model, row.id),
+      detail: row.description ?? row.detail,
+      model: row.id,
+      more: false,
+      current: chosen === row.id,
+    }))
   return [
     { key: 'default', label: 'Default (recommended)', detail: defaultDetail, model: null, more: false, current: chosen === null },
     ...models,
@@ -254,15 +262,55 @@ const tuiModePickerRows = (model: Model): ReadonlyArray<Row<'repl' | 'tui'>> => 
   {
     key: 'tui-mode:repl',
     label: `Scrollback${model.interfaceMode === 'repl' ? ' (current)' : ''}`,
-    detail: 'line REPL · native terminal copy, paste and scrollback',
+    detail: 'Native terminal copy, paste and scrollback',
     action: 'repl',
   },
   {
     key: 'tui-mode:tui',
     label: `Fullscreen${model.interfaceMode === 'tui' ? ' (current)' : ''}`,
-    detail: "full-screen TUI · scroll within NOTREcode's view",
+    detail: "Scroll within NOTREcode's fullscreen view",
     action: 'tui',
   },
+]
+
+/** One row of the `/copy` picker: the whole last answer or one code block of it. */
+interface CopyPickerRow {
+  readonly label: string
+  readonly detail: string
+  readonly text: string
+}
+
+/**
+ * The `/copy` picker's rows: `Copy whole response`, then each fenced code block of the last answer, labelled with its
+ * language when it names one and its first line as the detail.
+ */
+const copyPickerRows = (text: string): ReadonlyArray<CopyPickerRow> => {
+  const rows: Array<CopyPickerRow> = [{ label: 'Copy whole response', detail: '', text }]
+  for (const match of text.matchAll(/```([^\n]*)\n([\s\S]*?)```/gu)) {
+    const language = (match[1] ?? '').trim()
+    const body = (match[2] ?? '').replace(/\n$/u, '')
+    const first =
+      body
+        .split('\n')
+        .find(line => line.trim() !== '')
+        ?.trim() ?? ''
+    rows.push({ label: language === '' ? 'Copy code block' : `Copy ${language} block`, detail: first, text: body })
+  }
+  return rows
+}
+
+/** The `/feedback` category rows, as the Codex CLI asks "How was this?" before it writes its report. */
+const feedbackPickerRows = (): ReadonlyArray<Row<string>> => [
+  { key: 'feedback:bug', label: 'bug', detail: 'Crash, error message, hang, or broken UI/behavior', action: 'bug' },
+  { key: 'feedback:bad-result', label: 'bad result', detail: 'Output was off-target, incorrect, incomplete, or unhelpful', action: 'bad result' },
+  {
+    key: 'feedback:good-result',
+    label: 'good result',
+    detail: 'Helpful, correct, high\u2011quality, or delightful result worth celebrating',
+    action: 'good result',
+  },
+  { key: 'feedback:safety-check', label: 'safety check', detail: 'Benign usage blocked due to safety checks or refusals', action: 'safety check' },
+  { key: 'feedback:other', label: 'other', detail: 'Slowness, feature suggestion, UX feedback, or anything else', action: 'other' },
 ]
 
 /** The rows of the palette, the picker, the status line pickers, the TUI mode picker and the sidebar. */
@@ -273,5 +321,7 @@ export class Lists {
   static readonly modelName = modelName
   static readonly statusLinePicker = statusLinePickerRows
   static readonly tuiModePicker = tuiModePickerRows
+  static readonly copyPicker = copyPickerRows
+  static readonly feedbackPicker = feedbackPickerRows
   static readonly sidebarThreads = sidebarThreads
 }

@@ -90,11 +90,16 @@ ended and the first line of the last answer, without a model. Codex's
 model-written recap cell is not generated; the counts come from the messages.
 
 `/feedback` is the `doctor` plugin's composer command (`installation.feedback`):
-it writes a local JSON diagnostic bundle under `<home>/feedback/` — the doctor
-report, runtime details and recent log tails, with credential-shaped text
-redacted — and prints its path. It never uploads or sends anything by itself,
-so Codex's upload-to-maintainers and its category and note form are not
-offered (`codex-rs/feedback`); share the file yourself if you choose to.
+in the Codex look it first asks `How was this?` in a bottom-pane list (bug, bad
+result, good result, safety check, other; `codex-rs/tui/src/bottom_pane/feedback_view.rs`)
+and writes a local JSON diagnostic bundle under `<home>/feedback/` with the
+chosen category, the doctor report, runtime details and recent log tails, with
+credential-shaped text redacted, then prints its path as a transcript note. It
+never uploads or sends anything by itself, so Codex's upload-to-maintainers and
+its note form stay out (`codex-rs/feedback`); share the file yourself if you
+choose to. `/copy` opens Codex's copy list (`Copy whole response` and each code
+block of the last answer; `codex-rs/tui/src/transcript_view/copy_mode.rs`) rather
+than copying silently.
 
 Two Codex TUI names are commands in the TUI itself rather than aliases: `/raw
 [on|off]` toggles Codex's raw output mode, drawing the transcript as plain
@@ -123,19 +128,22 @@ with the folder (`codex-rs/tui/src/history_cell/session.rs`), the composer
 (`codex-rs/tui/src/bottom_pane/chat_composer.rs`), answers after `•`, a call
 as `▸ Running <command>` and finished calls folded into `▸ Ran 1 command`
 (`codex-rs/tui/src/exec_cell/render.rs`), the approval as Codex's numbered
-list (`Would you like to run the following command?`, `1. Yes, proceed (y)`,
-`Press enter to confirm or esc to cancel`;
-`codex-rs/tui/src/bottom_pane/approval_overlay.rs`), two footer rows:
-the status line values, then `? for shortcuts`
-(`codex-rs/tui/src/bottom_pane/footer.rs`), your messages on a shaded row
-(`codex-rs/tui/src/style.rs`), a finished turn closed by
+list with the call's own `Reason:` line and Codex's command-prefix answer
+(`1. Yes, proceed (y)`, `2. Yes, and don't ask again for commands that start
+with …`, `3. No, and tell NOTREcodex what to do differently (esc)`), the
+decision recorded above the call (`✔ You approved NOTREcodex to run … this
+time`), two footer rows: the status line values, then `← for agents · ? for
+shortcuts` with `⚠ N warning · f2 to view` on the right while open health
+entries exist (`codex-rs/tui/src/bottom_pane/footer.rs`,
+`codex-rs/tui/src/bottom_pane/chat_composer/warning_notice.rs`), your messages
+on a shaded row (`codex-rs/tui/src/style.rs`), a finished turn closed by
 `▸ Worked for 5s • 12:00 PM` (`codex-rs/tui/src/history_cell/separators.rs`)
-with no `Answered on` receipt under the first answer (Codex draws none),
-and `/model` as a numbered list under the composer. Option 2 is NOTREcode's
-"don't ask again for this tool in this thread" (`runs.approve` with
-`remember: thread`): NOTREcode has no allow rule by command prefix, so the
-pack does not offer Codex's `commands that start with` answer. The OpenAI
-logo splash and the name Codex stay out (decision X3 of the NOTREcodex plan).
+with no `Answered on` receipt under the first answer (Codex draws none), and
+bottom-pane pickers (`tui.look.overlay: bottom`) for the slash list, `/model`,
+`/statusline`, `/tui`, `/copy` and `/feedback`, with a local command's answer or
+failure written into the transcript as a `• ` or `■ ` note
+(`codex-rs/tui/src/history_cell/notices.rs`). The OpenAI logo splash and the
+name Codex stay out (decision X3 of the NOTREcodex plan).
 
 It lays out the web shell like the Codex desktop app, as `web.*` settings: the
 `codex` theme (see Themes) following the system's

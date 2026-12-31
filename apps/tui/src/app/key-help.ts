@@ -230,6 +230,8 @@ const overlayHints = (model: Model): ReadonlyArray<KeyHint> =>
     Picker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
     StatusLinePicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'save'), hint('space', 'toggle'), hint(keys.upDown, 'move')],
     TuiModePicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move')],
+    CopyPicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'copy'), hint(keys.upDown, 'move')],
+    FeedbackPicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move')],
     Dialog: () => [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')],
     Help: () => [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')],
     OpForm: overlay => [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')],

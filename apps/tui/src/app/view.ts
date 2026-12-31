@@ -437,10 +437,18 @@ const statusChipStyle = (entry: StatusLineEntry, theme: Theme, bar: (style: Styl
   }
 }
 
+/** The footer's right-hand warning notice (`tui.look.warningsHint`) while open health entries exist. */
+const warningNotice = (model: Model): string | null => {
+  const template = model.look.warningsHint
+  const count = model.statusFacts.warnings ?? 0
+  if (template === undefined || count <= 0) return null
+  return template.replaceAll('{count}', String(count)).replaceAll('{s}', count === 1 ? '' : 's')
+}
+
 /**
  * The footer the look draws instead of the bar (`tui.look.status: footer`): dim words under the composer, the approval
  * mode in the look's words (a click opens the mode, as the bar's chip does), then the look's hint or the keys of what
- * the person is doing, joined by ` · `.
+ * the person is doing, joined by ` · `; the agents key while the composer is empty, and the warning notice on the right.
  */
 const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>, named = false) => {
   const right = rect.x + rect.width
@@ -448,14 +456,27 @@ const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   const approval = model.statusFacts.approval
   // Under a row of values the mode shows only in the look's own words: a bare mode id there would be noise.
   const mode = named ? (approval === null ? null : (model.look.modeLabels?.[approval] ?? null)) : Look.modeLabel(model.look, approval)
-  if (mode !== null) {
-    const end = Canvas.put(screen, column, rect.y, mode, theme.muted, right)
-    hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: 'mode' } })
+  const warning = warningNotice(model)
+  const warningAt = warning === null ? null : Math.max(column, right - Text.width(warning) - 1)
+  const limit = warningAt === null ? right : Math.max(column, warningAt - 2)
+  const pieces: Array<{ readonly text: string; readonly style: Style; readonly action?: AffordanceAction }> = []
+  if (mode !== null) pieces.push({ text: mode, style: theme.muted, action: 'mode' })
+  if (named && model.look.agentsHint !== undefined && model.composer.text === '') pieces.push({ text: model.look.agentsHint, style: theme.faint })
+  const running = model.run !== null && model.run.state !== 'waitingApproval'
+  const hint = running ? 'esc to stop' : (model.look.hint ?? KeyHelp.footerText(KeyHelp.footer(model, Math.max(0, limit - column - 3))))
+  if (hint !== '') pieces.push({ text: hint, style: theme.faint })
+  for (const piece of pieces) {
+    if (column >= limit) break
+    const first = column === rect.x + 2
+    const end = Canvas.put(screen, column, rect.y, first ? piece.text : ` · ${piece.text}`, piece.style, limit)
+    if (piece.action !== undefined && end > column + (first ? 0 : 3))
+      hits.push({
+        rect: { x: column + (first ? 0 : 3), y: rect.y, width: Math.max(0, end - column - (first ? 0 : 3)), height: 1 },
+        target: { _tag: 'Affordance', action: piece.action },
+      })
     column = end
   }
-  const running = model.run !== null && model.run.state !== 'waitingApproval'
-  const hint = running ? 'esc to interrupt' : (model.look.hint ?? KeyHelp.footerText(KeyHelp.footer(model, Math.max(0, right - column - 3))))
-  if (hint !== '') Canvas.put(screen, column, rect.y, mode === null ? hint : ` · ${hint}`, theme.faint, right)
+  if (warning !== null && warningAt !== null) Canvas.put(screen, warningAt, rect.y, warning, theme.muted, right)
 }
 
 /** The status line's entries now: the command's line, else the configured items, else the default items. */
@@ -476,7 +497,7 @@ const statusEntries = (model: Model): ReadonlyArray<StatusLineEntry> => {
 
 /**
  * The two footer rows the look draws instead of the bar (`tui.look.status: lines`): the status line items' bare values
- * joined by ` · ` (`gpt-5.5 default · ~/demo`), then the look's hint, or `esc to interrupt` while a turn runs. The mode
+ * joined by ` · ` (`gpt-5.5 default · ~/demo`), then the look's hint, or `esc to stop` while a turn runs. The mode
  * leads the hint row only when the look's `modeLabels` names it.
  */
 const drawFooterLines = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
@@ -589,6 +610,8 @@ const drawList = <Entry extends ListRow>(
   /** What the user typed to narrow the list: the letters it matched are drawn in the accent style. */
   query = '',
   empty = 'nothing matches',
+  /** Borderless rows on the screen's own background, as the Codex CLI draws its bottom pane and command list. */
+  plain = false,
 ) => {
   const visible = rect.height
   const start = Math.max(0, index - visible + 1)
@@ -596,7 +619,7 @@ const drawList = <Entry extends ListRow>(
     const y = rect.y + offset
     hits.push({ rect: { x: rect.x, y, width: rect.width, height: 1 }, target: { _tag: 'Row', list, index: start + offset } })
     const active = start + offset === index
-    const base = active ? theme.selected : theme.overlay
+    const base = active ? theme.selected : plain ? theme.text : theme.overlay
     const labelWidth = Math.min(Math.max(...rows.map(entry => Text.width(entry.label)), 10) + 2, Math.floor(rect.width * 0.55))
     Canvas.put(screen, rect.x, y, Text.fit(`${active ? '›' : ' '} ${row.label}`, labelWidth), base)
     drawMatches(screen, rect.x + rowMark, y, labelWidth - rowMark, row.label, query, base, theme)
@@ -605,10 +628,10 @@ const drawList = <Entry extends ListRow>(
       rect.x + labelWidth,
       y,
       Text.fit(` ${row.detail}`, rect.width - labelWidth),
-      active ? theme.selected : { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg },
+      active ? theme.selected : plain ? theme.faint : { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg },
     )
   })
-  if (rows.length === 0) Canvas.put(screen, rect.x, rect.y, `  ${empty}`, { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg })
+  if (rows.length === 0) Canvas.put(screen, rect.x, rect.y, `  ${empty}`, plain ? theme.faint : { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg })
 }
 
 const drawQueryLine = (screen: Screen, rect: Rect, prompt: string, field: Field, theme: Theme): Cursor => {
@@ -628,6 +651,8 @@ const overlayBox = (screen: Screen, rect: Rect, theme: Theme, hits: Array<Hit>) 
 interface OverlayDraw {
   readonly cursor: Cursor | undefined
   readonly rect: Rect | null
+  /** Borderless bottom-pane rows: the frame behind stays as it is, so no scrim dims the transcript. */
+  readonly plain?: boolean
 }
 
 /** The palette and the picker: a query line over a list of rows, in one box. */
@@ -650,6 +675,71 @@ const drawRowsOverlay = (options: {
   return { cursor, rect }
 }
 
+/** One row of a borderless bottom-pane picker. */
+interface BottomRow {
+  readonly label: string
+  readonly detail: string
+}
+
+/**
+ * A picker as the Codex CLI draws its bottom pane (`tui.look.overlay: bottom`): borderless rows from the bottom of the
+ * screen with their numbers, `›` on the marked row, the title and its words above and the keys under them.
+ */
+const drawBottomPicker = (options: {
+  readonly screen: Screen
+  readonly model: Model
+  readonly theme: Theme
+  readonly hits: Array<Hit>
+  readonly title?: string
+  readonly description?: ReadonlyArray<string>
+  readonly rows: ReadonlyArray<BottomRow>
+  readonly index: number
+  readonly before?: ReadonlyArray<string>
+  readonly hint: string
+  /** `1. row` and `› 1. row` on each row; false draws plain rows (`Copy whole response`), as the `/copy` list does. */
+  readonly numbered?: boolean
+  /** A blank row between the rows and the hint, as the `/feedback` picker has. */
+  readonly spacer?: boolean
+}): OverlayDraw => {
+  const { screen, model, theme, hits, rows, index } = options
+  const numbered = options.numbered ?? true
+  const lines: Array<{ readonly text: string; readonly style: Style; readonly row?: number }> = []
+  if (options.title !== undefined) {
+    lines.push({ text: `  ${options.title}`, style: theme.heading })
+    lines.push({ text: '', style: theme.text })
+    lines.push({ text: '', style: theme.text })
+  }
+  for (const text of options.description ?? []) lines.push({ text: `  ${text}`, style: theme.muted })
+  if ((options.description ?? []).length > 0) lines.push({ text: '', style: theme.text })
+  const labelWidth = Math.min(Math.max(...rows.map(row => Text.width(row.label)), 4) + 2, Math.floor(model.width * 0.55))
+  rows.forEach((row, at) => {
+    const active = at === index
+    const pad = ' '.repeat(Math.max(2, labelWidth - Text.width(row.label)))
+    const text = numbered
+      ? `${active ? '›' : ' '} ${at + 1}. ${row.label}${pad}${row.detail}`
+      : `${rows.length > 1 ? (active ? '›' : ' ') : ' '} ${row.label}${row.detail === '' ? '' : `${pad}${row.detail}`}`
+    lines.push({ text, style: active ? theme.selected : theme.text, row: at })
+  })
+  if ((options.before ?? []).length > 0) {
+    lines.push({ text: '', style: theme.text })
+    for (const text of options.before ?? []) lines.push({ text: `  ${text}`, style: theme.muted })
+  }
+  if (options.spacer === true) lines.push({ text: '', style: theme.text })
+  lines.push({ text: `  ${options.hint}`, style: theme.faint })
+  const shown = lines.slice(Math.max(0, lines.length - model.height))
+  const rect: Rect = { x: 0, y: model.height - shown.length, width: model.width, height: shown.length }
+  Canvas.fill(screen, rect, theme.text)
+  hits.push({ rect, target: { _tag: 'Overlay' } })
+  shown.forEach((entry, offset) => {
+    const y = rect.y + offset
+    if (entry.row !== undefined) {
+      Canvas.put(screen, 0, y, Text.fit(entry.text, model.width), entry.style, model.width - 1)
+      hits.push({ rect: { x: 0, y, width: model.width, height: 1 }, target: { _tag: 'Row', list: 'overlay', index: entry.row } })
+    } else Canvas.put(screen, 0, y, Text.truncate(entry.text, model.width), entry.style, model.width - 1)
+  })
+  return { cursor: undefined, rect, plain: true }
+}
+
 const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): OverlayDraw => {
   const overlay = model.overlay
   return Match.valueTags(overlay, {
@@ -670,6 +760,20 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       }),
     StatusLinePicker: (overlay): OverlayDraw => {
       const rows = Lists.statusLinePicker(model, overlay.target, overlay.selected)
+      if (Look.bottom(model.look))
+        return drawBottomPicker({
+          screen,
+          model,
+          theme,
+          hits,
+          rows,
+          index: overlay.index,
+          title: overlay.target === 'statusLine' ? 'Configure Status Line' : 'Configure Terminal Title',
+          description: [
+            overlay.target === 'statusLine' ? 'Select which items to display in the status line.' : 'Select which items to display in the terminal title.',
+          ],
+          hint: Look.pickerHint(model.look),
+        })
       const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 2)) })
       overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, `${overlay.target === 'statusLine' ? 'status line' : 'terminal title'} items · space toggles · enter saves`)
@@ -678,6 +782,19 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
     },
     TuiModePicker: (overlay): OverlayDraw => {
       const rows = Lists.tuiModePicker(model)
+      const note = model.look.modeNote ?? 'applies on the next launch · launch overrides still apply'
+      if (Look.bottom(model.look))
+        return drawBottomPicker({
+          screen,
+          model,
+          theme,
+          hits,
+          rows,
+          index: overlay.index,
+          title: 'TUI mode for next launch',
+          before: [note],
+          hint: Look.pickerHint(model.look),
+        })
       const rect = overlayRect(model, { width: 76, height: 5 })
       overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, 'TUI mode for next launch')
@@ -686,12 +803,35 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         screen,
         rect.x + 2,
         rect.y + 3,
-        Text.truncate('applies on the next launch · launch overrides still apply', rect.width - 4),
+        Text.truncate(note, rect.width - 4),
         { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg },
         rect.x + rect.width - 2,
       )
       return { cursor: undefined, rect }
     },
+    CopyPicker: (overlay): OverlayDraw =>
+      drawBottomPicker({
+        screen,
+        model,
+        theme,
+        hits,
+        rows: overlay.rows,
+        index: overlay.index,
+        hint: Look.copyHint(model.look),
+        numbered: false,
+      }),
+    FeedbackPicker: (overlay): OverlayDraw =>
+      drawBottomPicker({
+        screen,
+        model,
+        theme,
+        hits,
+        rows: Lists.feedbackPicker(),
+        index: overlay.index,
+        title: 'How was this?',
+        hint: Look.pickerHint(model.look),
+        spacer: true,
+      }),
     Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on
@@ -902,6 +1042,15 @@ const resultFooter = (overlay: Extract<Overlay, { _tag: 'OpResult' }>): string =
 const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>): Rect | null => {
   if (!Slash.isOpen(model)) return null
   const rows = Slash.rows(model)
+  if (Look.bottom(model.look)) {
+    // Borderless rows right above the composer, as the Codex CLI's command popup.
+    const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 1))
+    const rect: Rect = { x: composer.x, y: composer.y - height, width: composer.width, height }
+    Canvas.fill(screen, rect, theme.text)
+    hits.push({ rect, target: { _tag: 'Overlay' } })
+    drawList(screen, rect, rows, model.slash.index, theme, hits, 'slash', Slash.queryOf(model.composer.text) ?? '', 'nothing matches', true)
+    return rect
+  }
   const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
   const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
   overlayBox(screen, rect, theme, hits)
@@ -983,7 +1132,7 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   const overlay = drawOverlay(screen, model, theme, hits)
   if (overlay.rect !== null) named(regions, 'tui.overlay', overlay.rect)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.
-  if (overlay.rect !== null) Canvas.scrim(screen, overlay.rect, layout.status.y)
+  if (overlay.rect !== null && overlay.plain !== true) Canvas.scrim(screen, overlay.rect, layout.status.y)
   const overlayCursor = overlay.cursor
   const searchCursor =
     model.sidebar.searching && model.focus === 'sidebar' && layout.sidebar !== null && overlayCursor === undefined

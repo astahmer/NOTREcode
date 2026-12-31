@@ -48,6 +48,7 @@ const decodeConfigValue = Schema.decodeUnknownEffect(ConfigValue)
 const TranscriptAnswer = Schema.Struct({ text: Schema.String })
 const BranchChanges = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 const decodeBranchChanges = Schema.decodeUnknownEffect(BranchChanges)
+const HealthCount = Schema.Struct({ entries: Schema.Array(Schema.Unknown) })
 const decodeModeAnswer = Schema.decodeUnknownEffect(Schema.Struct({ mode: Schema.String }))
 const backlogOperationOf = (contributions: Schema.Json): string | undefined => {
   if (!Array.isArray(contributions)) return undefined
@@ -593,7 +594,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
                 Effect.map((answer): Schema.Json => answer.mode),
                 Effect.catch(() => settingMode),
               )
-        const [effort, approval, branch, loopMode, route] = yield* Effect.all(
+        const [effort, approval, branch, loopMode, route, health] = yield* Effect.all(
           [
             readSetting('agent-loop.reasoningEffort'),
             threadMode,
@@ -606,6 +607,11 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
                 ),
             command.thread === null ? Effect.succeed<Schema.Json>(null) : readSetting('agent-loop.mode'),
             readSetting('agent-loop.modelRoute'),
+            connection.invokeEncoded('health.list', {}).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(HealthCount)),
+              Effect.map(answer => answer.entries.length),
+              Effect.orElseSucceed((): Schema.Json => null),
+            ),
           ],
           { concurrency: 'unbounded' },
         )
@@ -617,6 +623,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
             branch: stringOf(branch),
             // "Use for new threads": the model a turn starts on before any message names one.
             model: route !== null && typeof route === 'object' && !Array.isArray(route) && 'model' in route ? stringOf(route.model ?? null) : null,
+            warnings: typeof health === 'number' ? health : null,
           },
         })
       }),

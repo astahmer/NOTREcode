@@ -668,7 +668,7 @@ export const doctorPlugin = definePlugin({
       return read.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
     })
 
-    const feedbackBundle = Effect.fn('doctor feedback')(function* () {
+    const feedbackBundle = Effect.fn('doctor feedback')(function* (category: string | undefined) {
       const kernel = yield* Kernel
       const now = yield* Clock.currentTimeMillis
       const [report, runtime, logs] = yield* Effect.all([kernel.invoke(installationDoctor, {}), kernel.invoke(runtimeInfo, {}), feedbackLogs()])
@@ -683,6 +683,7 @@ export const doctorPlugin = definePlugin({
         format: 'notrecode.feedback',
         version: 1,
         generatedAt: new Date(now).toISOString(),
+        ...(category === undefined ? {} : { category }),
         notrecode: { version: notrecodeVersion, commit: globalThis.NOTRE_SOURCE_COMMIT ?? null },
         runtime,
         doctor: report,
@@ -855,7 +856,7 @@ export const doctorPlugin = definePlugin({
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),
       }),
-      contribute(installationFeedback).impl({ name: 'bundle', run: () => feedbackBundle() }),
+      contribute(installationFeedback).impl({ name: 'bundle', run: input => feedbackBundle(input.category) }),
       contributeUi({
         plugin: 'doctor',
         entries: [

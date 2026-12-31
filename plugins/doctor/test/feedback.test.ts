@@ -18,6 +18,7 @@ const Bundle = Schema.Struct({
   format: Schema.Literal('notrecode.feedback'),
   version: Schema.Literal(1),
   generatedAt: Schema.String,
+  category: Schema.optionalKey(Schema.String),
   notrecode: Schema.Struct({ version: Schema.String, commit: Schema.NullOr(Schema.String) }),
   runtime: Schema.Struct({ profile: Schema.String, home: Schema.String }),
   doctor: Schema.Struct({ worst: Schema.String, findings: Schema.Array(Schema.Struct({ check: Schema.String })) }),
@@ -57,7 +58,7 @@ describe('installation.feedback', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const first = Schema.decodeUnknownSync(InstallationFeedback)(yield* kernel.invokeEncoded('installation.feedback', {}))
-            const second = Schema.decodeUnknownSync(InstallationFeedback)(yield* kernel.invokeEncoded('installation.feedback', {}))
+            const second = Schema.decodeUnknownSync(InstallationFeedback)(yield* kernel.invokeEncoded('installation.feedback', { category: 'bug' }))
             assert.isTrue(first.path.startsWith(path.join(dirs.home, 'feedback', 'notrecode-diagnostics-')))
             assert.notStrictEqual(first.path, second.path, 'two bundles never collide')
             assert.isTrue(yield* fs.exists(first.path))
@@ -67,6 +68,9 @@ describe('installation.feedback', () => {
             assert.notInclude(text, secret, 'a credential in a log tail is redacted')
             assert.include(text, '[REDACTED:api-key]')
             const bundle = decodeBundle(text)
+            assert.isUndefined(bundle.category, 'a report without a category keeps the bundle as it was')
+            const categorized = decodeBundle(yield* fs.readFileString(second.path))
+            assert.strictEqual(categorized.category, 'bug', 'the /feedback picker category rides in the bundle')
             assert.strictEqual(bundle.format, 'notrecode.feedback')
             assert.strictEqual(bundle.version, 1)
             assert.strictEqual(bundle.notrecode.version, notrecodeVersion)

@@ -59,8 +59,9 @@ const statusLineSession = (model: Model): StatusLineSession => {
 
 /** Whether any configured status line or terminal title item needs a fact no screen has read yet. */
 const needsStatusFacts = (model: Model): boolean => {
-  // The look's footer names the approval mode in its own words, so it needs the facts whatever the status line holds.
-  if (model.look.status === 'footer') return true
+  // The look's footer names the approval mode and the warning count in its own words, so it needs the facts whatever the
+  // status line holds.
+  if (model.look.status === 'footer' || model.look.warningsHint !== undefined) return true
   const items = [...(model.statusLine?.items ?? defaultStatusLineItems), ...(model.terminalTitle?.items ?? [])]
   // `model` and `model-effort` read the start model (`agent-loop.modelRoute`) until a message or a pick names one.
   return items.some(id => id === 'approval' || id === 'effort' || id === 'branch' || id === 'git-branch' || id === 'model' || id === 'model-effort')

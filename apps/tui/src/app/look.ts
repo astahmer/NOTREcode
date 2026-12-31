@@ -11,6 +11,9 @@ const verbs = (look: TuiLook): boolean => look.toolRows === 'verbs'
 const menu = (look: TuiLook): boolean => look.approval === 'menu'
 const footer = (look: TuiLook): boolean => look.status === 'footer'
 const lines = (look: TuiLook): boolean => look.status === 'lines'
+const bottom = (look: TuiLook): boolean => look.overlay === 'bottom'
+const pickerHint = (look: TuiLook): string => look.pickerHint ?? 'enter select · esc back'
+const copyHint = (look: TuiLook): string => look.copyHint ?? '↑/↓/j/k select · g/G ends · enter copy · esc close'
 const prompt = (look: TuiLook): string => look.prompt ?? '> '
 const answerMark = (look: TuiLook): string => look.answerMark ?? '● '
 const toolMark = (look: TuiLook): string => look.toolMark ?? '● '
@@ -80,7 +83,15 @@ const menuAnswers = (look: TuiLook, tool: string, input?: Schema.Json): Readonly
     ...(look.approvalRows ?? []).flatMap(row =>
       row.remember === 'prefix' && (command === '' || /[\r\n]/u.test(command))
         ? []
-        : [{ label: row.label.replaceAll('{tool}', tool).replaceAll('{prefix}', command), reject: false, remember: row.remember, mode: row.mode, key: row.key }],
+        : [
+            {
+              label: row.label.replaceAll('{tool}', tool).replaceAll('{prefix}', command),
+              reject: false,
+              remember: row.remember,
+              mode: row.mode,
+              key: row.key,
+            },
+          ],
     ),
     { label: look.approvalNo?.label ?? 'No', reject: true, remember: undefined, mode: undefined, key: look.approvalNo?.key },
   ]
@@ -155,7 +166,7 @@ const argument = (input: Schema.Json): string => {
 export type Decision = 'once' | 'thread' | 'prefix' | 'rejected'
 
 /** One run of a record line: its mark, plain words, words the template set in `**`, or the command. */
-export interface RecordPart {
+interface RecordPart {
   readonly kind: 'mark' | 'text' | 'strong' | 'command'
   readonly text: string
 }
@@ -193,7 +204,7 @@ const commandDuration = (ms: number): string => {
 }
 
 /** A call `/raw` draws as a terminal does (`rawCommands`): the command line, what it printed and how it ended. */
-export interface RawCommand {
+interface RawCommand {
   readonly command: string
   readonly output: string
   /** Null while it runs, or when it ended well with no length known: the terminal draws no end line then. */
@@ -258,6 +269,9 @@ export class Look {
   static readonly menu = menu
   static readonly footer = footer
   static readonly lines = lines
+  static readonly bottom = bottom
+  static readonly pickerHint = pickerHint
+  static readonly copyHint = copyHint
   static readonly prompt = prompt
   static readonly answerMark = answerMark
   static readonly toolMark = toolMark

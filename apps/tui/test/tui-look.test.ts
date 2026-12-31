@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import type { TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import { step } from '../src/app/loop.ts'
 import { Look } from '../src/app/look.ts'
@@ -345,22 +346,24 @@ describe('tui.look', () => {
       approvalNo: { label: 'No, and tell NOTREcodex what to do differently (esc)', key: 'esc' },
       approvalHint: 'Press enter to confirm or esc to cancel',
     }
-    const parkedWith = (part: Model['messages'][number]['parts'][number]) => (preset: TuiLook): Model => ({
-      ...waiting(preset),
-      messages: [
-        {
-          id: 'm1',
-          thread: 't1',
-          seq: 1,
-          parts: [part],
-          author: { kind: 'agent', id: 'default', installation: null },
-          onBehalfOf: null,
-          correlationId: 'c',
-          at: 0,
-        },
-      ],
-      toolStatus: { c1: 'approval' },
-    })
+    const parkedWith =
+      (part: Model['messages'][number]['parts'][number]) =>
+      (preset: TuiLook): Model => ({
+        ...waiting(preset),
+        messages: [
+          {
+            id: 'm1',
+            thread: 't1',
+            seq: 1,
+            parts: [part],
+            author: { kind: 'agent', id: 'default', installation: null },
+            onBehalfOf: null,
+            correlationId: 'c',
+            at: 0,
+          },
+        ],
+        toolStatus: { c1: 'approval' },
+      })
     const call = (params: Readonly<Record<string, string>>): Model['messages'][number]['parts'][number] => ({
       _tag: 'ToolCall',
       callId: 'c1',
@@ -369,9 +372,7 @@ describe('tui.look', () => {
     })
 
     it('prints the call’s own description as the Reason line and the command in the prefix answer', () => {
-      const tui = drive(
-        parkedWith(call({ command: "printf 'hello\\n' > notes.txt", description: 'Write notes.txt in the project folder' }))(rest),
-      )
+      const tui = drive(parkedWith(call({ command: "printf 'hello\\n' > notes.txt", description: 'Write notes.txt in the project folder' }))(rest))
       assert.include(tui.screen, 'Reason: Write notes.txt in the project folder', tui.screen)
       const flat = tui.screen.replace(/\s+/gu, ' ')
       assert.include(flat, "2. Yes, and don't ask again for commands that start with `printf 'hello\\n' > notes.txt` (p)")
@@ -386,6 +387,183 @@ describe('tui.look', () => {
       const multiline = drive(parkedWith(call({ command: 'printf a\nprintf b' }))(rest))
       assert.notInclude(multiline.screen, 'start with', multiline.screen)
       assert.notInclude(multiline.screen, 'Reason:')
+    })
+  })
+
+  describe('the Codex look’s bottom-pane pickers, transcript notes and footer', () => {
+    const { modeLabels: _modeLabels, ...lookRest } = look
+    const codex: TuiLook = {
+      ...lookRest,
+      status: 'lines',
+      overlay: 'bottom',
+      pickerHint: 'enter select · esc back',
+      copyHint: '↑/↓/j/k select · g/G ends · enter copy · esc close',
+      modeNote: 'Restart to apply. Launch overrides still apply.',
+      notes: { info: '• ', error: '■ ' },
+      agentsHint: '← for agents',
+      warningsHint: '⚠ {count} warning{s} · f2 to view',
+    }
+    const keyMsg = (id: string, text = ''): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id, text } } })
+    const typeSlash = (start: Model, name: string): Model => {
+      let model = start
+      for (const character of `/${name}`) model = step(model, keyMsg('char', character), []).model
+      return step(model, keyMsg('return'), []).model
+    }
+    const screenOf = (model: Model) => Canvas.toPlainText(view(model, darkTheme).screen)
+
+    it('draws /tui as borderless numbered rows under a title and its note, without a box', () => {
+      const model = typeSlash(ready(codex), 'tui')
+      assert.strictEqual(model.overlay._tag, 'TuiModePicker')
+      const screen = screenOf(model)
+      assert.include(screen, 'TUI mode for next launch', screen)
+      assert.include(screen, '› 1. Scrollback')
+      assert.include(screen, ' 2. Fullscreen')
+      assert.include(screen, 'Restart to apply. Launch overrides still apply.')
+      assert.include(screen, 'enter select · esc back')
+      assert.notInclude(screen, '┌')
+      assert.notInclude(screen, '│')
+    })
+
+    it('draws /statusline as borderless numbered rows with the item checkboxes and the picker hint', () => {
+      const model = typeSlash({ ...ready(codex), statusLine: { items: ['model', 'folder'] } }, 'statusline')
+      assert.strictEqual(model.overlay._tag, 'StatusLinePicker')
+      const screen = screenOf(model)
+      assert.include(screen, 'Configure Status Line', screen)
+      assert.include(screen, 'Select which items to display in the status line.')
+      assert.include(screen, '› 1. [x] Model')
+      assert.include(screen, 'enter select · esc back')
+      assert.notInclude(screen, '┌')
+    })
+
+    it('opens /copy as a picker of the whole answer and its code blocks, and copies the marked one', () => {
+      const part = (text: string): Model['messages'][number]['parts'][number] => ({ _tag: 'Text', text })
+      const message = (seq: number, kind: 'human' | 'agent', text: string): Model['messages'][number] => ({
+        id: `m${seq}`,
+        thread: 't1',
+        seq,
+        parts: [part(text)],
+        author: { kind, id: kind === 'human' ? 'local' : 'default', installation: null },
+        onBehalfOf: null,
+        correlationId: 'c',
+        at: 0,
+      })
+      const model = typeSlash(
+        {
+          ...ready(codex),
+          messages: [message(1, 'human', 'show me'), message(2, 'agent', 'Here:\n```ts\nconst a = 1\n```\nDone.')],
+        },
+        'copy',
+      )
+      assert.strictEqual(model.overlay._tag, 'CopyPicker')
+      const screen = screenOf(model)
+      assert.include(screen, '› Copy whole response')
+      assert.include(screen, '  Copy ts block')
+      assert.include(screen, '↑/↓/j/k select · g/G ends · enter copy · esc close')
+      assert.notInclude(screen, '┌')
+      const whole = step(model, keyMsg('return'), [])
+      assert.deepStrictEqual(whole.copy, { _tag: 'Text', text: 'Here:\n```ts\nconst a = 1\n```\nDone.' })
+      const block = step(step(model, keyMsg('down'), []).model, keyMsg('return'), [])
+      assert.deepStrictEqual(block.copy, { _tag: 'Text', text: 'const a = 1' })
+    })
+
+    it('opens /feedback as the “How was this?” picker and sends the category with installation.feedback', () => {
+      const [feedback] = ComposerCommands.read([
+        {
+          _tag: 'ComposerCommand',
+          plugin: 'doctor',
+          id: 'doctor.feedback',
+          slash: 'feedback',
+          title: 'Feedback',
+          description: 'Write a local diagnostic bundle for a report',
+          section: 'commands',
+          run: { _tag: 'Operation', operation: 'installation.feedback', input: {} },
+        },
+      ])
+      const tool = {
+        operation: 'installation.feedback',
+        kind: 'mutation' as const,
+        description: 'Write a local diagnostic bundle.',
+        readOnly: false,
+        destructive: false,
+        inputSchema: { type: 'object', properties: {} },
+        outputSchema: {},
+      }
+      const model = typeSlash({ ...ready(codex), tools: [tool], ...(feedback === undefined ? {} : { composerCommands: [feedback] }) }, 'feedback')
+      assert.strictEqual(model.overlay._tag, 'FeedbackPicker')
+      const screen = screenOf(model)
+      assert.include(screen, 'How was this?')
+      assert.include(screen, '› 1. bug')
+      assert.include(screen, ' 2. bad result')
+      assert.include(screen, ' 5. other')
+      assert.include(screen, 'enter select · esc back')
+      assert.notInclude(screen, '┌')
+      const picked = step(model, keyMsg('return'), [])
+      const invoke = picked.commands.find(command => command._tag === 'Invoke')
+      assert.strictEqual(invoke?._tag === 'Invoke' ? invoke.operation : '', 'installation.feedback')
+      assert.deepStrictEqual(invoke?._tag === 'Invoke' ? JSON.parse(invoke.input) : null, { category: 'bug' })
+    })
+
+    it('writes local command answers and failures as transcript notes when the look names their marks', () => {
+      const raw = typeSlash({ ...ready(codex), raw: false }, 'raw')
+      assert.strictEqual(raw.notice, '', 'no status notice when the answer is a note')
+      assert.deepStrictEqual(
+        raw.notes.map(note => [note.tone, note.text]),
+        [['info', 'Raw output mode on: transcript text is shown for clean terminal selection.']],
+      )
+      assert.include(screenOf(raw), '• Raw output mode on: transcript text is shown for clean terminal selection.')
+
+      const failed = step(ready(codex), { _tag: 'VoiceFailed', message: 'no recorder found on this machine' }, []).model
+      assert.strictEqual(failed.error, '', 'no banner when the failure is a note')
+      assert.deepStrictEqual(
+        failed.notes.map(note => [note.tone, note.text]),
+        [['error', 'no recorder found on this machine']],
+      )
+      assert.include(screenOf(failed), '■ no recorder found on this machine')
+
+      const invoked = step(
+        ready(codex),
+        { _tag: 'Invoked', operation: 'catchUp.recap', text: 'Could not generate a recap. Please try again.', isError: true, screen: '', at: null },
+        [],
+      ).model
+      assert.strictEqual(invoked.overlay._tag, 'None', 'a command answer is a note, not a boxed result view')
+      assert.deepStrictEqual(
+        invoked.notes.map(note => [note.tone, note.text]),
+        [['error', 'Could not generate a recap. Please try again.']],
+      )
+      assert.include(screenOf(invoked), '■ Could not generate a recap. Please try again.')
+
+      const defaultLook = step(ready(look), { _tag: 'VoiceFailed', message: 'no recorder found on this machine' }, []).model
+      assert.strictEqual(defaultLook.error, 'no recorder found on this machine', 'a look without notes keeps the error banner')
+      assert.lengthOf(defaultLook.notes, 0)
+    })
+
+    it('draws the agents key and the warning count on the second footer row, and opens them by key', () => {
+      const initial = TuiModel.initial({ width: 100, height: 30, channel: 'local' })
+      const start: Model = {
+        ...initial,
+        connection: 'ready',
+        me: 'local',
+        selected: 't1',
+        look: codex,
+        panes: { ...initial.panes, intent: 'transcript' },
+        statusFacts: { ...initial.statusFacts, approval: 'ask', warnings: 1 },
+      }
+      const row = screenOf(start).split('\n').at(-1) ?? ''
+      assert.include(row, '  ← for agents · ? for shortcuts', screenOf(start))
+      assert.include(row, '⚠ 1 warning · f2 to view')
+      assert.isTrue(row.endsWith('f2 to view'), `the warning sits one cell from the right edge: ${JSON.stringify(row)}`)
+      assert.strictEqual(row.indexOf('⚠'), 100 - '⚠ 1 warning · f2 to view'.length - 1)
+      const two = { ...start, statusFacts: { ...start.statusFacts, warnings: 2 } }
+      assert.include(screenOf(two), '⚠ 2 warnings · f2 to view')
+      const noWarnings = { ...start, statusFacts: { ...start.statusFacts, warnings: 0 } }
+      assert.notInclude(screenOf(noWarnings), 'to view')
+      const typed = screenOf({ ...start, composer: { text: 'hi', caret: 2 } })
+      assert.notInclude(typed, 'for agents', 'the agents key shows while the composer is empty')
+      const left = step(start, keyMsg('left'), [])
+      assert.strictEqual(left.model.overlay._tag, 'Picker', 'left on an empty composer opens the agent picker')
+      const f2 = step(start, keyMsg('f2'), [])
+      assert.strictEqual(f2.model.overlay._tag, 'Screen')
+      assert.strictEqual(f2.model.overlay._tag === 'Screen' ? f2.model.overlay.id : '', 'health')
     })
   })
 })

@@ -92,6 +92,14 @@ export type Overlay =
     }
   /** The `/tui` next-launch mode picker: Scrollback (`repl`) or Fullscreen (`tui`). */
   | { readonly _tag: 'TuiModePicker'; readonly index: number }
+  /** `/copy` (`tui.look.overlay: bottom`): the whole last answer or one of its code blocks, copied on Enter. */
+  | {
+      readonly _tag: 'CopyPicker'
+      readonly index: number
+      readonly rows: ReadonlyArray<{ readonly label: string; readonly detail: string; readonly text: string }>
+    }
+  /** `/feedback` (`tui.look.overlay: bottom`): the report category handed to the feedback operation. */
+  | { readonly _tag: 'FeedbackPicker'; readonly index: number; readonly operation: string }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
    * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
@@ -292,6 +300,11 @@ export interface Model {
    * command and its answer; never posted, and gone when another thread opens.
    */
   readonly echoes: ReadonlyArray<{ readonly key: string; readonly command: string; readonly answer: string }>
+  /**
+   * Local command answers drawn in the transcript when the look names their marks (`tui.look.notes`): the info and error
+   * notes a command's answer and failure leave, in order. Empty for a look without marks, which uses `notice` and `error`.
+   */
+  readonly notes: ReadonlyArray<{ readonly key: string; readonly tone: 'info' | 'error'; readonly text: string }>
   /** What the person answered each approval of this thread with, by call id: the look's record line above the call (`approvalRecord`). */
   readonly decisions: Readonly<Record<string, Decision>>
   readonly focus: Focus
@@ -395,6 +408,8 @@ export interface Model {
     readonly branch: string | null
     /** The model a new turn starts on when nothing names one (`agent-loop.modelRoute`), so the footer names it before the first turn. */
     readonly model: string | null
+    /** Open health entries (`health.list`), counted in the footer's warning notice when the look draws one. */
+    readonly warnings?: number | null
   }
   /**
    * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
@@ -453,6 +468,7 @@ const initialModel = (options: {
   questionPick: [],
   menuPick: 0,
   echoes: [],
+  notes: [],
   decisions: {},
   focus: 'composer',
   composer: emptyField,
@@ -491,7 +507,7 @@ const initialModel = (options: {
   keymap: [],
   terminalTitle: null,
   statusLineResult: null,
-  statusFacts: { effort: null, approval: null, branch: null, model: null },
+  statusFacts: { effort: null, approval: null, branch: null, model: null, warnings: null },
   sharing: null,
   context: null,
   overlay: { _tag: 'None' },
@@ -625,6 +641,8 @@ export type Msg =
       readonly at: { readonly index: number; readonly section: number } | null
       /** The thread the answer names, for a plugin `/` command that `opens` one: the terminal moves there. */
       readonly opened?: string | undefined
+      /** The `/` command that invoked it, when a plugin command or slash row did: its answer may draw as a transcript note. */
+      readonly command?: string | undefined
     }
   | { readonly _tag: 'Notice'; readonly text: string }
   /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
