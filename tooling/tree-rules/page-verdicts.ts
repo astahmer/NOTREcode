@@ -41,6 +41,8 @@ const sideColumnControls = new Map(
     'plugins/tools-core/src/ui/files.ts': 1,
     // Show a thread in the side thread panel.
     'plugins/threads/src/ui/thread-list.ts': 1,
+    // NOTREt3's phone header button that opens its thread sidebar (t3code's).
+    'plugins/notret3-header/src/ui/drawer.ts': 1,
   }),
 )
 
@@ -53,6 +55,8 @@ const branchPlaces = new Map(
     'plugins/branch-map/src/ui/branch-map.ts': 2,
     // The Branch line of the Changes card.
     'plugins/workspace/src/ui-metadata.ts': 1,
+    // The branch row of NOTREt3's thread details card (t3code's).
+    'plugins/notret3-header/src/ui/details.ts': 1,
     // The slash command /tree (Branches).
     'plugins/threads/src/portable.ts': 1,
     // The icon names `git` and `branch` a NOTREui card may write.

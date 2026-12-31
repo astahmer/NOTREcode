@@ -4,7 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
-import { headerToggles } from '../src/ui-metadata.ts'
+import { headerDrawer, headerToggles } from '../src/ui-metadata.ts'
+import { HeaderDrawer } from '../src/ui/drawer.ts'
 import { HeaderToggles } from '../src/ui/toggles.ts'
 
 const part = (name: string) => Locator.attr('data-part', name)
@@ -29,6 +30,16 @@ describe('the NOTREt3 thread header toggles', () => {
       s.click(part('notret3-toggle-right'))
       s.emitted(IslandEvents.RunCommand({ command: 'sidebar.collapse', input: { side: 'right' } }))
       assert.lengthOf(s.current.emitted, 0, 'each press runs one command and nothing else')
+    }),
+  )
+
+  it.effect('a phone header opens the NOTREt3 sidebar from the button before the crumb', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(headerDrawer.slot, 'thread.header')
+      assert.isBelow(headerDrawer.rank, 100, 'before the back button and the title')
+      const s = yield* HtmlScene.make(HeaderDrawer, {})
+      s.expect(part('notret3-drawer')).toHaveAttribute('aria-label', 'Toggle sidebar')
+      s.click(part('notret3-drawer')).emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'notret3-sidebar.threads' } }))
     }),
   )
 })

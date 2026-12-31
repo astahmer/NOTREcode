@@ -25,7 +25,7 @@ export const TogglesMessage = UiSchema.TaggedEnum({
 })
 
 const styles = {
-  row: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', marginLeft: 'auto', phoneLayout: { display: 'none' } }),
+  row: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', marginLeft: 'auto' }),
   icon: css.class({ width: '16px', height: '16px' }),
 }
 

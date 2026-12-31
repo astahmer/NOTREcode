@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/details": "./src/ui/details.ts",
+    "./ui/drawer": "./src/ui/drawer.ts",
     "./ui/toggles": "./src/ui/toggles.ts"
   },
   "dependencies": {
