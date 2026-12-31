@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { openSession, openStatus, platform, waitStep } from '@notrecode/web-plugin/testing'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { Asked, Created, desktop, machinesMock, ownerOf, type Page, phone, pictureOf, tall, wide } from './review-pages.ts'
 
 /**
@@ -190,10 +190,10 @@ describe('web: reviews and questions as one design', () => {
               { label: 'As it is today', preview: small },
             ]
             // One the agent waits for: it is docked on the message box, as the ask card.
-            yield* call(
+            const asking = yield* call(
               'questions.ask',
               { threadId: thread.id, questions: [{ question: 'Which spacing should the Machines page have?', options }] },
-              Schema.Unknown,
+              Schema.Struct({ questionId: Schema.String, status: Schema.String }),
             ).pipe(Effect.forkScoped)
             yield* goto
             yield* seen(page, '[data-question-large]')
@@ -245,10 +245,15 @@ describe('web: reviews and questions as one design', () => {
             assert.strictEqual(still.status, 'open', 'a pick in the large question is not sent by itself')
             yield* Effect.promise(() => page.locator('[data-question-large-choices]').focus())
             yield* Effect.promise(() => page.keyboard.press('Enter'))
+            // The card can disappear before the waiting agent receives the stored answer.
+            const outcome = yield* Fiber.join(asking)
+            assert.strictEqual(outcome.questionId, id)
+            assert.strictEqual(outcome.status, 'answered')
+            const read = yield* call('questions.get', { id }, Read)
+            assert.strictEqual(read.status, 'answered')
+            assert.deepStrictEqual(read.answer?.selected, ['Rows with room'])
             yield* gone(page, `[data-question-window="${id}"]`)
             yield* gone(page, `[data-question-answer="${id}"]`)
-            const read = yield* call('questions.get', { id }, Read)
-            assert.deepStrictEqual(read.answer?.selected, ['Rows with room'])
             assert.deepStrictEqual(pageErrors, [])
           }).pipe(Effect.scoped),
         // A dev server, its page and a Chromium context.
