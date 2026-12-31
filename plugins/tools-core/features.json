@@ -431,7 +431,7 @@
     {
       "id": "auto-review-cycle",
       "title": "Auto-review, one retry, and the permission cycle",
-      "summary": "`approvals.cycleMode` moves the approval mode (or the contributed `plan` step) one entry along `approvals.cycle`; `approvals.autoReview.enabled` adds `auto-review`, where `decide.ask` reviews each call that would ask, a pass runs it, and a fail is recorded in the thread as an `approvals.denial` data part and refused. `approvals.retryDenied` allows exactly one retry of a recent denial. `approvals.cycleFullAccess` decides whether `full-access` joins the cycle. Shift+Tab in the REPL and `/permissions` in the TUI, the REPL and the web composer call it, and the approval mode is a status item on every status bar.",
+      "summary": "`approvals.cycleMode` moves the approval mode (or the contributed `plan` step) one entry along `approvals.cycle`; `approvals.autoReview.enabled` adds `auto-review`, where `decide.ask` reviews each call that would ask, a pass runs it, and a fail is recorded in the thread as an `approvals.denial` data part and refused. `approvals.retryDenied` allows exactly one retry of a recent denial. `approvals.cycleFullAccess` decides whether `full-access` joins the cycle. Shift+Tab in the REPL and the web composer's `/permissions` call it, and the approval mode is a status item on every status bar.",
       "surfaces": ["cli", "agent", "mcp", "server"],
       "operations": ["approvals.cycleMode", "approvals.cycleSteps", "approvals.retryDenied"],
       "settings": ["approvals.cycle", "approvals.cycleFullAccess", "approvals.autoReview.enabled"],
@@ -473,6 +473,31 @@
           "recordings": ["plugins/tools-core/artifacts/auto-review-cycle.txt"]
         }
       }
+    },
+    {
+      "id": "permission-presets",
+      "title": "Permission presets",
+      "summary": "`approvals.presets` holds the named permission presets as data: each pairs Codex's two axes (`sandboxMode`: read-only, workspace-write, danger-full-access; `approvalPolicy`: untrusted, on-request, never) with the NOTREcode approval mode it applies. The default list is Read Only (ask), Auto (auto-edit) and Full Access (full-access). `approvals.listPresets` lists them with the active one and `approvals.setPreset` switches a thread or project to one; the TUI `/approvals` screen lists them and applies the picked one. Switching a preset changes the approval mode; the OS sandbox itself is not preset-switched (tools-core's `tools.sandbox` enforces it for `shell.run`, and compute-microvm offers VM isolation).",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["approvals.listPresets", "approvals.setPreset"],
+      "settings": ["approvals.presets"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "lists the three Codex presets as data with both axes and the approval mode each maps to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "a person switches a thread or project to a preset, an agent cannot, and an unknown preset is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "the TUI permissions screen lists the presets, marks the active one and applies a picked one to the thread"
+        }
+      ]
     }
   ]
 }

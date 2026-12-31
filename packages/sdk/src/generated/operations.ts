@@ -57,8 +57,10 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "approvals.allowed",
   "approvals.cycleMode",
   "approvals.getMode",
+  "approvals.listPresets",
   "approvals.retryDenied",
   "approvals.setMode",
+  "approvals.setPreset",
   "approvals.takeBack",
   "artifacts.copyNamed",
   "artifacts.deliver",
@@ -1297,8 +1299,10 @@ export interface ExposedOperations {
   readonly "approvals.allowed": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly changes: ReadonlyArray<{ readonly id: string; readonly title: string; readonly rows: ReadonlyArray<RowsItem>; readonly askedBy: string; readonly approvedBy: string; readonly at: number; readonly takenBackAt: number | null; readonly canTakeBack: boolean; readonly thread: Thread | null; readonly onlyThread: string | null }>; readonly standing: ReadonlyArray<{ readonly id: string; readonly call: string; readonly agent: string | null; readonly approvedBy: string; readonly at: number; readonly thread: Thread | null }> } }
   readonly "approvals.cycleMode": { readonly kind: "mutation"; readonly input: ApprovalsCycleModeInput; readonly output: { readonly mode: "ask" | "auto-edit" | "auto-review" | "full-auto" | "full-access" | "plan" } }
   readonly "approvals.getMode": { readonly kind: "query"; readonly input: ApprovalsCycleModeInput; readonly output: { readonly mode: "ask" | "auto-edit" | "auto-review" | "full-auto" | "full-access"; readonly source: "thread" | "parent" | "project" | "default" } }
+  readonly "approvals.listPresets": { readonly kind: "query"; readonly input: ApprovalsCycleModeInput; readonly output: { readonly presets: ReadonlyArray<{ readonly id: string; readonly label: string; readonly description: string; readonly mode: "ask" | "auto-edit" | "auto-review" | "full-auto" | "full-access"; readonly sandboxMode: "read-only" | "workspace-write" | "danger-full-access"; readonly approvalPolicy: "untrusted" | "on-request" | "never" }>; readonly active: string | null; readonly mode: "ask" | "auto-edit" | "auto-review" | "full-auto" | "full-access"; readonly source: "thread" | "parent" | "project" | "default"; readonly scope: ApprovalsCycleModeInput } }
   readonly "approvals.retryDenied": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly thread?: string }; readonly output: { readonly id: string; readonly thread: string; readonly operationId: string; readonly description: string; readonly reason: string; readonly at: number | "Infinity" | "-Infinity" | "NaN"; readonly retried: boolean } }
   readonly "approvals.setMode": { readonly kind: "mutation"; readonly input: ApprovalsSetModeInput; readonly output: ApprovalsSetModeInput }
+  readonly "approvals.setPreset": { readonly kind: "mutation"; readonly input: { readonly preset: string; readonly project?: string; readonly thread?: string }; readonly output: { readonly preset: string; readonly mode: "ask" | "auto-edit" | "auto-review" | "full-auto" | "full-access"; readonly scope: ApprovalsCycleModeInput } }
   readonly "approvals.takeBack": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly takenBack: "change" | "answer"; readonly title: string } }
   readonly "artifacts.copyNamed": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly seq: number; readonly named: string }; readonly output: { readonly uri: string; readonly mediaType: string; readonly name: string; readonly size: number } }
   readonly "artifacts.deliver": { readonly kind: "mutation"; readonly input: { readonly files: ReadonlyArray<{ readonly path?: string; readonly text?: string; readonly name?: string; readonly note?: string }>; readonly thread?: string }; readonly output: { readonly files: ReadonlyArray<{ readonly id: string; readonly uri: string; readonly name: string; readonly mediaType: string; readonly size: number; readonly note: string | null; readonly source: string | null }> } }

@@ -10,8 +10,10 @@ import {
   type ApprovalCycleStep,
   type ApprovalCycleStepAction,
   ApprovalModes,
+  type ApprovalPreset,
   approvalCycleDefault,
   approvalCycleSteps,
+  approvalPresetDefaults,
 } from '@notrecode/runtime-contracts/approvals'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
@@ -22,13 +24,16 @@ import { Clock, Effect, Option, Record, Schema } from 'effect'
 import {
   ApprovalCycleFailed,
   type ApprovalMode,
-  type ApprovalModeNotSaved,
+  ApprovalModeNotSaved,
+  ApprovalPresetNotFound,
   ApprovalRetryRefused,
   approvalOperations,
   approvalsCycleMode,
   approvalsGetMode,
+  approvalsListPresets,
   approvalsRetryDenied,
   approvalsSetMode,
+  approvalsSetPreset,
   fileMutations,
   GuardedCall,
   shellRun,
@@ -111,6 +116,8 @@ export interface ApprovalsOptions {
   readonly cycle?: ReadonlyArray<string> | undefined
   /** `approvals.cycleFullAccess`: when `full-access` joins the cycle. Defaults to `started-with`. */
   readonly cycleFullAccess?: ApprovalCycleFullAccess | undefined
+  /** `approvals.presets`: the named permission presets as data. Defaults to Codex's Read Only, Auto and Full Access. */
+  readonly presets?: ReadonlyArray<ApprovalPreset> | undefined
 }
 
 /** A command line, a path or a snippet on one line: the approved call is what the person reads, so keep it short. */
@@ -301,6 +308,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const cycleEntries = options.cycle ?? [...approvalCycleDefault]
       const cycleFullAccess = options.cycleFullAccess ?? 'started-with'
       const startedWithFullAccess = isFullAccess(options.defaultMode ?? 'ask')
+      const presets = options.presets ?? approvalPresetDefaults
 
       /** Recent `auto-review` denials, newest kept; one matching call may consume each granted retry once. */
       interface DenialRecord {
@@ -704,10 +712,58 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         run: () => Effect.succeed<ReadonlyArray<ApprovalCycleStep>>([]),
       })
 
+      const scoped = (scope: { readonly project?: string; readonly thread?: string }) => ({
+        ...(scope.project === undefined ? {} : { project: scope.project }),
+        ...(scope.thread === undefined ? {} : { thread: scope.thread }),
+      })
+      const activePreset = (mode: ApprovalMode) => presets.find(preset => (isFullAccess(mode) ? isFullAccess(preset.mode) : preset.mode === mode))?.id ?? null
+
+      const listPresets = contribute(approvalsListPresets).impl({
+        name: 'presets',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const scope = input.project === undefined && input.thread === undefined ? invocation.scope : input
+            const { mode, source } = yield* modeOf(scope)
+
+            return { presets, active: activePreset(mode), mode, source, scope: scoped(scope) }
+          }),
+      })
+
+      const setPreset = contribute(approvalsSetPreset).impl({
+        name: 'presets',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const scope = input.thread === undefined && input.project === undefined ? invocation.scope : input
+            const preset = presets.find(each => each.id === input.preset)
+            if (preset === undefined)
+              return yield* new ApprovalPresetNotFound({
+                preset: input.preset,
+                message: `no permission preset has the id ${input.preset}`,
+                hint: `Use one of: ${presets.map(each => each.id).join(', ')} (notre approvals list-presets).`,
+              })
+            const { thread, project } = scope
+            if (thread === undefined && project === undefined)
+              return yield* new ApprovalModeNotSaved({
+                message: 'no thread or project to apply the permission preset to',
+                hint: 'Open a thread first, or pass a thread id to `notre approvals set-preset <preset> <thread>`.',
+              })
+            if (thread !== undefined) yield* threads.save(thread, preset.mode)
+            else if (project !== undefined) yield* projects.save(project, preset.mode)
+
+            return { preset: preset.id, mode: preset.mode, scope: scoped(scope) }
+          }),
+      })
+
       return [
         guard,
         getMode,
         setMode,
+        listPresets,
+        setPreset,
         retryDenied,
         cycleMode,
         cycleSteps,

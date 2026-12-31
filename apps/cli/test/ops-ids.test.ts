@@ -88,8 +88,10 @@ annotations.watch
 approvals.cycleMode
 approvals.cycleSteps
 approvals.getMode
+approvals.listPresets
 approvals.retryDenied
 approvals.setMode
+approvals.setPreset
 assist.deliver
 assist.list
 budgets.get

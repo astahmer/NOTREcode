@@ -2,7 +2,14 @@ import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runt
 import { EventBusSettings } from '@notrecode/events-bus/settings'
 import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
-import { ApprovalCycleFullAccess, ApprovalMode, ApprovalModes, approvalCycleDefault } from '@notrecode/runtime-contracts/approvals'
+import {
+  ApprovalCycleFullAccess,
+  ApprovalMode,
+  ApprovalModes,
+  ApprovalPreset,
+  approvalCycleDefault,
+  approvalPresetDefaults,
+} from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
@@ -293,6 +300,7 @@ export const InstallationConfigFile = Schema.Struct({
       cycle: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
       cycleFullAccess: Schema.optionalKey(ApprovalCycleFullAccess),
       autoReview: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })),
+      presets: Schema.optionalKey(Schema.Array(ApprovalPreset)),
     }),
   ),
   /** The profile this installation uses by default, and per project (absolute path → name). `--profile` wins over both. */
@@ -446,6 +454,7 @@ export const NotrecodeConfig = Schema.Struct({
     cycle: Schema.Array(Schema.NonEmptyString),
     cycleFullAccess: ApprovalCycleFullAccess,
     autoReview: Schema.Struct({ enabled: Schema.Boolean }),
+    presets: Schema.Array(ApprovalPreset),
   }),
   secrets: Schema.Record(Schema.String, Schema.String),
   /** Absent: the in-process bus with its defaults. */
@@ -603,6 +612,7 @@ export const mergeConfig = (options: {
       cycle: installation.approvals?.cycle ?? [...approvalCycleDefault],
       cycleFullAccess: installation.approvals?.cycleFullAccess ?? 'started-with',
       autoReview: { enabled: installation.approvals?.autoReview?.enabled ?? false },
+      presets: installation.approvals?.presets ?? [...approvalPresetDefaults],
     },
     secrets: { ...installation.secrets },
     events: installation.events,

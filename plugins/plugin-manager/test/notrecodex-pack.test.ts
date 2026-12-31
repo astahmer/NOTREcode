@@ -117,7 +117,12 @@ describe('the NOTREcodex pack', () => {
       assert.includeMembers(disabled, ['acp', 'activity', 'cli-chat', 'multiplayer', 'notreui', 'plans', 'projects', 'terminal', 'tui-mcp', 'watchtower'])
       for (const id of neverDisabled) assert.notInclude(disabled, id, `${id} stays on: the TUI and boot need it`)
       assert.notInclude(disabled, 'storage-libsql', 'a core storage driver is never disabled')
-      assert.deepStrictEqual(document.settings, { 'cli.defaultInterface': 'tui' })
+      assert.deepStrictEqual(document.settings, {
+        'cli.defaultInterface': 'tui',
+        'approvals.mode': 'auto-edit',
+        'approvals.cycle': ['ask', 'auto-edit', 'full-access'],
+        'approvals.cycleFullAccess': 'always',
+      })
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
@@ -172,14 +177,14 @@ describe('the NOTREcodex pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['change cli.defaultInterface'],
+              ['change cli.defaultInterface', 'add approvals.mode', 'add approvals.cycle', 'add approvals.cycleFullAccess'],
             )
             assert.isTrue(plan.items.some(item => item.id === 'reviews' && item.action === 'change'))
 
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notrecodex')
             assert.strictEqual(listed?.origin, 'builtin')
             assert.strictEqual(listed?.readme, document.readme)
-            assert.deepStrictEqual(listed?.contents.settings, ['cli.defaultInterface'])
+            assert.deepStrictEqual(listed?.contents.settings, ['cli.defaultInterface', 'approvals.mode', 'approvals.cycle', 'approvals.cycleFullAccess'])
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
             assert.deepStrictEqual(installed.installed, [], 'every plugin is a built-in')
@@ -193,9 +198,14 @@ describe('the NOTREcodex pack', () => {
             for (const id of enabledIds) assert.notStrictEqual(statuses.get(id), 'disabled', `${id} is enabled by the pack`)
             for (const id of disabledIds) assert.strictEqual(statuses.get(id), 'disabled', `${id} is turned off by the pack`)
             assert.deepInclude(yield* kernel.invoke(pluginsInfo, { id: 'checkpoints' }), { config: { eachTurn: true } })
-            const afterInstall = JSON.parse(yield* fs.readFileString(configFile))
-            assert.deepStrictEqual(afterInstall.cli, { defaultInterface: 'tui' })
-            assert.deepStrictEqual(afterInstall.plugins.builtin['cli-repl'].config, { aliases: expectedAliases })
+            const installedConfig = JSON.parse(yield* fs.readFileString(configFile))
+            assert.deepStrictEqual(installedConfig.cli, { defaultInterface: 'tui' })
+            assert.deepStrictEqual(installedConfig.approvals, {
+              mode: 'auto-edit',
+              cycle: ['ask', 'auto-edit', 'full-access'],
+              cycleFullAccess: 'always',
+            })
+            assert.deepStrictEqual(installedConfig.plugins.builtin['cli-repl'].config, { aliases: expectedAliases })
           }),
         })
 
