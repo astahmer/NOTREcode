@@ -1,7 +1,7 @@
 import { type Contribution, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
-import { OnlyJudged } from '@notrecode/kernel/kernel-service'
+import { Kernel, OnlyJudged } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { agentStopCheck, ToolFeedback } from '@notrecode/agent-loop/seams'
 import { Clock, Effect, Option, Schema } from 'effect'
@@ -301,34 +301,54 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
   }),
 ]
 
+const decodeAncestry = Schema.decodeUnknownOption(
+  Schema.Struct({ ancestors: Schema.Array(Schema.Struct({ threadId: Schema.String, kind: Schema.String })), complete: Schema.Boolean }),
+)
+
+/** Whether a turn's thread is a delegated subagent: its nearest parent edge is `delegation` (`threads.ancestry`). */
+const isDelegatedChild = Effect.fn('delegated child check')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const ancestry = yield* kernel.invokeEncoded('threads.ancestry', { threadId }).pipe(
+    Effect.map(output => Option.getOrUndefined(decodeAncestry(output))),
+    Effect.orElseSucceed(() => undefined),
+  )
+
+  return ancestry?.ancestors[0]?.kind === 'delegation'
+})
+
 /**
- * `Stop` → a `finalize` on `agent.stopCheck`, asked when an agent turn is about to stop: exit 2 or `decision: "block"`
- * keeps the turn going with the reason (stderr, or `reason`) as the next input; the agent loop bounds how often.
+ * `Stop` and `SubagentStop` → a `finalize` on `agent.stopCheck`, asked when an agent turn is about to stop: exit 2 or
+ * `decision: "block"` keeps the turn going with the reason (stderr, or `reason`) as the next input; the agent loop bounds
+ * how often. `SubagentStop` is for a delegated child thread (`threads.ancestry`), `Stop` for every other turn.
  */
 const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => [
   contributeEach({
     select: operation => operation.id === agentStopCheck.id,
     build: (): Contribution['spec'] => ({
       phase: 'finalize',
-      name: `${hook.id}-stop`,
+      name: `${hook.id}-${hook.event === 'SubagentStop' ? 'subagent-stop' : 'stop'}`,
       map: (output, input) =>
         Effect.gen(function* () {
           const check = Option.getOrUndefined(decodeStopCheck(input))
           const answer = Option.getOrUndefined(decodeStopAnswer(output))
           if (check === undefined || answer === undefined || answer.continue) return output
+          const child = yield* isDelegatedChild(check.threadId)
+          if ((hook.event === 'SubagentStop') !== child) return output
+          if (hook.event === 'SubagentStop' && !ClaudeHooks.matchesName(hook.matcher, check.agent)) return output
           const invocation = yield* CurrentInvocation
           const run = yield* runtime.run(hook, {
-            ...basePayload(invocation, runtime.cwd, 'Stop'),
+            ...basePayload(invocation, runtime.cwd, hook.event),
             session_id: check.threadId,
             stop_hook_active: check.stopHookActive,
+            ...(hook.event === 'SubagentStop' ? { agent_id: check.threadId, agent_type: check.agent, agent_transcript_path: '' } : {}),
           })
           const hookOutput = Option.getOrUndefined(run.output)
           const blocked = run.exitCode === 2 || (run.exitCode === 0 && hookOutput?.decision === 'block')
-          const reason = blocked ? (hookOutput?.reason ?? reasonOf(run, `the Stop hook ${hook.id} asked to continue`)) : undefined
+          const reason = blocked ? (hookOutput?.reason ?? reasonOf(run, `the ${hook.event} hook ${hook.id} asked to continue`)) : undefined
           yield* runtime.record({
             at: yield* Clock.currentTimeMillis,
             hook: hook.id,
-            event: 'Stop',
+            event: hook.event,
             operation: agentStopCheck.id,
             exitCode: run.exitCode,
             outcome: blocked ? 'deny' : run.exitCode === 0 ? 'ran' : 'error',
@@ -342,7 +362,7 @@ const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContrib
   }),
 ]
 
-const decodeStopCheck = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, stopHookActive: Schema.Boolean }))
+const decodeStopCheck = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, agent: Schema.String, stopHookActive: Schema.Boolean }))
 const decodeStopAnswer = Schema.decodeUnknownOption(Schema.Struct({ continue: Schema.Boolean }))
 const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
@@ -446,6 +466,183 @@ const postCompact = (hook: ActiveHook, runtime: HookRuntime) =>
     },
   })
 
+/**
+ * `PreCompact` → an `around` on `context.compact`, before the compaction runs: the hook reads `trigger` (`manual` when
+ * `force`, else `auto`) and `custom_instructions: null`. Exit 2, `decision: "block"` or `continue: false` skips the
+ * compaction and answers an unchanged result with the hook's reason as its `refusal`.
+ */
+const preCompact = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => [
+  contributeEach({
+    select: operation => operation.id === 'context.compact',
+    build: (operation): Contribution['spec'] => ({
+      phase: 'around',
+      name: `${hook.id}-precompact`,
+      band: 'policy',
+      wrap: next => input => {
+        const onward = () => {
+          const result = next(input)
+          return Effect.isEffect(result) ? result : Effect.die('context.compact is a unary operation, not a stream')
+        }
+        return Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const fields = recordOf(yield* encodedOf(operation.input, input))
+          const trigger = fields['force'] === true ? 'manual' : 'auto'
+          if (!ClaudeHooks.matchesName(hook.matcher, trigger)) return yield* onward()
+          const run = yield* runtime.run(hook, {
+            ...basePayload(invocation, runtime.cwd, 'PreCompact'),
+            trigger,
+            custom_instructions: null,
+            session_id: stringIn(fields, 'threadId') ?? invocation.scope['thread'] ?? invocation.correlationId,
+          })
+          const hookOutput = Option.getOrUndefined(run.output)
+          const crashedClosed = run.exitCode !== 0 && run.exitCode !== 2 && hook.onFailure === 'block'
+          const blocked = crashedClosed || run.exitCode === 2 || hookOutput?.decision === 'block' || hookOutput?.continue === false
+          const reason = crashedClosed
+            ? failedClosed(hook, run)
+            : blocked
+              ? (hookOutput?.reason ?? hookOutput?.stopReason ?? reasonOf(run, `the PreCompact hook ${hook.id} blocked compaction`))
+              : undefined
+          yield* runtime.record({
+            at: yield* Clock.currentTimeMillis,
+            hook: hook.id,
+            event: 'PreCompact',
+            operation: 'context.compact',
+            exitCode: run.exitCode,
+            outcome: blocked ? 'deny' : run.exitCode === 0 ? 'ran' : 'error',
+            correlationId: invocation.correlationId,
+            ...(reason === undefined ? {} : { reason }),
+          })
+          if (!blocked) return yield* onward()
+          const tokens = typeof fields['measuredTokens'] === 'number' ? fields['measuredTokens'] : 0
+
+          return {
+            compacted: false,
+            pruned: [],
+            summarizedThrough: null,
+            tokensBefore: tokens,
+            tokensAfter: tokens,
+            markerSeq: null,
+            refusal: reason ?? `compaction blocked by hook ${hook.id}`,
+          }
+        })
+      },
+    }),
+  }),
+]
+
+/** The runs operations whose result or input can announce an approval wait, as the inbox observes them. */
+export const approvalWaitOperations: ReadonlyArray<string> = [
+  'runs.asked',
+  'runs.start',
+  'runs.resume',
+  'runs.retry',
+  'runs.approve',
+  'runs.reject',
+  'runs.rested',
+]
+
+const NotificationRun = Schema.Struct({
+  runId: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  pendingApproval: Schema.NullOr(Schema.Struct({ key: Schema.String, reason: Schema.String })),
+})
+const decodeNotificationRun = Schema.decodeUnknownOption(NotificationRun)
+const decodeNotificationRunWrapped = Schema.decodeUnknownOption(Schema.Struct({ run: NotificationRun }))
+const AskedQuestions = Schema.Struct({
+  questions: Schema.Array(Schema.Struct({ question: Schema.String })),
+  threadId: Schema.optionalKey(Schema.String),
+})
+const decodeAskedQuestions = Schema.decodeUnknownOption(AskedQuestions)
+
+/**
+ * `Notification` → an observer on the waits that need the person: an approval wait (`runs.asked`, or a run operation
+ * whose result is `waitingApproval`) is `permission_prompt`, and `questions.ask` starting is `idle_prompt`. The matcher
+ * is Claude Code's regular expression over `notification_type`; notifications never block, so the exit code is
+ * recorded only.
+ */
+const notification = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => [
+  contributeEach({
+    select: operation => operation.id === 'questions.ask' || approvalWaitOperations.includes(operation.id),
+    build: (operation): Contribution['spec'] => ({
+      phase: 'observe',
+      name: `${hook.id}-notify`,
+      tap: event =>
+        Effect.gen(function* () {
+          if (operation.id === 'questions.ask') {
+            if (event._tag !== 'Started') return
+            const asked = Option.getOrUndefined(decodeAskedQuestions(event.input))
+            if (asked === undefined) return
+            const invocation = yield* CurrentInvocation
+            yield* sendNotification(hook, runtime, invocation, {
+              operation: 'questions.ask',
+              type: 'idle_prompt',
+              title: 'Question waiting',
+              message: asked.questions.map(question => question.question).join('; ') || 'An agent asked a question and waits for your answer.',
+              sessionId: asked.threadId ?? invocation.scope['thread'],
+            })
+            return
+          }
+          if (event._tag !== 'Succeeded') return
+          const run = (() => {
+            switch (operation.id) {
+              case 'runs.asked':
+                return Option.getOrUndefined(decodeNotificationRun(event.input))
+              case 'runs.rested':
+                return Option.getOrUndefined(decodeNotificationRunWrapped(event.input))?.run
+              case 'runs.approve':
+              case 'runs.reject':
+                return Option.getOrUndefined(decodeNotificationRunWrapped(event.output))?.run
+              default:
+                return Option.getOrUndefined(decodeNotificationRun(event.output))
+            }
+          })()
+          if (run === undefined || run.state !== 'waitingApproval' || run.pendingApproval === null) return
+          const invocation = yield* CurrentInvocation
+          yield* sendNotification(hook, runtime, invocation, {
+            operation: operation.id,
+            type: 'permission_prompt',
+            title: 'Approval needed',
+            message: run.pendingApproval.reason,
+            sessionId: run.threadId ?? invocation.scope['thread'],
+          })
+        }),
+    }),
+  }),
+]
+
+/** Runs one `Notification` hook command if its matcher selects the notification type, and records what it did. */
+const sendNotification = Effect.fn('notification send')(function* (
+  hook: ActiveHook,
+  runtime: HookRuntime,
+  invocation: Invocation,
+  notice: {
+    readonly operation: string
+    readonly type: 'permission_prompt' | 'idle_prompt'
+    readonly title: string
+    readonly message: string
+    readonly sessionId: string | undefined
+  },
+) {
+  if (!ClaudeHooks.matchesName(hook.matcher, notice.type)) return
+  const run = yield* runtime.run(hook, {
+    ...basePayload(invocation, runtime.cwd, 'Notification'),
+    ...(notice.sessionId === undefined ? {} : { session_id: notice.sessionId }),
+    notification_type: notice.type,
+    title: notice.title,
+    message: notice.message,
+  })
+  yield* runtime.record({
+    at: yield* Clock.currentTimeMillis,
+    hook: hook.id,
+    event: 'Notification',
+    operation: notice.operation,
+    exitCode: run.exitCode,
+    outcome: run.exitCode === 0 ? 'ran' : 'error',
+    correlationId: invocation.correlationId,
+  })
+})
+
 /** The typed contributions one hook becomes; `explain` lists them as `external-hooks/<id>-<role>`. */
 const contributionsOf = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => {
   switch (hook.event) {
@@ -460,9 +657,14 @@ const contributionsOf = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<
     case 'SessionEnd':
       return sessionEnd(hook, runtime)
     case 'Stop':
+    case 'SubagentStop':
       return stop(hook, runtime)
+    case 'PreCompact':
+      return preCompact(hook, runtime)
     case 'PostCompact':
       return postCompact(hook, runtime)
+    case 'Notification':
+      return notification(hook, runtime)
   }
 }
 
@@ -475,10 +677,15 @@ const phasesOf = (hook: Pick<ActiveHook, 'event' | 'async'>): ReadonlyArray<stri
       return [hook.async ? 'observe' : 'finalize']
     case 'UserPromptSubmit':
       return ['prepare']
+    case 'Stop':
+    case 'SubagentStop':
+      return ['finalize']
+    case 'PreCompact':
+      return ['around']
     case 'SessionStart':
     case 'SessionEnd':
-    case 'Stop':
     case 'PostCompact':
+    case 'Notification':
       return ['observe']
   }
 }

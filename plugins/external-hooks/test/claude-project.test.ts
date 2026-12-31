@@ -95,7 +95,7 @@ const claudeProject = Effect.gen(function* () {
   // commit is needed, and none is made — `shell.run` below never reaches a real `git`.
   yield* run(project, 'git', ['init', '-b', 'main'])
   yield* run(project, 'git', ['add', 'assets/data/bad.json'])
-  const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, settings: { sources: ['claude'] } })])
+  const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, settings: { sources: ['claude'] }, claudeHome: path.join(home, '.claude') })])
 
   return { kernel, project, fixture }
 })
@@ -130,15 +130,20 @@ describe('external hooks: a real Claude Code project’s hooks run unmodified', 
           { status: post?.status, event: post?.event, matcher: post?.matcher, operations: post?.operations, phases: post?.phases },
           { status: 'pending', event: 'PostToolUse', matcher: 'Write|Edit', operations: ['fs.edit'], phases: ['finalize'] },
         )
-        // The project's `Notification` and `SubagentStart` hooks have no seam here: listed, with the reason, never run.
+        // The project's supported lifecycle hooks wait for a person; `SubagentStart` has no seam and says why.
         assert.deepStrictEqual(
-          listed.hooks.filter(hook => hook.event === 'Notification' || hook.event === 'SubagentStart').map(hook => [hook.event, hook.status]),
+          listed.hooks
+            .filter(hook => ['Notification', 'PreCompact', 'SubagentStart', 'SubagentStop'].includes(hook.event))
+            .map(hook => [hook.event, hook.status]),
           [
-            ['Notification', 'unsupported'],
+            ['Notification', 'pending'],
+            ['PreCompact', 'pending'],
             ['SubagentStart', 'unsupported'],
+            ['SubagentStop', 'pending'],
+            ['SubagentStop', 'pending'],
           ],
         )
-        assert.include(listed.hooks.find(hook => hook.event === 'Notification')?.why ?? '', 'notrecode notifications go to the inbox')
+        assert.include(listed.hooks.find(hook => hook.event === 'SubagentStart')?.why ?? '', 'agent.run')
 
         // Unapproved: the hook is listed and its command does not run.
         assert.deepStrictEqual(yield* kernel.invoke(shellRun, { command: 'git commit -m x' }).pipe(asAgent), { exitCode: 0, stdout: 'ran: git commit -m x' })

@@ -92,6 +92,8 @@ const setup = (
       home,
       project,
       projectTrusted: Ref.get(trusted),
+      // Scratch Claude home: the claude source must never read the person's live ~/.claude in a test.
+      claudeHome: path.join(home, 'claude-home'),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
     })
     const kernel = yield* makeKernel([tools, plugin, personOnlyPlugin])
@@ -257,7 +259,7 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         assert.strictEqual(pre?.status, 'pending')
         assert.deepStrictEqual(pre?.operations, ['shell.run'])
         assert.deepStrictEqual(pre?.phases, ['admit', 'prepare'])
-        assert.strictEqual(listed.hooks.find(hook => hook.event === 'Notification')?.status, 'unsupported')
+        assert.strictEqual(listed.hooks.find(hook => hook.event === 'Notification')?.status, 'pending')
         // Pending: the command does not run.
         assert.deepStrictEqual(yield* kernel.invoke(shellRun, { command: 'rm -rf /' }).pipe(asAgent), { exitCode: 0, stdout: 'ran: rm -rf /' })
 

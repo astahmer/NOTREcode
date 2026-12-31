@@ -19,9 +19,9 @@ person's `hooks.approve`, then firing on the matching operation with the documen
 
 `settings.json` also registers fifteen other hooks (`session-start.sh`, `validate-read.sh`, `notify.sh`, …). Their
 scripts are **not** copied: they belong to `SessionStart`, `Read`, `Notification`, `PreCompact`, `Stop` and
-`Subagent*` groups, which this fixture never exercises. They stay listed and `pending` in `hooks.list`, which is the
-point of the copy — an unapproved hook does not run — and they fail open if anyone approves one, exactly as they do in
-the source project.
+`Subagent*` groups, which this fixture never exercises. They stay listed in `hooks.list` — `pending`, or `unsupported` for an event without a seam such as `SubagentStart` — which is
+the point of the copy — an unapproved hook does not run — and they fail open if anyone approves one, exactly as they do
+in the source project.
 
 The settings file is unchanged, including the project's Windows shim around each command
 (`echo \`# <#\` >/dev/null; bash "…"; exit $? #> ; exit 0`): it is what a Claude Code project on a machine without Git
