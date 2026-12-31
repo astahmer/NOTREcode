@@ -1371,9 +1371,8 @@ export const PackOrigin = Schema.Literals(['notrecode', 'claude-code'])
 export type PackOrigin = typeof PackOrigin.Type
 
 /**
- * Pack schema 2: plugins (with lock entries) and config presets, named agents, skills, triggers, MCP servers (secret
- * references only), prompts and a README. Every part installs through the operation that owns it, so each one is
- * reversible: `packs.remove` undoes exactly what the pack added or changed.
+ * Pack schema 2: plugins (with lock entries), settings, named agents, skills, triggers, MCP servers (secret references
+ * only), prompts and a README. Every part is reversible: `packs.remove` undoes exactly what the pack added or changed.
  */
 export const PackDocument = Schema.Struct({
   format: Schema.Literal(packFormat),
@@ -1384,6 +1383,8 @@ export const PackDocument = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   readme: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64 * 1024))),
   plugins: Schema.optionalKey(Schema.Array(PackPlugin)),
+  /** Settings the pack writes, by setting key (`cli.defaultInterface`); each key must exist in the settings registry. */
+  settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   agents: Schema.optionalKey(Schema.Array(PackAgent)),
   skills: Schema.optionalKey(Schema.Array(PackSkill)),
   triggers: Schema.optionalKey(Schema.Array(TriggerSpec)),
@@ -1400,7 +1401,7 @@ export type PackDocument = typeof PackDocument.Type
 export const AnyPack = Schema.Union([PackDocument, Pack])
 export type AnyPack = typeof AnyPack.Type
 
-export const packItemKinds = ['files', 'plugin', 'agent', 'skill', 'mcp', 'trigger', 'prompt'] as const
+export const packItemKinds = ['files', 'plugin', 'setting', 'agent', 'skill', 'mcp', 'trigger', 'prompt'] as const
 export const PackItemKind = Schema.Literals(packItemKinds)
 export type PackItemKind = typeof PackItemKind.Type
 
@@ -1453,6 +1454,8 @@ export type PackPlan = typeof PackPlan.Type
 
 export const PackContents = Schema.Struct({
   plugins: Schema.Array(Schema.String),
+  /** The setting keys it sets; absent when it sets none. */
+  settings: Schema.optionalKey(Schema.Array(Schema.String)),
   agents: Schema.Array(Schema.String),
   skills: Schema.Array(Schema.String),
   triggers: Schema.Array(Schema.String),
