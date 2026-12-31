@@ -1,7 +1,7 @@
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { RunSummary } from '@notrecode/runs/contracts'
-import { runsCancel, runsGet, runsList } from '@notrecode/runs/contracts'
+import { runsStop, runsGet, runsList } from '@notrecode/runs/contracts'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { shellEndThreadJobs, shellThreadJobs } from '@notrecode/tools-core/contracts'
@@ -288,7 +288,7 @@ export class TimeLimits {
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const input = { runId: run.runId, reason, ...(force ? { force: true } : {}) }
-      yield* kernel.invokeEncoded('agent.interrupt', input).pipe(Effect.catch(() => kernel.invoke(runsCancel, input)))
+      yield* kernel.invokeEncoded('agent.interrupt', input).pipe(Effect.catch(() => kernel.invoke(runsStop, input)))
     }).pipe(
       ownCleanup,
       // It may have ended meanwhile; whether it is over is read again after this.

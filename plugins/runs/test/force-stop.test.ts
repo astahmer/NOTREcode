@@ -7,7 +7,7 @@ import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Exit, Fiber, Layer } from 'effect'
 import { makeJournal } from '../src/journal.ts'
-import { runsCancel, runsFence, runsGet, runsLease, runsPlugin, runsStart } from '../src/index.ts'
+import { runsStop, runsFence, runsGet, runsLease, runsPlugin, runsStart } from '../src/index.ts'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
 /** One server on the journal whose crash point hangs the run's activity before line `B`, under a live drive. */
@@ -36,10 +36,10 @@ describe('a force stop', () => {
       const held = yield* kernel.invoke(runsLease, { runId: 'hung' })
 
       // The plain cancel only records the signal: the hung drive never reaches the boundary that applies it.
-      yield* kernel.invoke(runsCancel, { runId: 'hung' }).pipe(withInvocation(human('alice')))
+      yield* kernel.invoke(runsStop, { runId: 'hung' }).pipe(withInvocation(human('alice')))
       assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'hung' })).state, 'running')
 
-      const forced = yield* kernel.invoke(runsCancel, { runId: 'hung', force: true }).pipe(withInvocation(human('alice')))
+      const forced = yield* kernel.invoke(runsStop, { runId: 'hung', force: true }).pipe(withInvocation(human('alice')))
       assert.strictEqual(forced.run.state, 'cancelled')
       const run = yield* kernel.invoke(runsGet, { runId: 'hung' })
       assert.strictEqual(run.state, 'cancelled')
@@ -77,7 +77,7 @@ describe('a force stop', () => {
       } satisfies Record<string, Participant>
       for (const [who, participant] of Object.entries(callers)) {
         const as = withInvocation({ participant, scope: { thread: 'another' }, correlationId: who })
-        const asked = yield* Effect.exit(kernel.invoke(runsCancel, { runId: 'hung', force: true }).pipe(as))
+        const asked = yield* Effect.exit(kernel.invoke(runsStop, { runId: 'hung', force: true }).pipe(as))
         assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'hung' })).state, 'running', `${who} ended a run of a thread it is not in`)
         assert.isTrue(Exit.isFailure(asked), who)
         assert.include(JSON.stringify(asked), 'without `force`', `${who} is told what to do instead`)
@@ -85,10 +85,10 @@ describe('a force stop', () => {
 
       // A plain cancel stays open to them: it records the wish, and the run applies it at its next boundary.
       const plain = withInvocation({ participant: callers['an agent in another thread'], scope: { thread: 'another' }, correlationId: 'plain' })
-      assert.isTrue((yield* kernel.invoke(runsCancel, { runId: 'hung', force: false }).pipe(plain)).recorded)
+      assert.isTrue((yield* kernel.invoke(runsStop, { runId: 'hung', force: false }).pipe(plain)).recorded)
 
       // What a plugin started itself and undoes may be forced, whoever it works for.
-      assert.strictEqual((yield* kernel.invoke(runsCancel, { runId: 'hung', force: true }).pipe(plain, ownCleanup)).run.state, 'cancelled')
+      assert.strictEqual((yield* kernel.invoke(runsStop, { runId: 'hung', force: true }).pipe(plain, ownCleanup)).run.state, 'cancelled')
       yield* Fiber.join(drive)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
@@ -99,13 +99,13 @@ describe('a force stop', () => {
       const { kernel } = yield* server(db)
       yield* kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'parked' })
       assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'parked' })).state, 'waitingApproval')
-      const parked = yield* kernel.invoke(runsCancel, { runId: 'parked', force: true }).pipe(withInvocation(human('alice')))
+      const parked = yield* kernel.invoke(runsStop, { runId: 'parked', force: true }).pipe(withInvocation(human('alice')))
       assert.isTrue(parked.recorded)
       assert.strictEqual(parked.run.state, 'cancelled')
       assert.deepStrictEqual((yield* kernel.invoke(runsGet, { runId: 'parked' })).stoppedBy, { id: 'alice', as: 'person' })
 
       yield* kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'done' })
-      const settled = yield* kernel.invoke(runsCancel, { runId: 'done', force: true })
+      const settled = yield* kernel.invoke(runsStop, { runId: 'done', force: true })
       assert.isFalse(settled.recorded)
       assert.strictEqual(settled.run.state, 'completed')
     }).pipe(Effect.scoped, Effect.provide(platform)),

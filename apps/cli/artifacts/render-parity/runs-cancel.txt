@@ -1,3 +1,0 @@
-$ notre runs cancel <id>
-cancelled	cancelled
-

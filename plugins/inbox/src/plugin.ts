@@ -30,7 +30,7 @@ import { approvalDigest } from '@notrecode/runs/authoring'
 import {
   runsApprove,
   runsAsked,
-  runsCancel,
+  runsStop,
   runsList,
   runsPause,
   runsRecover,
@@ -1963,7 +1963,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           name: 'attention',
           tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),
-        contribute(runsCancel).observe({
+        contribute(runsStop).observe({
           name: 'attention',
           tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),

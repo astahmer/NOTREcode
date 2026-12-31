@@ -5,7 +5,7 @@ import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, Ref, Schedul
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsApprove, runsCancel, runsGet, runsRecover, runsWatch } from '@notrecode/runs'
+import { runsApprove, runsStop, runsGet, runsRecover, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -728,8 +728,8 @@ describe('a turn under a keeper', () => {
   const bootAndCli = 40_000
 
   it.live(
-    'runs.cancel stops the CLI through its keeper, not 2 min later',
-    () => stoppedTurn(input => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsCancel, { runId: input.runId }))),
+    'runs.stop stops the CLI through its keeper, not 2 min later',
+    () => stoppedTurn(input => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsStop, { runId: input.runId }))),
     bootAndCli,
   )
 

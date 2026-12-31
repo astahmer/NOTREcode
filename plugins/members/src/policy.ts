@@ -411,7 +411,7 @@ export const defaultOperationRights = {
   'threads.handoff': 'steer',
   'advisor.ask': 'steer',
   'runs.start': 'steer',
-  'runs.cancel': 'steer',
+  'runs.stop': 'steer',
   'runs.pause': 'steer',
   'runs.resume': 'steer',
   'runs.retry': 'steer',

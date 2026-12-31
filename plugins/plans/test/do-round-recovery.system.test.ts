@@ -19,7 +19,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
-import { runsCancel, runsCompensate, runsGet, runsList, runsRetry, runsStart } from '@notrecode/runs'
+import { runsStop, runsCompensate, runsGet, runsList, runsRetry, runsStart } from '@notrecode/runs'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -99,7 +99,7 @@ const deployer = Effect.map(Ref.make(false), crashed =>
             if (input.next === 'refuse') return yield* new DeployRefused({ message: `${input.says} was refused` })
             if (input.next === 'cancel') {
               const [plan] = yield* Effect.orDie(kernel.invoke(runsList, { kind: planRunKind, threadId: input.thread, limit: 1 }))
-              if (plan !== undefined) yield* Effect.orDie(kernel.invoke(runsCancel, { runId: plan.runId }))
+              if (plan !== undefined) yield* Effect.orDie(kernel.invoke(runsStop, { runId: plan.runId }))
             }
 
             return {}
@@ -147,7 +147,7 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
     id: 'plans-scripted-agent',
     version: '0.0.0',
     setup: Effect.map(Effect.all([Deferred.make<void>(), Deferred.make<void>()]), ([tooEarly, stopped]) => [
-      contribute(runsCancel).around({
+      contribute(runsStop).around({
         name: 'plans-test',
         band: 'outermost',
         wrap: next => call =>
@@ -176,7 +176,7 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
             if (fault === 'cancel-before-turn') {
               const [plan] = yield* Effect.orDie(kernel.invoke(runsList, { kind: planRunKind, threadId: call.threadId, limit: 1 }))
               if (plan === undefined) return yield* Effect.die('no plan runs on this thread')
-              yield* Effect.orDie(kernel.invoke(runsCancel, { runId: plan.runId }))
+              yield* Effect.orDie(kernel.invoke(runsStop, { runId: plan.runId }))
               yield* Deferred.await(tooEarly)
             }
             if (runId === undefined) return yield* Effect.die('the round asked for a turn without naming its run id')

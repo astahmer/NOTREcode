@@ -32,7 +32,7 @@ import {
   runsAsked,
   runsDecideMany,
   runsBody,
-  runsCancel,
+  runsStop,
   runsDrive,
   runsGet,
   runsFence,
@@ -451,7 +451,7 @@ interface ProcessDrivers {
    */
   readonly recovering: Set<string>
   /**
-   * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`)
+   * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.stop` `force`)
    * and by a live wait that found another claim on the run.
    */
   readonly forceStops: Map<string, Deferred.Deferred<void>>
@@ -952,7 +952,7 @@ const makeEngine = (options: {
               runId: request.runId,
               state: RunLifecycle.read(row.snapshot).state,
               message: `run ${request.runId} belongs to the server running on this home; a short command does not drive it`,
-              hint: `Ask the server: \`notre runs resume ${request.runId}\`, \`notre runs retry ${request.runId}\` and \`notre runs cancel ${request.runId}\` go to it.`,
+              hint: `Ask the server: \`notre runs resume ${request.runId}\`, \`notre runs retry ${request.runId}\` and \`notre runs stop ${request.runId}\` go to it.`,
             }),
           ),
         )
@@ -1615,7 +1615,7 @@ const makeEngine = (options: {
               payload: { key: null, by: childParticipant, as: 'parent', reason: `parent ${parentRunId} was stopped` },
             }),
             Effect.catchCause(cancelChild(child.run_id), cause =>
-              Effect.logWarning(`child ${child.run_id} of stopped run ${parentRunId} was not stopped yet; stop it with runs.cancel`, cause),
+              Effect.logWarning(`child ${child.run_id} of stopped run ${parentRunId} was not stopped yet; stop it with runs.stop`, cause),
             ),
           ),
         { discard: true },
@@ -2038,7 +2038,7 @@ const makeEngine = (options: {
     )
 
   /**
-   * `runs.cancel` with `force`: a running run whose drive never reaches an activity boundary (a hung turn) is claimed
+   * `runs.stop` with `force`: a running run whose drive never reaches an activity boundary (a hung turn) is claimed
    * past the drive's lease. The new epoch refuses the old drive's lease renewals and writes; a drive in this process is
    * ended at once. The recorded cancel is applied as on a driverless run. Anything but a running run takes `kick`.
    */
@@ -2346,7 +2346,7 @@ const makeEngine = (options: {
         const kernel = yield* Kernel
         const row = yield* load(runId)
         const state = RunLifecycle.read(row.snapshot).state
-        if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; stop it with runs.cancel before compensating it`)
+        if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; stop it with runs.stop before compensating it`)
         if (row.compensation === 'done') return summary(row)
         if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
         const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: request.respectLease === true }, true)
@@ -2506,7 +2506,7 @@ const makeEngine = (options: {
             runId: input.runId,
             state: view.state,
             message: `run ${input.runId} needs ${lacks.join(', ')}, which the server running on this home does not load, so it cannot continue the run`,
-            hint: 'Start the server with those plugins and answer again, answer it in a terminal that loads them (its /approve), or stop it with `notre runs cancel <id>`; nothing was changed.',
+            hint: 'Start the server with those plugins and answer again, answer it in a terminal that loads them (its /approve), or stop it with `notre runs stop <id>`; nothing was changed.',
           })
         }
       }
@@ -2516,7 +2516,7 @@ const makeEngine = (options: {
           runId: input.runId,
           state: view.state,
           message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (${pinned.failure.removed.length > 0 ? `not loaded here: ${pinned.failure.removed.join(', ')}` : `expected ${pinned.failure.expected}, found ${pinned.failure.actual}`})`,
-          hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or stop it there with `notre runs cancel <id>`; nothing was changed here.',
+          hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or stop it there with `notre runs stop <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
       // Answered after its end, whatever the answer was: the agent learns that it lapsed, and the caller that nothing was approved.
@@ -3196,7 +3196,7 @@ const makeEngine = (options: {
           Effect.catchCause(cause =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt
-              : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs cancel ${run.run_id}\``, cause),
+              : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs stop ${run.run_id}\``, cause),
           ),
         ),
       )
@@ -3205,7 +3205,7 @@ const makeEngine = (options: {
       Effect.catchCause(cause =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.interrupt
-          : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs cancel ${run.run_id}\``, cause),
+          : Effect.logWarning(`run ${run.run_id} timed out but could not be stopped; stop it with \`notre runs stop ${run.run_id}\``, cause),
       ),
     )
 
@@ -3294,7 +3294,7 @@ const makeEngine = (options: {
    */
   const driftProblem = (runId: string) => `run ${runId} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`
   const driftHint = (runId: string) =>
-    `resume it on the current plugins with \`notre runs resume ${runId} --re-pin\`, or cancel it with \`notre runs cancel ${runId}\``
+    `resume it on the current plugins with \`notre runs resume ${runId} --re-pin\`, or cancel it with \`notre runs stop ${runId}\``
   const driftPattern = /^run (.+) waits on plugins that changed since it started \(PlanDrift\), so its timer cannot wake it$/
   const driftRunIdOf = (problem: string) => driftPattern.exec(problem)?.[1]
   const ReportedHealth = Schema.Struct({
@@ -3646,7 +3646,7 @@ const makeEngine = (options: {
             settleStalled(runId, stalledReason(runId, stallAfterMillis)).pipe(
               Effect.withSpan('run stall settle', { attributes: { runId } }),
               Effect.catchCause(cause =>
-                Effect.logWarning(`run ${runId} looks stalled but could not be settled; stop it with \`notre runs cancel ${runId}\``, cause),
+                Effect.logWarning(`run ${runId} looks stalled but could not be settled; stop it with \`notre runs stop ${runId}\``, cause),
               ),
             ),
           { concurrency: 8, discard: true },
@@ -3661,7 +3661,7 @@ const makeEngine = (options: {
               Effect.withSpan('run hung call settle', { attributes: { runId: call.run_id, key: call.key } }),
               Effect.catchCause(cause =>
                 Effect.logWarning(
-                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; stop it with \`notre runs cancel ${call.run_id} --force\``,
+                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; stop it with \`notre runs stop ${call.run_id} --force\``,
                   cause,
                 ),
               ),
@@ -4049,7 +4049,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsResume,
       runsRetry,
       runsPause,
-      runsCancel,
+      runsStop,
       runsApprove,
       runsReject,
       runsDecideMany,
@@ -4439,8 +4439,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               }),
             ),
         }),
-        contribute(runsCancel).admit({ name: 'person-forces', guard: forceStopGuard('approvals.getMode') }),
-        contribute(runsCancel).impl({
+        contribute(runsStop).admit({ name: 'person-forces', guard: forceStopGuard('approvals.getMode') }),
+        contribute(runsStop).impl({
           name: 'journal',
           run: input =>
             withRunId(input.runId, runId =>

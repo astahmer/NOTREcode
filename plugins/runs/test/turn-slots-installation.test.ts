@@ -9,7 +9,7 @@ import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { awaitApproval, RunScope, runKind } from '../src/authoring.ts'
-import { runsApprove, runsCancel, runsGet, runsRecover, runsStart } from '../src/index.ts'
+import { runsApprove, runsStop, runsGet, runsRecover, runsStart } from '../src/index.ts'
 import { goesFirst } from '../src/goes-first.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -286,7 +286,7 @@ describe('the turn cap of an installation', () => {
       const two = yield* startTurn(first, 'turn-2')
       yield* until(first, 'turn-2', waitsForSlot)
 
-      assert.strictEqual((yield* second.invoke(runsCancel, { runId: 'turn-2' })).run.state, 'cancelled')
+      assert.strictEqual((yield* second.invoke(runsStop, { runId: 'turn-2' })).run.state, 'cancelled')
       assert.strictEqual((yield* Fiber.join(two)).state, 'cancelled', 'the server it waited on lets it go')
       yield* gates.release('turn-1')
       yield* Fiber.join(one)

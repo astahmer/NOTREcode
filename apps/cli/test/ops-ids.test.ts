@@ -465,7 +465,6 @@ reviews.submit
 reviews.waiting
 revocations.accept
 runs.approve
-runs.cancel
 runs.decideMany
 runs.get
 runs.kinds
@@ -477,6 +476,7 @@ runs.resume
 runs.retry
 runs.signal
 runs.start
+runs.stop
 runs.watch
 runtime.info
 secrets.backend.get

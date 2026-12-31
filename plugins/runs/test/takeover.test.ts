@@ -6,7 +6,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from 'effect'
 import { activity, awaitApproval, runKind, RunScope } from '../src/authoring.ts'
-import { runsApprove, runsCancel, runsGet, runsHandover, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
+import { runsApprove, runsStop, runsGet, runsHandover, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
 import { clockAhead, platform, scratch } from './fixtures.ts'
 
 const Empty = Schema.Struct({})
@@ -121,7 +121,7 @@ describe('a drive whose run another process took', () => {
       yield* first.reached
 
       const second = yield* processOn(db, { hangs: false })
-      const forced = yield* second.kernel.invoke(runsCancel, { runId: 'stopped', force: true }).pipe(withInvocation(human('alice')))
+      const forced = yield* second.kernel.invoke(runsStop, { runId: 'stopped', force: true }).pipe(withInvocation(human('alice')))
       assert.strictEqual(forced.run.state, 'cancelled')
 
       const ended = yield* Fiber.join(driving).pipe(Effect.timeoutOption('5 seconds'))

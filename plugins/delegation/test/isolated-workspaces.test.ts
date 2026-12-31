@@ -12,7 +12,7 @@ import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/mode
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
-import { runsCancel } from '@notrecode/runs/contracts'
+import { runsStop } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Ref, Schema, type Scope } from 'effect'
@@ -315,7 +315,7 @@ describe('a delegated batch in isolated workspaces', () => {
               ),
           }),
           // In line, and inside the guards of both operations: a refused stop never gets here.
-          contribute(runsCancel).around({
+          contribute(runsStop).around({
             name: 'forced',
             wrap: next => input => (input.force === true ? Ref.update(forced, seen => [...seen, input.runId]) : Effect.void).pipe(Effect.andThen(next(input))),
           }),

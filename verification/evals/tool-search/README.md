@@ -76,7 +76,7 @@ Lexical `tools.search` puts the right tool first for 18/40 (45%) of these reques
 | 9   | leave a message for another agent                  | 2    | 16.11 | 947              | agents.send                                       |
 | 10  | what did the subagents I started come back with    | 1    | 19.20 | 939              | agent.children                                    |
 | 11  | split this work across several agents at once      | miss | 19.78 | 885              | agent.delegate                                    |
-| 12  | cancel a run that is stuck                         | 1    | 15.32 | 790              | runs.cancel                                       |
+| 12  | cancel a run that is stuck                         | 1    | 15.32 | 790              | runs.stop                                         |
 | 13  | pause this run and pick it up tomorrow             | 1    | 18.46 | 772              | runs.pause, runs.resume                           |
 | 14  | replay a run from its transcript                   | 1    | 30.29 | 1,004            | runs.replay                                       |
 | 15  | retry the part of the run that failed              | 1    | 20.13 | 912              | runs.retry, runs.resume                           |

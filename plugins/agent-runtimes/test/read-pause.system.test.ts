@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsCancel } from '@notrecode/runs'
+import { runsStop } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -113,7 +113,7 @@ const racing = (at: Held) =>
         assert.lengthOf(yield* home.read, 1, 'the CLI has not been given the message')
         const stopped = at === 'stopped between two pieces'
         // A stop is written down at once and ends the turn when it has read its session.
-        if (stopped) yield* kernel.invoke(runsCancel, { runId: reading[0] ?? '' })
+        if (stopped) yield* kernel.invoke(runsStop, { runId: reading[0] ?? '' })
         yield* read.go
 
         const runs = yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))

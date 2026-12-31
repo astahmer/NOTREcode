@@ -172,7 +172,7 @@ describe('a crash before any journal write of a run', () => {
     'cancel-after-restart: a crash before the cancel was recorded loses the request, not a signal',
     () =>
       Effect.gen(function* () {
-        // The one point the sweep excludes, pinned: the caller's `runs.cancel` is interrupted before its first write, so
+        // The one point the sweep excludes, pinned: the caller's `runs.stop` is interrupted before its first write, so
         // no signal exists. The caller retries (no ack came back); no recovery pass can guess a request that never
         // reached the database. B4 is the next point: the signal is there, and the kick that applies it never ran.
         const scenario = scenarios.find(entry => entry.name === 'cancel-after-restart')

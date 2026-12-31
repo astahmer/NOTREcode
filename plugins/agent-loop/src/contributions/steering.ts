@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { forceStopGuard } from '@notrecode/runtime-contracts/force-stop'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
-import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
+import { runsStop, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { approvalsGetMode } from '@notrecode/tools-core/contracts'
 import { Array, Effect, Option } from 'effect'
@@ -122,7 +122,7 @@ export const steeringDomain: ContributionDomain = {
             const kernel = yield* Kernel
             yield* Turns.loadTurn(input.runId)
             const cancel = { runId: input.runId, force: input.force === true }
-            const cancelled = yield* kernel.invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
+            const cancelled = yield* kernel.invoke(runsStop, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
 
             return { runId: input.runId, state: cancelled.run.state }
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),

@@ -431,7 +431,7 @@ describe('delegation.fill', () => {
           assert.strictEqual(again.active, 10)
           assert.strictEqual(state.starts.length, 2, 'no item starts twice, whatever the process did in between')
 
-          // A start that is stopped gives its place back, and the next fill takes it: an ordinary turn, so `runs.cancel` is
+          // A start that is stopped gives its place back, and the next fill takes it: an ordinary turn, so `runs.stop` is
           // the whole of what a stop is.
           state.runs.splice(
             state.runs.findIndex(entry => entry.threadId === 'thread-aaaa'),

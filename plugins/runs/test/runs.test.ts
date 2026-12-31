@@ -15,7 +15,7 @@ import { RunLifecycle } from '../src/run-machine.ts'
 import {
   recoverRuns,
   runsApprove,
-  runsCancel,
+  runsStop,
   runsGet,
   runsKinds,
   runsList,
@@ -281,17 +281,17 @@ describe.concurrent('durable runs across in-process restarts', () => {
           Effect.gen(function* () {
             const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B')))
             yield* held.reached
-            const cancel = yield* session.kernel.invoke(runsCancel, { runId: 'run-1', reason: 'changed my mind' })
+            const cancel = yield* session.kernel.invoke(runsStop, { runId: 'run-1', reason: 'changed my mind' })
             assert.deepStrictEqual([cancel.recorded, cancel.run.state], [true, 'running'])
             yield* held.release
             assert.deepInclude(yield* Fiber.join(run), { state: 'cancelled', reason: 'changed my mind' })
             assert.deepStrictEqual(session.appended(), ['A:appended'])
             assert.strictEqual((yield* session.kernel.invoke(runsResume, { runId: 'run-1' })).state, 'cancelled')
-            assert.isFalse((yield* session.kernel.invoke(runsCancel, { runId: 'run-1' })).recorded)
+            assert.isFalse((yield* session.kernel.invoke(runsStop, { runId: 'run-1' })).recorded)
 
             const parked = yield* session.kernel.invoke(runsStart, { ...lines(file, 'deploy'), runId: 'run-2' })
             assert.strictEqual(parked.state, 'waitingApproval')
-            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'run-2' })
+            const cancelled = yield* session.kernel.invoke(runsStop, { runId: 'run-2' })
             assert.strictEqual(cancelled.run.state, 'cancelled')
           }),
       })

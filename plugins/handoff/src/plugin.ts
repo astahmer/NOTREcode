@@ -10,7 +10,7 @@ import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'
-import { runsCancel, runsList } from '@notrecode/runs/contracts'
+import { runsStop, runsList } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@notrecode/threads/contracts'
@@ -436,7 +436,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             started === null ? [] : parked.filter(runId => runId !== started.runId),
             runId =>
               kernel
-                .invoke(runsCancel, { runId, reason })
+                .invoke(runsStop, { runId, reason })
                 .pipe(Effect.catch(error => Effect.logWarning('handoff: a turn that waited for the agent before could not be ended', { runId, error }))),
             { discard: true },
           )

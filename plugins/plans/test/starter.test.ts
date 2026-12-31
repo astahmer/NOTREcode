@@ -7,7 +7,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, checksRun } from '@notrecode/project-checks/contracts'
-import { runsCancel, runsCompensate, runsGet, runsRetry, runsSignal, runsStart } from '@notrecode/runs'
+import { runsStop, runsCompensate, runsGet, runsRetry, runsSignal, runsStart } from '@notrecode/runs'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Queue, Schema, type Scope } from 'effect'
@@ -413,7 +413,7 @@ describe('a rollback that needs a person', () => {
       const undone = { ...work, rollback: { _tag: 'Undo', run: [call('fixture.sign'), call('fixture.note')] } } as const
       const started = yield* startedBy(kernel, agentIn, planOf(undone, gate))
       yield* untilApproval(started.runId)
-      yield* kernel.invoke(runsCancel, { runId: started.runId }).pipe(withInvocation(bob))
+      yield* kernel.invoke(runsStop, { runId: started.runId }).pipe(withInvocation(bob))
       const stopped = (yield* kernel.invoke(runsGet, { runId: started.runId })).compensation
       assert.strictEqual(stopped?.state, 'failed')
       assert.include(stopped?.error ?? '', 'needs a person: fixture.sign')

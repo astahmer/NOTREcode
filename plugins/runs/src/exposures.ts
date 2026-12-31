@@ -146,7 +146,7 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Tool', operation: 'runs.cancel', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
+  { _tag: 'Tool', operation: 'runs.stop', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
 
   {
     _tag: 'Tool',

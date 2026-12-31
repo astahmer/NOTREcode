@@ -126,7 +126,7 @@
         "export": "runsStopCommand",
         "operations": [
           "runs.get",
-          "runs.cancel"
+          "runs.stop"
         ],
         "capabilities": [],
         "json": "{runId, state, stopped}",
@@ -177,7 +177,7 @@
           "runs.timeline",
           "runs.pause",
           "runs.resume",
-          "runs.cancel"
+          "runs.stop"
         ]
       },
       {

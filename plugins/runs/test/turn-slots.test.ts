@@ -6,7 +6,7 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Deferred, type Duration, Effect, Exit, Fiber, Option, Schema } from 'effect'
 import { RunScope, runKind } from '../src/authoring.ts'
 import { goesFirst } from '../src/goes-first.ts'
-import { runsCancel, runsChildren, runsGet, runsList, runsStart } from '../src/index.ts'
+import { runsStop, runsChildren, runsGet, runsList, runsStart } from '../src/index.ts'
 import { RunsConfig, runsOptionsOf } from '../src/settings.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 import { TestClock } from 'effect/testing'
@@ -327,7 +327,7 @@ describe('runs over the turn cap', () => {
         const three = yield* startTurn(kernel, 'turn-3')
         yield* until(kernel, 'turn-3', waitingForSlot)
 
-        const cancelled = yield* kernel.invoke(runsCancel, { runId: 'turn-2', reason: 'not needed' })
+        const cancelled = yield* kernel.invoke(runsStop, { runId: 'turn-2', reason: 'not needed' })
         assert.strictEqual(cancelled.run.state, 'cancelled', 'the cancel does not wait for a slot')
         assert.strictEqual((yield* Fiber.join(two)).state, 'cancelled')
 

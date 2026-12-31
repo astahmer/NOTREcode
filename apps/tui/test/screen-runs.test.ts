@@ -197,7 +197,7 @@ describe('the runs screen', () => {
         assert.include(listed.text, 'Runs · 2')
         assert.include(listed.text, '✗ fixture.ship · failed', 'a failed run is marked on its row')
         assert.include(listed.text, '◐ fixture.hold · waiting', 'so is a run waiting on something')
-        assert.include(listed.text, '[p] Pause  [u] Resume  [x] Cancel twice', 'every key of the screen is in the footer')
+        assert.include(listed.text, '[p] Pause  [u] Resume  [x] Stop twice', 'every key of the screen is in the footer')
         assert.notInclude(listed.text, 'Approve', 'approving stays on the approval card')
         const [shippedRow, heldRow] = rowsOf(listed)
         assert.include(shippedRow?.detail ?? '', 'exit status 3: the compiler rejected line 3', 'the row carries the reason the run failed')
@@ -262,7 +262,7 @@ describe('the runs screen', () => {
         assert.include(errorOf(refused), 'Enter shows what it did', 'the refusal names the next thing to press')
         yield* snapshot('runs-refused', refused)
 
-        // `x` pressed twice cancels the waiting run: the first press arms, the second runs `runs.cancel`.
+        // `x` pressed twice cancels the waiting run: the first press arms, the second runs `runs.stop`.
         yield* term.press('down', 'down')
         yield* term.type('x')
         yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the cancel confirmation')
@@ -286,7 +286,7 @@ describe('the runs screen', () => {
         const asked = yield* Ref.get(calls)
         assert.deepStrictEqual(of(asked, 'runs.pause'), [{ operation: 'runs.pause', input: { runId: 'run-gated-pause' } }])
         assert.deepStrictEqual(of(asked, 'runs.resume'), [{ operation: 'runs.resume', input: { runId: 'run-gated-pause' } }], 'one press, one resume')
-        assert.deepStrictEqual(of(asked, 'runs.cancel'), [{ operation: 'runs.cancel', input: { runId: 'run-held-waiting' } }])
+        assert.deepStrictEqual(of(asked, 'runs.stop'), [{ operation: 'runs.stop', input: { runId: 'run-held-waiting' } }])
         assert.deepStrictEqual(of(asked, 'runs.timeline'), [{ operation: 'runs.timeline', input: { runId: 'run-ship-failed' } }])
 
         yield* term.press('escape', 'ctrl+q')

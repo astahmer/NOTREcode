@@ -3,7 +3,7 @@
 The installation's leftovers as one preview and one removal: orphaned processes, thread workspaces whose thread is archived or
 gone, parked runs, expired artifacts and those of archived threads, and anything a starter recorded as owned whose owner is gone. `leftovers.list` shows what
 can go, `leftovers.remove` removes only ids that a fresh `leftovers.list` still shows as removable. Each kind removes through
-the operation that owns it (`processes.stop`, `workspaces.remove`, `runs.cancel`, `artifacts.remove`); the ownership ledger
+the operation that owns it (`processes.stop`, `workspaces.remove`, `runs.stop`, `artifacts.remove`); the ownership ledger
 is the one place this package ends a process or deletes a folder itself, and only on the proof the record carries.
 
 ## What it provides
@@ -41,7 +41,7 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 | `unlanded-thread`   | `workspace`      | A live thread that settled (`threads.settleAfterHours`, never a pinned one) and that auto-archive keeps because its workspace holds unlanded revisions; `olderThanDays` does not apply | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
 | `jj-workspace`      | `workspace`      | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                                                                                | `jj workspace forget`, then its folder                                             |
 | `git-lock`          | `workspace`      | A repository's `packed-refs.lock` older than two minutes; listed with a blocker while a process holds it                                                                               | delete the lock file                                                               |
-| `run`               | `runs`           | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.cancel`                                                                      |
+| `run`               | `runs`           | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.stop`                                                                        |
 | `node-compile`      | `disk`           | A stamped cache with all recorded readers gone                                                                                                                                         | Recheck while holding the build lock                                               |
 | `cli-commands`      | `disk`           | A manifest whose project path matches its key and whose parent still exists, with the project confirmed gone                                                                           | Recheck under the manifest writer lock                                             |
 | `keeper-spool`      | `agent-runtimes` | Closed, acknowledged output of completed turns                                                                                                                                         | Verify settlement and file identity again                                          |

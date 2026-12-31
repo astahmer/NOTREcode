@@ -7,7 +7,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runKind, runsCancel, runsList, runsPlugin, runsStart } from '@notrecode/runs'
+import { runKind, runsStop, runsList, runsPlugin, runsStart } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -274,7 +274,7 @@ describe('a time limit on one subagent', () => {
         const parent = yield* coordinator(kernel)
         const child = only(yield* delegate({ kernel, from: parent, tasks: [{ title: 'works on the report', limit: 60 }] }))
         const [first] = yield* kernel.invoke(runsList, { threadId: child })
-        yield* kernel.invoke(runsCancel, { runId: first?.runId ?? '' })
+        yield* kernel.invoke(runsStop, { runId: first?.runId ?? '' })
         yield* minutes(50)
         yield* kernel.invoke(turn, { threadId: child })
         yield* minutes(60)

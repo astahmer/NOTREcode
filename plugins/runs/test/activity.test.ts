@@ -8,7 +8,7 @@ import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { Duration, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitTimer, runKind } from '../src/authoring.ts'
-import { runsCancel, runsPlugin, runsStart } from '../src/index.ts'
+import { runsStop, runsPlugin, runsStart } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
 const database = temporaryDatabase('runs.sqlite')
@@ -69,7 +69,7 @@ describe('activity.list over runs', () => {
         // A run that parks on its timer is waiting; cancelling it is the third state the level maps.
         assert.strictEqual((yield* kernel.invoke(runsStart, { kind: 'fixture.wait', input: {}, runId: 'wait-1' })).state, 'waiting')
         yield* TestClock.adjust('1 second')
-        assert.strictEqual((yield* kernel.invoke(runsCancel, { runId: 'wait-1', reason: 'changed my mind' })).run.state, 'cancelled')
+        assert.strictEqual((yield* kernel.invoke(runsStop, { runId: 'wait-1', reason: 'changed my mind' })).run.state, 'cancelled')
 
         const listed = yield* kernel.invoke(activityList, {})
         assert.deepStrictEqual(listed.kinds, [{ kind: 'run', state: 'ok', count: 3, message: null }])

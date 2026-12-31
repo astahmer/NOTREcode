@@ -10,7 +10,7 @@ import {
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsCancel, runsGet } from '@notrecode/runs'
+import { runsStop, runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Clock, Effect, Ref, Schedule, Schema, type Scope } from 'effect'
@@ -220,7 +220,7 @@ describe.concurrent('a thread every account refused for quota', () => {
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const parked = yield* parkedOnItsRoute(fixture.threadId)
-        yield* kernel.invoke(runsCancel, { runId: parked.runId, reason: 'ended by hand' })
+        yield* kernel.invoke(runsStop, { runId: parked.runId, reason: 'ended by hand' })
         yield* say(fixture.threadId, 'second')
         yield* Ref.set(fixture.spent, false)
         const next = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
@@ -235,7 +235,7 @@ describe.concurrent('a thread every account refused for quota', () => {
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const { follow } = yield* spendIt(fixture.threadId)
-        yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'ended by hand' })
+        yield* kernel.invoke(runsStop, { runId: follow.runId, reason: 'ended by hand' })
         yield* say(fixture.threadId, 'second')
         yield* Ref.set(fixture.spent, false)
         const next = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })

@@ -1,4 +1,4 @@
-import { RunStates, runsCancel, runsGet } from '@notrecode/runs/contracts'
+import { RunStates, runsStop, runsGet } from '@notrecode/runs/contracts'
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -140,7 +140,7 @@ const endWith = Effect.fn('force stop background commands')(function* (input: { 
  * Force stop ends everything its thread started, as it does for an external CLI: the turn first, then the commands the
  * agent left in the background. Stop never does. A turn that ended by itself before the press keeps its commands.
  */
-const onForceStop: Contribution = contribute(runsCancel).around({
+const onForceStop: Contribution = contribute(runsStop).around({
   name: 'agent-loop-background-commands',
   band: 'policy',
   wrap: next => input =>

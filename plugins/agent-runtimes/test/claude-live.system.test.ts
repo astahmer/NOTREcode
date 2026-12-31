@@ -15,7 +15,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { Runtime } from '@notrecode/runtime'
-import { runsApprove, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsSignal, runsStart, runsWatch } from '@notrecode/runs'
+import { runsApprove, runsStop, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsSignal, runsStart, runsWatch } from '@notrecode/runs'
 import { RunStates, runsDrive } from '@notrecode/runs/contracts'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -3000,7 +3000,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           const second = yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: true })
           assert.isFalse(second.started, 'one wake of a session at a time')
           assert.include(second.reason ?? '', reading, 'the answer names the run that reads the session')
-          yield* kernel.invoke(runsCancel, { runId: reading })
+          yield* kernel.invoke(runsStop, { runId: reading })
           assert.isTrue((yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: true })).started)
           yield* messagesOf(threadId).pipe(
             Effect.map(textOf),
@@ -4730,7 +4730,7 @@ const afterRestart = (admits: ReadonlyArray<string>, pinned = false) =>
         const kernel = yield* Kernel
         // A restart onto new plugins fails the stranded run (pin drift) without its drive: the session keeper and its
         // CLI, still answering it, are left running. Force-cancelling it here ends the run the same way.
-        yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
+        yield* kernel.invoke(runsStop, { runId: crashed.runId, force: true })
         yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
         const runId = globalThis.crypto.randomUUID()
         const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
@@ -4934,7 +4934,7 @@ describe('a warm Claude Code session that outlived its server, under a server wh
         setup.launching(false),
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
+          yield* kernel.invoke(runsStop, { runId: crashed.runId, force: true })
           yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
           const runId = globalThis.crypto.randomUUID()
           const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))

@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runKind, runsCancel, runsDriving, runsList, runsStart } from '@notrecode/runs'
+import { runKind, runsStop, runsDriving, runsList, runsStart } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Ref, Schedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -453,7 +453,7 @@ describe('a message for a turn another server drives', () => {
               const [cut] = yield* kernel.invoke(runsList, { threadId, limit: 1 })
               yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail' }).pipe(byMail)
               yield* kernel.invoke(agentQueueAdd, { threadId, text: 'typed' })
-              yield* kernel.invoke(runsCancel, { runId: cut?.runId ?? '', reason: 'the thread goes on', force: true })
+              yield* kernel.invoke(runsStop, { runId: cut?.runId ?? '', reason: 'the thread goes on', force: true })
               yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'go on' }] })
               const { runId } = yield* kernel.invoke(agentRun, { threadId, agent: 'default' })
               // Read by the running turn after everything older that is aimed at it.

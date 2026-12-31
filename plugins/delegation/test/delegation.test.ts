@@ -26,7 +26,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
-import { awaitEvent, runKind, runsCancel, runsGet, runsLease, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
+import { awaitEvent, runKind, runsStop, runsGet, runsLease, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { turnUserOf } from '@notrecode/runs/turn-user'
 import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -1733,7 +1733,7 @@ describe.concurrent('the CLI subagents of a stopped turn', () => {
               column.rows.filter(row => row.callId === 'cli-bg').map(row => [row.mark, row.result]),
             )
             assert.deepStrictEqual(yield* markOf, [['running', null]])
-            yield* kernel.invoke(runsCancel, { runId: turn.runId, reason: 'the owner stopped it' })
+            yield* kernel.invoke(runsStop, { runId: turn.runId, reason: 'the owner stopped it' })
             // A tool call that already runs finishes first, so the stop shows once the held one is let go.
             yield* Deferred.succeed(released, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
@@ -2490,7 +2490,7 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
             assert.include(yield* reportOn(parent, '### crash — failed'), 'scripted invalid request')
             assert.include(yield* reportOn(parent, '### quota — stopped on a limit, continues by itself'), 'continues by itself at ')
             const held = made.children.find(child => child.title === 'held')
-            yield* kernel.invoke(runsCancel, { runId: held?.runId ?? '', reason: 'the owner stopped it' })
+            yield* kernel.invoke(runsStop, { runId: held?.runId ?? '', reason: 'the owner stopped it' })
             // A tool call that already runs finishes first, so the stop shows once the held one is let go.
             yield* Deferred.succeed(released, undefined)
             assert.include(yield* reportOn(parent, '### held — cancelled'), 'the owner stopped it')
@@ -2528,8 +2528,8 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
                 Effect.timeout('10 seconds'),
               )
             const coordinator = agent('agent:coordinator', { scope: { thread: parent }, correlationId: 'stop-mine' })
-            yield* kernel.invoke(runsCancel, { runId: runOf('mine'), reason: 'not needed' }).pipe(Effect.provideService(CurrentInvocation, coordinator))
-            yield* kernel.invoke(runsCancel, { runId: runOf('theirs'), reason: 'the owner stopped it' })
+            yield* kernel.invoke(runsStop, { runId: runOf('mine'), reason: 'not needed' }).pipe(Effect.provideService(CurrentInvocation, coordinator))
+            yield* kernel.invoke(runsStop, { runId: runOf('theirs'), reason: 'the owner stopped it' })
             // A tool call that already runs finishes first, so the stops show once the held ones are let go.
             yield* Deferred.succeed(released, undefined)
             yield* cancelled(runOf('mine'))
@@ -2660,7 +2660,7 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
     30_000,
   )
 
-  // 2026-12-24, 02:03 and 02:17: `notre runs cancel --force` posted this notice, started the coordinator's turn in its own
+  // 2026-12-24, 02:03 and 02:17: `notre runs stop --force` posted this notice, started the coordinator's turn in its own
   // process, exited, and took the turn's CLI down with it.
   it.live(
     'a notice posted inside a short cancel command wakes the coordinator on the server, whose turn outlives the command',
@@ -2724,7 +2724,7 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
               home,
               Effect.gen(function* () {
                 const command = yield* Kernel
-                yield* command.invoke(runsCancel, { runId: busy.runId, force: true })
+                yield* command.invoke(runsStop, { runId: busy.runId, force: true })
                 yield* Deferred.await(gates.wakeReached).pipe(Effect.timeout('10 seconds'))
               }).pipe(Effect.provideService(CurrentInvocation, alice)),
               [held],
@@ -2800,7 +2800,7 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
             const grand = (yield* delegateFrom(middle, [{ task: 'Task: hold the line', agent: 'holder', title: 'grand' }])).children[0]
             yield* kernel.invoke(threadsArchive, { thread: middle })
             // Forced, since a held tool call finishes before a plain stop shows, and letting it go would end `middle` too.
-            yield* kernel.invoke(runsCancel, { runId: grand?.runId ?? '', reason: 'the keeper went away', force: true })
+            yield* kernel.invoke(runsStop, { runId: grand?.runId ?? '', reason: 'the keeper went away', force: true })
             const told = yield* reportOn(root, '### grand — cancelled')
             assert.include(told, grand?.threadId ?? 'missing')
             assert.include(told, 'the keeper went away')

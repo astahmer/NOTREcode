@@ -8,7 +8,7 @@
 │ │   ✗ fixture.ship · failed     Error: exit status 3: the compiler reject… │ │
 │ │   ◐ fixture.hold · waiting    Waiting for event ship.approved · run-hel… │ │
 │ │                                                                          │ │
-│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close     │ │
+│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Stop twice  [esc] close       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

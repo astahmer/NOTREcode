@@ -5,7 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { RecoveryPass, RunLease } from '@notrecode/runtime-contracts/run-recovery'
 import { Effect, Schema } from 'effect'
 import { ApprovalRemember } from './approval.ts'
-import { runsCancel, runsKinds, runsPause, runsResume, runsStart } from './client-contracts.ts'
+import { runsStop, runsKinds, runsPause, runsResume, runsStart } from './client-contracts.ts'
 import {
   AnswerDecision,
   JournalError,
@@ -53,7 +53,7 @@ export {
   UnknownRunKind,
   WaitReason,
   runsApprove,
-  runsCancel,
+  runsStop,
   runsGet,
   runsKinds,
   runsList,
@@ -79,7 +79,7 @@ export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyF
  */
 export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('The run parked, it did not fail: runs.get shows why; runs.approve, runs.resume or runs.cancel moves it on.')),
+    Schema.withConstructorDefault(Effect.succeed('The run parked, it did not fail: runs.get shows why; runs.approve, runs.resume or runs.stop moves it on.')),
   ),
 }) {}
 
@@ -968,7 +968,7 @@ export const operations = [
   runsResume,
   runsRetry,
   runsPause,
-  runsCancel,
+  runsStop,
   runsApprove,
   runsReject,
   runsDecideMany,

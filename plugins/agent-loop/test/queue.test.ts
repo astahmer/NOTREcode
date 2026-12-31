@@ -6,7 +6,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
-import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
+import { runKind, runsStop, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, MessagePart, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -193,7 +193,7 @@ const queueingRuntime = (gates: { readonly reached: Deferred.Deferred<void>; rea
             const kernel = yield* Kernel
             const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
             if (run.kind !== kind) return yield* next(input)
-            const cancelled = yield* kernel.invoke(runsCancel, { runId: input.runId, force: input.force === true }).pipe(Effect.orDie)
+            const cancelled = yield* kernel.invoke(runsStop, { runId: input.runId, force: input.force === true }).pipe(Effect.orDie)
 
             return { runId: input.runId, state: cancelled.run.state }
           }),

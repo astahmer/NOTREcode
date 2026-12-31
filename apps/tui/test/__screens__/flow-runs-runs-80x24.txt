@@ -8,7 +8,7 @@
 │ │   ◐ fixture.hold · waiting Waiting for event ship.approved · run-held ·… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close     │ │
+│ │ [⏎] Open trace  [p] Pause  [u] Resume  [x] Stop twice  [esc] close       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

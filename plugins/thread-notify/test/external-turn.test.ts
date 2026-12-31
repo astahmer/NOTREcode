@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { RunScope, runKind, runsCancel, runsList, runsStart } from '@notrecode/runs'
+import { RunScope, runKind, runsStop, runsList, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Schema } from 'effect'
 import { threadsSubscribe } from '../src/contracts.ts'
@@ -224,7 +224,7 @@ describe('thread-notify: a CLI runtime turn', () => {
             yield* Effect.forkChild(kernel.invoke(runsStart, { kind, input: { threadId: source.id, mode: 'hold' }, threadId: source.id, runId: 'held-turn' }))
             yield* Deferred.await(held)
             // A plain cancel waits for the body's next activity boundary; this body holds on none, so it is forced.
-            yield* kernel.invoke(runsCancel, { runId: 'held-turn', reason: 'user stopped it', force: true }).pipe(withInvocation(person))
+            yield* kernel.invoke(runsStop, { runId: 'held-turn', reason: 'user stopped it', force: true }).pipe(withInvocation(person))
             yield* settled(kernel, 'held-turn')
             const notice = textOf(yield* nextNotice(feed))
             assert.include(notice, 'status: cancelled')

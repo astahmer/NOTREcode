@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { configGet } from '@notrecode/config/contracts'
-import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
+import { runsStop, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { runtimeInfo, trustGrant } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Scope, Stream } from 'effect'
@@ -306,7 +306,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
         assert.strictEqual(yield* boots(), 1, 'the project stayed loaded while its run waited for an approval')
 
         // Cancel the run: nothing holds the project now, so it unloads and the next attach boots it again.
-        yield* Effect.scoped(attach().pipe(Effect.flatMap(client => client.invoke(runsCancel, { runId }))))
+        yield* Effect.scoped(attach().pipe(Effect.flatMap(client => client.invoke(runsStop, { runId }))))
         // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the unload has no signal a client can watch: polling would attach and reload the only project
         yield* Effect.sleep('2500 millis')
         yield* Effect.scoped(attach())

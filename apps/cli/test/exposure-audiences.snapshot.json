@@ -232,7 +232,7 @@
     "reviews.waiting",
     "runs.approve",
     "runs.archiveSteps",
-    "runs.cancel",
+    "runs.stop",
     "runs.decideMany",
     "runs.children",
     "runs.compensate",

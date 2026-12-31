@@ -22,7 +22,7 @@ serves: notify.act, inbox.act, notify.publish, notify.resolve, inbox.get, inbox.
   observe  runs.resume
   observe  runs.retry
   observe  runs.pause
-  observe  runs.cancel
+  observe  runs.stop
   observe  runs.approve
   observe  runs.reject
   observe  runs.recover

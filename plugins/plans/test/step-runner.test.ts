@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
-import { runsCancel, runsGet, runsList, runsSignal } from '@notrecode/runs'
+import { runsStop, runsGet, runsList, runsSignal } from '@notrecode/runs'
 import { checksRuns } from '@notrecode/project-checks/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Queue, Ref, Schema, type Scope } from 'effect'
@@ -271,7 +271,7 @@ describe('the step engine', () => {
         const turn = yield* Queue.take(agent?.holding ?? (yield* Queue.unbounded<string>()))
         const started = yield* planRunOf(kernel, thread.id)
 
-        yield* kernel.invoke(runsCancel, { runId: started.runId, reason: 'not now' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(runsStop, { runId: started.runId, reason: 'not now' }).pipe(withInvocation(alice))
         const stopped = yield* untilState(started.runId, 'cancelled').pipe(Effect.timeoutOption('5 seconds'))
         assert.isTrue(Option.isSome(stopped), 'the plan reached cancelled instead of waiting on its round turn')
         const turnRun = yield* kernel.invoke(runsGet, { runId: turn }).pipe(withInvocation(alice))
@@ -317,7 +317,7 @@ describe('the step engine', () => {
         const turn = yield* Queue.take(holding)
         const started = yield* planRunOf(kernel, thread.id)
 
-        yield* kernel.invoke(runsCancel, { runId: turn, reason: 'wrong direction' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(runsStop, { runId: turn, reason: 'wrong direction' }).pipe(withInvocation(alice))
         const next = yield* Effect.raceFirst(Effect.as(untilParked(started.runId), 'parked'), Effect.as(Queue.take(holding), 'another round')).pipe(
           Effect.timeoutOption('5 seconds'),
         )

@@ -34,7 +34,7 @@ import {
 import { threadsArchiveHolds } from '@notrecode/threads/contracts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitApproval, runKind } from '@notrecode/runs/authoring'
-import { runsCancel, runsStart } from '@notrecode/runs/contracts'
+import { runsStop, runsStart } from '@notrecode/runs/contracts'
 
 const heldTurnKind = 'fixture.held-turn'
 
@@ -895,14 +895,14 @@ describe.concurrent('jj thread workspaces', () => {
         assert.strictEqual(live._tag, 'WorkspaceInUse')
         if (live._tag === 'WorkspaceInUse') assert.deepStrictEqual(live.holders, [`run ${turn.runId} (waitingApproval)`])
         assert.isTrue(yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.exists(workspace.path))))
-        yield* kernel.invoke(runsCancel, { runId: turn.runId })
+        yield* kernel.invoke(runsStop, { runId: turn.runId })
 
         const visit = yield* kernel.invoke(runsStart, { kind: heldTurnKind, input: {}, threadId: 'guest' })
         const visited = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true }))
         assert.strictEqual(visited._tag, 'WorkspaceInUse')
         if (visited._tag === 'WorkspaceInUse')
           assert.deepStrictEqual(visited.holders, [`run ${visit.runId} (waitingApproval) of thread guest, which works in this folder`])
-        yield* kernel.invoke(runsCancel, { runId: visit.runId })
+        yield* kernel.invoke(runsStop, { runId: visit.runId })
 
         const other = `${workspace.path}-other`
         yield* jj.text(['workspace', 'add', other, '--name', 'other', '-r', '@'], { cwd: workspace.path })

@@ -7,7 +7,7 @@ import { Host } from '@notrecode/host'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
-import { runsCancel, runsGet, runsList } from '@notrecode/runs'
+import { runsStop, runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path, Schedule, Scope } from 'effect'
@@ -352,7 +352,7 @@ describe('the commands of a claude-code turn', () => {
       assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.step, ...turn.background]), [true, true, true, true])
       const before = yield* turn.kernel.invoke(agentBackgroundCommands, { runId: turn.runId })
       assert.strictEqual(before.text, 'Also ends 2 background commands: pnpm dev, tail -f server.log.')
-      yield* turn.kernel.invoke(runsCancel, { runId: turn.runId, force: true })
+      yield* turn.kernel.invoke(runsStop, { runId: turn.runId, force: true })
       yield* turn.settles(turn.runId, 'cancelled')
       assert.deepStrictEqual(yield* on.ended([turn.cli, ...turn.step, ...turn.background]), [false, false, false, false])
       assert.include(yield* turn.said, 'Force stop ended 2 background commands: pnpm dev, tail -f server.log.')
