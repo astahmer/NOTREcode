@@ -213,7 +213,9 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
   const booting = yield* Ref.make<ReadonlySet<string>>(new Set())
   const usage = yield* Ref.make<ReadonlyMap<string, Usage>>(new Map())
   const bootLocks = yield* Ref.make<ReadonlyMap<string, Semaphore.Semaphore>>(new Map())
-  const daemonScope = yield* Effect.scope
+  // Register the project group before the HTTP server. On slot loss the server must close attached
+  // requests and release their handles before any project they booted loses its runtime.
+  const daemonScope = yield* Scope.fork(yield* Effect.scope)
   /** The daemon's own services, so the plugin (built without requirements) can reload and unload through them. */
   const daemonServices = yield* Effect.context<ProjectRuntimeServices>()
   const inDaemon = <A, E>(effect: Effect.Effect<A, E, ProjectRuntimeServices>) => Effect.provideContext(effect, daemonServices)
