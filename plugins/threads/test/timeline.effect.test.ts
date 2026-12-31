@@ -373,7 +373,7 @@ describe('the message chrome DSH draws around the rows', () => {
         items: [
           { _tag: 'Divider', key: 'divider:m1', at },
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, refused: 0, tools: ['shell', 'read'], ms: 72_000, open: false },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, refused: 0, tools: ['shell', 'read'], ms: 72_000, end: 0, open: false },
           {
             _tag: 'Prose',
             key: 'm2:0',
@@ -438,7 +438,7 @@ describe('an expanded turn', () => {
       const s = yield* opened('t-fold-open', {
         items: [
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, refused: 0, tools: [], ms: 72_000, open: true },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, refused: 0, tools: [], ms: 72_000, end: 0, open: true },
           { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false },
           {
             _tag: 'Prose',
@@ -737,6 +737,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
         refused: 0,
         tools: ['fs.read', 'shell.run'],
         ms: 1000,
+        end: 0,
         open,
       })
       const s = yield* opened('t-fold-actions', { items: [fold(false)] })
@@ -755,7 +756,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       const dispose = views()
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
       const turn = (rows: ReadonlyArray<Item>): ReadonlyArray<Item> => [
-        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, refused: 0, tools: ['shell', 'shell', 'shell'], ms: 72_000, open: true },
+        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, refused: 0, tools: ['shell', 'shell', 'shell'], ms: 72_000, end: 0, open: true },
         ...rows,
       ]
       const s = yield* opened('t-sole', { items: turn([group(false)]) })

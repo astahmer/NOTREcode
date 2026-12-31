@@ -77,7 +77,8 @@ const wcag = (scheme: 'light' | 'dark', colors: Record.ReadonlyRecord<string, st
     bg: color('canvas', fixedStatus.info),
     panel: color('sidebar', '#000000'),
     raised: scheme === 'light' ? color('surface', '#ffffff') : color('surfaceRaised', '#ffffff'),
-    selected: color('muted', '#ffffff'),
+    // t3code fills a person's message and its chips with `--message-surface`, one step past the card.
+    selected: color('messageSurface', color('muted', '#ffffff')),
     line: color('border', '#ffffff'),
     border: color('input', '#ffffff'),
     borderStrong: color('input', '#ffffff'),

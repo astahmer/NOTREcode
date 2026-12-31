@@ -640,6 +640,8 @@ const styles = {
     '&[data-folded]': { position: 'relative' },
     // DSH's sidebar has no right edge: its own fill against the stage's draws the line (owner round 11).
     '&[data-wb-dock-top="left"]:not([data-folded])': { borderRightWidth: 0 },
+    // `web.topBars: open`: the title row of a desktop app, 52 px tall and drawn by its fill alone, no line under it.
+    '[data-top-bars="open"] &': { minHeight: '52px', borderBottomWidth: 0 },
   }),
   dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   dockList: css.class({

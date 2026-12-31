@@ -671,6 +671,8 @@ const styles = {
   // A line a person reads in one sweep however wide the content is dragged (VS Code keeps its descriptions short).
   description: css.class({ maxWidth: '72ch', color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  // `web.settingsRows: bare`: where a value comes from stays out of the row (its name's tip still says it).
+  sourced: css.class({ '[data-settings-rows="bare"] &': { display: 'none' } }),
   // Beside the words, the controls end on the row's right edge, one column down the page (VS Code's and DSH's settings);
   // a field still fills its column, a segmented choice keeps its own width at that edge.
   control: css.class({
@@ -1009,7 +1011,7 @@ const sourceView = ConfigDef.fragment((h, setting: EffectiveSetting) => {
       ? ` · default ${setting.default === '' ? '""' : show(setting.default)}`
       : ''
   return h.span
-    .class(styles.source)
+    .class(classes(styles.source, styles.sourced))
     .attr('data-setting-source', setting.key)
     .children(source, fallback, setting.apply === 'restart' ? ' · applies after a restart' : '')
 })
@@ -1100,7 +1102,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           ? Button(h, { props: { type: 'button' }, onPress: ConfigMessage.Reset({ key: info.key }) })
               .attr('id', `reset-${fieldId(info.key)}`)
               .attr('aria-label', `Reset ${info.key} to default`)
-              .class(buttonClasses.secondarySm)
+              .class(classes(buttonClasses.secondarySm, styles.sourced))
               .children('Reset')
           : [],
       ),

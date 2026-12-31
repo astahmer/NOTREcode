@@ -1247,7 +1247,7 @@ describe('a CLI turn’s tool rows', () => {
         unshown: {},
         sizes: {},
       },
-      { _tag: 'Fold', key: 'f', runId: 'r1', count: 3, failed: 0, refused: 0, tools: ['shell', 'shell', 'shell'], ms: 10, open: false },
+      { _tag: 'Fold', key: 'f', runId: 'r1', count: 3, failed: 0, refused: 0, tools: ['shell', 'shell', 'shell'], ms: 10, end: 0, open: false },
       { _tag: 'Thought', key: 't', text: 'hmm', open: false },
       {
         _tag: 'Prose',

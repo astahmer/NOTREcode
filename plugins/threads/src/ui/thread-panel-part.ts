@@ -1561,6 +1561,8 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
+    // `web.topBars: open`: the same 52 px as the sidebar's top bar, so the crumb and the toggle share one line.
+    '[data-top-bars="open"] &': { minHeight: '52px' },
     '&[data-header-wrap] [data-part="header-lead"]': { flexBasis: '100%' },
     // The launcher strip (`thread-launchers.ts`) is one icon until the plugins' kinds register, a render after the first
     // frame: it keeps the width it had when this device last drew the thread, so the header's end never widens late. Its
@@ -1801,6 +1803,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'flex-end',
+    // `web.threadStart: top`: a short thread starts under the header, as a document does; a long one still fills the page.
+    '[data-thread-start="top"] &': { justifyContent: 'flex-start' },
     // The open over-page phone bar moves the composer (and its jump row) 24 px up: the timeline keeps 24 px of bottom
     // padding in both bar states, so the newest message is never covered.
     'body:has(#phone-nav[data-phone-bar-over]) [data-phone] &': { paddingBottom: 3 },
