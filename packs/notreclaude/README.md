@@ -9,10 +9,14 @@ NOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work an
 ## What it changes
 
 - Enables the plugins Claude Code has an equivalent of: `cli-repl`, `cli-headless`, `agent-loop`, `agent-runtimes`, `instructions`, `memory`, `skills`, `external-hooks`, `agent-presets`, `delegation`, `mcp`, `checkpoints`, `agent-plan`, `models`, `usage`, `policies`, `approved-command`, `sessions` and `workspace`, together with the core plugins they require (`threads`, `runs`, `tools`, `triggers`).
-- Turns on Claude Code project sources where a setting exists: `external-hooks` reads `.claude/settings.json` and `.claude/settings.local.json` beside NOTREcode's own hooks (`sources: ["notrecode", "claude"]`); `skills` reads `.claude/skills` before `.agents/skills`. `instructions` already reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules`.
+- Turns on Claude Code hook and skill sources where a setting exists: `external-hooks` reads `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` beside NOTREcode's own hooks, including the `PreCompact`, `SubagentStop` and `Notification` events (`sources: ["notrecode", "claude"]`); `skills` reads `.claude/skills` before `.agents/skills`. `instructions` already reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules`.
+- Turns on the Claude Code readers that are off by default: `agent-presets` loads `.claude/agents/*.md` and `~/.claude/agents` as agent presets (`claudeAgents`), `skills` runs `.claude/commands` files as `/name` commands (`claudeCommands`), `policies` applies the allow, ask and deny rules and `defaultMode` of `~/.claude/settings.json` and a trusted project's `.claude/settings.json` (`claudeSettings`), and `mcp` loads a trusted project's `.mcp.json` (`projectMcpJson`) with environment and header values as `secret:ALIAS` references and unsupported SSE or WebSocket transports listed with their reason. Project files load only for a trusted project.
+- Adds `/cost` as another name for `/usage` in the REPL and the TUI (`cli-repl.aliases`).
+- Enables `output-styles`: pick a style with the `output-styles.style` setting from the built-in ones (`concise`, `explanatory`, `learning`, `proactive`), `~/.claude/output-styles` or a trusted project's `.claude/output-styles`; the default is none.
+- Enables `notreclaude-themes`, six web UI themes with our own colour values (dark, light, colour-blind friendly and ANSI variants).
 - Project hooks wait for your approval (`notre hooks approve`), as every hook outside `<home>/hooks.json` does.
 
-The pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (custom slash commands, `.claude/agents`, `.mcp.json`, permission modes, themes) come in later phases.
+The pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (picking a theme, the status line command, Shift+Tab permission mode cycling, and the `plan` and `auto` modes) come in later phases.
 
 ## Install, preview and leave
 

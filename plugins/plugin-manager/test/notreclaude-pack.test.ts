@@ -29,6 +29,8 @@ const pluginIds = [
   'approved-command',
   'sessions',
   'workspace',
+  'output-styles',
+  'notreclaude-themes',
 ]
 
 describe('NOTREclaude pack', () => {
@@ -105,7 +107,12 @@ describe('NOTREclaude pack', () => {
             })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'skills' })).settings.installation.config, {
               projectRoots: ['.claude/skills', '.agents/skills'],
+              claudeCommands: true,
             })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-presets' })).settings.installation.config, { claudeAgents: true })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'policies' })).settings.installation.config, { claudeSettings: true })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, { aliases: { cost: 'usage' } })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'mcp' })).settings.installation.config, { projectMcpJson: true })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
             assert.isTrue(listed?.applied)
@@ -135,7 +142,7 @@ describe('NOTREclaude pack', () => {
             const skillsBack = yield* kernel.invoke(pluginsInfo, { id: 'skills' })
             assert.deepStrictEqual(skillsBack.settings.installation.config, { projectRoots: ['.agents/skills'] })
             assert.strictEqual(skillsBack.status, 'enabled')
-            for (const id of ['agent-loop', 'workspace', 'sessions', 'tools'])
+            for (const id of ['agent-loop', 'workspace', 'sessions', 'tools', 'output-styles', 'notreclaude-themes'])
               assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled', `${id} is off again`)
             const after = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(after?.origin, 'builtin')
