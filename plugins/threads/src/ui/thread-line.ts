@@ -436,7 +436,7 @@ export const ThreadLine = Html.component({
                   h.span
                     .class(styles.clock)
                     .attr('data-part', 'working-clock')
-                    .children(alone ? `for ${working.clock}` : working.clock),
+                    .children(...(alone ? [h.span.attr('data-part', 'working-for').children('for '), working.clock] : [working.clock])),
                 working.tool !== '' && (alone || !narrow) && h.span.class(truncate).attr('data-part', 'working-tool').children(working.tool),
                 working.thought !== '' && !narrow && h.span.class(classes(styles.thought, truncate)).children(working.thought),
               ),

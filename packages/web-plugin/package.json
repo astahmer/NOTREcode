@@ -28,6 +28,7 @@
     "./phone-look": "./src/phone-look.ts",
     "./density": "./src/density.ts",
     "./hidden-parts": "./src/hidden-parts.ts",
+    "./page-looks": "./src/page-looks.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
     "./safe-triangle": "./src/safe-triangle.ts",

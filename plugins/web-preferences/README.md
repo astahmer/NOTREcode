@@ -21,3 +21,10 @@ a message's copy button, a turn's outcome line, the open work fold, the composer
 `data-hidden-parts` on its root and loads their rules only once one is hidden (`HiddenParts`,
 `@notrecode/web-plugin/hidden-parts`); the command palette still opens every view a hidden part led to. A pack that
 copies a calmer tool sets it.
+
+`web.looks` (empty by default) draws some parts another way instead of hiding them: `flat-composer`, `call-chips`,
+`model-names`, `top-transcript`, `turn-mark`, `approval-list`, `soft-corners`, `quiet-prose`, `roomy-start`,
+`list-heading`, `header-rule` and `live-line` (`PageLook`; their rules in `@notrecode/web-plugin/page-looks-css`, loaded
+only once a look is on). `web.composerPlaceholder` gives the idle message field its own line, `web.newThreadHeading` and
+`web.newThreadPlaceholder` the new-thread page its heading and the line of its empty field, and `web.modeLabels` the
+approval mode chip its own words per mode (`Auto accept edits`). Every open page follows a change; a pack sets them.

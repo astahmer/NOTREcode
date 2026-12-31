@@ -17,3 +17,36 @@ describe('web.hiddenParts', () => {
     assert.isTrue(Option.isNone(decode({ hiddenParts: ['logo'] })))
   })
 })
+
+describe('web.looks, web.composerPlaceholder and web.modeLabels', () => {
+  it('draws the page its own way until somebody names a look, and takes only the looks the page knows', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ looks: ['flat-composer', 'call-chips'], composerPlaceholder: 'Type / for commands' })), {
+      looks: ['flat-composer', 'call-chips'],
+      composerPlaceholder: 'Type / for commands',
+    })
+    assert.isTrue(Option.isNone(decode({ looks: ['logo'] })))
+    assert.isTrue(Option.isNone(decode({ composerPlaceholder: 'x'.repeat(81) })))
+  })
+
+  it('takes a short heading for the new-thread page and refuses one too long to read at a glance', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ looks: ['roomy-start'], newThreadHeading: 'What should we build?' })), {
+      looks: ['roomy-start'],
+      newThreadHeading: 'What should we build?',
+    })
+    assert.isTrue(Option.isNone(decode({ newThreadHeading: 'x'.repeat(61) })))
+  })
+
+  it('takes a line for the empty field of a new thread and a look that draws a running turn as one line', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ looks: ['live-line'], newThreadPlaceholder: 'Describe a task or ask a question' })), {
+      looks: ['live-line'],
+      newThreadPlaceholder: 'Describe a task or ask a question',
+    })
+    assert.isTrue(Option.isNone(decode({ newThreadPlaceholder: 'x'.repeat(81) })))
+  })
+
+  it('names each approval mode its own way until somebody gives it words, and refuses words too long for the chip', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ modeLabels: { 'auto-edit': 'Auto accept edits' } })), { modeLabels: { 'auto-edit': 'Auto accept edits' } })
+    assert.deepStrictEqual(Option.getOrThrow(decode({ modeLabels: { plan: 'Plan' } })), { modeLabels: {} }, 'a mode it does not know names nothing')
+    assert.isTrue(Option.isNone(decode({ modeLabels: { ask: 'x'.repeat(41) } })))
+  })
+})

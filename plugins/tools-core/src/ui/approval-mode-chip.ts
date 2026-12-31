@@ -8,6 +8,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { PageLooks } from '@notrecode/web-plugin/page-looks'
 import { Layer, Match, Schema, Stream } from 'effect'
 import { ApprovalMode as ModeSchema } from '../contracts.ts'
 import { ApprovalModeMessage, AskConfirm, choiceOf, choices, fullAccessQuestion, LoadComposerMode, ModeSource, SetMode, sourceText } from './approval-mode.ts'
@@ -27,6 +28,8 @@ import { ApprovalModeMessage, AskConfirm, choiceOf, choices, fullAccessQuestion,
 export const ChipMessage = UiSchema.TaggedEnum({
   /** The mode was written somewhere (this chip, the panel, the CLI), or the connection is back. */
   Changed: {},
+  /** The words a setting gives each mode changed (`web.modeLabels`). */
+  Relabelled: { labels: Schema.Record(Schema.String, Schema.String) },
   Toggled: { open: Schema.Boolean },
   Picked: { value: Schema.String },
   /** What the panel's Commands answer: a read, a write or the person's word on full access. */
@@ -45,6 +48,8 @@ const ChipModel = Schema.Struct({
   /** A pick waits for the person's confirmation or for its write. */
   saving: Schema.Boolean,
   error: Schema.String,
+  /** The words a setting gives some modes in place of their own names (`web.modeLabels`). */
+  labels: Schema.Record(Schema.String, Schema.String),
 })
 
 const ChipDef = Html.component({ name: 'ApprovalModeChip', model: ChipModel, message: ChipMessage, events: IslandEvents })
@@ -121,9 +126,11 @@ const draftedSetting = (value: typeof ModeSchema.Type | null) =>
   IslandEvents.ThreadSettingDrafted({ key: 'approvals.mode', value: value === null ? null : choiceOf(value) })
 
 export const ApprovalModeChipNoDeps = ChipDef.make({
-  init: $ => $.set({ threadId: '', mode: null, source: null, draft: null, open: false, saving: false, error: '' }).run(read()),
+  init: $ =>
+    $.set({ threadId: '', mode: null, source: null, draft: null, open: false, saving: false, error: '', labels: PageLooks.modeLabels.remembered() }).run(read()),
   update: {
     Changed: $ => $.run(read()),
+    Relabelled: ($, { labels }) => $.evolve({ labels }),
     // A project's mode is no setting the chip hears about: an opening menu reads again.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(read()) : $.evolve({ open })),
     Picked: ($, { value }) => {
@@ -166,6 +173,7 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
   },
   subscriptions: () => [
     Subscription.make('approval-mode', changeSignals({ settings: key => key === 'approvals.mode' }).pipe(Stream.map(() => ChipMessage.Changed()))),
+    Subscription.make('mode-labels', PageLooks.modeLabels.changes.pipe(Stream.map(labels => ChipMessage.Relabelled({ labels })))),
   ],
   view: (h, model) => {
     if (model.mode === null || model.source === null) return h.span.children()
@@ -173,6 +181,8 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
     const showing = draft ?? model.mode
     const current = choices.find(choice => choice.mode === choiceOf(showing)) ?? choices[0]
     const drafted = draft !== null
+    const labelOf = (choice: (typeof choices)[number]) => model.labels[choice.mode] ?? choice.label
+    const currentLabel = labelOf(current)
     return Menu(h, {
       key: 'approval-mode',
       props: {
@@ -180,7 +190,7 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
         // Two tabs draw two of these: each popup is named by its thread.
         id: `approval-mode-menu-${model.threadId}`,
         items: [
-          ...choices.map(choice => ({ value: choice.mode, label: choice.label })),
+          ...choices.map(choice => ({ value: choice.mode, label: labelOf(choice) })),
           ...(drafted || source === 'thread' ? [{ value: inherit, label: 'Reset to the inherited mode' }] : []),
         ],
         side: 'top',
@@ -205,15 +215,15 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
             .attr('data-approval-mode-chip', current.label)
             .attr('data-ui-part-label', current.label)
             .attr('data-full-access', current.mode === 'full-access' ? '' : undefined)
-            .attr('aria-label', `Approval mode: ${current.label}`)
-            .attr('data-tip', `Approval mode: ${current.label}${drafted ? ', drafted for this thread' : ''}`)
+            .attr('aria-label', `Approval mode: ${currentLabel}`)
+            .attr('data-tip', `Approval mode: ${currentLabel}${drafted ? ', drafted for this thread' : ''}`)
             .attr('data-tip-side', 'top')
             .class(model.threadId === '' ? classes(styles.chip, styles.phoneMark) : classes(styles.chip, styles.folded))
             .children(
               h.span.class(markOf[current.mode]).attr('aria-hidden', 'true'),
               h.span
                 .class(styles.words)
-                .children(h.span.class(styles.label).children(current.label), h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+                .children(h.span.class(styles.label).children(currentLabel), h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
             ),
           menu.positioner(h.div.class(headerChip.positioner)).children(
             menu
@@ -227,7 +237,7 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
                       .class(classes(headerChip.entry, styles.row))
                       .attr('data-approval-mode-option', choice.mode)
                       .children(
-                        h.span.class(styles.text).children(choice.label, h.span.class(styles.hint).children(choice.hint)),
+                        h.span.class(styles.text).children(labelOf(choice), h.span.class(styles.hint).children(choice.hint)),
                         h.span.class(styles.check).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value: choice.mode }) ?? []),
                       ),
                   ),
@@ -236,7 +246,7 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
                 h.p
                   .class(styles.source)
                   .attr('data-approval-mode-source', drafted ? 'draft' : source)
-                  .children(drafted ? `${current.label}: written on the thread your first message creates.` : `${current.label}: ${sourceText[source]}.`),
+                  .children(drafted ? `${currentLabel}: written on the thread your first message creates.` : `${currentLabel}: ${sourceText[source]}.`),
                 ...(drafted || source === 'thread'
                   ? [
                       menu

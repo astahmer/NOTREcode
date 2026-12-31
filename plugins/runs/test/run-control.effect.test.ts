@@ -12,10 +12,11 @@ import { Effect, Exit, Fiber, Schema, Stream } from 'effect'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
 import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
 import { CardCalls } from '../src/ui/card-calls.ts'
-import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
+import { FocusRejectReason, RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { askCard, AskNumbers } from '@notrecode/web-plugin/ask-card'
+import { PageLooks } from '@notrecode/web-plugin/page-looks'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { registerCoreToolViews } from './core-tool-views.ts'
 import { readWaitingQuestion } from '../src/ui/waiting-question.ts'
@@ -260,6 +261,26 @@ describe('the run control card draws the run the thread panel publishes', () => 
       s.expect(Locator.attr('id', 'reject')).toHaveText('Reject with reason')
       s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject({ reason: 'Use the staging bucket' }))
       s.keydown(Locator.attr('id', 'reject-reason'), 'Enter').emitted(RunControlEvents.Reject({ reason: 'Use the staging bucket' }))
+    }),
+  )
+
+  // The `approval-list` look (web.looks): one call's answers stacked yes first with number keys, the reason field only
+  // once Reject is pressed, and no line that repeats where the agent runs or the call itself.
+  it.effect('the approval list look numbers the answers and asks for a reason only after Reject', () =>
+    Effect.gen(function* () {
+      yield* PageLooks.set(['approval-list'])
+      onTestFinished(() => {
+        Effect.runSync(PageLooks.set([]))
+      })
+      const s = (yield* opened('rc-listed', parked)).expectMount(AskNumbers({}))
+      s.expect(Locator.attr('id', 'approve')).toHaveAttribute('data-key', '1')
+      s.expect(Locator.attr('id', 'approve-thread')).toHaveAttribute('data-key', '2')
+      s.expect(Locator.attr('id', 'reject')).toHaveAttribute('data-key', '3')
+      s.expect(Locator.attr('id', 'reject-reason')).toBeAbsent()
+      s.click(Locator.attr('id', 'reject')).expectMount(FocusRejectReason({}))
+      s.expect(Locator.attr('id', 'reject-reason')).toExist()
+      s.type(Locator.attr('id', 'reject-reason'), 'Use the staging bucket')
+      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject({ reason: 'Use the staging bucket' }))
     }),
   )
 

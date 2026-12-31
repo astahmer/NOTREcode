@@ -5,6 +5,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
 import { HiddenParts } from '@notrecode/web-plugin/hidden-parts'
+import { PageLooks } from '@notrecode/web-plugin/page-looks'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { Effect, Option, Schedule, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
@@ -120,6 +121,35 @@ const hiddenParts = Stream.concat(
   Stream.drain,
 )
 
+/** `web.looks`, followed live like the hidden parts. */
+const looks = Stream.concat(
+  Stream.suspend(() => Stream.make([PageLooks.remembered()])),
+  followWebSettings(['web.looks']),
+).pipe(
+  Stream.mapEffect(([value]) => PageLooks.set(Option.getOrElse(PageLooks.decode(value), () => []))),
+  Stream.drain,
+)
+
+/** A line of words a setting gives the page, followed live: a browser says what it said last before the first read answers. */
+const followLine = (key: string, line: typeof PageLooks.placeholder) =>
+  Stream.concat(Stream.suspend(() => Stream.make([line.remembered()])), followWebSettings([key])).pipe(
+    Stream.mapEffect(([value]) => line.set(Option.getOrElse(line.decode(value), () => ''))),
+    Stream.drain,
+  )
+
+const composerPlaceholder = followLine('web.composerPlaceholder', PageLooks.placeholder)
+const newThreadHeading = followLine('web.newThreadHeading', PageLooks.newThreadHeading)
+const newThreadPlaceholder = followLine('web.newThreadPlaceholder', PageLooks.newThreadPlaceholder)
+
+/** `web.modeLabels`, followed live: the approval mode chip's words per mode. */
+const modeLabels = Stream.concat(
+  Stream.suspend(() => Stream.make([PageLooks.modeLabels.remembered()])),
+  followWebSettings(['web.modeLabels']),
+).pipe(
+  Stream.mapEffect(([value]) => PageLooks.modeLabels.set(Option.getOrElse(PageLooks.modeLabels.decode(value ?? {}), () => ({})))),
+  Stream.drain,
+)
+
 const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
   Stream.switchMap(([on]) =>
     recording(on !== false).pipe(
@@ -143,6 +173,11 @@ const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient
   density,
   clockStyle,
   hiddenParts,
+  looks,
+  composerPlaceholder,
+  newThreadHeading,
+  newThreadPlaceholder,
+  modeLabels,
   recorder,
 ]
 

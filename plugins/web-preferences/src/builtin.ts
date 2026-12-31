@@ -1,6 +1,6 @@
 import { densityNames } from '@notrecode/design/tokens'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
-import { PagePart } from '@notrecode/runtime-contracts/page-parts'
+import { PageLook, PagePart } from '@notrecode/runtime-contracts/page-parts'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Schema } from 'effect'
@@ -209,6 +209,46 @@ const WebConfig = Schema.Struct({
       default: [],
     }),
   ),
+  looks: Schema.optionalKey(
+    Schema.Array(PageLook).annotate({
+      description:
+        'Ways to draw some parts of the page instead of its own look: `flat-composer` (the message field on its own with its controls in a row under it, the approval mode first, and Enter sends on a wide page), `call-chips` (a tool row as its verb, its file in a chip and the lines it added and removed, a waiting call too), `model-names` (the model chip as the short name of the model only), `top-transcript` (a short conversation starts under the header instead of resting on the message field), `turn-mark` (the line under a finished turn at the size of the text, its first sign in the accent colour), `approval-list` (one call\'s answers stacked with the yes first and number keys, the reason field only after Reject), `soft-corners` (a softer message field and own message, without a drawn edge), `quiet-prose` (the agent\'s words a step quieter and set tighter), `roomy-start` (a tall field on the new-thread page under the heading `web.newThreadHeading`, no folder chip until one is chosen), `list-heading` (the thread list under its filter as a heading, the project on a second line, the palette button as a search glass), `header-rule` (a line under the thread header and a chevron after the title) and `live-line` (a running turn as one accent line at the end of the conversation, its running call a plain row above it, no status chevron or timer under the field). Every open page follows a change.',
+      default: [],
+    }),
+  ),
+  composerPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(80)).annotate({
+      description:
+        "The line an empty message field shows while nothing runs (`Type / for commands`), in place of its own hints. Empty: the field's own words. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  newThreadHeading: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(60)).annotate({
+      description:
+        "A short heading over the message field of an empty new thread, drawn by the `roomy-start` look (`web.looks`). Empty: no heading. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  newThreadPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(80)).annotate({
+      description:
+        "The line the empty message field of a new thread shows, in place of `web.composerPlaceholder` there only (a task to start from, such as `Describe a task or ask a question`). Empty: the composer's own line. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  modeLabels: Schema.optionalKey(
+    Schema.Struct({
+      ask: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'auto-edit': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'auto-review': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'full-access': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    }).annotate({
+      description:
+        "The words the composer's approval mode chip and its menu give each mode (`auto-edit`: `Auto accept edits`), in place of their own names. A mode left out keeps its name. Every open page follows a change.",
+      default: {},
+    }),
+  ),
   searchOpensIn: Schema.optionalKey(
     Schema.Literals(['palette', 'screen']).annotate({
       description:
@@ -332,6 +372,11 @@ export const webBuiltin = {
     'clockStyle',
     'floatingPhoneLook',
     'hiddenParts',
+    'looks',
+    'composerPlaceholder',
+    'newThreadHeading',
+    'newThreadPlaceholder',
+    'modeLabels',
     'contextColumnStartsFolded',
     'searchOpensIn',
     'quickActions',

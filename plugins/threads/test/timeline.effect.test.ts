@@ -241,7 +241,9 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(Locator.text('Retry')).toHaveCount(0)
       // Owner round 44, one home per fact: the approval card under a parked call names it ("Run rm -rf build"), so its row
       // keeps only its state while it waits; the failed row keeps what it ran. The head still names the call to a reader.
-      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.text('rm -rf build'))).toBeAbsent()
+      // Its name and target stay in the row hidden, for a look (`call-chips`) that draws them where the state word was.
+      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-args'))).toHaveAttribute('hidden', '')
+      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-name'))).toHaveAttribute('hidden', '')
       s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.text('exit 1'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.attr('data-part', 'tool-error'))).toHaveText('boom')
       s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-head'))).toHaveAttribute(

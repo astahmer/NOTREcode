@@ -3478,17 +3478,27 @@ export const Timeline = TimelineDef.make({
           ...(TimelineTools.saysState(view, row.status)
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
             : [h.span.class(srOnly).children(statusWords[row.status])]),
+          // A waiting call keeps its name and target in the row, hidden: a look (`web.looks`) can show them in place of
+          // the state word, so the row reads like the finished ones above it while the card names it too.
           ...(waiting
-            ? []
+            ? [
+                h.span.class(styles.toolName).attr('data-part', 'tool-name').attr('hidden', '').attr('aria-hidden', 'true').children(label),
+                ...(summary === ''
+                  ? []
+                  : [h.span.class(classes(styles.toolArgs, truncate)).attr('data-part', 'tool-args').attr('hidden', '').attr('aria-hidden', 'true').children(summary)]),
+              ]
             : titled
               ? [h.span.class(srOnly).children(label), h.span.class(classes(styles.toolTitle, truncate)).attr('data-part', 'tool-title').children(summary)]
               : [
-                  h.span.class(styles.toolName).children(label),
+                  h.span.class(styles.toolName).attr('data-part', 'tool-name').children(label),
                   ...(summary === ''
                     ? []
                     : [
-                        h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                        h.span.class(classes(styles.toolArgs, truncate)).children(command === undefined ? summary : CommandLines.inline(h, command.command)),
+                        h.span.class(styles.processSep).attr('data-part', 'tool-sep').attr('aria-hidden', 'true'),
+                        h.span
+                          .class(classes(styles.toolArgs, truncate))
+                          .attr('data-part', 'tool-args')
+                          .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                       ]),
                   ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
                 ]),

@@ -162,4 +162,19 @@ describe('the composer’s approval mode chip', () => {
       s.expect(chip).toHaveAttribute('data-full-access', '')
     }),
   )
+
+  it.effect('names each mode with the words a setting gives it, and keeps its own name for the others', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ApprovalModeChipNoDeps, {})
+      s.resolve(LoadComposerMode, loaded('auto-edit', 'thread'))
+      s.expect(chip).toHaveText('Auto-edit')
+      s.subscription(Subscription.keyOf('mode-labels'), ChipMessage.Relabelled({ labels: { 'auto-edit': 'Auto accept edits' } }))
+      s.expect(chip).toHaveText('Auto accept edits')
+      s.expect(chip).toHaveAttribute('aria-label', 'Approval mode: Auto accept edits')
+      s.childEmit(Menu, 'approval-mode', opened)
+      s.expectExact(LoadComposerMode).resolve(LoadComposerMode, loaded('auto-edit', 'thread'))
+      s.expect(option('auto-edit')).toHaveText(/^Auto accept edits/u)
+      s.expect(option('ask')).toHaveText(/^Ask/u)
+    }),
+  )
 })
