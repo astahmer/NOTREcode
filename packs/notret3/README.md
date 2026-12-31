@@ -13,32 +13,86 @@ NOTREcode; it is configuration, never a fork.
 
 ## What it changes
 
-It enables these built-in plugins:
+NOTREt3 is a 1:1 starter: a plugin stays on only when t3code has the same
+feature, or when such a plugin cannot run without it. Where the match
+is not obvious from the name, the row quotes the t3code page. Each row names the
+t3code page that documents the feature, in t3code's `docs/user/` at commit
+`4ecc20bc`, read on 2026-12-30.
 
-- `threads`, `projects`, `inbox`
-- `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`
-- `reviews`, `code-viewer`, `terminal`
-- `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`
-- `notret3-themes`: the five t3code palettes as NOTREcode themes
-- `notret3-prompt-links`: links that open a new thread with a drafted prompt,
-  never sent on their own
-- `notret3-stash`: Mod+S stashes the composer draft and its attachments and
-  clears the box; in an empty box it restores the newest stashed draft
+| Plugin | t3code feature | Source |
+| --- | --- | --- |
+| `threads` | Threads: start, settle, snooze and archive | `thread-sidebar.md` |
+| `projects` | Projects: pin, archive and restore | `project-settings.md` |
+| `workspace` | A worktree per thread (New worktree) | `thread-sidebar.md` |
+| `agent-runtimes` | Claude, Codex, OpenCode, Copilot, pi and Antigravity as agents | `providers-claude.md`, `providers-codex.md` |
+| `ai-accounts` | Several accounts per provider | `providers-claude.md#multiple-accounts-and-presets` |
+| `models` | Text generators for titles and summaries | `text-generation.md` |
+| `thread-titles` | Generated thread titles | `text-generation.md` |
+| `checkpoints` | Edit from here, Revert files too | `composer.md` |
+| `reviews` | Review turn changes, diff line comments | `source-control.md#review-turn-changes` |
+| `code-viewer` | The Diff panel | `source-control.md` |
+| `terminal` | The terminal panel | `terminal.md` |
+| `processes` | The Servers list of running dev servers | `browser.md` |
+| `processes-supervisor` | Stops and lists what the Servers list started | `browser.md` |
+| `project-scripts` | `t3.json` actions | `t3-json.md` |
+| `delegation` | Subagents and delegation | `subagents.md` |
+| `thread-notify` | A delegated thread reports back to its parent | `subagents.md` |
+| `goals` | `/goal` | `composer.md#goals` |
+| `side-chat` | Side chats (`/side`, `/btw`) | `thread-sidebar.md` |
+| `handoff` | `/fork` and switching providers | `composer.md` |
+| `annotations` | "Select reply or plan text and choose **Cite**. Select the quote to add a comment" | `composer.md` |
+| `artifacts` | Attach files | `composer.md#attach-files` |
+| `usage` | Usage and limits | `usage.md` |
+| `mcp` | MCP servers, and the app as an MCP server for other apps | `tools.md`, `outside-agents.md` |
+| `skills` | Skills (`$`) | `tools.md` |
+| `triggers` | Scheduled tasks and webhooks | `project-settings.md#scheduled-tasks-and-webhooks` |
+| `pr-steward` | "Ask the parent agent to watch a PR … Required checks passing, failures, approval requests, reviews, comments, conflicts and merge or closure can wake the agent" | `source-control.md#linked-pull-requests-and-watching` |
+| `agent-browser` | "**Settings → Browser → Agent browser access** applies to the next agent session" | `browser.md#agent-browser-access` |
+| `device-cockpit` | Devices: "Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread" | `devices.md` |
+| `notreui` | "Agents can render self-contained HTML visuals (charts, diagrams, tables …) inline in a thread": charts and tables | `html-renders.md` |
+| `diagrams` | The same visual replies: diagrams | `html-renders.md` |
+| `secrets` | Secrets | `secrets.md` |
+| `secret-stores` | Secrets kept on the host | `secrets.md` |
+| `secret-vaults` | 1Password: "Choose that provider in a credential field and enter `op://vault/item/field`" | `secrets.md#connect-1password` |
+| `pairing` | `t3 pair`: "Generate a one-time pairing URL / QR code" | `cli.md` |
+| `paired-servers` | Environments: the machines you connect to | `remote-access.md` |
+| `tailscale` | "Run `t3 serve --tailscale-serve` or `t3 pair --tailscale`" | `remote-access.md` |
+| `web-auth` | `t3 auth`: pairing codes and sessions | `cli.md` |
+| `server-clients` | `t3 auth session list` | `cli.md` |
+| `keep-awake` | "**Keep awake while agents work**: Prevents the host OS from sleeping while an agent turn or background agent is running" | `diagnostics.md` |
+| `disk` | `t3 doctor`: "Inspect database size and reclaim disk space" | `cli.md` |
+| `leftovers` | Storage cleanup: "**Settings → Maintenance → Cleanup → Delete now** runs them immediately" | `project-settings.md#storage-cleanup` |
+| `tracing` | `t3 trace summary` | `cli.md` |
+| `cli-chat` | `t3 thread`: "Script threads on the host (`start`, `send`, …)" | `cli.md` |
+| `notret3-themes` | The five t3code palettes | `appearance.md` |
+| `notret3-prompt-links` | Prompt links: open a thread with a drafted prompt, never sent | `prompt-links.md` |
+| `notret3-stash` | Prompt stash: Mod+S stashes or restores a draft | `composer.md#prompt-stash` |
+| `agent-loop` | Needed by `agent-runtimes` and `side-chat` (turn queue) | `requires` |
+| `runs` | Needed by `agent-runtimes`, `checkpoints` and `delegation` | `requires` |
+| `tools` | Needed by `workspace` | `requires` |
+| `config` | Settings | `README.md` |
+| `plugin-manager` | Installs and removes this pack | `install.md` |
+| `ui-host` | The web app's panels | `install.md` |
+| `web` | Web settings: theme, layout, keys | `appearance.md` |
+| `web-app` | The web app | `install.md` |
+| `docklayout` | The right panel layout | `browser.md` |
+
+Every other built-in plugin is listed with `"enabled": false`: inbox, memory,
+planning extras, multi-user, federation, fleet, chat bridges,
+developer tools, the dshfiles themes and the rest. Turn any of them back on
+with `notre plugins enable <id>`. `notre packs preview packs/notret3` lists
+every plugin it changes.
 
 It sets `project-scripts` to read a project's `t3.json` actions next to its
-NOTREcode scripts, sets `threads.snoozePresets` to t3code's Snooze options (in
-an hour, in 3 hours, later today, tomorrow, next week), paints the web UI with
-the Chat theme (`web.theme`), and picks the t3code layout (`web.layoutPreset`)
-and key bindings (`web.keymapActive`). Removing the pack puts each of these
-settings back as it was.
+NOTREcode scripts, and four settings t3code has:
 
-It turns off the NOTREcode plugins t3code has no equivalent of: the multi-user
-and federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the
-fleet and compute plugins, the chat bridges, the planning and memory extras
-(`plans`, `backlog`, `memory`, `spaces`…) and
-NOTREcode's developer tools (`watchtower`, `evals`, `ui-kit`…).
-`notre packs preview packs/notret3` lists every plugin it changes. Turn any of
-them back on with `notre plugins enable <id>`.
+- `threads.snoozePresets`: t3code's Snooze options (in an hour, in 3 hours,
+  later today, tomorrow, next week; `thread-sidebar.md`)
+- `web.theme`: the Chat theme (`appearance.md`)
+- `web.layoutPreset`: the t3code layout
+- `web.keymapActive`: the t3code key bindings (`keybindings.md`)
+
+Removing the pack puts each of these settings back as it was.
 
 ## Preview, install and leave
 
