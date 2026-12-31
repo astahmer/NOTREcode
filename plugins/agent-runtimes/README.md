@@ -775,7 +775,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID`,
    `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, for the person whose turn it is, under the thread's own approval mode. In a Codex thread that asks
    (`ask`, `auto-edit`) that one server carries `default_tools_approval_mode: approve`, so NOTREcode's own card asks
-   instead of Codex, whose question is a form without fields that nothing can show. Codex merges two entries of one name
+   instead of Codex, whose question is a form without fields that nothing can show. Measured with codex 0.179.0 and a scripted model on a scratch home
+   (`test/codex-own-server.system.test.ts`); a Codex signed in to an account is _unverified_ (plans/17 RIG3). Codex merges two entries of one name
    field by field, so the entry goes in when the thread opens, under a name no Codex settings use (`notrecode`, else
    `notrecode_2`…; `src/codex-own-server.ts`). Every other MCP server is asked about by Codex as before. A Codex that does
    not know the setting refuses the call, and the thread says to update it. The CLI's shell gets `NOTRE_THREAD_ID`, `NOTRE_AGENT_ID` and `NOTRE_HOME`,
