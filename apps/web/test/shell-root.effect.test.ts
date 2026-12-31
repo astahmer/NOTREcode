@@ -99,6 +99,13 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('says the connection on its root, so a layout without the rail is still known connected', () =>
+    Effect.gen(function* () {
+      const page = yield* booted
+      yield* appeared(page.element, `[data-connection="${page.model().status}"]`)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('keeps two thread tabs’ drafts apart (Writing plugins 7)', () =>
     Effect.gen(function* () {
       const page = yield* booted
