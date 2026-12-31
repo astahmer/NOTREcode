@@ -98,7 +98,7 @@ describe('NOTREclaude pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add web.theme', 'add approvals.cycle'],
+              ['add web.theme', 'add web.tintOwnMessages', 'add web.contextColumnStartsFolded', 'add web.threadMarks', 'add approvals.cycle'],
             )
             assert.strictEqual(plan.readme, document.readme)
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).status, 'disabled', 'preview changes nothing')
@@ -118,15 +118,20 @@ describe('NOTREclaude pack', () => {
             })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-presets' })).settings.installation.config, { claudeAgents: true })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'policies' })).settings.installation.config, { claudeSettings: true })
-            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, { aliases: { cost: 'usage' } })
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, { aliases: { cost: 'usage' }, look: 'transcript' })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'mcp' })).settings.installation.config, { projectMcpJson: true })
             const installedConfig = JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'config.json')))
-            // `web.theme` belongs to the web plugin, so it is stored in that plugin's config.
-            assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, { theme: { mode: 'dark', name: 'notreclaude-dark' } })
+            // The `web.*` settings belong to the web plugin, so it is stored in that plugin's config.
+            assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, {
+              theme: { mode: 'dark', name: 'notreclaude-dark' },
+              tintOwnMessages: false,
+              contextColumnStartsFolded: true,
+              threadMarks: 'list',
+            })
             assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'auto-review', 'full-access'] })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
-            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle'])
+            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'web.tintOwnMessages', 'web.contextColumnStartsFolded', 'web.threadMarks', 'approvals.cycle'])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)

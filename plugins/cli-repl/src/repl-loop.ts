@@ -1,11 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. The CLI's REPL hosts and this plugin's tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
-import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
+import { turnRender, type TurnLook } from '@notrecode/agent-loop/cli/turn-render'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
 import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
-import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
+import { type CliFailure, CliVersion, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import {
@@ -400,6 +400,33 @@ const positionalFields = (command: ReplGenerated) => command.positionals.map(pos
 /** An operation's answer as the JSON it travelled as. */
 const decodeAnswer = Schema.decodeUnknownOption(Schema.Json)
 
+/**
+ * The `transcript` look's welcome block (`cli-repl.look`): what the session runs on, in a quiet frame, before the first
+ * prompt. Drawn before the runtime boots, so it names only what the command line already knows: the version, the model
+ * asked for (else the configured default) and the folder.
+ */
+export class ReplWelcome {
+  static readonly block = (input: {
+    readonly version: string
+    readonly model: string | undefined
+    readonly project: string
+    /** The terminal's width: the box never wraps, and a long folder keeps its end (`…/app`). */
+    readonly columns: number
+  }): string => {
+    const room = Math.max(24, input.columns - 4)
+    const fit = (row: string) => (row.length <= room ? row : `${row.slice(0, 9)}…${row.slice(row.length - (room - 10))}`)
+    const rows = [
+      `◆ NOTREcode${input.version === '' ? '' : ` v${input.version}`}`,
+      '',
+      '  /help for commands · Shift+Tab cycles the approval mode',
+      `  model  ${input.model ?? 'the configured default'}`,
+      `  cwd    ${input.project}`,
+    ].map(fit)
+    const width = Math.max(...rows.map(row => row.length)) + 2
+    return [`╭${'─'.repeat(width)}╮`, ...rows.map(row => `│ ${row.padEnd(width - 2)} │`), `╰${'─'.repeat(width)}╯`].join('\n')
+  }
+}
+
 /** One REPL loop: a durable thread, turns streamed as they run, approvals answered with /approve, everything else a slash command. */
 export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C, R>): Effect.Effect<void, CliFailure, R | ReplPlatform> =>
   Effect.scoped(
@@ -467,7 +494,8 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       const showHistory = (thread: { readonly id: string; readonly title: string }) =>
         Effect.gen(function* () {
           const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' })
-          yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
+          const transcript = (yield* Ref.get(look)) === 'transcript'
+          yield* out.status(transcript ? `↳ ${thread.title}` : `[thread ${thread.id}: ${thread.title}]`)
           for (const message of [...page.messages].reverse()) {
             // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
             const reminder = TerminalMessages.notice(message.parts)
@@ -479,7 +507,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               TerminalMessages.answers(message.parts) ??
               TerminalMessages.subagentQuestion(message.parts) ??
               message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
-            if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
+            if (text.length > 0) yield* out.line(transcript ? `${message.author.kind === 'human' ? '>' : '●'} ${text}` : `${message.author.kind}: ${text}`)
           }
         })
       const raw = yield* stdio.stdinIsTerminal
@@ -570,6 +598,29 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
       }
 
       const historyFile = path.join(options.home, 'history')
+      /**
+       * `cli-repl.look`, as this home last resolved it: the banner and the first prompt are drawn before the runtime boots,
+       * so they read the copy kept in `repl-look`, and the setting resolved once the runtime answers takes over (and is
+       * kept) from the first turn on.
+       */
+      const lookFile = path.join(options.home, 'repl-look')
+      const keptLook: TurnLook = (yield* fs.readFileString(lookFile).pipe(Effect.orElseSucceed(() => ''))).trim() === 'transcript' ? 'transcript' : 'bracketed'
+      const look = yield* Ref.make<TurnLook>(keptLook)
+      const resolveLook = calls.invoke(configResolve, { key: 'cli-repl.look' }).pipe(
+        Effect.map((resolved): TurnLook => (resolved.value === 'transcript' ? 'transcript' : 'bracketed')),
+        Effect.flatMap(resolved =>
+          Effect.andThen(
+            Ref.set(look, resolved),
+            resolved === keptLook ? Effect.void : fs.writeFileString(lookFile, `${resolved}\n`, { mode: 0o600 }).pipe(Effect.ignore),
+          ),
+        ),
+        Effect.ignore,
+      )
+      const lookResolved = yield* Ref.make(false)
+      const currentLook = Effect.gen(function* () {
+        if (!(yield* Ref.getAndSet(lookResolved, true))) yield* resolveLook
+        return yield* Ref.get(look)
+      })
       const saved = yield* fs.readFileString(historyFile).pipe(Effect.orElseSucceed(() => ''))
       const history = saved
         .split('\n')
@@ -581,7 +632,9 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           : fs.writeFileString(historyFile, `${line.replaceAll('\n', ' ')}\n`, { flag: 'a', mode: 0o600 }).pipe(Effect.ignore)
 
       const editor = yield* Ref.make<EditorState>(lineEditor.empty(history))
-      const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'notre › ' : `notre ${current.threadId.slice(0, 8)} › `))
+      const prompt = Effect.map(Effect.all([Ref.get(session), Ref.get(look)]), ([current, shownLook]) =>
+        shownLook === 'transcript' ? '> ' : current.threadId === null ? 'notre › ' : `notre ${current.threadId.slice(0, 8)} › `,
+      )
       /**
        * The first prompt a person can type at: a caller boots behind it (`onPromptShown`), so it runs once, whichever mode
        * wrote the line — a session that resumed, drew its history and then prompts is still the first prompt.
@@ -861,7 +914,8 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           yield* Ref.set(turnActive, true)
           const current = yield* Ref.get(session)
           const transcript = turns.transcript()
-          const phase = yield* turnRender.progress
+          const drawn = yield* currentLook
+          const phase = yield* turnRender.progressIn(drawn)
           const result = yield* foreground(
             turnRender.withProgress(
               phase,
@@ -873,7 +927,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 model: current.model,
                 decide: () => Effect.succeed('park' as const),
                 // Every park is shown by `showApproval`, with its reason and the answers: the bracketed line would repeat it.
-                emit: turnRender.textRenderer(transcript.push, phase, true),
+                emit: turnRender.textRenderer(transcript.push, phase, true, drawn),
                 onRun: runId =>
                   Effect.andThen(
                     Ref.update(session, state => ({ ...state, runId })),
@@ -915,7 +969,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             current.threadId ?? (yield* calls.invoke(threadsCreate, { title: ThreadTitles.fromMessage(text), project }).pipe(Effect.map(thread => thread.id)))
           if (current.threadId === null) {
             yield* Ref.update(session, state => claimingDraft(state, threadId))
-            yield* out.status(`[thread ${threadId}]`)
+            if ((yield* currentLook) === 'bracketed') yield* out.status(`[thread ${threadId}]`)
             yield* opened({ id: threadId, project })
           }
           const expanded = yield* expandMentions({ text, project })
@@ -1048,6 +1102,8 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
         Effect.gen(function* () {
           const words = ReplInput.splitWords(line.slice(1))
           const [typedName, ...rest] = words
+          // Leaving never waits on the runtime: `/exit` at the first prompt must not boot it to read the alias table.
+          if (typedName === 'exit' || typedName === 'quit') return true
           const aliases = yield* loadAliases()
           const resolution = typedName === undefined ? ({ kind: 'none' } as const) : SlashAliases.target(typedName, aliases)
           if (resolution.kind === 'cycle') {
@@ -1098,7 +1154,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               {
                 const thread = yield* calls.invoke(threadsCreate, { title: argument, project: current.project })
                 yield* Ref.update(session, state => claimingDraft(state, thread.id))
-                yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
+                yield* out.status((yield* currentLook) === 'transcript' ? `↳ ${thread.title}` : `[thread ${thread.id}: ${thread.title}]`)
                 yield* opened(thread)
               }
               return false
@@ -1464,9 +1520,14 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
         }).pipe(Effect.catch(error => Effect.as(out.status(`error: ${error.message}\nhint: ${error.hint}`), false)))
 
       const initial = yield* Ref.get(session)
-      yield* out.status(
-        `NOTREcode REPL · ${initial.threadId === null ? 'new thread with your first message' : `thread ${initial.threadId}`} · /help for commands · Ctrl-D to leave`,
-      )
+      if (keptLook === 'transcript') {
+        const columns = raw ? yield* (yield* Terminal.Terminal).columns.pipe(Effect.orElseSucceed(() => 80)) : 80
+        yield* out.status(ReplWelcome.block({ version: yield* CliVersion, model: initial.model, project: initial.project, columns }))
+      }
+      else
+        yield* out.status(
+          `NOTREcode REPL · ${initial.threadId === null ? 'new thread with your first message' : `thread ${initial.threadId}`} · /help for commands · Ctrl-D to leave`,
+        )
       let leave = options.options.initialPrompt === undefined ? false : yield* handle(options.options.initialPrompt)
       while (!leave) {
         const read = yield* readLine
