@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { t3codeLayoutPreset } from '@notrecode/runtime-contracts/layout'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   PackDocument,
@@ -15,6 +16,19 @@ import {
   pluginsList,
 } from '../src/contracts.ts'
 import { managerBuiltins, scratch, session } from './harness.ts'
+
+/** The built-in t3code layout with the NOTREt3 thread sidebar in its left dock: the pack's own layout preset. */
+const notret3Layout = {
+  ...t3codeLayoutPreset,
+  id: 'notret3',
+  document: {
+    ...t3codeLayoutPreset.document,
+    layout: {
+      ...t3codeLayoutPreset.document.layout,
+      panels: { ...t3codeLayoutPreset.document.layout.panels, p2: { id: 'p2', kind: 'notret3-sidebar.threads', params: {} } },
+    },
+  },
+}
 
 /** The shipped NOTREt3 pack folder: a configuration of built-in plugins, never a fork. */
 const packFolder = (path: Path.Path) => path.join(import.meta.dirname, '..', '..', '..', 'packs', 'notret3')
@@ -77,7 +91,7 @@ describe('the NOTREt3 pack', () => {
         assert.isAbove(row.feature.length, 0, `${row.id} names a t3code feature`)
         assert.isAbove(row.source.length, 0, `${row.id} names where t3code documents it`)
       }
-      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash', 'notret3-header'])
+      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash', 'notret3-header', 'notret3-sidebar'])
       // NOTREcode-only plugins with no t3code counterpart are off.
       assert.includeMembers(disabled, ['inbox', 'workflows', 'members', 'code-intel', 'themes', 'acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
       assert.deepStrictEqual(
@@ -96,7 +110,8 @@ describe('the NOTREt3 pack', () => {
             { kind: 'at', day: 'monday', time: '09:00' },
           ],
           'web.theme': { mode: 'system', name: 'notret3-default' },
-          'web.layoutPreset': 't3code',
+          'web.layoutPresets': [notret3Layout],
+          'web.layoutPreset': 'notret3',
           'web.keymapActive': { web: 't3code' },
           'web.settingsOpensIn': 'overlay',
           'web.composerHint': 'Ask anything. @ files, $ skills, / commands',
@@ -107,9 +122,17 @@ describe('the NOTREt3 pack', () => {
             'thread.composer.end': { hidden: ['core:more', 'core:context'] },
             'thread.composer.meter': { hidden: ['core:folder', 'core:quota', 'usage.meter'] },
             'thread.rail': { hidden: ['core:rail'] },
+            'thread.context': { hidden: ['core:context'] },
+            'shell.phone-nav': { hidden: ['core:phone-nav'] },
           },
+          'threads.phoneHeader': 'crumb',
+          'web.contextPlacement': 'card',
+          'web.replyMeta': 'hidden',
+          'web.workSummary': 'actions',
+          'web.composerStart': 'clip',
+          'web.settingsFrame': 'wide',
         },
-        'the t3code Snooze presets, the Default theme, the t3code layout, the t3code keymap, Settings as a dialog, the t3code message box hint and the t3code regions',
+        'the t3code Snooze presets, the Default theme, the t3code layout with the NOTREt3 sidebar, the phone crumb, the details card, the reply and summary looks, the paperclip, the wide Settings, the t3code keymap, Settings as a dialog, the t3code message box hint and the t3code regions',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -166,11 +189,18 @@ describe('the NOTREt3 pack', () => {
               [
                 'add threads.snoozePresets',
                 'add web.theme',
+                'add web.layoutPresets',
                 'add web.layoutPreset',
                 'add web.keymapActive',
                 'add web.settingsOpensIn',
                 'add web.composerHint',
                 'add web.regions',
+                'add threads.phoneHeader',
+                'add web.contextPlacement',
+                'add web.replyMeta',
+                'add web.workSummary',
+                'add web.composerStart',
+                'add web.settingsFrame',
               ],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
