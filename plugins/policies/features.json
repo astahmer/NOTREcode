@@ -81,7 +81,7 @@
     {
       "id": "claude-mode-mapping",
       "title": "Claude Code defaultMode maps onto NOTREcode approval modes, and dontAsk is enforced as a rule",
-      "summary": "`permissions.defaultMode` from the highest-priority Claude settings file is mapped onto the approval modes on main now: default/manual to ask, acceptEdits to auto-edit, bypassPermissions to full-access. `dontAsk` is not a mode: the plugin enforces it as ask plus a denial for every call that would otherwise prompt unless an allow rule matches, while reads still run and ask rules deny. `plan` and `auto` (`auto-review`) are reported as waiting on NOTREcodex rather than invented here.",
+      "summary": "`permissions.defaultMode` from the highest-priority Claude settings file is mapped onto the approval modes: default/manual to ask, acceptEdits to auto-edit, auto to auto-review, bypassPermissions to full-access. `dontAsk` is not a mode: the plugin enforces it as ask plus a denial for every call that would otherwise prompt unless an allow rule matches, while reads still run and ask rules deny. `plan` is a step of the approval cycle, not a starting mode, so it is reported with the command that enters it.",
       "surfaces": ["agent"],
       "operations": ["policies.list", "policies.check"],
       "settings": ["policies.claudeSettings"],
@@ -94,7 +94,7 @@
         {
           "kind": "unit",
           "file": "plugins/policies/test/claude.test.ts",
-          "test": "maps defaultMode onto the modes on main now and reports the ones that wait on NOTREcodex"
+          "test": "maps defaultMode onto the approval modes and explains why plan sets none"
         }
       ]
     },

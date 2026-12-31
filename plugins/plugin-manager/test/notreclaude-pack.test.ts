@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { PackDocument, packsInstall, packsList, packsPreview, packsRemove, pluginsInfo } from '../src/contracts.ts'
-import { scratch, session } from './harness.ts'
+import { managerBuiltins, scratch, session } from './harness.ts'
 
 const pluginIds = [
   'threads',
@@ -72,6 +73,8 @@ describe('NOTREclaude pack', () => {
 
         yield* session({
           home: dirs.home,
+          // The settings registry (the config plugin) checks the pack's settings.
+          profile: { builtins: () => withConfigBuiltin(managerBuiltins) },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).status, 'disabled')
@@ -93,6 +96,10 @@ describe('NOTREclaude pack', () => {
                 .sort(),
               pluginIds.toSorted(),
             )
+            assert.deepStrictEqual(
+              plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
+              ['add web.theme', 'add approvals.cycle'],
+            )
             assert.strictEqual(plan.readme, document.readme)
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).status, 'disabled', 'preview changes nothing')
 
@@ -113,8 +120,13 @@ describe('NOTREclaude pack', () => {
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'policies' })).settings.installation.config, { claudeSettings: true })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'cli-repl' })).settings.installation.config, { aliases: { cost: 'usage' } })
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'mcp' })).settings.installation.config, { projectMcpJson: true })
+            const installedConfig = JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'config.json')))
+            // `web.theme` belongs to the web plugin, so it is stored in that plugin's config.
+            assert.deepStrictEqual(installedConfig.plugins.builtin.web.config, { theme: { mode: 'dark', name: 'notreclaude-dark' } })
+            assert.deepStrictEqual(installedConfig.approvals, { cycle: ['ask', 'auto-edit', 'plan', 'auto-review', 'full-access'] })
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(listed?.origin, 'builtin')
+            assert.deepStrictEqual(listed?.contents.settings, ['web.theme', 'approvals.cycle'])
             assert.isTrue(listed?.applied)
             assert.strictEqual(listed?.readme, document.readme)
             assert.isNotNull(listed?.installed)
@@ -144,6 +156,9 @@ describe('NOTREclaude pack', () => {
             assert.strictEqual(skillsBack.status, 'enabled')
             for (const id of ['agent-loop', 'workspace', 'sessions', 'tools', 'output-styles', 'notreclaude-themes'])
               assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled', `${id} is off again`)
+            const configBack = JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'config.json')))
+            assert.isUndefined(configBack.plugins?.builtin?.web?.config?.theme, 'the pack’s theme is removed')
+            assert.isUndefined(configBack.approvals?.cycle, 'the pack’s permission mode cycle is removed')
             const after = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notreclaude')
             assert.strictEqual(after?.origin, 'builtin')
             assert.strictEqual(after?.installed, null)

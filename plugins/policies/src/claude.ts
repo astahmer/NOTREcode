@@ -77,10 +77,7 @@ const commandPattern = (specifier: string): string => {
     const prefix = pattern.slice(0, -2)
     return jsonField('command', `${jsonLiteral(prefix)}(?: ${jsonText})?`)
   }
-  const inner = pattern
-    .split('*')
-    .map(jsonLiteral)
-    .join(jsonText)
+  const inner = pattern.split('*').map(jsonLiteral).join(jsonText)
   return jsonField('command', inner)
 }
 
@@ -111,11 +108,9 @@ const globBody = (glob: string): string => {
   return out
 }
 
-const globPattern = (glob: string): string =>
-  glob.endsWith('/**') ? `${globBody(glob.slice(0, -3))}(?:/${jsonText})?` : globBody(glob)
+const globPattern = (glob: string): string => (glob.endsWith('/**') ? `${globBody(glob.slice(0, -3))}(?:/${jsonText})?` : globBody(glob))
 
-const homePattern = (places: ClaudePlaces): string =>
-  places.home === undefined || places.home === '~' ? '~' : `(?:~|${escapeRegex(places.home)})`
+const homePattern = (places: ClaudePlaces): string => (places.home === undefined || places.home === '~' ? '~' : `(?:~|${escapeRegex(places.home)})`)
 
 const pathPattern = (specifier: string, source: RuleSource, places: ClaudePlaces): string | { readonly reason: string } => {
   const raw = specifier.trim()
@@ -138,9 +133,7 @@ const pathPattern = (specifier: string, source: RuleSource, places: ClaudePlaces
 
 const caseInsensitive = (text: string): string =>
   [...text]
-    .map(char =>
-      /[a-z]/iu.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : char === '.' || char === '-' ? `\\${char}` : escapeRegex(char),
-    )
+    .map(char => (/[a-z]/iu.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : char === '.' || char === '-' ? `\\${char}` : escapeRegex(char)))
     .join('')
 
 const hostParts = (host: string): string =>
@@ -153,11 +146,7 @@ const domainPattern = (domain: string): string | { readonly reason: string } => 
   let host = domain.trim().toLowerCase()
   if (host.endsWith('.')) host = host.slice(0, -1)
   if (host === '' || host === '*') return ''
-  const hostRegex = host.startsWith('*.')
-    ? host.slice(2) === ''
-      ? ''
-      : `(?:[a-zA-Z0-9-]+\\.)+${hostParts(host.slice(2))}`
-    : hostParts(host)
+  const hostRegex = host.startsWith('*.') ? (host.slice(2) === '' ? '' : `(?:[a-zA-Z0-9-]+\\.)+${hostParts(host.slice(2))}`) : hostParts(host)
   if (hostRegex === '') return ''
   const inner = `[a-zA-Z][a-zA-Z0-9+.-]*://(?:${hostRegex})(?::[0-9]+)?(?:[/?#]${jsonText})?`
   return jsonField('url', inner)
@@ -184,19 +173,14 @@ const parseTool = (text: string): { readonly toolName: string; readonly specifie
   return { toolName, specifier: trimmed.slice(open + 1, -1) }
 }
 
-const mapEntry = (
-  entry: string,
-  source: RuleSource,
-  places: ClaudePlaces,
-): { readonly rules: ReadonlyArray<Mapped> } | { readonly reason: string } => {
+const mapEntry = (entry: string, source: RuleSource, places: ClaudePlaces): { readonly rules: ReadonlyArray<Mapped> } | { readonly reason: string } => {
   if (entry.trim() === '') return { reason: 'an empty rule' }
   const parsed = parseTool(entry)
   if (parsed === undefined) return { reason: 'a rule in neither `Tool` nor `Tool(specifier)` form' }
   const { toolName, specifier } = parsed
   const mcp = mcpMapping(toolName)
   if (mcp !== undefined) {
-    if (specifier !== undefined && specifier.trim() !== '')
-      return { reason: 'a parameter rule on an MCP tool (`Tool(param:value)`), which is not mapped yet' }
+    if (specifier !== undefined && specifier.trim() !== '') return { reason: 'a parameter rule on an MCP tool (`Tool(param:value)`), which is not mapped yet' }
     return { rules: mcp }
   }
   if (toolName === '*') return { rules: [{ tool: '*', match: '' }] }
@@ -249,8 +233,7 @@ const mapEntry = (
   return { reason: `NOTREcode has no tool named \`${toolName}\`` }
 }
 
-const labelOf = (source: RuleSource) =>
-  source === 'claude-user' ? 'claude user' : source === 'claude-project' ? 'claude project' : 'claude local'
+const labelOf = (source: RuleSource) => (source === 'claude-user' ? 'claude user' : source === 'claude-project' ? 'claude project' : 'claude local')
 
 const ruleName = (label: string, entry: string, tool: string): string => {
   const full = `${label}: ${entry} → ${tool}`
@@ -263,7 +246,13 @@ const ruleName = (label: string, entry: string, tool: string): string => {
 const parseSettings = (
   text: string,
 ):
-  | { readonly ok: true; readonly allow: ReadonlyArray<string>; readonly ask: ReadonlyArray<string>; readonly deny: ReadonlyArray<string>; readonly defaultMode: string | undefined }
+  | {
+      readonly ok: true
+      readonly allow: ReadonlyArray<string>
+      readonly ask: ReadonlyArray<string>
+      readonly deny: ReadonlyArray<string>
+      readonly defaultMode: string | undefined
+    }
   | { readonly ok: false; readonly reason: string } => {
   const decoded = decodeJson(text)
   if (Option.isNone(decoded)) return { ok: false, reason: 'not valid JSON' }
@@ -281,19 +270,24 @@ const parseSettings = (
 }
 
 type ClaudeModeMapping = {
-  readonly mode: 'ask' | 'auto-edit' | 'full-access' | null
+  readonly mode: 'ask' | 'auto-edit' | 'auto-review' | 'full-access' | null
   readonly dontAsk: boolean
   readonly pending: string | null
 }
 
-/** How a Claude `permissions.defaultMode` maps onto the approval modes on main now. */
+/** How a Claude `permissions.defaultMode` maps onto the approval modes. */
 export const claudeMode = (defaultMode: string): ClaudeModeMapping => {
   if (defaultMode === 'default' || defaultMode === 'manual') return { mode: 'ask', dontAsk: false, pending: null }
   if (defaultMode === 'acceptEdits') return { mode: 'auto-edit', dontAsk: false, pending: null }
   if (defaultMode === 'bypassPermissions') return { mode: 'full-access', dontAsk: false, pending: null }
   if (defaultMode === 'dontAsk') return { mode: 'ask', dontAsk: true, pending: null }
-  if (defaultMode === 'plan') return { mode: null, dontAsk: false, pending: '`plan` waits on NOTREcodex, which adds the plan mode' }
-  if (defaultMode === 'auto') return { mode: null, dontAsk: false, pending: '`auto` (`auto-review`) waits on NOTREcodex, which adds that mode' }
+  if (defaultMode === 'auto') return { mode: 'auto-review', dontAsk: false, pending: null }
+  if (defaultMode === 'plan')
+    return {
+      mode: null,
+      dontAsk: false,
+      pending: '`plan` is a step of the approval cycle, not a starting mode: enter it with `notre approvals cycle-mode --thread <id>`',
+    }
   return { mode: null, dontAsk: false, pending: `unknown Claude Code defaultMode \`${defaultMode}\`` }
 }
 

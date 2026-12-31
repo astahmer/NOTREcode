@@ -72,8 +72,8 @@ The highest-priority file (`settings.local.json` > `.claude/settings.json` > `~/
 | `acceptEdits` | `auto-edit` | `claude.mode: "auto-edit"` |
 | `bypassPermissions` | `full-access` | `claude.mode: "full-access"` |
 | `dontAsk` | `ask` + policy denial | Not an approval mode: implemented in `policies` as ask mode plus a rule that denies every call that would otherwise prompt unless an allow rule matches it; reads still run. An `ask` rule denies under `dontAsk` too. |
-| `plan` | none yet | `claude.pending` says it waits on NOTREcodex, which adds the plan mode. |
-| `auto` | none yet | `claude.pending` says it waits on NOTREcodex (`auto-review`). |
+| `plan` | none | A step of the approval cycle, not a starting mode: `claude.pending` says to enter it with `notre approvals cycle-mode`. |
+| `auto` | `auto-review` | |
 
 Reading these files never changes the approval mode by itself: a person's `approvals.mode` (or the settings importer)
 decides that. The mapping is reported so a person or the importer can apply it.

@@ -64,11 +64,11 @@ export const ClaudeInfo = Schema.Struct({
   skipped: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
   /** `permissions.defaultMode` as the Claude settings write it, the highest-priority file winning. */
   defaultMode: Schema.NullOr(Schema.String),
-  /** The NOTREcode approval mode that `defaultMode` maps onto; null when none exists on main yet. */
-  mode: Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'full-access'])),
+  /** The NOTREcode approval mode that `defaultMode` maps onto; null for `plan` and unknown values. */
+  mode: Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'auto-review', 'full-access'])),
   /** When `defaultMode` is `dontAsk`: unmatched calls that would ask are denied instead. */
   dontAsk: Schema.Boolean,
-  /** A mode not on main yet (`plan`, `auto-review`) or an unknown value, with what it waits on. */
+  /** Why `defaultMode` sets no starting mode (`plan`, an unknown value) and what to do instead. */
   pending: Schema.NullOr(Schema.String),
 })
 export type ClaudeInfo = typeof ClaudeInfo.Type

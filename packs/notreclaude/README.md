@@ -16,7 +16,9 @@ NOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work an
 - Enables `notreclaude-themes`, six web UI themes with our own colour values (dark, light, colour-blind friendly and ANSI variants).
 - Project hooks wait for your approval (`notre hooks approve`), as every hook outside `<home>/hooks.json` does.
 
-The pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (picking a theme, the status line command, Shift+Tab permission mode cycling, and the `plan` and `auto` modes) come in later phases.
+- Sets Claude Code's defaults: `web.theme` paints `notreclaude-dark`, and `approvals.cycle` walks the permission modes in Claude Code's order (`ask`, `auto-edit`, `plan`, then `auto-review` while `approvals.autoReview.enabled` is on and `full-access` only in a thread that started with it). Step through them with `notre approvals cycle-mode --thread <id>` (the `plan` step belongs to a thread, so a call without `--thread` skips it). A `permissions.defaultMode` of `auto` maps onto `auto-review`.
+
+The pack only switches plugins on and sets their configuration; it is not a fork, and it does not disable plugins yet. Parts of Claude Code not covered yet (Shift+Tab as the key for the mode cycle, which waits on the key remap, and a status line command, which Claude Code also leaves empty by default) come in later phases.
 
 ## Install, preview and leave
 

@@ -390,19 +390,15 @@ describe('Claude Code permission rules in policies', () => {
     ),
   )
 
-  it('maps defaultMode onto the modes on main now and reports the ones that wait on NOTREcodex', () => {
+  it('maps defaultMode onto the approval modes and explains why plan sets none', () => {
     assert.deepStrictEqual(ClaudePermissions.mode('default'), { mode: 'ask', dontAsk: false, pending: null })
     assert.deepStrictEqual(ClaudePermissions.mode('manual'), { mode: 'ask', dontAsk: false, pending: null })
     assert.deepStrictEqual(ClaudePermissions.mode('acceptEdits'), { mode: 'auto-edit', dontAsk: false, pending: null })
     assert.deepStrictEqual(ClaudePermissions.mode('bypassPermissions'), { mode: 'full-access', dontAsk: false, pending: null })
     assert.deepStrictEqual(ClaudePermissions.mode('dontAsk'), { mode: 'ask', dontAsk: true, pending: null })
+    assert.deepStrictEqual(ClaudePermissions.mode('auto'), { mode: 'auto-review', dontAsk: false, pending: null })
     const plan = ClaudePermissions.mode('plan')
     assert.isNull(plan.mode)
-    assert.include(plan.pending ?? '', 'wait')
-    assert.include(plan.pending ?? '', 'NOTREcodex')
-    const auto = ClaudePermissions.mode('auto')
-    assert.isNull(auto.mode)
-    assert.include(auto.pending ?? '', 'auto-review')
-    assert.include(auto.pending ?? '', 'NOTREcodex')
+    assert.include(plan.pending ?? '', 'notre approvals cycle-mode --thread')
   })
 })
