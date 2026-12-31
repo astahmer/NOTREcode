@@ -22,6 +22,8 @@ It enables these built-in plugins:
 - `notret3-themes`: the five t3code palettes as NOTREcode themes
 - `notret3-prompt-links`: links that open a new thread with a drafted prompt,
   never sent on their own
+- `notret3-stash`: Mod+S stashes the composer draft and its attachments and
+  clears the box; in an empty box it restores the newest stashed draft
 
 It sets `project-scripts` to read a project's `t3.json` actions next to its
 NOTREcode scripts, sets `threads.snoozePresets` to t3code's Snooze options (in

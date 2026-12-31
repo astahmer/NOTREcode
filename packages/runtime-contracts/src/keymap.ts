@@ -287,16 +287,19 @@ export const presetById = (presets: ReadonlyArray<KeymapPreset>, id: string | un
 /** A keymap preset decoded from a setting value, when it decodes. */
 export const decodeKeymapPreset = (value: unknown): KeymapPreset | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(KeymapPreset)(value))
 
+const KeymapPresets = Schema.Array(KeymapPreset)
+const KeymapBindings = Schema.Array(KeymapBinding)
+
 /** The keymap presets a setting declares, dropping a value that does not decode. */
 export const decodeKeymapPresets = (value: unknown): ReadonlyArray<KeymapPreset> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(KeymapPreset))(value ?? []), () => [])
+  Option.getOrElse(Schema.decodeUnknownOption(KeymapPresets)(value ?? []), () => [])
 
 /** The active-preset setting decoded, empty when it does not decode. */
 export const decodeKeymapActive = (value: unknown): KeymapActive => Option.getOrElse(Schema.decodeUnknownOption(KeymapActive)(value ?? {}), () => ({}))
 
 /** The user's own bindings decoded, none when the value does not decode. */
 export const decodeKeymapBindings = (value: unknown): ReadonlyArray<KeymapBinding> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(KeymapBinding))(value ?? []), () => [])
+  Option.getOrElse(Schema.decodeUnknownOption(KeymapBindings)(value ?? []), () => [])
 
 /**
  * The first built-in keymap preset, available without declaring it in `web.keymapPresets`: the default shell keys a person
@@ -326,6 +329,7 @@ export const t3codeKeymapPreset: KeymapPreset = {
     { key: 'mod+shift+p', command: 'page.thread.mark', surface: 'web', input: { threadId: '{threadId}', mark: 'pin' } },
     { key: 'mod+w', command: 'page.tab.close', when: '!terminalFocus', surface: 'web' },
     { key: 'mod+shift+t', command: 'page.tab.reopen', surface: 'web' },
+    { key: 'mod+s', command: 'page.notret3stash.stash', when: '!terminalFocus', surface: 'web' },
   ],
 }
 

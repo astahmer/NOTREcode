@@ -4,7 +4,7 @@
   "name": "notret3",
   "description": "A NOTREcode distribution that works and looks as close as possible to t3code: it enables the plugins t3code has an equivalent of.",
   "version": "0.1.0",
-  "readme": "# NOTREt3\n\nNOTREt3 is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to t3code. It turns\non the plugins t3code has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREt3 is not affiliated with, sponsored by or endorsed by\n> T3 Tools Inc. It is derived from the behaviour of t3code, whose code is\n> MIT-licensed; that licence covers the code, not its marks or trade dress. The\n> pack uses no T3 logos, app icons or wordmarks, and does not use the names\n> \"T3 Code\" or \"T3 Chat\".\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `threads`, `projects`, `inbox`\n- `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`\n- `reviews`, `code-viewer`, `terminal`\n- `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`\n- `notret3-themes`: the five t3code palettes as NOTREcode themes\n- `notret3-prompt-links`: links that open a new thread with a drafted prompt,\n  never sent on their own\n\nIt sets `project-scripts` to read a project's `t3.json` actions next to its\nNOTREcode scripts, sets `threads.snoozePresets` to t3code's Snooze options (in\nan hour, in 3 hours, later today, tomorrow, next week), paints the web UI with\nthe Chat theme (`web.theme`), and picks the t3code layout (`web.layoutPreset`)\nand key bindings (`web.keymapActive`). Removing the pack puts each of these\nsettings back as it was.\n\nIt turns off the NOTREcode plugins t3code has no equivalent of: the multi-user\nand federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the\nfleet and compute plugins, the chat bridges, the planning and memory extras\n(`plans`, `backlog`, `memory`, `spaces`…) and\nNOTREcode's developer tools (`watchtower`, `evals`, `ui-kit`…).\n`notre packs preview packs/notret3` lists every plugin it changes. Turn any of\nthem back on with `notre plugins enable <id>`.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notret3\n    notre packs install packs/notret3\n    notre packs remove notret3\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "readme": "# NOTREt3\n\nNOTREt3 is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to t3code. It turns\non the plugins t3code has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREt3 is not affiliated with, sponsored by or endorsed by\n> T3 Tools Inc. It is derived from the behaviour of t3code, whose code is\n> MIT-licensed; that licence covers the code, not its marks or trade dress. The\n> pack uses no T3 logos, app icons or wordmarks, and does not use the names\n> \"T3 Code\" or \"T3 Chat\".\n\n## What it changes\n\nIt enables these built-in plugins:\n\n- `threads`, `projects`, `inbox`\n- `agent-loop`, `agent-runtimes`, `workspace`, `checkpoints`\n- `reviews`, `code-viewer`, `terminal`\n- `delegation`, `goals`, `usage`, `mcp`, `skills`, `project-scripts`\n- `notret3-themes`: the five t3code palettes as NOTREcode themes\n- `notret3-prompt-links`: links that open a new thread with a drafted prompt,\n  never sent on their own\n- `notret3-stash`: Mod+S stashes the composer draft and its attachments and\n  clears the box; in an empty box it restores the newest stashed draft\n\nIt sets `project-scripts` to read a project's `t3.json` actions next to its\nNOTREcode scripts, sets `threads.snoozePresets` to t3code's Snooze options (in\nan hour, in 3 hours, later today, tomorrow, next week), paints the web UI with\nthe Chat theme (`web.theme`), and picks the t3code layout (`web.layoutPreset`)\nand key bindings (`web.keymapActive`). Removing the pack puts each of these\nsettings back as it was.\n\nIt turns off the NOTREcode plugins t3code has no equivalent of: the multi-user\nand federation plugins (`multiplayer`, `presence`, `team`, `federation`…), the\nfleet and compute plugins, the chat bridges, the planning and memory extras\n(`plans`, `backlog`, `memory`, `spaces`…) and\nNOTREcode's developer tools (`watchtower`, `evals`, `ui-kit`…).\n`notre packs preview packs/notret3` lists every plugin it changes. Turn any of\nthem back on with `notre plugins enable <id>`.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notret3\n    notre packs install packs/notret3\n    notre packs remove notret3\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
   "plugins": [
     {
       "id": "threads"
@@ -54,7 +54,10 @@
     {
       "id": "project-scripts",
       "config": {
-        "sources": ["notrecode", "t3json"]
+        "sources": [
+          "notrecode",
+          "t3json"
+        ]
       }
     },
     {
@@ -62,6 +65,9 @@
     },
     {
       "id": "notret3-prompt-links"
+    },
+    {
+      "id": "notret3-stash"
     },
     {
       "id": "acp",

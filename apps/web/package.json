@@ -76,6 +76,7 @@
     "@notrecode/multiplayer": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/notret3-prompt-links": "workspace:*",
+    "@notrecode/notret3-stash": "workspace:*",
     "@notrecode/notreui": "workspace:*",
     "@notrecode/paired-servers": "workspace:*",
     "@notrecode/participants": "workspace:*",

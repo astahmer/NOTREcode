@@ -133,6 +133,19 @@ describe('thread view recall', () => {
     const edited = send(once, ThreadViewMessage.UpdatedDraft({ value: '#2 and more' })).model
     assert.strictEqual(send(edited, ThreadViewMessage.Recalled({ step: 'older' })).model.draft, '#2 and more')
   })
+
+  it('RestoredDraft replaces the whole draft and its attachments, keeping image tokens', () => {
+    const picture = { name: 'shot.png', mediaType: 'image/png', size: 4, dataUrl: 'data:image/png;base64,AAAA', imageRef: '@Image2' }
+    const started = { ...threadViewInitial('t1', 'Fix login'), draft: 'old text', recall: { index: 0, shown: 'old text' } }
+    const next = send(started, ThreadViewMessage.RestoredDraft({ text: 'new @Image2', files: [picture] })).model
+    assert.strictEqual(next.draft, 'new @Image2')
+    assert.deepStrictEqual(next.pending, [picture])
+    assert.isNull(next.recall)
+    assert.deepStrictEqual(next.draftCaret, { value: 'new @Image2', offset: 11 })
+    const cleared = send(next, ThreadViewMessage.RestoredDraft({ text: '', files: [] })).model
+    assert.strictEqual(cleared.draft, '')
+    assert.deepStrictEqual(cleared.pending, [])
+  })
 })
 
 describe('thread view messages', () => {

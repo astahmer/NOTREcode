@@ -63,6 +63,7 @@ describe('the NOTREt3 pack', () => {
         'project-scripts',
         'notret3-themes',
         'notret3-prompt-links',
+        'notret3-stash',
       ])
       for (const plugin of document.plugins ?? []) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)

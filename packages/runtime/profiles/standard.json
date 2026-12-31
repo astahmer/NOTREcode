@@ -418,6 +418,10 @@
           "source": "notrecode:standard",
           "enabled": false
         },
+        "notret3-stash": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "side-chat": {
           "source": "notrecode:standard"
         },

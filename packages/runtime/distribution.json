@@ -89,6 +89,7 @@
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
     "@notrecode/notret3-prompt-links",
+    "@notrecode/notret3-stash",
     "@notrecode/notret3-themes",
     "@notrecode/notreui",
     "@notrecode/paired-servers",
