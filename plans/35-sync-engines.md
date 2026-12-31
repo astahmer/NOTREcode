@@ -4,8 +4,8 @@ Status: building (owner, 2026-12-30: "Yes, in that order"; first block first). T
 sync engine with optimistic requests, and one external data sync that is not a sync engine in the local-first sense.
 Audit rows D5, D6, D7 in [plan 34](34-duplicate-systems.md).
 
-Resume here: S1, S2a and S3 are on main; S2b (the change log) and S4a (the client sends `since` on a re-watch,
-`^pgsnce4r`) are with the landing lead. S4b waits on S4c: the read (`.tmp/plan35/2026-12-31/S4b.md`) found that the
+Resume here: S1, S2a, S2b (the change log) and S3 are on main; S4a (the client sends `since` on a re-watch,
+`^pgsnce4r`) is with the landing lead. S4b waits on S4c: the read (`.tmp/plan35/2026-12-31/S4b.md`) found that the
 transport `optimistic` overlay keys a patch by one exact read, so it cannot change every list read of a project (read
 all), shape a `threads.watch` feed, share guesses with other views of the page, or send a twice-pressed mark once after
 reconnect. S4c is the design step that gives the overlay those, then S4b and the shared-panel views (S4d) move onto it.
@@ -22,15 +22,15 @@ unless the pending read was sent after the band was admitted or comparable revis
 parked (orchestrator, 2026-12-31: no fourth round); S4b and S4d stay blocked, waiting on `^s4cvrt9m`. Retries bounded by the write record (S4e `^s4ertry7`), restores against removals across
 sessions (S4f `^s4frstr9`) and persistence through S3's outbox (S4g `^s4gbxq2k`) wait on it, as do S4b and S4d.
 
-| Slice        | State                     | Revision                       | Proof                                                              |
-| ------------ | ------------------------- | ------------------------------ | ------------------------------------------------------------------ |
-| S1           | on main                   | 9eda6278b8e                    | docs only                                                          |
-| S2a          | on main (server side)     | 786adf2898c                    | fleet preflight babfcc9a38a464d5, unit 7d6fe2e6b5615e63            |
-| S2b          | handed over               | szslmwvv (keep/s2b-change-log) | fleet unit f6102094d10f60da (104 tests), handover f07c1570601c4388 |
-| S3           | on main (thread 784b668b) | 67587373ea4                    | in that thread                                                     |
-| S4a          | handed over               | lvxttyyy (keep/s4a-since)      | fleet unit 139a6d54afaa8808 (70 tests)                             |
-| S4c, S4b     | parked, S4b waits on S4c  |                                |                                                                    |
-| S5–S7, E1–E3 | not started               |                                |                                                                    |
+| Slice        | State                     | Revision                  | Proof                                                              |
+| ------------ | ------------------------- | ------------------------- | ------------------------------------------------------------------ |
+| S1           | on main                   | 9eda6278b8e               | docs only                                                          |
+| S2a          | on main (server side)     | 786adf2898c               | fleet preflight babfcc9a38a464d5, unit 7d6fe2e6b5615e63            |
+| S2b          | on main (batch 5)         | 3ae81369a777              | fleet unit f6102094d10f60da (104 tests), handover f07c1570601c4388 |
+| S3           | on main (thread 784b668b) | 67587373ea4               | in that thread                                                     |
+| S4a          | handed over               | lvxttyyy (keep/s4a-since) | fleet unit 139a6d54afaa8808 (70 tests)                             |
+| S4c, S4b     | parked, S4b waits on S4c  |                           |                                                                    |
+| S5–S7, E1–E3 | not started               |                           |                                                                    |
 
 ## 1. The question
 
