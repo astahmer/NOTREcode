@@ -98,7 +98,22 @@ describe('notre compute over notre serve', () => {
         // While gpu-1's worker is up: the coordinator's own rows, and the totals summed from them on stderr.
         const workers = yield* at(['fleet', 'workers'])
         const shown = yield* at(['compute', 'show', 'gpu-1'])
-        const releasedLine = yield* at(['compute', 'release', 'gpu-1', '--confirm'])
+        const machineHome = path.join(home, 'machines', 'gpu-1')
+        const releasedLine = yield* Effect.gen(function* () {
+          const output = yield* at(['compute', 'release', 'gpu-1', '--confirm'])
+          assert.isFalse(yield* fs.exists(machineHome), 'release must remove machines/gpu-1')
+          return output
+        }).pipe(
+          // Inspect once before scratch cleanup. A failed listing must preserve the original release failure.
+          Effect.tapCause(() =>
+            fs.readDirectory(machineHome).pipe(
+              Effect.matchEffect({
+                onFailure: error => Effect.logError('Could not list machines/gpu-1 after release', error),
+                onSuccess: entries => Effect.logError('Remaining entries in machines/gpu-1 after release', entries),
+              }),
+            ),
+          ),
+        )
 
         const printed: ReadonlyArray<readonly [string, string]> = [
           ['notre compute providers', providers],
