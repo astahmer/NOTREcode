@@ -3363,6 +3363,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             at,
             // Made into rows only for a list on screen: a long thread draws on every stream event.
             turns: open ? turns : [],
+            names: model.threadView.names,
             read: turnsRead(model.threadView),
             failedLatest: model.runControl.state === 'failed',
             seq: readerAt(model)?.seq ?? null,
