@@ -67,6 +67,7 @@ t3code page that documents the feature, in t3code's `docs/user/` at commit
 | `notret3-themes` | The default look and the five t3code palettes | `appearance.md` |
 | `notret3-prompt-links` | Prompt links: open a thread with a drafted prompt, never sent | `prompt-links.md` |
 | `notret3-stash` | Prompt stash: Mod+S stashes or restores a draft | `composer.md#prompt-stash` |
+| `notret3-header` | The thread header's Toggle thread details panel, Toggle terminal drawer and Toggle right panel | `apps/web/src/components/chat/PanelLayoutControls.tsx` |
 | `agent-loop` | Needed by `agent-runtimes` and `side-chat` (turn queue) | `requires` |
 | `runs` | Needed by `agent-runtimes`, `checkpoints` and `delegation` | `requires` |
 | `tools` | Needed by `workspace` | `requires` |
@@ -84,7 +85,7 @@ with `notre plugins enable <id>`. `notre packs preview packs/notret3` lists
 every plugin it changes.
 
 It sets `project-scripts` to read a project's `t3.json` actions next to its
-NOTREcode scripts, and six settings that match t3code:
+NOTREcode scripts, and seven settings that match t3code:
 
 - `threads.snoozePresets`: t3code's Snooze options (in an hour, in 3 hours,
   later today, tomorrow, next week; `thread-sidebar.md`)
@@ -94,7 +95,12 @@ NOTREcode scripts, and six settings that match t3code:
 - `web.keymapActive`: the t3code key bindings (`keybindings.md`)
 - `web.settingsOpensIn`: Settings opens as a dialog over the page, as t3code's
   does
-- `web.regions`: no status bar under the page, as t3code has none
+- `web.composerHint`: the empty message box says "Ask anything. @ files,
+  $ skills, / commands", as t3code's does (`composer.md`)
+- `web.regions`: no status bar under the page; a thread header with only
+  its project and title, the run state and the three toggles; a message box
+  with attach, the model, send and nothing under it; no timeline rail, as
+  t3code draws them
 
 Removing the pack puts each of these settings back as it was.
 
