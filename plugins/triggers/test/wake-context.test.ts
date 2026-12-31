@@ -8,13 +8,15 @@ import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
 import { builtin, local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { expandWake, type Fire, triggersFire, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['triggers'])
 
 const NoConfig = Schema.Struct({})
 
@@ -51,15 +53,14 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       ],
     }),
   ]
-  const booted = onlyBuiltins(['threads', 'runs'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => withConfigBuiltin([...booted.entries(distribution), ...extra]),
+    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !ownPlugins.has(entry.id)), ...extra]),
     plugins: [triggersPlugin({ reconcileInterval: '1 minute' })],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named, Effect.provideService(CurrentInvocation, alice))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
 }
 
 const alice = human('alice', { correlationId: 'test' })

@@ -94,10 +94,10 @@ const refused = (made: Scene, who: Invocation, all: ReadonlyArray<Call>, expecte
       }),
     { discard: true },
   )
-const withQueue = { also: ['integration-queue'], inProject: true }
+const withQueue = { inProject: true }
 /** A supervisor that starts nothing and answers as if it had. */
 const withStarts = {
-  also: ['processes'],
+  settings: { processes: {} },
   own: [
     builtin({
       id: 'fixture-starts',
@@ -140,7 +140,7 @@ const started = {
 
 /** Files that are never written: the answer says they were. */
 const withWrites = {
-  also: ['tools'],
+  settings: { tools: {} },
   own: [
     builtin({
       id: 'fixture-writes',
@@ -358,7 +358,7 @@ describe('a change to a thread needs the right to make it there', () => {
           'member',
         )
       }),
-      { also: ['goals'], inProject: true },
+      { inProject: true },
     ),
   )
 

@@ -6,7 +6,6 @@ import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersFire, triggersGet } from '@notrecode/triggers/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
@@ -43,14 +42,21 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', model: 'scripted/default', tools: [] }] })],
     }),
   ]
-  const booted = onlyBuiltins(['threads', 'runs', 'pr-steward', ...(triggers ? ['triggers'] : [])])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...booted.entries(distribution), ...extra],
+    builtins: distribution => [...distribution, ...extra],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named, Effect.provideService(CurrentInvocation, alice))
+  // The steward is off in a new installation; `triggers` false is a person who switched that plugin off.
+  const switches = { 'pr-steward': { enabled: true }, ...(triggers ? {} : { triggers: { enabled: false } }) }
+
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.writeFileString(`${home}/config.json`, JSON.stringify({ plugins: { builtin: switches } }))
+
+    return yield* use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
+  })
 }
 
 /**

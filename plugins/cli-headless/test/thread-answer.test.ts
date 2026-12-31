@@ -4,7 +4,6 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, threadsCreate, threadsExport, threadsImport } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 import { answerFromThread } from '../src/cli/thread-answer.ts'
@@ -31,16 +30,15 @@ describe('the answer of an external agent', () => {
   it.live('a turn at the end of a long thread is answered with its own messages, oldest first', () =>
     Effect.gen(function* () {
       const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-thread-answer-' })
-      const booted = onlyBuiltins(['threads'])
       const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-      const runtime = local({ project: null, pluginLoad: 'off', builtins: booted.entries, plugins: [] }).pipe(Layer.provide(environment))
+      const runtime = local({ project: null, pluginLoad: 'off', plugins: [] }).pipe(Layer.provide(environment))
       yield* Effect.gen(function* () {
         const kernel = yield* Kernel
         const { id } = yield* kernel.invoke(threadsCreate, { title: 'long' })
         const document = yield* kernel.invoke(threadsExport, { threadId: id })
         const long = yield* kernel.invoke(threadsImport, { document: { ...document, messages: messagesOf(id) }, asNew: true })
         assert.strictEqual(yield* answerFromThread(input => kernel.invoke(messagesList, input), long.id, startedAt), 'answer 1\nanswer 2')
-      }).pipe(withInvocation(human('alice')), Effect.scoped, Effect.provide(runtime), booted.named)
+      }).pipe(withInvocation(human('alice')), Effect.scoped, Effect.provide(runtime))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

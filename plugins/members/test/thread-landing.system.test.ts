@@ -101,7 +101,7 @@ describe('a landing through the queue', () => {
           }
           assert.deepStrictEqual([...callers], ['service:integrations'])
         }),
-        { also: ['integration-queue'], inProject: true, own: [watching] },
+        { inProject: true, own: [watching] },
       )
     },
     // Real git and a queue run for two entries.

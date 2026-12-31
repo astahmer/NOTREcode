@@ -5,11 +5,13 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backlogReconcile } from '../src/contracts.ts'
 import { backlogPlugin } from '../src/plugin.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['backlog'])
 
 /** Who called `backlog.reconcile`, as the observer saw it. */
 interface Poll {
@@ -40,15 +42,14 @@ const pollObserver = (seen: Queue.Queue<Poll>): Plugin =>
 
 /** One local runtime on a scratch home, with the backlog plugin's poll on and the observer loaded beside it. */
 const session = (home: string, seen: Queue.Queue<Poll>, use: Effect.Effect<void, never, Kernel | Scope.Scope>) => {
-  const booted = onlyBuiltins(['threads', 'runs'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: booted.entries,
+    builtins: distribution => distribution.filter(entry => !ownPlugins.has(entry.id)),
     plugins: [backlogPlugin({ pollMinutes: 5 }), pollObserver(seen)],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
 describe('the scheduled reconcile', () => {

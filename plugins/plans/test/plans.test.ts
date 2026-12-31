@@ -50,7 +50,11 @@ const gated: PlanDefinition = {
  * it (SQLite migrations, every built-in, then a durable run drained by the run worker) passes the 2 s default on a cold
  * module graph, so each scenario gets 20 s.
  */
-const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>) =>
+const scenario = (
+  title: string,
+  body: (kernel: KernelShape) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>,
+  off: ReadonlyArray<string> = [],
+) =>
   it.effect(
     title,
     () =>
@@ -58,6 +62,7 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
         const filename = yield* databaseFile
         yield* session({
           home: filename,
+          off,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* body(kernel)
@@ -348,10 +353,13 @@ describe('the approval rule', () => {
   })
 })
 
-scenario('a missing judge cannot approve a step and names the switch', () =>
-  Effect.gen(function* () {
-    const result = yield* ConditionProbes.judge({ question: 'Done?', criteria: 'Verified', evidence: '', model: undefined, timeout: null })
-    assert.strictEqual(result._tag, 'Unavailable')
-    assert.include(result.reason, 'notre plugins enable decide')
-  }),
+scenario(
+  'a missing judge cannot approve a step and names the switch',
+  () =>
+    Effect.gen(function* () {
+      const result = yield* ConditionProbes.judge({ question: 'Done?', criteria: 'Verified', evidence: '', model: undefined, timeout: null })
+      assert.strictEqual(result._tag, 'Unavailable')
+      assert.include(result.reason, 'notre plugins enable decide')
+    }),
+  ['decide'],
 )

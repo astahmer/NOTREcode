@@ -3,7 +3,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, type FileSystem, Layer, Option, type Path, type Schema } from 'effect'
 import { local } from '../src/index.ts'
-import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** Hands out the `DrivingSettings` a plugin of this runtime reads. */
@@ -52,7 +51,6 @@ const withHouseProfile = <A, E>(
       Effect.provide(
         local({
           project: dirs.project,
-          builtins: onlyBuiltins(['threads', 'delegation']).entries,
           pluginLoad: 'off',
           plugins: [drivingOf(found)],
         }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),

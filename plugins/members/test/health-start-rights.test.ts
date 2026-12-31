@@ -26,7 +26,7 @@ const restricted = builtin({
     }),
   ],
 })
-const options = { also: ['health'], own: [restricted] }
+const options = { own: [restricted] }
 const failure = { source: 'fixture', problem: 'export failed', hint: 'Check the destination.' }
 
 describe('Health thread access', { timeout: 30_000 }, () => {

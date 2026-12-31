@@ -29,7 +29,8 @@ const prepare = ({ read }: Calls, threads: Threads) =>
     }
   })
 const lists = sceneWith(prepare)
-const withLists = { also: ['goals', 'plans', 'drafts', 'whiteboard', 'artifacts', 'agent-mail', 'activity', 'backlog', 'delegation'], inProject: true }
+/** With the lists that are off in a new installation. */
+const withLists = { inProject: true, settings: { backlog: {}, 'task-collab': {}, whiteboard: {} } }
 const Files = Schema.Struct({
   artifacts: Schema.Array(Schema.Struct({ name: Schema.NullOr(Schema.String), size: Schema.Number })),
   next: Schema.NullOr(Schema.String),
@@ -183,7 +184,7 @@ const typing = [
 ] as const
 /** A machine whose processes are the ones a case names, once it knows its threads. */
 const withProcesses = (table: Ref.Ref<Table>) => ({
-  also: ['processes', 'processes-supervisor', 'host-monitor'],
+  settings: { ...withLists.settings, processes: {}, 'processes-supervisor': {} },
   own: [
     builtin({
       id: 'fixture-processes',
@@ -400,7 +401,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           }
         }
       }),
-      { ...withLists, also: [...withLists.also, 'task-collab'] },
+      withLists,
     ),
   )
 
@@ -476,7 +477,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
         // A limit counts the items shown.
         for (const operation of ['backlog.list', 'backlog.ready']) assert.include(yield* said(alice, operation, { limit: 1 }), 'Paint the door', operation)
       }).pipe(Effect.provide(NodeServices.layer)),
-      { ...withLists, also: [...withLists.also, 'task-collab'] },
+      withLists,
     ),
   )
 
@@ -533,7 +534,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           )
         }
       }).pipe(Effect.provide(NodeServices.layer)),
-      { ...withLists, also: [...withLists.also, 'task-collab'], own: [twoChanges] },
+      { ...withLists, own: [twoChanges] },
     ),
   )
 
@@ -637,7 +638,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           assert.deepStrictEqual([own?.command, own?.env, others.length], ['serve Shared', { STAGE: 'Shared stage' }, 0])
           assert.strictEqual(yield* said(guest, 'host.processes'), 'OperationDenied')
         }),
-        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+        { ...withLists, ...withProcesses(table) },
       )
     }),
   )
@@ -744,7 +745,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
             assert.strictEqual(whole.command, 'serve Shared', operation)
           }
         }),
-        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+        { ...withLists, ...withProcesses(table) },
       )
     }),
   )
@@ -792,7 +793,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
             [undefined, undefined, undefined],
           )
         }).pipe(Effect.scoped),
-        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+        { ...withLists, ...withProcesses(table) },
       )
     }),
   )
@@ -829,7 +830,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           yield* kernel.invoke(threadsShare, { thread: secret.id, with: 'dave', rights: ['read'] }).pipe(withInvocation(alice))
           assert.deepStrictEqual(yield* startsAs(dave), [done, done, taken, taken, taken, taken])
         }),
-        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+        { ...withLists, ...withProcesses(table) },
       )
     }),
   )
@@ -895,7 +896,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           const differs = expected.flatMap((row, at) => (Equal.equals(row, answered[at]) ? [] : [row[0]]))
           assert.deepStrictEqual(differs, [])
         }),
-        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+        { ...withLists, ...withProcesses(table) },
       )
     }),
   )

@@ -4,7 +4,6 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type PlanDefinition, plansStart } from '@notrecode/plans'
 import { builtin, local } from '@notrecode/runtime'
-import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
 import { BrowserUse } from '../src/contracts.ts'
@@ -30,7 +29,7 @@ describe('a plan the owner started', () => {
           project: null,
           pluginLoad: 'off',
           builtins: distribution => [
-            ...withoutToolingBuiltins(distribution).filter(({ id }) => id !== 'browser-use'),
+            ...distribution,
             builtin({ id: 'browser-use', description: 'Under test.', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [browserUsePlugin()] }),
           ],
         }).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))))

@@ -27,7 +27,7 @@ const counter = builtin({
     }),
   ],
 })
-const withCounter = { also: ['shared-panels'], own: [counter] }
+const withCounter = { own: [counter] }
 
 const at = (thread: string) => ({ thread, kind: 'counter', id: 'votes' })
 const decodePanels = Schema.decodeUnknownEffect(Schema.Struct({ panels: Schema.Array(Schema.Struct({ values: Schema.Record(Schema.String, Schema.Json) })) }))
@@ -165,7 +165,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         }
       }),
       // Presence comes on once the installation has people; this scratch one is turned on by hand.
-      { also: ['shared-panels', 'presence'], own: [counter], settings: { presence: {} } },
+      { own: [counter], settings: { presence: {} } },
     ),
   )
 
@@ -192,7 +192,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         assert.include(yield* made.said(alice, 'sharedPanels.show', { ...at(thread), session: 'alice-laptop', at: null }), '"shown":true')
         yield* bobsVotes.until(['bob-laptop', 'alice-laptop'])
       }).pipe(Effect.scoped),
-      { also: ['shared-panels', 'presence'], own: [counter], settings: { presence: {} } },
+      { own: [counter], settings: { presence: {} } },
     ),
   )
 
@@ -207,7 +207,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         assert.notStrictEqual(yield* made.said(alice, 'presence.setVisibility', { where: false }), 'failed')
         yield* bobs.until(['bob-laptop'])
       }).pipe(Effect.scoped),
-      { also: ['shared-panels', 'presence'], own: [counter], settings: { presence: {} } },
+      { own: [counter], settings: { presence: {} } },
     ),
   )
 
@@ -234,7 +234,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         const daves = yield* listen(made, dave, thread, 'votes', 'dave-laptop')
         yield* daves.until(['bob-laptop', 'alice-laptop', 'dave-laptop'])
       }).pipe(Effect.scoped),
-      { also: ['shared-panels', 'presence'], own: [counter], settings: { presence: {} } },
+      { own: [counter], settings: { presence: {} } },
     ),
   )
 
@@ -259,7 +259,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         assert.strictEqual(yield* looked(made, carol, thread), 'OperationDenied')
         assert.strictEqual(yield* made.said(carol, 'sharedPanels.show', { ...at(thread), session: 'guest-phone-1', at: null }), 'OperationDenied')
       }).pipe(Effect.scoped),
-      { also: ['shared-panels', 'presence'], own: [counter], settings: { presence: {} } },
+      { own: [counter], settings: { presence: {} } },
     ),
   )
 

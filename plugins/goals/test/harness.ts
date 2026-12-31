@@ -169,12 +169,11 @@ export const session = <A, E>(input: {
     project: null,
     pluginLoad: 'off',
     // The config built-in writes a thread's route (`agent-loop.modelRoute`), the one a goal round runs on.
-    // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: a
-    // scenario brings its own `workspace.root` for the checks it declares.
+    // A scenario with checks brings its own `workspace.root`, so the plugins built on the real one stay out of it.
     builtins: distribution =>
       withConfigBuiltin([
-        ...withoutToolingBuiltins(distribution).filter(
-          entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks', ...(input.off ?? [])].includes(entry.id),
+        ...(input.checks === undefined ? distribution : withoutToolingBuiltins(distribution)).filter(
+          entry => !['triggers', 'goals', ...(input.off ?? [])].includes(entry.id),
         ),
         ...extra,
       ]),

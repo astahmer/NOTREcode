@@ -5,12 +5,14 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, offlineModels, scriptedModels } from '@notrecode/models'
 import { builtin, local, type Runtime } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { makeSpacesPlugin, spacesCreate, spacesPageCreate, spacesPin } from '../src/index.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['spaces'])
 
 const NoConfig = Schema.Struct({})
 
@@ -71,15 +73,14 @@ const session = <A, E>(options: { readonly home: string; readonly workspace: str
       plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default' })],
     }),
   ]
-  const booted = onlyBuiltins(['threads', 'runs', 'drafts', 'artifacts'])
   const runtime = local({
     project: options.workspace,
     pluginLoad: 'off',
-    builtins: distribution => [...booted.entries(distribution), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !ownPlugins.has(entry.id)), ...extra],
     plugins: [makeSpacesPlugin()],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+  return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
 /**

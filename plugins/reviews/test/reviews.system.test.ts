@@ -61,6 +61,7 @@ describe('review gates on a JJ thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
+            off: ['workspace', 'integration-queue'],
             plugins: [workspacePlugin({ environment: jjEnvironment }), integrationQueuePlugin({ batchSize: 1, ownAuthors: [jjEnvironment.JJ_EMAIL] })],
             turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'feature.txt', content: 'first\nsecond\n' } }] }, { text: ['added feature.txt'] }],
           },
@@ -137,6 +138,7 @@ describe('review gates on a multi-repo thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
+            off: ['workspace', 'integration-queue'],
             plugins: [workspacePlugin({ environment: jjEnvironment }), integrationQueuePlugin({ batchSize: 1, ownAuthors: [jjEnvironment.JJ_EMAIL] })],
             turns: [
               {

@@ -12,10 +12,12 @@ import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/mode
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs'
 import { builtin, local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Schema, type Scope, Stream } from 'effect'
+
+/** Handed to the runtime below, with settings of their own. */
+const ownPlugins = new Set(['delegation', 'triggers'])
 
 const NoConfig = Schema.Struct({})
 
@@ -99,11 +101,10 @@ const session = <A, E>(home: string, turnEnded: Deferred.Deferred<void>, use: Ef
       ],
     }),
   ]
-  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...booted.entries(distribution), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !ownPlugins.has(entry.id)), ...extra],
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       delegationPlugin({ stagger: { enabled: false } }),
@@ -111,7 +112,7 @@ const session = <A, E>(home: string, turnEnded: Deferred.Deferred<void>, use: Ef
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
 const alice = human('alice', { correlationId: 'test' })

@@ -9,7 +9,6 @@ import { membersAdd, orgsCreate, threadsShare } from '@notrecode/members/contrac
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsGet } from '@notrecode/runs/contracts'
 import { builtin, Runtime, server } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -29,10 +28,6 @@ const job: Invocation = { participant: { id: 'automation:sweep', kind: 'automati
 const missing = 'thread-that-never-was'
 const token = 'token-of-alice-0123456789'
 
-const base = ['threads', 'runs', 'usage', 'decide', 'inbox', 'members', 'agent-loop', 'agent-presets', 'budgets'] as const
-const plain = onlyBuiltins([...base])
-/** With what sets a budget of its own: a goal's cost limit and a plan's budget. */
-const withGoals = onlyBuiltins([...base, 'triggers', 'goals', 'plans'])
 const models = builtin({
   id: 'models',
   description: 'Scripted models.',
@@ -41,13 +36,15 @@ const models = builtin({
   plugins: () => [modelsPlugin(), scriptedModels({ turns: [{ toolCalls: [{ name: 'budgets_list', params: {} }] }, { text: ['done'] }] })],
 })
 
-/** One running server on a scratch home; `use` calls it as each person. */
-const boot = <A, E, R>(use: Effect.Effect<A, E, R>, booted = plain) =>
+/** One running server on a scratch home; `use` calls it as each person. `off` are the built-ins a person switched off. */
+const boot = <A, E, R>(use: Effect.Effect<A, E, R>, off: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-' })
     const config: Schema.Json = {
+      // Who may change a thread is asked here, not whether a person must confirm it.
+      approvals: { mode: 'full-access' },
       server: {
         host: '127.0.0.1',
         port: 0,
@@ -56,6 +53,7 @@ const boot = <A, E, R>(use: Effect.Effect<A, E, R>, booted = plain) =>
       },
       plugins: {
         builtin: {
+          ...Object.fromEntries(off.map(id => [id, { enabled: false }])),
           budgets: { enabled: true },
           members: { enabled: true, config: { defaultVisibility: 'private' } },
           'agent-loop': {
@@ -75,13 +73,12 @@ const boot = <A, E, R>(use: Effect.Effect<A, E, R>, booted = plain) =>
         server({
           project: null,
           pluginLoad: 'off',
-          builtins: distribution => withConfigBuiltin([...booted.entries(distribution).filter(entry => entry.id !== 'models'), models]),
+          builtins: distribution => withConfigBuiltin([...distribution, models]),
         }).pipe(
           Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_SECRET_ALICE: token } }))),
           Layer.provide(NodeServices.layer),
         ),
       ),
-      booted.named,
     )
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, NodeServices.layer)))
 
@@ -287,6 +284,8 @@ describe('changing a thread’s agent or budget', () => {
           yield* kernel.invoke(threadsShare, { thread: mine, with: 'guest:inv:*', rights: ['read', 'steer', 'approve'] }).pipe(withInvocation(alice))
           for (const [operation, input] of approved(mine)) assert.strictEqual(yield* answer(guest, operation, input), 'done', operation)
         }),
+        // Invitations never let a guest hold `approve`; without them, this plugin's own rule decides alone.
+        ['invites'],
       ),
     60_000,
   )
@@ -557,7 +556,6 @@ describe('changing a thread’s agent or budget', () => {
             for (const [operation, input] of changes(row))
               assert.strictEqual(yield* answer(alice, operation, input), 'done', `${row.budget.scope} ${operation}`)
         }),
-        withGoals,
       ),
     60_000,
   )

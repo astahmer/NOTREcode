@@ -275,7 +275,6 @@ describe('the skills of a thread’s project', () => {
           assert.strictEqual(yield* said(dave, operation, { ...input, thread: secret.id }), 'OperationDenied', operation)
         }
       }),
-      { also: ['skills'] },
     ),
   )
 })

@@ -67,7 +67,6 @@ describe('the clean-up of a thread', () => {
         const { items } = yield* read(bob, 'leftovers.list', { thread }).pipe(Effect.flatMap(decodeRows))
         assert.strictEqual(items.find(({ id }) => id === `trigger:${script}`)?.detail, `script a command; disable trigger wake ${thread} on script a command`)
       }),
-      { also: ['leftovers'] },
     ),
   )
 })

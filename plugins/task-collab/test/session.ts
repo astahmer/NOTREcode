@@ -8,11 +8,13 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { taskCollabPlugin } from '../src/index.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['task-collab'])
 
 const NoConfig = Schema.Struct({})
 
@@ -36,22 +38,27 @@ const reviewer = (request: ModelRequest): ScriptedTurn =>
 export const session = <A, E>(
   use: (dirs: { readonly workspace: string }) => Effect.Effect<A, E, Kernel | Scope.Scope | FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>,
   extraPlugins: ReadonlyArray<Plugin<RuntimeServices>> = [],
+  /** What the installation's configuration says of a built-in plugin, such as one switched off. */
+  configured: Readonly<Record<string, Schema.Json>> = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-task-collab-' })
     const workspace = path.join(root, 'workspace')
+    const home = path.join(root, 'home')
     yield* fs.makeDirectory(workspace, { recursive: true })
+    yield* fs.makeDirectory(home, { recursive: true })
+    // The answers here are the plugin's own refusals, not the ask that comes before a call of an agent.
+    yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' }, plugins: { builtin: configured } }))
     const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
     const entry = (id: string, plugins: () => ReadonlyArray<Plugin<RuntimeServices>>) =>
       builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins() })
-    const booted = onlyBuiltins(['threads', 'runs', 'usage', 'ui-host'])
     const runtime = local({
       project: null,
       pluginLoad: 'off',
       builtins: distribution => [
-        ...booted.entries(distribution),
+        ...distribution.filter(entry => !ownPlugins.has(entry.id)),
         entry('models', () => [modelsPlugin(), scriptedModels({ turns: [reviewer], repeat: true })]),
         entry('tools', () => [tools]),
         entry('agent-loop', () => [
@@ -64,8 +71,8 @@ export const session = <A, E>(
       ],
       plugins: [taskCollabPlugin(), ...extraPlugins],
     })
-    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: path.join(root, 'home') } })))
-    return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
+    return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
 const alice = human('alice', { correlationId: 'test' })

@@ -1,3 +1,3 @@
 {
-  "test/plan-step.test.ts": ["agent.threadRoute","chrome.goOn","chrome.session","chrome.stop","health.list","plans.start","runs.body","runs.drive","runs.get","runs.kinds","runs.list","runs.recover","runs.start","runs.watch","threads.create","threads.get","usage.report"]
+  "test/plan-step.test.ts": ["agent.threadRoute","chrome.goOn","chrome.session","chrome.stop","health.list","integrations.watch","plans.start","runs.body","runs.drive","runs.get","runs.kinds","runs.list","runs.recover","runs.start","runs.watch","threads.create","threads.get","usage.report"]
 }

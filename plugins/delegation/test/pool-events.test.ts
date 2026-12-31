@@ -5,7 +5,6 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, PubSub, Schedule, Schema, type Scope, Stream } from 'effect'
 import {
   backlogList,
@@ -22,6 +21,9 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { runsList, type RunSummary } from '@notrecode/runs/contracts'
 import { delegationPlugin, PoolRules } from '../src/plugin.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['delegation'])
 
 /**
  * The automatic pool (D5): nothing arms it but the settings themselves, and nothing else the person who sets
@@ -53,6 +55,8 @@ interface PoolState {
   readonly attempts: Array<string>
   /** The board's changes, as `backlog.watch` carries them; unset, the watch never sends one. */
   readonly watch?: PubSub.PubSub<BacklogChange>
+  /** How many subscriptions to `watch` have opened: from then on a published change is heard. */
+  listeners?: number
   /** How many `backlog.watch` subscriptions to fail before one opens: a source that stopped answering. */
   failWatch?: number
   /** An item whose start fails with a fault that hit everything, rather than the item's own refusal. */
@@ -214,15 +218,19 @@ const fixture = (state: PoolState) =>
             return Stream.fail(new BacklogFailure({ message: 'the board stopped answering', hint: 'Retry once it answers.' }))
           }
 
-          // Long-lived, as the board's own watch is: only a subscription that is listening hears a change, so a test
-          // settles before it publishes (see `settled`).
-          return state.watch === undefined ? Stream.never : Stream.fromPubSub(state.watch)
+          // Long-lived, as the board's own watch is: only a subscription that is listening hears a change, so it says when
+          // it is, and a test waits for that before it publishes (see `listening`).
+          return state.watch === undefined
+            ? Stream.never
+            : PubSub.subscribe(state.watch).pipe(
+                Effect.tap(() => Effect.sync(() => (state.listeners = (state.listeners ?? 0) + 1))),
+                Effect.map(Stream.fromSubscription),
+                Stream.unwrap,
+              )
         },
       }),
     ]),
   })
-
-const booted = onlyBuiltins(['threads', 'runs', 'triggers', 'host-monitor'])
 
 const session = <A, E>(state: PoolState, use: Effect.Effect<A, E, Kernel | LiveConfig | ConfigStore | Scope.Scope>) =>
   Effect.gen(function* () {
@@ -231,12 +239,12 @@ const session = <A, E>(state: PoolState, use: Effect.Effect<A, E, Kernel | LiveC
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: booted.entries,
+      builtins: distribution => distribution.filter(entry => !ownPlugins.has(entry.id)),
       plugins: [delegationPlugin(), fixture(state)],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
 
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
 
 /** Waits for `check` to hold, waking every 20 ms for up to about 5 s, and answers whether it did. */
@@ -261,9 +269,12 @@ const within = (ms: number, check: () => boolean) =>
 // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves an absence: no signal says a second pass will not come, and the pool's tick is real seconds
 const quiet = Effect.sleep('1.2 seconds')
 
-/** Long enough for the loop to open its subscriptions: a change published before one listens is heard by nobody. */
-// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the loop opens its two watch sources on fibers it forks, and nothing tells the test when the board's watch is listening
-const settled = Effect.sleep('250 millis')
+/** Waits until the loop hears the board, `more` subscriptions after the first: a change published before that is lost. */
+const listening = (state: PoolState, more = 0) =>
+  Effect.map(
+    until(() => (state.listeners ?? 0) > more),
+    heard => assert.isTrue(heard, 'the pool follows the board'),
+  )
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), 30_000)
@@ -541,6 +552,8 @@ describe('the pool that runs itself', () => {
         attempts: [],
         participant: '',
         watch,
+        // Held before the boot: an armed pool may make its first pass before this test's body runs.
+        holdStart: gate,
       }
       yield* session(
         state,
@@ -548,8 +561,7 @@ describe('the pool that runs itself', () => {
           const live = yield* LiveConfig
           // The pass is held inside its first start — the item is claimed and its thread is not made yet — and a change
           // that has nothing to do with the band lands there.
-          state.holdStart = gate
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaaa'))
           assert.isTrue(yield* until(() => state.startWaits >= 1))
           yield* Effect.flatMap(ConfigStore, store =>
@@ -593,14 +605,15 @@ describe('the pool that runs itself', () => {
         attempts: [],
         participant: '',
         watch,
+        // Held before the boot: an armed pool may make its first pass before this test's body runs.
+        holdStart: gate,
       }
       yield* session(
         state,
         Effect.gen(function* () {
           // The first pass is held inside its first start. While it works, the turn that held a place settles and fifty
           // item changes land: one place opens, and one more pass is all that may answer it.
-          state.holdStart = gate
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaaa'))
           assert.isTrue(yield* until(() => state.startWaits >= 1))
           state.runs.length = 0
@@ -652,7 +665,7 @@ describe('the pool that runs itself', () => {
         Effect.gen(function* () {
           // One tick at once, one at three seconds: the board's watch failed at the start and is opened again by then.
           assert.isTrue(yield* until(() => state.reads >= 2))
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaaa'))
           // The next tick is about three seconds away: an answer inside this window is the reopened source, not the timer.
           assert.isTrue(yield* within(1500, () => state.reads >= 3), 'the source reopened, so its change decided')
@@ -716,7 +729,7 @@ describe('the pool that runs itself', () => {
           // change wakes can only run after this one ended, so its read of the queue is the signal that this pass stopped.
           state.settings['runs.pool'] = { every: 3600, paused: true }
           state.holdStart = undefined
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaab'))
           yield* Deferred.succeed(gate, undefined)
 
@@ -751,7 +764,7 @@ describe('the pool that runs itself', () => {
           assert.isTrue(yield* until(() => state.attempts.length >= 1))
           // The change wakes one pass behind this one, and it finds the pause the fault left: its read of the queue is the
           // signal that the pass with the fault is over.
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaab'))
           assert.isTrue(yield* until(() => state.reads >= 2))
           // One attempt: the fault is nobody's item's own, so the two other items are left for the next pass.
@@ -785,9 +798,10 @@ describe('the pool that runs itself', () => {
           const kernel = yield* Kernel
           const live = yield* LiveConfig
           const before = (yield* kernel.generation).id
-          yield* settled
+          yield* listening(state)
           yield* PubSub.publish(watch, changed('aaaa'))
           assert.isTrue(yield* until(() => state.reads >= 1))
+          const opened = state.listeners
 
           // A setting the plugin copies at setup: every built-in is resolved again, runs included, and the loop with it.
           yield* Effect.flatMap(ConfigStore, store =>
@@ -799,8 +813,8 @@ describe('the pool that runs itself', () => {
 
           // The new loop decides at once, then its own subscription answers a change.
           assert.isTrue(yield* until(() => state.reads >= 2))
+          yield* listening(state, opened)
           const decided = state.reads
-          yield* settled
           yield* PubSub.publish(watch, changed('aaab'))
           assert.isTrue(yield* within(1500, () => state.reads > decided), 'the reloaded loop still follows the board')
         }),

@@ -1,6 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { delegationPlugin } from '@notrecode/delegation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Schema, type Scope } from 'effect'
@@ -62,7 +61,6 @@ describe('goals.brief', () => {
           yield* session({
             home,
             script: () => ({ text: ['working'] }),
-            plugins: [delegationPlugin({})],
             use: Effect.gen(function* () {
               const kernel = yield* Kernel
               const sql = yield* SqlClient.SqlClient

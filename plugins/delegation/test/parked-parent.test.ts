@@ -8,7 +8,6 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
@@ -16,6 +15,9 @@ import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notreco
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { agentChildren, delegationReport, delegationSettled } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
+
+/** Handed to the runtime below, with settings of their own. */
+const ownPlugins = new Set(['delegation', 'triggers'])
 
 /**
  * A person's pending decision outranks a child's report. A child parked on an approval still lets its coordinator finish
@@ -121,16 +123,14 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
       ],
     }),
   ]
-  // Only what these cases call: a boot of every built-in imports the whole distribution first.
-  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: options.workspace,
     pluginLoad: 'off',
-    builtins: distribution => [...booted.entries(distribution), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !ownPlugins.has(entry.id)), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin({}), ...options.fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
 /** The home and workspace of one test run. */

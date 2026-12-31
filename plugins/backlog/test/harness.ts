@@ -7,7 +7,6 @@ import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
-import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { integrationQueuePlugin } from '@notrecode/integration-queue'
@@ -105,13 +104,14 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...(options.integrationQueue === undefined ? [] : [entry('integration-queue', () => [integrationQueuePlugin(options.integrationQueue ?? {})])]),
     ...(options.plugins === undefined ? [] : [entry('scripted-landing', () => options.plugins ?? [])]),
   ]
+  // A session without its own workspaces or landing queue is an installation that switched them off: its folder is no
+  // repository, and a scripted landing queue answers in place of the real one.
+  const off = new Set([...(options.workspaces === undefined ? ['workspace'] : []), ...(options.integrationQueue === undefined ? ['integration-queue'] : [])])
   const runtime = local({
     project: options.workspace,
     pluginLoad: 'off',
     builtins: distribution => [
-      // The landing queue ships on and drags `workspace` and `tools` with it: this suite adds its own entries for those
-      // (a scripted landing, a scratch tools-core, the workspace records it names), so the built-in ones stay out.
-      ...withoutToolingBuiltins(distribution).filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
+      ...distribution.filter(entry => !off.has(entry.id)),
       ...extra,
       builtin({ id: 'backlog', description: 'backlog', enabledByDefault: true, config: NoConfig, plugins: () => [backlogPlugin(options.backlog ?? {})] }),
     ],

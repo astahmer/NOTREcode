@@ -12,7 +12,6 @@ import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { local } from '../src/index.ts'
 import { builtin } from '../src/builtin.ts'
 import type { BuiltinPlugin } from '../src/builtins.ts'
-import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** Offers once each time the message stream starts: at the subscription, then at every restart. */
@@ -26,9 +25,9 @@ const startsOf = (starts: Queue.Queue<string>) =>
 const configOf = (id: string, config: Schema.Json) =>
   Effect.flatMap(ConfigStore, store => store.write({ scope: 'installation' }, { plugins: { builtin: { [id]: { config } } } }))
 
-/** A boot of `plugin` and the built-ins `also` names, with one thread whose message stream is open. */
+/** A boot with `plugin` set to `config` and one thread whose message stream is open. */
 const withOpenStream = <A, E>(
-  { plugin, config, also = [] }: { readonly plugin: string; readonly config: JsonObject; readonly also?: ReadonlyArray<string> },
+  { plugin, config }: { readonly plugin: string; readonly config: JsonObject },
   use: (session: { readonly thread: string; readonly starts: Queue.Queue<string> }) => Effect.Effect<A, E, Kernel | ConfigStore | LiveConfig>,
 ) =>
   Effect.gen(function* () {
@@ -47,8 +46,10 @@ const withOpenStream = <A, E>(
       Effect.provide(
         local({
           project: dirs.project,
-          builtins: onlyBuiltins(['threads', plugin, ...also]).entries,
           pluginLoad: 'off',
+          // The pool reads the backlog, off in a new installation. Switched on here and not in the file: each case replaces
+          // the whole file, which would switch it off again.
+          builtins: distribution => distribution.map(entry => (entry.id === 'backlog' ? { ...entry, enabledByDefault: true } : entry)),
           plugins: [startsOf(starts)],
         }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
       ),
@@ -122,7 +123,7 @@ const poolConfigOf = (config: Schema.Json) =>
  * control — a `runs` key the plugin copies at setup still rebuilds, which is what would restart an open stream.
  */
 const poolSetting = (steps: ReadonlyArray<{ readonly config: JsonObject; readonly refused: string }>) =>
-  withOpenStream({ plugin: 'delegation', config: { maxTasksPerCall: 28 }, also: ['backlog', 'host-monitor'] }, ({ starts }) =>
+  withOpenStream({ plugin: 'delegation', config: { maxTasksPerCall: 28 } }, ({ starts }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const live = yield* LiveConfig
@@ -195,35 +196,33 @@ const proofs = {
    * `maxUncollected` refuses only results that already ended, so a call with nothing collected passes it: the proof
    * needs a refusal that answers after the limit, and that is the load gate at 0, which no machine is under.
    */
-  'delegation.maxUncollected': withOpenStream(
-    { plugin: 'delegation', config: { maxTasksPerCall: 28, loadBelow: 0 }, also: ['host-monitor'] },
-    ({ thread, starts }) =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const live = yield* LiveConfig
-        const generation = (yield* kernel.generation).id
-        // Never set: the default 32 lets three more be asked for, and the load gate is what answers.
-        const underDefault = yield* refusal(thread, 3)
-        assert.include(underDefault, 'at or above 0')
-        assert.notInclude(underDefault, 'maxUncollected')
+  'delegation.maxUncollected': withOpenStream({ plugin: 'delegation', config: { maxTasksPerCall: 28, loadBelow: 0 } }, ({ thread, starts }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const live = yield* LiveConfig
+      const generation = (yield* kernel.generation).id
+      // Never set: the default 32 lets three more be asked for, and the load gate is what answers.
+      const underDefault = yield* refusal(thread, 3)
+      assert.include(underDefault, 'at or above 0')
+      assert.notInclude(underDefault, 'maxUncollected')
 
-        yield* configOf('delegation', { maxTasksPerCall: 28, loadBelow: 0, maxUncollected: 2 })
-        const applied = yield* live.apply()
-        assert.deepStrictEqual([...applied.changed], ['plugins.builtin.delegation'])
-        assert.isNull(applied.generation)
-        const lowered = yield* refusal(thread, 3)
-        assert.include(lowered, 'uncollected (of 2 allowed)')
-        assert.include(lowered, 'would exceed maxUncollected')
-        assert.strictEqual((yield* kernel.generation).id, generation)
+      yield* configOf('delegation', { maxTasksPerCall: 28, loadBelow: 0, maxUncollected: 2 })
+      const applied = yield* live.apply()
+      assert.deepStrictEqual([...applied.changed], ['plugins.builtin.delegation'])
+      assert.isNull(applied.generation)
+      const lowered = yield* refusal(thread, 3)
+      assert.include(lowered, 'uncollected (of 2 allowed)')
+      assert.include(lowered, 'would exceed maxUncollected')
+      assert.strictEqual((yield* kernel.generation).id, generation)
 
-        // The control: a setting the plugin copies at setup still rebuilds, and that is what restarts the stream.
-        yield* configOf('delegation', { maxTasksPerCall: 2, loadBelow: 0, maxUncollected: 2 })
-        assert.strictEqual((yield* live.apply()).generation, generation + 1)
-        yield* Queue.take(starts)
-        assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
-      }),
+      // The control: a setting the plugin copies at setup still rebuilds, and that is what restarts the stream.
+      yield* configOf('delegation', { maxTasksPerCall: 2, loadBelow: 0, maxUncollected: 2 })
+      assert.strictEqual((yield* live.apply()).generation, generation + 1)
+      yield* Queue.take(starts)
+      assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
+    }),
   ),
-  'side-chat.onlyReads': withOpenStream({ plugin: 'delegation', config: { maxDepth: 2, maxTasksPerCall: 28 }, also: ['side-chat'] }, ({ thread, starts }) =>
+  'side-chat.onlyReads': withOpenStream({ plugin: 'delegation', config: { maxDepth: 2, maxTasksPerCall: 28 } }, ({ thread, starts }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const store = yield* ConfigStore

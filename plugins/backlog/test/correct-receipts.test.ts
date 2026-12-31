@@ -6,11 +6,13 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { usageCorrectCopies } from '@notrecode/runtime-contracts/usage'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { usageCorrect } from '@notrecode/usage/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { backlogPlugin } from '../src/plugin.ts'
+
+/** Handed to the runtime below with settings of its own. */
+const ownPlugins = new Set(['backlog'])
 
 const at = Date.UTC(2026, 11, 24, 12)
 
@@ -25,8 +27,12 @@ describe('the receipts of a corrected call', () => {
         version: '0.0.0',
         setup: Effect.flatMap(SqlClient.SqlClient, sql => Effect.as(Deferred.succeed(opened, sql), [])),
       })
-      const booted = onlyBuiltins(['threads', 'runs', 'usage'])
-      const runtime = local({ project: null, pluginLoad: 'off', builtins: booted.entries, plugins: [backlogPlugin({}), database] })
+      const runtime = local({
+        project: null,
+        pluginLoad: 'off',
+        builtins: distribution => distribution.filter(entry => !ownPlugins.has(entry.id)),
+        plugins: [backlogPlugin({}), database],
+      })
       const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
       yield* Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -52,7 +58,7 @@ describe('the receipts of a corrected call', () => {
         const stopped = yield* Effect.flip(list)
         assert.include(JSON.stringify(stopped), '10001 backlog receipts')
         assert.include(JSON.stringify(stopped), 'needs an index on the thread first')
-      }).pipe(withInvocation(human('local')), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+      }).pipe(withInvocation(human('local')), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -6,7 +6,6 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { BacklogFailure, backlogList, backlogStart, type Item, type StartResult, TrackerFailure } from '@notrecode/backlog/contracts'
 import { hostMetrics, type HostMetrics } from '@notrecode/host-monitor/contracts'
 import { runsList, type RunSummary } from '@notrecode/runs/contracts'
@@ -15,6 +14,9 @@ import { workstreamAsksGet, WorkstreamFailure, workstreamThread } from '@notreco
 import { ConfigProvider, Effect, FileSystem, Layer, Schema, type Scope } from 'effect'
 import { delegationFill } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
+
+/** Handed to the runtime below: the first with settings of its own, `workstream` as a stand-in some cases leave out. */
+const ownPlugins = new Set(['delegation', 'workstream'])
 
 interface FillRun {
   readonly queued?: boolean
@@ -242,8 +244,6 @@ const fillInput = (overrides: Partial<typeof delegationFill.input.Type> = {}): t
   ...overrides,
 })
 
-const booted = onlyBuiltins(['threads', 'runs', 'triggers', 'host-monitor'])
-
 const session = (state: FillState, use: Effect.Effect<void, unknown, Kernel | Scope.Scope>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -251,11 +251,11 @@ const session = (state: FillState, use: Effect.Effect<void, unknown, Kernel | Sc
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: booted.entries,
+      builtins: distribution => distribution.filter(entry => !ownPlugins.has(entry.id)),
       plugins: [delegationPlugin(), fixture(state)],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>) =>
@@ -603,7 +603,7 @@ describe('delegation.fill', () => {
         runs: activeRuns(8),
         load: 1,
         // The wait between tries is 0 here, so the two failures fit in one test.
-        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { retryAfterMinutes: 0, maxFailures: 2 } },
+        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { every: 0, retryAfterMinutes: 0, maxFailures: 2 } },
         ready: [{ id: 'aaaa' }, { id: 'aaab' }],
         starts: [],
         failOn: 'aaaa',

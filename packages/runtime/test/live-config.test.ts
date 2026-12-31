@@ -6,9 +6,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { builtin, configResolve, local, type ProfileOptions, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore, trustGrant } from '../src/index.ts'
+import { builtin, configResolve, local, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore, trustGrant } from '../src/index.ts'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
-import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** A plugin whose setup records the `approvals.mode` its generation was built with. */
@@ -57,13 +56,6 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 
-/** `inbox` is the built-in the cases switch, `budgets` the one whose bad settings are refused: it keeps its own default. */
-const booted = onlyBuiltins(['inbox', 'usage'])
-const builtins: NonNullable<ProfileOptions['builtins']> = distribution => [
-  ...booted.entries(distribution),
-  ...distribution.filter(entry => entry.id === 'budgets'),
-]
-
 /** A built-in whose one setting is read in each call, so a change to it alone takes the live-settings fast path. */
 const liveFixture = builtin({
   id: 'fixture-live',
@@ -104,7 +96,7 @@ const withProjectPlugin = <A, E, R>(use: (dirs: Effect.Success<typeof scratch>) 
 
     return yield* use(dirs).pipe(
       Effect.provide(
-        local({ project: dirs.project, builtins: distribution => [...builtins(distribution), liveFixture], pluginLoad: 'once' }).pipe(
+        local({ project: dirs.project, builtins: distribution => [...distribution, liveFixture], pluginLoad: 'once' }).pipe(
           Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
         ),
       ),
@@ -155,9 +147,7 @@ describe('live configuration', () => {
         assert.isNull(again.generation, 'unchanged documents build no generation')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, builtins, pluginLoad: 'off', plugins: [recorder(seen)] }).pipe(
-            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
-          ),
+          local({ project: dirs.project, pluginLoad: 'off', plugins: [recorder(seen)] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -177,7 +167,7 @@ describe('live configuration', () => {
           assert.isFalse(yield* hasOperation('inbox.list'))
         }).pipe(
           Effect.provide(
-            local({ project: dirs.project, builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+            local({ project: dirs.project, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
           ),
         )
       }).pipe(Effect.provide(platform)),
@@ -201,7 +191,7 @@ describe('live configuration', () => {
           assert.isFalse(yield* hasOperation('inbox.list'))
         }).pipe(
           Effect.provide(
-            local({ project: dirs.project, builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+            local({ project: dirs.project, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
           ),
         )
       }).pipe(Effect.provide(platform)),
@@ -227,9 +217,7 @@ describe('live configuration', () => {
         assert.strictEqual(yield* kernel.invoke(fixtureEcho, { text: 'still pinned' }, { pin }), 'still pinned', 'the new generation serves the pin')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, builtins, pluginLoad: 'once', plugins: [echoFixture] }).pipe(
-            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
-          ),
+          local({ project: dirs.project, pluginLoad: 'once', plugins: [echoFixture] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -248,7 +236,7 @@ describe('live configuration', () => {
         assert.include(failed.message, 'plugins.builtin.budgets.config is invalid')
         assert.strictEqual((yield* kernel.generation).id, before)
         assert.isTrue(yield* hasOperation('inbox.list'))
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -272,7 +260,7 @@ describe('live configuration', () => {
         assert.deepInclude(yield* kernel.invoke(configResolve, { key: 'runs.enabled' }), { value: true, source: 'default' })
         const unknown = yield* Effect.flip(kernel.invoke(configResolve, { key: 'nope.thing' }))
         assert.strictEqual(unknown._tag, 'ConfigResolveFailed')
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -301,9 +289,7 @@ describe('live configuration', () => {
         assert.isTrue(yield* hasOperation('inbox.list'), 'the write through the store applied live')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, builtins, pluginLoad: 'off', watchConfig: true, configStore }).pipe(
-            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
-          ),
+          local({ project: dirs.project, pluginLoad: 'off', watchConfig: true, configStore }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -323,7 +309,7 @@ describe('live configuration', () => {
         yield* live.apply()
         assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
         assert.isFalse(yield* hasOperation('inbox.list'), 'the project config applies without a restart')
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -364,7 +350,7 @@ describe('live configuration', () => {
           after.plugins.sources.map(source => source.name),
           'project',
         )
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'once' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'once' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -407,7 +393,7 @@ describe('live configuration', () => {
         assert.isFalse(yield* hasOperation('inbox.list'), 'the project config stays loaded')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, builtins: distribution => [...builtins(distribution), liveFixture], pluginLoad: 'off' }).pipe(
+          local({ project: dirs.project, builtins: distribution => [...distribution, liveFixture], pluginLoad: 'off' }).pipe(
             Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
           ),
         ),
@@ -448,7 +434,7 @@ describe('live configuration', () => {
         assert.include(failed.message, 'broken.plugin.ts')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, builtins: distribution => [...builtins(distribution), liveFixture], pluginLoad: 'once' }).pipe(
+          local({ project: dirs.project, builtins: distribution => [...distribution, liveFixture], pluginLoad: 'once' }).pipe(
             Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
           ),
         ),
@@ -522,7 +508,7 @@ describe('live configuration', () => {
         yield* live.apply({ force: true })
         assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
         assert.isFalse(yield* hasOperation('inbox.list'), 'the project config stays loaded')
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -541,7 +527,7 @@ describe('live configuration', () => {
         const malformed = yield* Effect.flip(live.apply())
         assert.strictEqual(malformed._tag, 'PluginApplyFailed')
         assert.isTrue(malformed.refused, 'a malformed document is a refused configuration')
-      }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 
@@ -561,7 +547,7 @@ describe('live configuration', () => {
           ['planCacheCapacity'],
         )
         assert.strictEqual((yield* kernel.planCache).capacity, 7, 'the new generation keeps the running capacity')
-      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 

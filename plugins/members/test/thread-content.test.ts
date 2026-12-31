@@ -123,27 +123,9 @@ const steering = ({ id, checkpoint }: On): ReadonlyArray<Call> => [
   ['vcs.snapshot.release', { commitId: commit, owner: { thread: id, by: 'panel' } }],
 ]
 const withContent = {
-  also: [
-    'goals',
-    'plans',
-    'project-checks',
-    'checkpoints',
-    'delegation',
-    'notreui',
-    'shared-panels',
-    'code-viewer',
-    'code-intel',
-    'catch-up',
-    'handoff',
-    'share-links',
-    'agent-browser',
-    'thread-notify',
-    'tools',
-    'ui-host',
-  ],
   inProject: true,
-  // Off until somebody shares.
-  settings: { 'share-links': {} },
+  // Off in a new installation.
+  settings: { 'agent-browser': {}, checkpoints: {}, 'code-intel': {}, 'project-checks': {}, 'share-links': {}, tools: {} },
 }
 
 // The first case pays the cold start of the runtime, which took over 10 s on a busy worker (2026-12-26).

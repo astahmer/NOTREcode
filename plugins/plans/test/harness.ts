@@ -159,6 +159,8 @@ export const session = <A, E>(input: {
   readonly checks?: ChecksFixture
   /** Replaces the agent loop with a turn counter: a plan round then costs one countable call and never a model. */
   readonly agent?: TurnCounter
+  /** Built-ins a person switched off, by id. */
+  readonly off?: ReadonlyArray<string>
   /** What a scenario's plans call besides the runtime's own operations. */
   readonly plugins?: ReadonlyArray<Plugin>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
@@ -169,12 +171,10 @@ export const session = <A, E>(input: {
     pluginLoad: 'off',
     builtins: distribution =>
       withConfigBuiltin([
-        // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: a
-        // scenario's checks run on the scratch `workspace.root` this harness contributes.
-        ...withoutToolingBuiltins(distribution).filter(
-          entry =>
-            !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'config'].includes(entry.id) &&
-            !(agent !== undefined && entry.id === 'agent-loop'),
+        // A scenario's checks run on the scratch `workspace.root` below, so the plugins built on the real one stay out of
+        // it, as the agent loop does when a counting agent stands in for it.
+        ...(input.checks === undefined ? distribution : withoutToolingBuiltins(distribution)).filter(
+          entry => !(agent !== undefined && entry.id === 'agent-loop') && !(input.off ?? []).includes(entry.id),
         ),
         builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
         ...(input.plugins === undefined

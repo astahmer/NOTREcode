@@ -3,7 +3,6 @@ import { backlogCreate, backlogList } from '@notrecode/backlog'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { workstreamPlugin } from '@notrecode/workstream'
 import { workstreamRows, workstreamSources } from '@notrecode/workstream/sources'
 import { Effect, Queue, Stream } from 'effect'
 import { tasksCancel, tasksClaim, tasksList, tasksPublish, tasksWatch } from '../src/contracts.ts'
@@ -21,31 +20,29 @@ describe('shared tasks in the joined work list', () => {
   it.live(
     'a published item is one row with its task under it; a claim is told to who watches, and changes the line',
     () =>
-      session(
-        () =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const heard = yield* Queue.unbounded<string>()
-            yield* kernel.stream(tasksWatch, {}).pipe(
-              Stream.runForEach(change => Queue.offer(heard, change._tag === 'Changed' ? change.id : 'subscribed')),
-              Effect.forkScoped,
-            )
-            assert.strictEqual(yield* Queue.take(heard), 'subscribed')
-            const item = yield* publish
-            assert.strictEqual(yield* Queue.take(heard), item.id)
-            const read = Effect.map(kernel.invoke(workstreamRows, {}), joined =>
-              joined.rows.filter(row => row.title === 'Ship the parser').map(row => [row.source, row.lines.map(line => line.text)]),
-            )
-            assert.deepStrictEqual(yield* read, [['backlog', ['Shared task · open, nobody has it yet']]])
+      session(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const heard = yield* Queue.unbounded<string>()
+          yield* kernel.stream(tasksWatch, {}).pipe(
+            Stream.runForEach(change => Queue.offer(heard, change._tag === 'Changed' ? change.id : 'subscribed')),
+            Effect.forkScoped,
+          )
+          assert.strictEqual(yield* Queue.take(heard), 'subscribed')
+          const item = yield* publish
+          assert.strictEqual(yield* Queue.take(heard), item.id)
+          const read = Effect.map(kernel.invoke(workstreamRows, {}), joined =>
+            joined.rows.filter(row => row.title === 'Ship the parser').map(row => [row.source, row.lines.map(line => line.text)]),
+          )
+          assert.deepStrictEqual(yield* read, [['backlog', ['Shared task · open, nobody has it yet']]])
 
-            yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
-            assert.strictEqual(yield* Queue.take(heard), item.id)
-            assert.deepStrictEqual(yield* read, [['backlog', ['Shared task · 1 of 3 agents']]])
+          yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
+          assert.strictEqual(yield* Queue.take(heard), item.id)
+          assert.deepStrictEqual(yield* read, [['backlog', ['Shared task · 1 of 3 agents']]])
 
-            yield* kernel.invoke(tasksCancel, { task: item.id, confirm: true })
-            assert.deepStrictEqual(yield* read, [['backlog', []]], 'a cancelled task says nothing')
-          }),
-        [workstreamPlugin()],
+          yield* kernel.invoke(tasksCancel, { task: item.id, confirm: true })
+          assert.deepStrictEqual(yield* read, [['backlog', []]], 'a cancelled task says nothing')
+        }),
       ),
     // Boots the local runtime (SQLite, every built-in).
     15_000,
@@ -64,7 +61,6 @@ describe('shared tasks in the joined work list', () => {
             assert.strictEqual(joined.unplaced.length, 1)
           }),
         [
-          workstreamPlugin(),
           definePlugin({
             id: 'narrow',
             version: '1.0.0',
@@ -92,7 +88,6 @@ describe('shared tasks in the joined work list', () => {
             )
           }),
         [
-          workstreamPlugin(),
           definePlugin({
             id: 'stuck',
             version: '1.0.0',
@@ -106,13 +101,16 @@ describe('shared tasks in the joined work list', () => {
   it.live(
     'without workstream both plugins still work and put nothing anywhere',
     () =>
-      session(() =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          yield* publish
-          assert.strictEqual((yield* kernel.invoke(tasksList, {})).length, 1)
-          assert.strictEqual((yield* Effect.exit(kernel.invoke(workstreamSources, {})))._tag, 'Failure')
-        }),
+      session(
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* publish
+            assert.strictEqual((yield* kernel.invoke(tasksList, {})).length, 1)
+            assert.strictEqual((yield* Effect.exit(kernel.invoke(workstreamSources, {})))._tag, 'Failure')
+          }),
+        [],
+        { workstream: { enabled: false } },
       ),
     15_000,
   )

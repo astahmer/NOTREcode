@@ -8,11 +8,11 @@ import { lockedThreads } from '@notrecode/threads/ancestry'
 import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Option } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
-import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
-/** Threads alone: neither the config nor the tools plugin is on, and the rule still holds. */
-const builtins: NonNullable<ProfileOptions['builtins']> = onlyBuiltins(['threads']).entries
+/** The plugins that ask before a call: with neither of them on, the rule still holds. */
+const askers = new Set(['config', 'tools'])
+const builtins: NonNullable<ProfileOptions['builtins']> = distribution => distribution.filter(entry => !askers.has(entry.id))
 
 const booted = (dirs: { readonly home: string; readonly project: string }) =>
   local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))

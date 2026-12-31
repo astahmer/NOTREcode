@@ -4,7 +4,6 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
-import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform } from './harness.ts'
 
 /** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */
@@ -44,24 +43,13 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], 
   }
 })
 
-/** Trust itself is part of the runtime; `tracing` is the opt-in built-in the project configs turn on, so it keeps its own default. */
-const booted = onlyBuiltins(['threads', 'runs'])
-const builtins: NonNullable<ProfileOptions['builtins']> = distribution => [
-  ...booted.entries(distribution),
-  ...distribution.filter(entry => entry.id === 'tracing'),
-]
-
 /** One process lifetime on `home`, as an entry point runs it. */
 const session = <A, E>(options: {
   readonly home: string
   readonly profile: ProfileOptions
   readonly variables?: Record<string, string>
   readonly use: Effect.Effect<A, E, Kernel | Runtime>
-}) =>
-  options.use.pipe(
-    Effect.provide(local({ ...options.profile, builtins }).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home, ...options.variables })))),
-    booted.named,
-  )
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home, ...options.variables })))))
 
 const operationIds = Effect.map(
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.operations),
@@ -328,7 +316,7 @@ describe('project trust', () => {
           Effect.flatMap(error => (error._tag === 'TrustError' ? Effect.succeed(error) : Effect.die(error))),
         )
         assert.match(refused.reason, /no project/u)
-      }).pipe(Effect.provide(local({ project: userHome, builtins, pluginLoad: 'once' }).pipe(Layer.provide(environment({ HOME: userHome })))))
+      }).pipe(Effect.provide(local({ project: userHome, pluginLoad: 'once' }).pipe(Layer.provide(environment({ HOME: userHome })))))
     }).pipe(Effect.provide(platform)),
   )
 

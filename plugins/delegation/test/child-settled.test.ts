@@ -7,12 +7,14 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
+
+/** Handed to the runtime below, with settings of their own. */
+const ownPlugins = new Set(['delegation', 'triggers'])
 
 const NoConfig = Schema.Struct({})
 
@@ -67,15 +69,14 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
       ],
     }),
   ]
-  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...booted.entries(distribution), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !ownPlugins.has(entry.id)), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), ...options.plugins],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
 /** Records each `models.invoke` request, in the order the provider receives it. */

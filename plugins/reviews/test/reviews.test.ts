@@ -335,6 +335,7 @@ describe('review gates', () => {
           home: dirs.home,
           workspace: dirs.workspace,
           reviews: { mode: 'human' },
+          off: ['integration-queue'],
           turns: [
             { toolCalls: [{ name: 'fs_write', params: { path: 'new.txt', content: 'hello\n' } }] },
             { toolCalls: [{ name: 'shell_run', params: { command: ': vitest run' } }] },

@@ -77,7 +77,6 @@ describe('a review in an organization', () => {
           home,
           unasked: true,
           own: [builtin({ id: 'fixture-cut', description: 'Ends early.', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [cut] })],
-          also: ['tools'],
           settings: { 'agent-loop': { defaultModel: 'scripted/default', agents: [{ id: 'default', tools: ['fs.write'] }] } },
         }
         const { threadId, runId } = yield* boot(

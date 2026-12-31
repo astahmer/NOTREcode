@@ -7,7 +7,6 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
-import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, type Duration, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
@@ -257,7 +256,8 @@ export const session = <A, E>(
       yield* fs.makeDirectory(home, { recursive: true })
       // `owner`, the default caller, owns the installation as the person who set the bridge up does: with no
       // organization only an installation owner may let Discord guests in (D126).
-      const config = { sharing: true, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
+      // `full-access`, because in the default mode the bridge's own share waits for an approval nobody gives here (g4estap7).
+      const config = { sharing: true, approvals: { mode: 'full-access' }, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
       yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config)}\n`)
     }
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0, options.platform ?? 'discord')
@@ -265,10 +265,8 @@ export const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: this
-      // suite's turns park on their own plugin's ask, and its home names no project for a root to scope.
       builtins: distribution => [
-        ...withoutToolingBuiltins(distribution).filter(entry => entry.id !== 'chat-bridge'),
+        ...distribution.filter(entry => entry.id !== 'chat-bridge'),
         builtin({
           id: 'models',
           description: 'Scripted models.',

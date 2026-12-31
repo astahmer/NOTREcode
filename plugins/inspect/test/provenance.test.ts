@@ -6,7 +6,6 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 
@@ -17,8 +16,6 @@ import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 
 const person = human('alice', { correlationId: 'inspect-test' })
 
-const booted = onlyBuiltins(['goals', 'inspect', 'ui-host', 'web'])
-
 const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -26,10 +23,10 @@ const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => withConfigBuiltin(booted.entries(distribution)),
+      builtins: distribution => withConfigBuiltin(distribution.map(entry => (entry.id === 'inspect' ? { ...entry, enabledByDefault: true } : entry))),
     })
     const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, environment)))), booted.named)
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, environment)))))
   }).pipe(Effect.provideService(CurrentInvocation, person), Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('ui.provenance', () => {

@@ -74,21 +74,9 @@ const managing = (id: string): ReadonlyArray<Call> => [
   ],
 ]
 const withReach = {
-  also: [
-    'agent-browser',
-    'chat-bridge',
-    'federation',
-    'ai-accounts',
-    'annotations',
-    'agent-runtimes',
-    'pr-steward',
-    'thread-notify',
-    'agent-mail',
-    'leftovers',
-    'integration-queue',
-  ],
   inProject: true,
-  settings: { 'ai-accounts': {} },
+  // Off in a new installation.
+  settings: { 'agent-browser': {}, 'agent-runtimes': {}, 'ai-accounts': {}, 'chat-bridge': {}, federation: {}, 'pr-steward': {} },
 }
 
 // The first case pays the cold start of the runtime, which took over 10 s on a busy worker (2026-12-26).

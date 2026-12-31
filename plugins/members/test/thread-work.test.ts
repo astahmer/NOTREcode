@@ -189,26 +189,9 @@ const editing = ({ id, board }: On): ReadonlyArray<Call> => [
 ]
 const changing = (made: Work, of: On) => [...steering(of), ...approving(of), ...posting(of), ...managing(made, of)]
 const withWork = {
-  also: [
-    'goals',
-    'plans',
-    'project-scripts',
-    'best-of',
-    'swarm',
-    'artifacts',
-    'whiteboard',
-    'drafts',
-    'delegation',
-    'project-checks',
-    'checkpoints',
-    'references',
-    'side-chat',
-    'notreui',
-    'shared-panels',
-    'code-viewer',
-    'thread-notify',
-  ],
   inProject: true,
+  // Off in a new installation.
+  settings: { backlog: {}, 'best-of': {}, checkpoints: {}, 'project-checks': {}, references: {}, swarm: {}, whiteboard: {} },
 }
 
 /** What the server does in a thread on its own: its landings, sweeps, checks and deliveries. */
@@ -321,7 +304,8 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
           'job',
         )
       }),
-      withWork,
+      // With agent presets, `context.compact` asks `agentPresets.resolve`, whose guard still holds a job back (j3bpr7sv).
+      { ...withWork, off: ['agent-presets'] },
     ),
   )
 
@@ -416,7 +400,7 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
           yield* refused(made, who, start, true, name)
         yield* refused(made, dave, start, false, 'member')
       }),
-      { ...withWork, also: [...withWork.also, 'backlog'] },
+      withWork,
     ),
   )
 

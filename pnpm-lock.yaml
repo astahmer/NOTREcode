@@ -7011,9 +7011,6 @@ importers:
       '@notrecode/decide':
         specifier: workspace:*
         version: link:../../decide
-      '@notrecode/delegation':
-        specifier: workspace:*
-        version: link:../../delegation
       '@notrecode/goals':
         specifier: workspace:*
         version: link:..

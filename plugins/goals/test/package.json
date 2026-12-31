@@ -14,7 +14,6 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/decide": "workspace:*",
-    "@notrecode/delegation": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/guards": "workspace:*",
     "@notrecode/inbox": "workspace:*",
