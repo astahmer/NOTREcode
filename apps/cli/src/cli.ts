@@ -114,19 +114,27 @@ const localFlag = Flag.Boolean('local').pipe(
   Flag.withDescription("Run it in this process, even when this installation's `notre serve` or shared daemon would take it."),
 )
 
+/** Inside an agent turn a query that leaves `thread` out is narrowed to the turn's thread; this flag asks every thread. */
+const allThreadsFlag = Flag.Boolean('all-threads').pipe(
+  Flag.withDefault(false),
+  Flag.withDescription("Inside an agent turn, do not narrow a query that leaves `thread` out to the turn's thread ($NOTRE_THREAD_ID)."),
+)
+
 /** `ops run` takes the two remote flags too: the operation it names exists on the server as well. */
-const opsRun = Command.make('run', { ...operationInput, ...remoteFlags, local: localFlag }, config =>
+const opsRun = Command.make('run', { ...operationInput, ...remoteFlags, local: localFlag, allThreads: allThreadsFlag }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.ops.run({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local }),
+    module =>
+      module.ops.run({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local, allThreads: config.allThreads }),
   ),
 ).pipe(described('ops run'))
 
 /** `ops watch` takes the two remote flags too: the stream then rides the server's WebSocket transport. */
-const opsWatch = Command.make('watch', { ...operationInput, ...remoteFlags, local: localFlag }, config =>
+const opsWatch = Command.make('watch', { ...operationInput, ...remoteFlags, local: localFlag, allThreads: allThreadsFlag }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.ops.watch({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local }),
+    module =>
+      module.ops.watch({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local, allThreads: config.allThreads }),
   ),
 ).pipe(described('ops watch'))
 

@@ -80,6 +80,7 @@
   "test/ops-ids.test.ts": [],
   "test/ops-run-route.test.ts": ["agent.run","agentPresets.resolve","health.list","integrations.watch","runs.recover","runs.watch","tools.exposed","tools.list"],
   "test/ops-run-stream.test.ts": ["agent.events","health.list","runs.recover","runs.watch"],
+  "test/ops-run-turn-thread.test.ts": [],
   "test/optional-providers.test.ts": ["spaces.create","spaces.get","tools.exposed","tools.list"],
   "test/packs.test.ts": ["health.list","integrations.watch","mcp.servers.add","mcp.servers.config","mcp.servers.remove","prompts.list","prompts.remove","prompts.save","runs.recover","runs.watch","secrets.backends","secrets.lookup","shell.run","skills.add","skills.get","skills.list","skills.remove","threads.list","threads.unlistedKinds","tools.exposed","tools.list","triggers.check","triggers.create","triggers.get","triggers.remove","ui.contributions","workspace.root"],
   "test/page-signals-refused.test.ts": ["tools.exposed","tools.ids"],

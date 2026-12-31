@@ -32,7 +32,7 @@ that sent it:
 - [x] (c) Thread metadata writes without paths (cmdrt9w5): rename, archive, unarchive, mark, markAllRead and see declare the running server as owner. Proof: apps/cli/test/thread-write-owner.test.ts and bundled scratch rename without a server. ^wr7thm35 #internal
 - [ ] (c) Every changing operation goes to the server unless its own definition says "local". Only after (a) and (b) have been live for a day without a surprise, in groups, the ones agents use most first (from y842dsy5) ^cmdrt9w5 #internal
 - [x] `notre doctor` asks the running server even across builds. Proof: apps/cli/test/doctor.test.ts, five tests passed (from y842dsy5) ^cmddc8k2 #internal
-- [ ] `notre ops run` fills in the calling thread when a query leaves `thread` out, and the answer does not say so: on 2026-12-25 a `usage.report` meant for all threads held only the caller's own 93 calls. The answer names the thread it was narrowed to, and the command has a documented way to ask for all threads (from x4rw0qh4) ^nrwtd7k4 #internal
+- [x] `notre ops run` and `ops watch` say on stderr which turn thread a query that left `thread` out was narrowed to, and `--all-threads` asks every thread (documented in apps/cli/README.md). Proof: apps/cli/test/ops-run-turn-thread.test.ts (from x4rw0qh4) ^nrwtd7k4 #internal
 
 ## Conditions
 

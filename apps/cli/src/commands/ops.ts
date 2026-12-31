@@ -144,6 +144,8 @@ export interface OpsCallOptions {
   readonly operation: string
   /** JSON text, or `-` for stdin. */
   readonly input: string
+  /** `--all-threads`: inside an agent turn, a query that leaves `thread` out is not narrowed to the turn's thread. */
+  readonly allThreads?: boolean
 }
 
 /** The kernel decodes with the operation's input schema and encodes with its output schema; the CLI only parses JSON. */
@@ -173,22 +175,33 @@ const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
  * whose input declares a top-level `thread` the JSON leaves out gets it, so `notre op run --remote fleet.run '…'` from a
  * turn's shell is attributed to that turn's thread. Any other mutation (archive, remove, integrate…) keeps a missing
  * `thread` missing, so a raw call can never act on the turn's own thread by omission. The registry is read only when the
- * variable is set.
+ * variable is set. `narrowedTo` names the thread a query was narrowed to: a `usage.report` meant for every thread once
+ * held only the caller's own calls and nothing said so (nrwtd7k4). `allThreads` (`--all-threads`) leaves it out.
  */
-const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json) {
+const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json, allThreads: boolean) {
+  const unchanged = { input, narrowedTo: undefined }
+  if (allThreads) return unchanged
   const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const object = Schema.decodeUnknownOption(InputObject)(input)
-  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
+  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return unchanged
   const operation = yield* contractOf(operationId)
 
-  if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operationId))) return input
+  if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operationId))) return unchanged
   const declared = Schema.decodeUnknownOption(TopLevelProperties)(operation.inputSchema)
-  return Option.isSome(declared) && 'thread' in declared.value.properties ? { ...object.value, thread: thread.value } : input
+  if (Option.isNone(declared) || !('thread' in declared.value.properties)) return unchanged
+  return { input: { ...object.value, thread: thread.value }, narrowedTo: operation.kind === 'query' ? thread.value : undefined }
 })
+
+/** The stderr line that says a query was narrowed to the turn's thread, and how to ask every thread instead. */
+const narrowedNote = (operationId: string, thread: string) =>
+  `${operationId}: narrowed to this turn's thread ${thread} ($NOTRE_THREAD_ID), as the input left \`thread\` out. Pass --all-threads to ask every thread.`
 
 /** The input a call sends, read before routing: a declared server route can depend on it (`CliNaming.server`). */
 const callInput = Effect.fn('ops call input')(function* (options: OpsCallOptions) {
-  return yield* withTurnThread(options.operation, yield* parseInput(options))
+  const filled = yield* withTurnThread(options.operation, yield* parseInput(options), options.allThreads === true)
+  if (filled.narrowedTo !== undefined) yield* (yield* Output).status(narrowedNote(options.operation, filled.narrowedTo))
+
+  return filled.input
 })
 
 /**
