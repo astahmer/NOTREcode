@@ -55,6 +55,53 @@ const lockOf = (home: string) =>
 
 describe('plugin lock pins the commit and the bytes (T19)', () => {
   it.live(
+    'keeps v1 when v2 appears, then restores v1 after an explicit v2 install',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* scratch
+        const repo = yield* repository
+        const first = yield* repo.head
+        yield* git(repo.root, 'tag', 'v1')
+        yield* session({ home, use: install(`git+${repo.root}#v1`) })
+        const pinned = yield* lockOf(home)
+        assert.deepStrictEqual(pinned.resolved, { commit: first })
+        assert.match(pinned.integrity, /^sha256-[0-9a-f]{64}$/)
+
+        const second = yield* publishV2(repo.root)
+        yield* git(repo.root, 'tag', 'v2')
+        yield* session({
+          home,
+          use: Effect.gen(function* () {
+            yield* invoke(kernel => kernel.invoke(pluginsUpdate, { id: 'greeter' }))
+            const unchanged = yield* lockOf(home)
+            assert.deepStrictEqual(unchanged.resolved, { commit: first })
+            assert.strictEqual(unchanged.integrity, pinned.integrity)
+            assert.strictEqual(yield* greet, 'hello ada')
+
+            yield* install(`git+${repo.root}#v2`)
+            const replacement = yield* lockOf(home)
+            assert.deepStrictEqual(replacement.resolved, { commit: second })
+            assert.match(replacement.integrity, /^sha256-[0-9a-f]{64}$/)
+            assert.notStrictEqual(replacement.integrity, pinned.integrity)
+            assert.strictEqual(yield* greet, 'hi ada')
+
+            const history = yield* invoke(kernel => kernel.invoke(pluginsHistory, {}))
+            const older = history.filter(entry => entry.status === 'good' && Object.keys(entry.files).length > 0).at(-1)
+            assert.isDefined(older)
+            yield* invoke(kernel => kernel.invoke(pluginsRevert, { to: older?.id ?? -1, restoreFiles: true }))
+            const restored = yield* lockOf(home)
+            assert.deepStrictEqual(restored.resolved, { commit: first })
+            assert.strictEqual(restored.integrity, pinned.integrity)
+            assert.deepStrictEqual(restored.source, pinned.source)
+            assert.strictEqual(yield* greet, 'hello ada')
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two local git releases and a plugin host reload for each replacement.
+    60_000,
+  )
+
+  it.live(
     'refuses an update whose tag moved to another commit, and takes it with acceptMovedTag',
     () =>
       Effect.gen(function* () {
