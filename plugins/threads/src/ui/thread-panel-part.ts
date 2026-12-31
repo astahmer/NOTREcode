@@ -1413,6 +1413,8 @@ const styles = {
     '&[data-context-slot="folded"]': { width: '40px' },
     '&[data-context-slot="folded"] [data-ui-item]:not([data-ui-item="core:context"])': { display: 'none' },
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
+    // A region with no item left (`web.regions` hid the core column and no plugin adds one) keeps no empty column either.
+    '&:not(:has([data-ui-item]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
   }),
   /**
