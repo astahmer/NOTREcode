@@ -31,3 +31,11 @@ always available first, with the default shell keys mapped onto the page’s typ
 before the shell’s own binding for that key and runs the same typed command a palette row or WebMCP call does;
 `page.layout.bottom.toggle` is the typed command for the bottom panel’s show/hide (`Ctrl+Alt+J`, its Hide button and the
 built-in `mod+j` binding).
+
+`web.hiddenParts` (empty by default) leaves out fixed parts of the page that no slot lists, so `web.regions` cannot hide
+them: the activity rail, the sidebar's header and list tools, a thread row's marks, the tabs, the thread header's launchers,
+model chip and share button, the turn rail, the column handle, the context column, date dividers, answer receipts, the
+composer's extras and the status bar (`PagePart`, `@notrecode/runtime-contracts/page-parts`). The page names them in
+`data-hidden-parts` on its root and loads their rules only once one is hidden (`HiddenParts`,
+`@notrecode/web-plugin/hidden-parts`); the command palette still opens every view a hidden part led to. A pack that
+copies a calmer tool sets it.
