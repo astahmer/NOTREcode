@@ -2223,6 +2223,16 @@ const styles = {
   callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
   callTitle: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg', fontSize: 'sm' }),
   callFailed: css.class({ flex: 'none', minWidth: 0, maxWidth: '55%', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
+  // The lines a call added and removed; drawn only by a page look that wants them (`web.looks` `call-chips`).
+  callCounts: css.class({
+    display: 'none',
+    flex: 'none',
+    gap: 0.5,
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    '& > [data-sign="+"]': { color: 'success-ink' },
+    '& > [data-sign="-"]': { color: 'danger-ink' },
+  }),
   rest: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   thoughtBody: css.class({
     margin: 0,
@@ -3639,6 +3649,7 @@ export const Timeline = TimelineDef.make({
         const metaSlot = TimelineTools.metaSlot(call.tool)
         const unmet = call.status === 'failed' || call.status === 'refused'
         const failedError = unmet ? TimelineRead.shortError(call.result?.output) : ''
+        const counts = ToolViews.lineCounts(view, call.input)
         const meta = slotItems(h, {
           slot: metaSlot,
           params: {
@@ -3680,6 +3691,17 @@ export const Timeline = TimelineDef.make({
                             .attr('data-part', 'call-text')
                             .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                         ]),
+                  ]),
+              ...(counts === undefined || unmet
+                ? []
+                : [
+                    h.span
+                      .class(styles.callCounts)
+                      .attr('data-part', 'call-counts')
+                      .children(
+                        ...(counts.added === 0 ? [] : [h.span.attr('data-sign', '+').children(`+${counts.added}`)]),
+                        ...(counts.removed === 0 ? [] : [h.span.attr('data-sign', '-').children(`-${counts.removed}`)]),
+                      ),
                   ]),
               ...(unmet && view?.outcome !== 'meta'
                 ? [

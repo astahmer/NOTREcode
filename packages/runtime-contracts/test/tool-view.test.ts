@@ -108,4 +108,15 @@ describe('ToolViews.groupLabel', () => {
     assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'run', 'launch'], viewOf }), 'Ran 2 commands, coordinated subagents')
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(views[2]), views[2])
   })
+
+  it('counts the lines a call adds and removes from the lines its view declares, and none for a read or a command', () => {
+    const edit: ToolView = { ...grep, approval: { verb: 'Edit', noun: 'file', lines: { field: 'edits', read: 'edits' } } }
+    const write: ToolView = { ...grep, approval: { verb: 'Write', noun: 'file', lines: { field: 'content', read: 'added' } } }
+    const run: ToolView = { ...grep, approval: { verb: 'Run', noun: 'command', lines: { field: 'command', read: 'command' } } }
+    assert.deepStrictEqual(ToolViews.lineCounts(edit, { edits: [{ old: 'a\nb', new: 'c' }] }), { added: 1, removed: 2 })
+    assert.deepStrictEqual(ToolViews.lineCounts(write, { content: 'one\ntwo\n' }), { added: 2, removed: 0 })
+    assert.isUndefined(ToolViews.lineCounts(run, { command: 'ls' }))
+    assert.isUndefined(ToolViews.lineCounts(grep, { pattern: 'x' }))
+    assert.isUndefined(ToolViews.lineCounts(write, '[redacted]'))
+  })
 })
