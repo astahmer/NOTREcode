@@ -131,7 +131,7 @@ describe('the NOTREcodex pack', () => {
       const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
       const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
       assert.deepStrictEqual(enabled, enabledIds, 'only the built-ins that match a Codex feature are on')
-      assert.strictEqual(disabled.length, 110, 'every built-in with no Codex feature is turned off')
+      assert.strictEqual(disabled.length, 113, 'every built-in with no Codex feature is turned off')
       assert.deepStrictEqual(disabled, [...new Set(disabled)])
       assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
       assert.deepStrictEqual(ids, [...enabled, ...disabled])

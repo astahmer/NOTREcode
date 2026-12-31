@@ -57,20 +57,14 @@
     {
       "id": "skills",
       "config": {
-        "projectRoots": [
-          ".claude/skills",
-          ".agents/skills"
-        ],
+        "projectRoots": [".claude/skills", ".agents/skills"],
         "claudeCommands": true
       }
     },
     {
       "id": "external-hooks",
       "config": {
-        "sources": [
-          "notrecode",
-          "claude"
-        ]
+        "sources": ["notrecode", "claude"]
       }
     },
     {
@@ -609,13 +603,7 @@
       "mode": "dark",
       "name": "notreclaude-dark"
     },
-    "approvals.cycle": [
-      "ask",
-      "auto-edit",
-      "plan",
-      "auto-review",
-      "full-access"
-    ],
+    "approvals.cycle": ["ask", "auto-edit", "plan", "auto-review", "full-access"],
     "tui.look": {
       "frame": "column",
       "startPane": "transcript",

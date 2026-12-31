@@ -65,7 +65,7 @@ in openai/codex at `cfbdbdc` on 2026-12-31.
 | `docklayout`           | The desktop app's panel layout                                        | `codex-rs/tui/src/sidebar_chooser.rs`              |
 | `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |
 
-It turns the other 110 built-ins off: Codex has no equivalent of them.
+It turns the other 113 built-ins off: Codex has no equivalent of them.
 A plugin with no row in this table stays off; a test fails when the two
 disagree.
 
