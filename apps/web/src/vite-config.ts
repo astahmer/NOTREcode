@@ -250,12 +250,14 @@ const pluginModuleSchema = (): Plugin => ({
   apply: 'build',
   enforce: 'pre',
   resolveId: {
-    filter: { id: /^effect(?:\/Schema)?$/u },
+    filter: { id: /^(?:effect(?:\/Schema)?|\.\/internal\/schema\/standardSchema\.js)$/u },
     async handler(source, importer) {
       if (source === 'effect' && importer?.endsWith('/web-plugin/src/module-schema.ts') === true) return pluginModuleBarrel
-      if (source !== 'effect/Schema' || importer !== pluginModuleBarrel) return null
-      const found = await this.resolve(source, `${repositoryRoot}apps/web/index.html`, { skipSelf: true })
-      if (found === null) throw new Error('effect/Schema was not found: update pluginModuleSchema in apps/web/src/vite-config.ts')
+      const copied = importer?.endsWith(`/Schema.js${pluginModuleCopy}`) === true
+      if (!copied && (source !== 'effect/Schema' || importer !== pluginModuleBarrel)) return null
+      const from = copied ? importer.slice(0, -pluginModuleCopy.length) : `${repositoryRoot}apps/web/index.html`
+      const found = await this.resolve(source, from, { skipSelf: true })
+      if (found === null) throw new Error(`${source} was not found: update pluginModuleSchema in apps/web/src/vite-config.ts`)
       return `${found.id}${pluginModuleCopy}`
     },
   },
@@ -284,10 +286,18 @@ const lazyEffect = [
   // Reading a JSON Schema back into a schema: only a plugin's page command does, in the lazy action table.
   /\/effect\/dist\/(?:SchemaRepresentation|internal\/schema\/fromJsonSchemaDocument)\.js$/u,
   // The whole `Schema` a plugin module is handed (`pluginModuleSchema`).
-  /\/effect\/dist\/Schema\.js\?plugin-module$/u,
+  /\/effect\/dist\/(?:Schema|internal\/schema\/standardSchema)\.js\?plugin-module$/u,
   // The terminal panel's emulator (`plugins/terminal`, xterm.js and its addons): fetched when a terminal mounts.
   /\/@xterm\//u,
 ]
+/**
+ * Writing a schema as a JSON Schema document and reading one back: a page command's input and WebMCP's tools. One file,
+ * outside the entry: page code reaches it through `SchemaRepresentation`, because one call of `Schema.toJsonSchemaDocument`
+ * from any lazy view keeps all of it in the page's first load (427 382 → 420 245 B gz, 2026-12-31). Its small helpers
+ * are named too: left out, they join `thread-messages`, and a load fetches that file and one more (42 instead of 40).
+ */
+const jsonSchemaModule =
+  /\/effect\/dist\/(?:JsonPointer|JsonSchema|SchemaRepresentation|internal\/(?:errors|jsonSchema)|internal\/schema\/(?:fromJsonSchemaDocument|fromRepresentation|toJsonSchemaDocument|toRepresentation))\.js$/u
 const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(late => late.test(id))
 
 /**
@@ -481,6 +491,7 @@ export const webViteConfig = (options: {
           codeSplitting: {
             includeDependenciesRecursively: false,
             groups: [
+              { name: 'json-schema', test: jsonSchemaModule, priority: 3 },
               { name: 'vendor', test: vendorModule, tags: ['$initial'], priority: 2 },
               { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
               { name: 'small-contracts', test: smallContractModule, priority: 1 },

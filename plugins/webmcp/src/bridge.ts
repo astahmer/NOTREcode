@@ -1,6 +1,6 @@
 import type { InvokeError, WireError } from '@notrecode/kernel/errors'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
-import { Effect, Option, Ref, Schema } from 'effect'
+import { Effect, Option, Ref, Schema, SchemaRepresentation } from 'effect'
 import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 
 /**
@@ -191,7 +191,10 @@ const pageTool = <Message>(options: {
     name,
     title: action.title,
     description: action.description,
-    inputSchema: Option.getOrElse(toJsonObject(Schema.toJsonSchemaDocument(action.input).schema), () => ({ type: 'object' })),
+    inputSchema: Option.getOrElse(
+      toJsonObject(SchemaRepresentation.toJsonSchemaDocument(SchemaRepresentation.toRepresentation(Schema.toCodecJson(action.input).ast)).schema),
+      () => ({ type: 'object' }),
+    ),
     annotations: { readOnlyHint: action.readOnly ?? false, consequentialHint: action.destructive ?? false },
     execute: input =>
       // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- `execute` is the WebMCP draft's own callback: the page must answer a Promise, so this is the browser boundary and the last place that can run the program

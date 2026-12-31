@@ -559,7 +559,12 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         description !== '' && h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
         tools(h, model, inputs.wrap),
       )
-  const panelBox = h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(settingsFrame.panel)
+  const panelBox = h.div
+    .key('settings-section-panel')
+    .attr('id', 'settings-section-panel')
+    .attr('role', 'tabpanel')
+    .attr('tabindex', '-1')
+    .class(settingsFrame.panel)
   const firstOfPlugin = active !== undefined && active.plugin !== '' && all.find(section => section.plugin === active.plugin) === active
   const ownsForm =
     active !== undefined &&

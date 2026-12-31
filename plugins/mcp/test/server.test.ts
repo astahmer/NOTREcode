@@ -146,7 +146,10 @@ describe('MCP server', () => {
           yield* nextNotification(client, 'notifications/tools/list_changed')
           const fresh = yield* connect(kernel)
           const expected = (yield* fresh.listTools()).tools
-          assert.includeMembers(expected.map(tool => tool.name), ['notes.count', 'notes.add'])
+          assert.includeMembers(
+            expected.map(tool => tool.name),
+            ['notes.count', 'notes.add'],
+          )
           assert.deepStrictEqual((yield* client.listTools()).tools, expected)
         }
       }),

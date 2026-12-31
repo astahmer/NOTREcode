@@ -48,19 +48,37 @@ describe('notre status', () => {
         assert.isTrue(status.success, status.output)
         const lines = status.stdout.split('\n')
         const headings = ['Installation', 'Model & approvals', 'Elsewhere']
-        assert.deepStrictEqual(lines.filter(line => headings.includes(line)), headings)
+        assert.deepStrictEqual(
+          lines.filter(line => headings.includes(line)),
+          headings,
+        )
         const verdict = lines.slice(0, lines.indexOf('Installation'))
         assert.match(verdict.join(' '), /^! needs an account\b/u)
         // A recovery command must be copyable from one physical line, even when the explanation wraps.
-        assert.isTrue(verdict.some(line => line.includes('notre accounts adopt')), status.stdout)
-        assert.isTrue(verdict.some(line => line.includes('notre setup')), status.stdout)
+        assert.isTrue(
+          verdict.some(line => line.includes('notre accounts adopt')),
+          status.stdout,
+        )
+        assert.isTrue(
+          verdict.some(line => line.includes('notre setup')),
+          status.stdout,
+        )
         assert.strictEqual(
-          verdict.map(line => line.trim()).join(' ').trim(),
+          verdict
+            .map(line => line.trim())
+            .join(' ')
+            .trim(),
           '! needs an account — nothing answers yet: run notre accounts adopt, or notre setup to add one',
         )
         const elsewhere = lines.slice(lines.indexOf('Elsewhere') + 1).map(line => line.trim())
-        assert.isTrue(elsewhere.some(line => line.includes('notre servers list')), status.stdout)
-        assert.isTrue(elsewhere.some(line => line.includes('notre harness peers')), status.stdout)
+        assert.isTrue(
+          elsewhere.some(line => line.includes('notre servers list')),
+          status.stdout,
+        )
+        assert.isTrue(
+          elsewhere.some(line => line.includes('notre harness peers')),
+          status.stdout,
+        )
         assert.include(elsewhere.join(' '), 'not checked (notre servers list, notre harness peers)')
         const valueColumn = presentation.cellWidth('  approvals ')
         for (const key of ['home', 'project', 'who', 'plugins', 'builtins', 'trust', 'sharing', 'model', 'approvals']) {

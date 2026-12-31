@@ -256,8 +256,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
             // Nothing was readable: say that, never that nothing runs — the two are different answers.
             yield* out.line(label('warning', 'activity is unreadable: ui.statusItems is not served here'))
           else if (activity._tag === 'Idle') yield* out.line(label('idle', 'nothing runs here'))
-          else if (activity._tag === 'Unread')
-            yield* out.line(label('warning', 'part of the activity did not answer: run `notre status` again'))
+          else if (activity._tag === 'Unread') yield* out.line(label('warning', 'part of the activity did not answer: run `notre status` again'))
 
           // Every other block a plugin's item names (`Elsewhere`…), in the order the plugins declared them.
           for (const section of sections.filter(each => !coreSections.includes(each.title))) {

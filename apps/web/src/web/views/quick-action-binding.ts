@@ -1,6 +1,6 @@
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
-import { Option, Schema } from 'effect'
+import { Option, Schema, SchemaRepresentation } from 'effect'
 import type { ShellAction } from '../shell-actions.ts'
 import { maxQuickActions } from '../shell/quick-actions.ts'
 import type { PaletteRowAction } from './palette.ts'
@@ -18,7 +18,7 @@ export class QuickActionBinding {
   static readonly bindableInputOf = (input: Schema.Top): boolean => {
     const known = bindableByInput.get(input)
     if (known !== undefined) return known
-    const document = Schema.toJsonSchemaDocument(input)
+    const document = SchemaRepresentation.toJsonSchemaDocument(SchemaRepresentation.toRepresentation(Schema.toCodecJson(input).ast))
     const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }
     const schema = Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)({ ...document.schema, ...definitions }), () => undefined)
     const bindable = schema !== undefined && fieldsOf(schema).every(field => !field.required)

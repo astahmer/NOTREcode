@@ -515,6 +515,7 @@ describe('web: the account chips in the status bar', () => {
               const scroll = page.locator(`[data-thread-panel="${thread}"] [data-part="thread-scroll"]`)
               const box = yield* Effect.promise(() => scroll.boundingBox())
               assert.isNotNull(box)
+
               return box?.height ?? 0
             })
           const one = yield* conversationHeight()

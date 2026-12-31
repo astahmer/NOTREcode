@@ -1811,11 +1811,11 @@ are in §3–§5; this section lists where to find them.
 
 #### 32-plans-as-steps — 1. Decisions (the user's answers, 2026-11-28)
 
-| Id       | Tag       | Item                                                                        | Why / what is left                                                                                                                                                                                     | Size | Source                        |
-| -------- | --------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ----------------------------- |
-| 7ah07ny4 | CANDIDATE | One loop policy shared by `goals` and `plans` as _code_, not as a migration | Decision 2 rules out folding `goals` into a one-step plan. Sharing the round/stall/budget policy internally remains a later refactor, not a product move.                                              | L    | plans/32-plans-as-steps.md:33 |
-| xrbkgvff | OPEN      | The plan editor (write, reorder and preview steps in the UI)                | The CLI and the agent tools are the v1 surface; a step that has started cannot be edited (replay would need mutable input), so the editor is a new-plan surface.                                       | M    | plans/32-plans-as-steps.md:34 |
-| 39t72z19 | OPEN      | Security and trust item ^39t72z19 | | M    | plans/32-plans-as-steps.md:36 |
+| Id       | Tag       | Item                                                                        | Why / what is left                                                                                                                                               | Size | Source                        |
+| -------- | --------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------- |
+| 7ah07ny4 | CANDIDATE | One loop policy shared by `goals` and `plans` as _code_, not as a migration | Decision 2 rules out folding `goals` into a one-step plan. Sharing the round/stall/budget policy internally remains a later refactor, not a product move.        | L    | plans/32-plans-as-steps.md:33 |
+| xrbkgvff | OPEN      | The plan editor (write, reorder and preview steps in the UI)                | The CLI and the agent tools are the v1 surface; a step that has started cannot be edited (replay would need mutable input), so the editor is a new-plan surface. | M    | plans/32-plans-as-steps.md:34 |
+| 39t72z19 | OPEN      | Security and trust item ^39t72z19                                           |                                                                                                                                                                  | M    | plans/32-plans-as-steps.md:36 |
 
 #### 32-plans-as-steps — 5. HarnessMM-style probe: ask the guard first
 

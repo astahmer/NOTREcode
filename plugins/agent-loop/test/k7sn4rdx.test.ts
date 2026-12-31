@@ -20,8 +20,7 @@ it.live('agent.run recognises a completed turn after restart before the kernel c
       setup: Effect.succeed([
         contribute(agentRun).around({
           name: 'hold-answer',
-          wrap: next => input =>
-            Effect.flatMap(next(input), run => Effect.andThen(Deferred.succeed(started, run.runId), Effect.never)),
+          wrap: next => input => Effect.flatMap(next(input), run => Effect.andThen(Deferred.succeed(started, run.runId), Effect.never)),
         }),
       ]),
     })

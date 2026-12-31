@@ -61,8 +61,10 @@ job (backlog, team; see plan 34 D3); reviews' line comments are already annotati
 
 Moving backlog and team comments onto this is plan 41 R4 and R6 (reviews has none left).
 
-- [ ] C7: owner kinds of comments are declared as data through an owner-target hook, so `plugins/members/src/access.ts` stops naming `comments.*` operations; members reads the declaration. Starts after C2 lands (landing lead, 2026-12-31: "please record a work line for the declared owner-target hook") ^c7wnrhk2
-- [ ] C8: an author hides their own comment (`comments.delete`: a preview unless `confirm: true`; the words are hidden, replies and history kept). Built alongside C6 without a plan row; it goes to the landing lead only after the hide-or-delete decision goes through ask-rephrased, replicate-best and a council (AGENTS.md baseline rule 10) ^c8hdcmtz
+- [ ] C7: owner kinds of comments are declared as data through an owner-target hook, so `plugins/members/src/access.ts` stops naming `comments.*` operations; members reads the declaration. Starts after C2 lands (landing lead, 2026-12-31: "please record a work line for the declared owner-target hook")
+      ^c7wnrhk2
+- [ ] C8: an author hides their own comment (`comments.delete`: a preview unless `confirm: true`; the words are hidden, replies and history kept). Built alongside C6 without a plan row; it goes to the landing lead only after the hide-or-delete decision goes through ask-rephrased, replicate-best and a council (AGENTS.md baseline rule 10)
+      ^c8hdcmtz
 
 ## 6. Out of scope
 

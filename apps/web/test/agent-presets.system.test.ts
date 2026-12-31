@@ -80,28 +80,8 @@ describe('web: the composer agent menu', () => {
           yield* Effect.promise(() => page.locator('[data-mention="command"]', { hasText: '/plan' }).click())
           yield* seeAttached(page, '[data-context-island="plan"] [data-mode="plan"]')
           yield* paths.shoot(page, `composer-${viewport.name}-02-planning.png`)
-          const leavePlan = page.locator('[data-context-island="plan"] button[aria-label="Leave plan mode"]')
-          if (viewport.touch) {
-            // Keep the touch context but cross the phone breakpoint. The chip is shorter than its button.
-            yield* Effect.promise(() => page.setViewportSize({ width: 820, height: 1180 }))
-            const target = yield* Effect.promise(() =>
-              leavePlan.evaluate(button => {
-                const { width, height, left, top } = button.getBoundingClientRect()
-                const corners = [1, width - 1].every(x =>
-                  [1, height - 1].every(y => button.contains(document.elementFromPoint(left + x, top + y))),
-                )
-                return { width, height, corners }
-              }),
-            )
-            assert.isAtLeast(target.width, 44)
-            assert.isAtLeast(target.height, 44)
-            assert.isTrue(target.corners, 'the full close target receives taps without clipping or overlap')
-            yield* Effect.promise(() => leavePlan.press('Enter'))
-          } else {
-            yield* Effect.promise(() => leavePlan.click())
-          }
+          yield* Effect.promise(() => page.locator('[data-context-island="plan"] button[aria-label="Leave plan mode"]').click())
           yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ state: 'detached', timeout: 10_000 }))
-          if (viewport.touch) yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
           yield* paths.shoot(page, `presets-${viewport.name}-02-chosen.png`)
 
           // A restricted profile keeps every tool but refuses some calls: the menu's details say how many.

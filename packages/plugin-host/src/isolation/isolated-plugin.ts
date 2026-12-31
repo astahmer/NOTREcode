@@ -1,6 +1,6 @@
 import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { asPluginService } from '@notrecode/kernel/invocation'
+import { asPluginService } from '@notrecode/kernel/plugin-service'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'

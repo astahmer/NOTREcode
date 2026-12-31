@@ -323,8 +323,7 @@ const wakeWords = (wake: { readonly on: string; readonly at: number | null; read
   wake.at === null ? waitingWords(wake) : `Waiting · wakes ${TextKit.until({ now, at: wake.at })}`
 
 /** A row whose run only a person can go on with, in its own project (`waitingOn: 'held'`): its settings are not applied here. */
-const heldWords = (untrusted: boolean | undefined): string =>
-  untrusted ? 'Waits for you: project not trusted' : 'Waits for you: run it in its project'
+const heldWords = (untrusted: boolean | undefined): string => (untrusted ? 'Waits for you: project not trusted' : 'Waits for you: run it in its project')
 
 export class ThreadRow {
   static readonly heldWords = heldWords

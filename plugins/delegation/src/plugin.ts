@@ -405,8 +405,10 @@ const migrations: ReadonlyArray<Migration> = [
   },
   {
     id: '022-delegation-turn-waits',
-    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      sql`CREATE TABLE delegation_turn_waits (
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql =>
+        sql`CREATE TABLE delegation_turn_waits (
         run_id TEXT PRIMARY KEY, child_thread TEXT NOT NULL, ended_at INTEGER NOT NULL,
         wakes TEXT, jobs TEXT, dead TEXT, ending TEXT
       )`,
@@ -1637,10 +1639,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
               const text = runAnswer({ answer, run: Option.getOrNull(run) })
               if (Option.isSome(run) && RunStates.isTerminal(run.value.state)) yield* recordWait(run.value, row.child_thread, Effect.succeed(text))
-              const wake = Option.isNone(live) && Option.exists(run, detail => detail.state === 'completed')
-                ? (yield* placementsOf([row.child_thread])).get(row.child_thread)?.wake
-                : null
-              const waiting = wake == null ? null : wake.dead ?? (wake.at === null ? wake.on : `Wakes ${TextKit.until({ now: yield* Clock.currentTimeMillis, at: wake.at })}`)
+              const wake =
+                Option.isNone(live) && Option.exists(run, detail => detail.state === 'completed')
+                  ? (yield* placementsOf([row.child_thread])).get(row.child_thread)?.wake
+                  : null
+              const waiting =
+                wake == null
+                  ? null
+                  : (wake.dead ?? (wake.at === null ? wake.on : `Wakes ${TextKit.until({ now: yield* Clock.currentTimeMillis, at: wake.at })}`))
+
               return {
                 live,
                 waitingAt: row.waiting_at,

@@ -426,6 +426,12 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
     return startTurnHolding(sources, call, held).pipe(Effect.onExit(() => Effect.sync(() => giveBack(sources, held))))
   })
 
+/** The run id a retry of one keyed call finds again. It has the shape of every other run id: lists show its first eight characters. */
+const keyedRunId = (key: readonly [caller: string, thread: string, key: string]) => {
+  const text = JSON.stringify(key)
+  return `${ContentHash.long(text)}${ContentHash.long(`run:${text}`)}`.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, '$1-$2-$3-$4-$5')
+}
+
 const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input.Type, held: HeldClaim) =>
   Effect.gen(function* () {
     const { settings, turnState } = sources
@@ -439,7 +445,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     // before routing, posting a message or deciding there's nothing left to run.
     let requestedRunId = call.runId
     if (call.idempotencyKey !== undefined) {
-      requestedRunId ??= `turn-${ContentHash.long(JSON.stringify([caller.participant.id, call.threadId, call.idempotencyKey]))}`
+      requestedRunId ??= keyedRunId([caller.participant.id, call.threadId, call.idempotencyKey])
       const prior = yield* Turns.loadTurn(requestedRunId).pipe(Effect.catchTag('AgentRunNotFound', () => Effect.succeed(undefined)))
       if (prior !== undefined) {
         if (prior.turn.threadId !== call.threadId || prior.turn.user.id !== caller.participant.id)

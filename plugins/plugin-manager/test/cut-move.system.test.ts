@@ -177,14 +177,7 @@ describe('an update cut in the middle of its move', () => {
           remote: 'origin',
           branch: 'main',
           install,
-          build: [
-            'sh',
-            '-c',
-            'test -f "$1" && mkdir -p "$2" && touch "$2/notre.mjs" && git rev-parse HEAD > "$2/.source-commit"',
-            'build',
-            installed,
-            dist,
-          ],
+          build: ['sh', '-c', 'test -f "$1" && mkdir -p "$2" && touch "$2/notre.mjs" && git rev-parse HEAD > "$2/.source-commit"', 'build', installed, dist],
         })
         assert.strictEqual((yield* update.fetch()).behind, 1)
         // Recreate the boundary deterministically: the caller has stopped waiting, but jj completes the move.

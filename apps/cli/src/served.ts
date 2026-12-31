@@ -367,6 +367,7 @@ const siblingHint = Effect.fn('served sibling discovery')(function* (home: strin
     const folder = /^[\w./-]+$/u.test(candidate) ? candidate : quoted(candidate)
     return `A server is running in ${candidate}. Run \`NOTRECODE_HOME=${folder} notre ${command}\`.`
   }
+
   return undefined
 })
 

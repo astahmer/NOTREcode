@@ -715,7 +715,13 @@ it.effect('a declared destination moves the same plugin body and reset restores 
     const slot = 'shell.notices'
     const item = 'movable'
     const destination = 'shell.overlays'
-    registry.registerSlotItem({ slot, id: item, plugin: 'example', body: () => Promise.resolve(demoBody('Moved')), destinations: [{ slot: destination, title: 'Overlays' }] })
+    registry.registerSlotItem({
+      slot,
+      id: item,
+      plugin: 'example',
+      body: () => Promise.resolve(demoBody('Moved')),
+      destinations: [{ slot: destination, title: 'Overlays' }],
+    })
     const page = yield* bootShell({ registry })
     const selector = (name: string) => `[data-ui-region="${name}"] > [data-ui-item="movable"] [data-demo]`
     yield* appeared(page.element, selector(slot))
@@ -752,7 +758,10 @@ it.effect('a declared view survives a move and can be reset independently', () =
     const item = 'readout'
     const destination = 'shell.overlays'
     registry.registerSlotItem({
-      slot, id: item, plugin: 'example', body: () => Promise.resolve(demoBody('Reading')),
+      slot,
+      id: item,
+      plugin: 'example',
+      body: () => Promise.resolve(demoBody('Reading')),
       destinations: [{ slot: destination, title: 'Overlays' }],
       viewModes: [{ id: 'compact', title: 'Compact' }],
     })

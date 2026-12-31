@@ -17,7 +17,7 @@ export const workstreamBuiltin = {
     tags: ['collaboration'] as const,
     area: 'general' as const,
     name: 'Workstreams',
-    capabilities: { operations: ['workstream.*'] },
+    capabilities: { operations: ['workstream.*', 'outside-sync.*'] },
   },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
   load: async (config: WorkstreamOptions) => {

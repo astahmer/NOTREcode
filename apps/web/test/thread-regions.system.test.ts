@@ -231,24 +231,36 @@ describe('the thread panel’s regions on the real page', () => {
               yield* paths.shoot(page, `${look.id}-move-reset-v3.png`)
               if (look.phone) yield* Effect.promise(() => usage.click())
               yield* waitStep({ page, step: 'Statistics visible', locator: stats })
-              const checkPhoneFooter = (mode: string) => Effect.gen(function* () {
-                const footer = page.getByText(/^Answered on my-machine/).last()
-                yield* waitStep({ page, step: 'Last answer footer', locator: footer })
-                const bottom = yield* Effect.promise(() => footer.evaluate(element => element.getBoundingClientRect().bottom))
-                const top = yield* Effect.promise(() => page.locator('[data-part="meter-line"]').first().evaluate(element => element.getBoundingClientRect().top))
-                assert.isAtMost(bottom, top, 'the statistics row leaves the final answer visible')
-                yield* paths.shoot(page, `${look.id}-footer-${mode}-v4.png`)
-              })
+              const checkPhoneFooter = (mode: string) =>
+                Effect.gen(function* () {
+                  const footer = page.getByText(/^Answered on my-machine/).last()
+                  yield* waitStep({ page, step: 'Last answer footer', locator: footer })
+                  const bottom = yield* Effect.promise(() => footer.evaluate(element => element.getBoundingClientRect().bottom))
+                  const top = yield* Effect.promise(() =>
+                    page
+                      .locator('[data-part="meter-line"]')
+                      .first()
+                      .evaluate(element => element.getBoundingClientRect().top),
+                  )
+                  assert.isAtMost(bottom, top, 'the statistics row leaves the final answer visible')
+                  yield* paths.shoot(page, `${look.id}-footer-${mode}-v4.png`)
+                })
               if (look.phone) yield* checkPhoneFooter('default')
               else yield* paths.shoot(page, `${look.id}-view-before-v3.png`)
               yield* Effect.promise(() => stats.click({ button: 'right' }))
               const compact = menu.getByText('View as Compact')
               yield* waitStep({ page, step: 'Statistics options', locator: compact })
               // The menu mounts before its floating position is measured.
-              yield* Effect.promise(() => page.waitForFunction(() => {
-                const popup = document.querySelector('[data-part="part-menu"]')
-                return popup && popup.getBoundingClientRect().top > 0
-              }, undefined, { timeout: 5000 }))
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  () => {
+                    const popup = document.querySelector('[data-part="part-menu"]')
+                    return popup && popup.getBoundingClientRect().top > 0
+                  },
+                  undefined,
+                  { timeout: 5000 },
+                ),
+              )
               yield* paths.shoot(page, `${look.id}-view-menu-v3.png`)
               yield* Effect.promise(() => compact.click())
               const small = page.locator('[data-ui-view="compact"] [data-meter="stats"]').first()
@@ -296,7 +308,10 @@ describe('the thread panel’s regions on the real page', () => {
               }
               yield* openSettings(page, look.viewport)
               if (look.phone) yield* settingsTab(page, 'General')
-              const card = page.locator('[data-region-card]').filter({ has: page.locator('[data-region-item-action="core:quota/add"]') }).first()
+              const card = page
+                .locator('[data-region-card]')
+                .filter({ has: page.locator('[data-region-item-action="core:quota/add"]') })
+                .first()
               const restore = card.locator('[data-region-item-action="core:quota/add"]')
               yield* waitStep({ page, step: 'Hidden composer items', locator: restore })
               yield* Effect.promise(() => restore.evaluate(element => element.scrollIntoView({ block: 'center' })))

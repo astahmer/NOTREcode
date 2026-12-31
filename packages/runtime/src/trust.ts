@@ -123,9 +123,7 @@ const singleFlight = <A, E>(run: (key: string) => Effect.Effect<A, E>) => {
     Effect.suspend(() => {
       const shared = running.get(key)
       if (shared !== undefined) {
-        return Deferred.await(shared).pipe(
-          Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? run(key) : Effect.failCause(cause))),
-        )
+        return Deferred.await(shared).pipe(Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? run(key) : Effect.failCause(cause))))
       }
       const deferred = Deferred.makeUnsafe<A, E>()
       running.set(key, deferred)

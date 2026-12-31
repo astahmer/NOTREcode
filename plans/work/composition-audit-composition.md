@@ -2,7 +2,7 @@
 work: plan
 id: x3cm7v9a
 workstream: rcjhw814
-short: Composition audit
+short: Compositionaudit
 audience: internal
 ---
 
@@ -12,9 +12,9 @@ Source review at 1e0f62c5, 2026-12-27. Ranked by the choice a person or plugin a
 
 ## First three repairs
 
-- [ ] **1. Let a replacement inbox own its destination.** apps/web/src/web/shell/phone-places.ts:57,79–83 checks the registered kind, but shell-update.ts:619–627 repeats the target in the quick-action switch. quick-actions.ts:12–27 owns the Inbox identity, default and label. A replacement must impersonate notification-inbox to reuse that route. Resolve both from one contributed command and its availability, preserving guest filtering. Guard panel.open literals naming plugin kinds in shell dispatch. Test with an absent inbox and with a differently named replacement before removing the switch. ^p8k4y6xs
-- [ ] **2. Let distributions replace the REPL.** apps/cli/src/commands/repl.ts:1–2,40,158 and apps/cli/src/shared-server/thin-repl.ts:2,118 call the plugin loop directly. Changing the loop requires changing both hosts. Supply the existing loop through one CLI host contribution, with pendingCalls supplied by the turn provider. Preserve the prompt before boot and the shared-server path. Remove the three exact CLI import reviews together once both hosts pass with an alternate loop. The existing crossings verdict can enforce that. These calls implement host orchestration, not proof that agent turns bypass kernel guards. ^q5ks7z2m
-- [ ] **3. Keep the carrier registry independent of the bundled relay.** packages/runtime/src/profiles.ts:29,699–700 builds a service from plugins/relay/src/carrier.ts:134 even when no carrier registers. A different distribution still needs this plugin module. Move only the service tag and empty registry factory to a shared contract package alongside the other relay services. Keep registration in plugin setup. Delete the sole runtimeStatic review after testing empty and contributed registries. The static-import verdict already checks this. ^b7xz3w4p
+- [ ] **1. Let a replacement inbox own its destination.** phone-places.ts:57,79–83 checks the registered kind, but shell-update.ts:619–627 repeats the target in the quick-action switch, and quick-actions.ts:12–27 owns the Inbox identity, default and label. Resolve both from one contributed command and its availability, keeping guest filtering. Guard panel.open literals naming plugin kinds in shell dispatch. Test an absent inbox and a differently named one before removing the switch. ^p8k4y6xs
+- [ ] **2. Let distributions replace the REPL.** apps/cli/src/commands/repl.ts:1–2,40,158 and shared-server/thin-repl.ts:2,118 call the plugin loop directly, so another loop means changing both hosts. Supply it through one CLI host contribution, with pendingCalls from the turn provider. Keep the prompt before boot and the shared-server path. Remove the three CLI import reviews once both hosts pass with an alternate loop. This is host orchestration, not proof that turns bypass kernel guards. ^q5ks7z2m
+- [ ] **3. Keep the carrier registry independent of the bundled relay.** packages/runtime/src/profiles.ts:29,699–700 builds a service from plugins/relay/src/carrier.ts:134 even when no carrier registers. Move only the service tag and empty registry factory to a shared contract package beside the other relay services; keep registration in plugin setup. Delete the sole runtimeStatic review after testing empty and contributed registries. The static-import verdict checks this. ^b7xz3w4p
 
 ## What the rules actually cover
 

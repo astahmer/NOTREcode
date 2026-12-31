@@ -21,11 +21,7 @@ type HostInputs = Omit<LayoutViewInputs<LayoutMessage>, 'wrap'>
 /** The view's inputs; one that draws, as `panelFrame` does, takes the host's own `h`. */
 type MakeInputs = HostInputs | ((h: Html.H<LayoutMessage>) => HostInputs)
 
-export const layoutHost = <R>(
-  options: LayoutPartOptions<R>,
-  inputs: MakeInputs = {},
-  heard: (message: LayoutMessage) => void = () => undefined,
-) => {
+export const layoutHost = <R>(options: LayoutPartOptions<R>, inputs: MakeInputs = {}, heard: (message: LayoutMessage) => void = () => undefined) => {
   const part = makeLayoutPart(options)
   const view = makeLayoutView(options.registry)
   const Host = Html.component({ name: 'LayoutHost', model: LayoutModel, message: LayoutMessage }).make({
@@ -52,11 +48,7 @@ export const memoryStore = Layer.succeed(LayoutStore, {
 
 /** Mounts a layout host into a fresh element for the test's Scope, with the store Commands over `memoryStore`. */
 /** `heard` sees every message the layout gets, as the shell does: a body's events arrive as `BodyEmitted`. */
-export const mounted = <R>(
-  options: LayoutPartOptions<R>,
-  heard?: (message: LayoutMessage) => void,
-  inputs: MakeInputs = {},
-) =>
+export const mounted = <R>(options: LayoutPartOptions<R>, heard?: (message: LayoutMessage) => void, inputs: MakeInputs = {}) =>
   Effect.gen(function* () {
     const element = yield* Effect.acquireRelease(
       Effect.sync(() => {

@@ -1,4 +1,5 @@
-import { notExposed, type WireError } from '@notrecode/kernel/errors'
+import type { WireError } from '@notrecode/kernel/errors'
+import { notExposed } from '@notrecode/kernel/not-exposed'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'

@@ -13,10 +13,8 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * The stored layout stays the device's (its tabs come back from the kernel), and a panel id is device-local (a shared
  * link only hints at it), so the checks are the thread and the Settings section the URL names.
  */
-const variants: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' },
-  { name: 'phone', width: 390, height: 844, touch: true },
-]
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
+const variants: ReadonlyArray<Viewport> = [desktop, { name: 'phone', width: 390, height: 844, touch: true }]
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 30_000 }))
 const threadReady = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 30_000 }))

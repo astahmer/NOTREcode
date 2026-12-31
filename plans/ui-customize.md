@@ -12,14 +12,14 @@ Ask 7g85ky5w. A person can leave Full access and Auto-retry on while hiding thei
 
 ## Decisions
 
-| ID | Status | Contract |
-| --- | --- | --- |
-| UC1 | DECIDED | Extend SlotItem in packages/runtime-contracts/src/ui-contribution.ts and core items in plugins/threads/src/ui/thread-regions.ts with optional customization data. Declare hide eligibility, permitted destination slots and view ids with labels. Omission grants no new actions. |
+| ID  | Status  | Contract                                                                                                                                                                                                                                                                                                                  |
+| --- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UC1 | DECIDED | Extend SlotItem in packages/runtime-contracts/src/ui-contribution.ts and core items in plugins/threads/src/ui/thread-regions.ts with optional customization data. Declare hide eligibility, permitted destination slots and view ids with labels. Omission grants no new actions.                                         |
 | UC2 | DECIDED | Keep web.regions in installation/profile config, visible in export and the Settings diff. Reuse RegionPrefs hidden/shown/order, StatusItems visibility resolution and the existing save path. Preserve unrelated and unavailable plugin entries. inspect.hide already edits a region. Share its semantics with the shell. |
-| UC3 | DECIDED | Bind right click, phone long press and Context Menu or Shift+F10 to one menu. Preserve existing actions. Offer Hide and Show for hidden siblings, with Settings → Hidden items available even when all are gone. Use 44 px phone targets at 390 px, Escape and focus return. |
-| UC4 | DECIDED | Schema page command ui.part.hide takes region, item and hidden boolean. Read effective state and capabilities before filtering through page.state. Validate declarations on execution. Undo with hidden false. Surface write failures and restore saved state. No synthetic input. |
-| UC8 | DECIDED | Follow VS Code Move View for explicit destinations and reset. Folder, Auto-retry and approval mode reuse the paired composer placements. An explicit move takes priority over automatic folding. Thread statistics moves with its panel identity. |
-| UC9 | DECIDED | Following Linear display options, the thread statistics list offers Compact locally. Keep both buttons, their accessible names and their full popovers. Restore default view brings the readings back. |
+| UC3 | DECIDED | Bind right click, phone long press and Context Menu or Shift+F10 to one menu. Preserve existing actions. Offer Hide and Show for hidden siblings, with Settings → Hidden items available even when all are gone. Use 44 px phone targets at 390 px, Escape and focus return.                                              |
+| UC4 | DECIDED | Schema page command ui.part.hide takes region, item and hidden boolean. Read effective state and capabilities before filtering through page.state. Validate declarations on execution. Undo with hidden false. Surface write failures and restore saved state. No synthetic input.                                        |
+| UC8 | DECIDED | Follow VS Code Move View for explicit destinations and reset. Folder, Auto-retry and approval mode reuse the paired composer placements. An explicit move takes priority over automatic folding. Thread statistics moves with its panel identity.                                                                         |
+| UC9 | DECIDED | Following Linear display options, the thread statistics list offers Compact locally. Keep both buttons, their accessible names and their full popovers. Restore default view brings the readings back.                                                                                                                    |
 
 ## Delivery and proof
 

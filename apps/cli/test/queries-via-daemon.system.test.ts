@@ -64,8 +64,7 @@ describe('a one-shot query through the shared daemon', () => {
         const script = path.join(dirs.root, 'prompt.json')
         yield* fs.writeFileString(script, JSON.stringify([{ text: ['one-shot answer'] }]))
         const env = { NOTRECODE_SCRIPTED_MODEL: script }
-        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') =>
-          notre({ home: dirs.home, project: dirs.project, args, sharedServer, env })
+        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') => notre({ home: dirs.home, project: dirs.project, args, sharedServer, env })
         const created = yield* run(['threads', 'new', 'served by the daemon'], 'off')
         assert.strictEqual(created.exitCode, 0, created.stderr)
 

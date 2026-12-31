@@ -131,9 +131,12 @@ describe('web: a thread list row shows a hover card', () => {
                 await page.locator(group).click()
                 await row.waitFor({ state: 'visible', timeout: 30_000 })
               } catch (cause) {
-                const controls = await page.locator(`${count}, ${group}, [data-row-children-loading="${lead}"], [data-row-children-failed="${lead}"]`)
+                const controls = await page
+                  .locator(`${count}, ${group}, [data-row-children-loading="${lead}"], [data-row-children-failed="${lead}"]`)
                   .evaluateAll(nodes => nodes.map(node => ({ text: node.textContent, expanded: node.getAttribute('aria-expanded') })))
-                throw new Error(`Waiting child: ${JSON.stringify({ viewport: viewport.name, lead, child, initial, waiting: waiting.waiting, controls })}`, { cause })
+                throw new Error(`Waiting child: ${JSON.stringify({ viewport: viewport.name, lead, child, initial, waiting: waiting.waiting, controls })}`, {
+                  cause,
+                })
               }
             })
             assert.notInclude(yield* Effect.promise(() => row.innerText()), 'grep')

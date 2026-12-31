@@ -90,13 +90,16 @@ describe('notre config against a running notre serve', () => {
         yield* notre(['config', 'set', 'approvals.mode', 'auto-edit'])
         const exited = yield* Clock.currentTimeMillis
         const write = `approvals.mode ask → auto-edit from generation ${generation}, CLI exited at +${exited - started} ms`
-        generation = (yield* nextGeneration(generation).pipe(
-          Effect.mapError(cause => new Error(`${write}, waiting for a newer generation failed`, { cause })),
-        )).id
+        generation = (yield* nextGeneration(generation).pipe(Effect.mapError(cause => new Error(`${write}, waiting for a newer generation failed`, { cause }))))
+          .id
         const observed = yield* Clock.currentTimeMillis
         const approvals = yield* client.invoke(runtimeInfo, {})
         transcript.push(`${show(approvals)}  (generation ${generation}, no restart)`)
-        assert.strictEqual(approvals.approvals, 'auto-edit', `${write}, observed generation ${generation} at +${observed - started} ms, server reported ${approvals.approvals}`)
+        assert.strictEqual(
+          approvals.approvals,
+          'auto-edit',
+          `${write}, observed generation ${generation} at +${observed - started} ms, server reported ${approvals.approvals}`,
+        )
 
         // A `--remote` write is applied by the server that answers, so its line says the change is live. The address is
         // `serve` prints its `ws://host:port`; `--remote-url` takes the same host and port as `http://` (`remote.ts`), so the

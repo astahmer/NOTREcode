@@ -1006,6 +1006,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       Effect.gen(function* () {
         if (options.checkout === null || bundle === null) return true
         if ((yield* cutMoveOf(options.checkout)).script !== null) return false
+
         return (yield* bundle.stale) === null
       }).pipe(Effect.orElseSucceed(() => false)),
     ),

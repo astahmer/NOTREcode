@@ -383,7 +383,9 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
           .class(styles.changes)
           .children(
             ...settings.map(change =>
-              h.li.key(`${change.scope}:${change.key}`).children(`${change.key} [${change.scope}] ${show(change.from)} → ${change.action === 'unset' ? 'Not set' : show(change.to)}`),
+              h.li
+                .key(`${change.scope}:${change.key}`)
+                .children(`${change.key} [${change.scope}] ${show(change.from)} → ${change.action === 'unset' ? 'Not set' : show(change.to)}`),
             ),
           ),
       ...sectionsIn(preview).map(section =>

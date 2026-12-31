@@ -21,7 +21,9 @@ const timeline = (asks: boolean) =>
     update: ($, message) => $.set(ThreadViewPart.update($.model, message).model),
     view: (h, model) => {
       const line = { asks, open: false, version: '0', id: 'line', controls: 'status', onTold: () => ThreadViewMessage.FindClosed() }
-      return ThreadViewPart.view(h, model, { part: 'timeline', panel: asks ? 'with-request' : 'without-request', line, wrap: message => message })
+      return h.div.children(
+        ThreadViewPart.view(h, model, { part: 'timeline', panel: asks ? 'with-request' : 'without-request', line, wrap: message => message }),
+      )
     },
   })
 

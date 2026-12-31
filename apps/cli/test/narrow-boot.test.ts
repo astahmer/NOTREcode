@@ -103,8 +103,8 @@ describe('narrowed one-shot query boot', () => {
       yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'workstream-github': { enabled: true } } } }))
       yield* writeManifest
       const contributors = Option.getOrThrow(yield* manifestFile.currentContributors({ bundled: false, first: 'manifest' }))
-      const others = contributors['workstream.backends'] ?? []
-      assert.include([...others], 'workstream-github', 'the backend registered as `github:<owner>/<repo>` takes part in workstream.backends')
+      const others = contributors['outside-sync.sources'] ?? []
+      assert.include([...others], 'workstream-github', 'the backend registered as `github:<owner>/<repo>` takes part in outside-sync.sources')
     }),
   )
 

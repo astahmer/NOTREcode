@@ -600,6 +600,7 @@
     "shareLinks.reset",
     "shareLinks.revoke",
     "shareLinks.summarize",
+    "sharedPanels.compact",
     "sharedPanels.restore",
     "sharedPanels.revertRun",
     "starters.list",

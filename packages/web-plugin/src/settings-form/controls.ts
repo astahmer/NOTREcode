@@ -612,8 +612,11 @@ const regionRow = <Msg>(
         .attr('data-region-item-name', row.item.id)
         .children(
           row.item.label,
-          row.places ? h.span.class(regionStyles.places).children(row.places)
-            : row.plugin === undefined || row.plugin === row.item.label ? [] : h.span.class(regionStyles.plugin).children(row.plugin),
+          row.places
+            ? h.span.class(regionStyles.places).children(row.places)
+            : row.plugin === undefined || row.plugin === row.item.label
+              ? []
+              : h.span.class(regionStyles.plugin).children(row.plugin),
         ),
       h.button
         .attr('type', 'button')

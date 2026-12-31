@@ -67,7 +67,9 @@ const offRail = (registry: Pick<ShellRegistry, 'slotItems' | 'kind'>, model: Pic
   registry.kind(panel.kind)?.project === 'follows' && scopesProject(registry, model) && fills(registry, model, ShellRegions.railProjectApps)
 
 const parts = (registry: Pick<ShellRegistry, 'slotItems'>, slot: string) =>
-  [...coreRegionItems, ...threadCoreItems, ...registry.slotItems(slot)].filter(entry => entry.slot === slot && (entry.hideable || entry.destinations || entry.viewModes))
+  [...coreRegionItems, ...threadCoreItems, ...registry.slotItems(slot)].filter(
+    entry => entry.slot === slot && (entry.hideable || entry.destinations || entry.viewModes),
+  )
 
 type Catalog = Pick<ShellRegistry, 'slotItems'>
 type Part = ReturnType<typeof parts>[number]
@@ -75,15 +77,21 @@ type Part = ReturnType<typeof parts>[number]
 // Paired placements already have their own body and rank at each end.
 const peerOf = (registry: Catalog, entry: Part) => {
   const peer = entry.hideable?.peer
-  return peer && parts(registry, peer.slot).find(other =>
-    other.id === peer.id && other.plugin === entry.plugin &&
-    other.hideable?.peer?.slot === entry.slot && other.hideable.peer.id === entry.id)
+  return (
+    peer &&
+    parts(registry, peer.slot).find(
+      other => other.id === peer.id && other.plugin === entry.plugin && other.hideable?.peer?.slot === entry.slot && other.hideable.peer.id === entry.id,
+    )
+  )
 }
 
 const destinations = (registry: Catalog, entry: Part) =>
-  (entry.destinations ?? []).filter(({ slot }) =>
-    slot !== entry.slot && knownRegions.has(slot) &&
-    (peerOf(registry, entry)?.slot === slot || ![...coreRegionItems, ...threadCoreItems, ...registry.slotItems(slot)].some(other => other.slot === slot && other.id === entry.id)),
+  (entry.destinations ?? []).filter(
+    ({ slot }) =>
+      slot !== entry.slot &&
+      knownRegions.has(slot) &&
+      (peerOf(registry, entry)?.slot === slot ||
+        ![...coreRegionItems, ...threadCoreItems, ...registry.slotItems(slot)].some(other => other.slot === slot && other.id === entry.id)),
   )
 
 // An unavailable target or a conflicting item restores the original placement without losing the preference.
@@ -91,8 +99,12 @@ const destination = (registry: Catalog, layout: RegionLayout, entry: Part) => {
   const target = layout[entry.slot]?.destinations?.[entry.id]
   if (!target || !destinations(registry, entry).some(option => option.slot === target)) return entry.slot
   for (const [source, prefs] of Object.entries(layout)) {
-    if (source !== entry.slot && prefs.destinations?.[entry.id] === target &&
-      registry.slotItems(source).some(other => other.id === entry.id && other.destinations?.some(option => option.slot === target))) return entry.slot
+    if (
+      source !== entry.slot &&
+      prefs.destinations?.[entry.id] === target &&
+      registry.slotItems(source).some(other => other.id === entry.id && other.destinations?.some(option => option.slot === target))
+    )
+      return entry.slot
   }
   return target
 }
@@ -101,9 +113,13 @@ const placed = (registry: Catalog, layout: RegionLayout, slot: string) => {
   const home = registry.slotItems(slot)
   const sources = Object.entries(layout).filter(([, prefs]) => prefs.destinations && Object.values(prefs.destinations).includes(slot))
   if (!sources.length && !layout[slot]?.destinations) return home
-  const incoming = sources.flatMap(([source]) => registry.slotItems(source).filter(entry =>
-    source !== slot && !entry.hideable?.peer && destination(registry, layout, entry) === slot && !StatusItems.isHidden(layout[source], entry),
-  ))
+  const incoming = sources.flatMap(([source]) =>
+    registry
+      .slotItems(source)
+      .filter(
+        entry => source !== slot && !entry.hideable?.peer && destination(registry, layout, entry) === slot && !StatusItems.isHidden(layout[source], entry),
+      ),
+  )
   return [...home.filter(entry => entry.hideable?.peer || destination(registry, layout, entry) === slot), ...incoming]
 }
 
@@ -143,13 +159,15 @@ export class Regions {
     const target = input.destination
     if (target === input.slot) return preference(layout, input.slot, input.item, 'destinations', '')
     const peer = peerOf(registry, entry)
-    const base = peer && layout[peer.slot]?.destinations?.[peer.id] === entry.slot
-      ? preference(layout, peer.slot, peer.id, 'destinations', '')
-      : layout
+    const base = peer && layout[peer.slot]?.destinations?.[peer.id] === entry.slot ? preference(layout, peer.slot, peer.id, 'destinations', '') : layout
     const next = preference(base, input.slot, input.item, 'destinations', target)
     return destination(registry, next, entry) === target ? next : layout
   }
-  static visibility(registry: Pick<ShellRegistry, 'slotItems'>, layout: RegionLayout, input: { slot: string; item: string; hidden: boolean; label?: string | undefined }): RegionLayout {
+  static visibility(
+    registry: Pick<ShellRegistry, 'slotItems'>,
+    layout: RegionLayout,
+    input: { slot: string; item: string; hidden: boolean; label?: string | undefined },
+  ): RegionLayout {
     const entry = parts(registry, input.slot).find(part => part.id === input.item)
     if (!entry?.hideable) return layout
     const other = peerOf(registry, entry)
@@ -397,8 +415,9 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
     // An item whose `when` does not hold for this region's input, core or plugin, takes no wrapper either.
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name && visible(item))
     // A command item has no code of its own to stand aside: one whose operations nobody serves here takes no place.
-    const items = placed(registry, model.regionLayout, input.name)
-      .filter(item => visible(item) && (item.command === undefined || pageOperations.serves(item.requires)))
+    const items = placed(registry, model.regionLayout, input.name).filter(
+      item => visible(item) && (item.command === undefined || pageOperations.serves(item.requires)),
+    )
     const awaited = model.pluginsLoaded ? [] : (input.remembered ?? []).filter(known => !items.some(item => item.id === known.id))
     const settled = arranged(resolveSlot([...core, ...items, ...awaited]).ordered, model.regionLayout[input.name])
     const pick = input.pick
@@ -431,7 +450,10 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
             const wrap = (message: LayoutMessage) =>
               (message._tag === 'BodyEmitted' ? input.onItemEvent?.(item.id, message.event) : undefined) ?? toPanels(message)
             const params = viewMode ? { ...input.input, viewMode } : input.input
-            return itemView(h, model.panels, { wrap, slot: { name: slot, input: params, when: source ? when(source) : input.when, key: input.key, item: item.id } })
+            return itemView(h, model.panels, {
+              wrap,
+              slot: { name: slot, input: params, when: source ? when(source) : input.when, key: input.key, item: item.id },
+            })
           }
           let wrapper = h.div
             .key(item.id)

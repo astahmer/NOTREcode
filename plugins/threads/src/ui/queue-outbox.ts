@@ -62,7 +62,14 @@ const read = (threadId: string): ReadonlyArray<QueueEntry> =>
   threadId === ''
     ? []
     : store.read(threadId).map(({ id, person, at, body }) => ({
-        ...body, id, person, at, state: 'checking', uploading: progress(threadId, id), kept: true, held: '',
+        ...body,
+        id,
+        person,
+        at,
+        state: 'checking',
+        uploading: progress(threadId, id),
+        kept: true,
+        held: '',
       }))
 
 const written = (threadId: string, entry: QueueEntry): QueueEntry => {
@@ -121,6 +128,9 @@ export const QueueOutbox = {
   merged,
   progress,
   renew: (threadId: string, entry: QueueEntry) =>
-    Stream.tick('5 seconds').pipe(Stream.tap(() => Effect.sync(() => publish(threadId, entry))), Stream.drain),
+    Stream.tick('5 seconds').pipe(
+      Stream.tap(() => Effect.sync(() => publish(threadId, entry))),
+      Stream.drain,
+    ),
   changes: (threadId: string): Stream.Stream<void> => Stream.merge(store.changes(threadId), uploads.changes(threadId)),
 } as const

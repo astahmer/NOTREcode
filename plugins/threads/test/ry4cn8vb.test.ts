@@ -18,7 +18,10 @@ it('a second tab does not offer Send again while the first is still uploading fi
   assert.deepStrictEqual(other.model.queuing[0]?.uploading, { done: 1, total: 2 })
   // Unconfirmed.look releases a missing result once ten seconds have elapsed since the press.
   const result = ThreadViewPart.update(other.model, ThreadViewMessage.QueueLooked({ threadId, id, state: 'missing' }))
-  assert.deepStrictEqual(result.model.queuing.map(entry => entry.id), [id])
+  assert.deepStrictEqual(
+    result.model.queuing.map(entry => entry.id),
+    [id],
+  )
   assert.strictEqual(result.model.queuing[0]?.state, 'checking')
 
   ThreadViewPart.update(progress.model, ThreadViewMessage.Uploading({ key: id, done: 2, total: 2 }))

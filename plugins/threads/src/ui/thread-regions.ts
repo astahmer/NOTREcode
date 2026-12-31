@@ -78,7 +78,9 @@ type ThreadRegionExtra = { readonly runId: string; readonly panel: string } | { 
  */
 export const threadRegionExtra = (input: { readonly name: ThreadRegionName; readonly runId: string; readonly panel: string }): ThreadRegionExtra => {
   if (input.name === ThreadRegions.composerWorking) return { runId: input.runId, panel: input.panel }
-  return input.name === ThreadRegions.composerDock || input.name === ThreadRegions.composerStart || input.name === ThreadRegions.composerMeter ? { panel: input.panel } : {}
+  return input.name === ThreadRegions.composerDock || input.name === ThreadRegions.composerStart || input.name === ThreadRegions.composerMeter
+    ? { panel: input.panel }
+    : {}
 }
 
 /**

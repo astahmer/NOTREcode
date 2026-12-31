@@ -38,8 +38,11 @@ const opened = Effect.fn('scripted codex thread')(function* (options: { readonly
   return config === undefined ? undefined : JSON.parse(config)
 })
 
-const assertEntry = (config: Record<string, unknown>, trusted: boolean) => {
-  const name = Object.keys(config).find(key => key.endsWith('.command'))?.split('.')[1] ?? ''
+const assertEntry = (config: ReturnType<typeof entry>, trusted: boolean) => {
+  const name =
+    Object.keys(config)
+      .find(key => key.endsWith('.command'))
+      ?.split('.')[1] ?? ''
   assert.match(name, /^notrecode_[a-f0-9]{24}$/u)
   assert.deepStrictEqual(config, entry(name, trusted))
 }

@@ -371,7 +371,9 @@ const handle = line => {
   }
   if (message.method === 'initialized') return
   if (message.method === 'config/read' && serverLists !== undefined) {
-    const opened = Object.keys(seen.config ?? {}).find(key => key.endsWith('.command'))?.split('.')[1]
+    const opened = Object.keys(seen.config ?? {})
+      .find(key => key.endsWith('.command'))
+      ?.split('.')[1]
     const names = (serverLists.length > 1 ? serverLists.shift() : serverLists[0])
       .split(',')
       .filter(name => name !== '')

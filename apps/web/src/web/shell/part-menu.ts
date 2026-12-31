@@ -12,10 +12,11 @@ const ReadLabel = Command.make('part-menu/ReadLabel', { args: Point }, ({ slot, 
   Effect.sync(() => {
     const selector = `[data-ui-region="${CSS.escape(slot)}"] > [data-ui-item="${CSS.escape(item)}"] [data-ui-part-label]`
     const labels = Array.from(document.querySelectorAll<HTMLElement>(selector))
-    const target = labels.find(element => {
-      const box = element.getBoundingClientRect()
-      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
-    }) ?? labels.find(element => element.closest('[data-thread-panel]')?.getClientRects().length)
+    const target =
+      labels.find(element => {
+        const box = element.getBoundingClientRect()
+        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+      }) ?? labels.find(element => element.closest('[data-thread-panel]')?.getClientRects().length)
     return PartMessage.Named({ label: (target ?? labels[0])?.dataset.uiPartLabel ?? '' })
   }),
 )
@@ -35,7 +36,7 @@ export const PartMenu = PartMenuDef.make({
   },
   view: (h, label) => {
     const open = h.props
-    const items = open.items.map(entry => label && entry.value === 'hide' ? { ...entry, label: `Hide ${label}` } : entry)
+    const items = open.items.map(entry => (label && entry.value === 'hide' ? { ...entry, label: `Hide ${label}` } : entry))
     return Menu(h, {
       key: 'part-menu',
       props: { open: true, items, anchor: { x: open.x, y: open.y - 24, width: 0, height: 48 }, side: 'top', align: 'start' },

@@ -1,4 +1,4 @@
-import { notExposed } from '@notrecode/kernel/errors'
+import { notExposed } from '@notrecode/kernel/not-exposed'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerIsPerson, callerRootedAtOwner, CurrentInvocation, type Participant, Participants } from '@notrecode/kernel/invocation'

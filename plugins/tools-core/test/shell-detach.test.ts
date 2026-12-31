@@ -250,9 +250,7 @@ open("release").read()'`,
       Effect.gen(function* () {
         const { kernel, queued, root } = yield* detaching(50)
         const caller = agentIn('t1', root)
-        const moved = yield* kernel
-          .invoke(shellRun, { command: `echo finished; ${untilTold}`, timeoutMs: 2_500 })
-          .pipe(withInvocation(caller))
+        const moved = yield* kernel.invoke(shellRun, { command: `echo finished; ${untilTold}`, timeoutMs: 2_500 }).pipe(withInvocation(caller))
         if (moved._tag !== 'Backgrounded') return assert.fail(`expected a detached session, got ${moved._tag}`)
 
         // Wait for the wake before reading output so the caller never has to poll the session.

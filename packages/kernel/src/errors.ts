@@ -152,15 +152,3 @@ export type InvokeError = OperationDenied | ApprovalRequired | ResolutionError |
 /** Every error an encoded call can return. Transports encode and decode it with this one Schema. */
 export const WireError = Schema.Union([OperationDenied, ApprovalRequired, ResolutionError, InvalidInput, PlanDrift, OperationFailed])
 export type WireError = typeof WireError.Type
-
-/**
- * The refusal for an operation this server does not serve. A credential's own ceiling answers with the same value for
- * an operation it may not call, so a caller cannot tell "not exposed" from "exposed, but not to this credential".
- */
-export const notExposed = (operationId: string) =>
-  new OperationDenied({
-    operationId,
-    by: 'transport',
-    reason: `${operationId} is not exposed by this server`,
-    hint: `Add ${operationId} to server.expose with \`notre config set server.expose '["@default","${operationId}"]'\`, or call it in-process.`,
-  })

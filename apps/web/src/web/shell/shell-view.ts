@@ -1478,34 +1478,36 @@ export const makeShellView = (options: ShellViewOptions) => {
                 const origin = Regions.movedFrom(registry, model.regionLayout, selected) ?? selected
                 const current = Regions.destination(registry, model.regionLayout, origin)
                 for (const { slot, title } of Regions.destinations(registry, origin)) {
-                  if (slot !== current) actions.set(`move:${slot}`, {
-                    label: `Move to ${title}`,
-                    run: () => ShellMessage.MovedPart({ ...identity, destination: slot }),
-                  })
+                  if (slot !== current)
+                    actions.set(`move:${slot}`, {
+                      label: `Move to ${title}`,
+                      run: () => ShellMessage.MovedPart({ ...identity, destination: slot }),
+                    })
                 }
-                if (current !== origin.slot) actions.set('move:reset', {
-                  label: 'Move back',
-                  run: () => ShellMessage.MovedPart({ slot: origin.slot, item: origin.id, destination: origin.slot }),
-                })
+                if (current !== origin.slot)
+                  actions.set('move:reset', {
+                    label: 'Move back',
+                    run: () => ShellMessage.MovedPart({ slot: origin.slot, item: origin.id, destination: origin.slot }),
+                  })
                 const view = Regions.viewMode(model.regionLayout, selected)
                 for (const { id, title } of selected.viewModes ?? []) {
-                  if (id !== view) actions.set(`view:${id}`, {
-                    label: `View as ${title}`,
-                    run: () => ShellMessage.ChangedPartView({ ...identity, mode: id }),
-                  })
+                  if (id !== view)
+                    actions.set(`view:${id}`, {
+                      label: `View as ${title}`,
+                      run: () => ShellMessage.ChangedPartView({ ...identity, mode: id }),
+                    })
                 }
-                if (view) actions.set('default-view', {
-                  label: 'Restore default view',
-                  run: () => ShellMessage.ChangedPartView({ ...identity, mode: '' }),
-                })
+                if (view)
+                  actions.set('default-view', {
+                    label: 'Restore default view',
+                    run: () => ShellMessage.ChangedPartView({ ...identity, mode: '' }),
+                  })
                 const items = Array.from(actions, ([value, action]) => ({ value, label: action.label }))
                 return PartMenu(h, {
                   key: 'part-menu',
                   props: { items, ...open, slot: current },
                   onEmit: event =>
-                    event._tag === 'Picked'
-                      ? actions.get(event.value)?.run(event.label) ?? ShellMessage.ClosedPartMenu()
-                      : ShellMessage.ClosedPartMenu(),
+                    event._tag === 'Picked' ? (actions.get(event.value)?.run(event.label) ?? ShellMessage.ClosedPartMenu()) : ShellMessage.ClosedPartMenu(),
                 })
               },
               'core:tab-menu': () => TabMenu.view(h, model, { chips: (panel, threadId) => headerChips(h, model, { panel, threadId }) }),

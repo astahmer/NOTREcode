@@ -109,42 +109,45 @@ const longThread = (now: number) => {
 /** Where the turn holding `words` sits in the pane once it has kept its place for ten frames; `held` is false when it never did. */
 const settled = (page: Page, turn: number) =>
   Effect.promise(() =>
-    page.evaluate(async ({ wanted, above }) => {
-      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-      const read = () => {
-        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
-        const row = [...(scroller?.querySelectorAll<HTMLElement>('[data-turn="user"]') ?? [])].find(each => each.textContent?.includes(wanted))
-        if (scroller === null || row === undefined) return { top: Number.NaN, height: 0, layout: () => null }
-        const pane = scroller.getBoundingClientRect()
-        const target = row.getBoundingClientRect()
-        // The timeline centers the message. The assertion tracks the user turn inside it.
-        const layout = () => {
-          const message = row.closest('[data-message-id]')?.getBoundingClientRect()
-          const report = scroller.querySelector(`[data-mail="${above}"]`)?.getBoundingClientRect()
-          return {
-            scrollTop: scroller.scrollTop,
-            contentTop: target.top - pane.top + scroller.scrollTop,
-            paneHeight: pane.height,
-            messageHeight: message?.height,
-            centerError: message && message.top + message.height / 2 - pane.top - pane.height / 2,
-            turnInset: message && target.top - message.top,
-            reportHeight: report?.height,
-            gapAfterReport: report && target.top - report.bottom,
+    page.evaluate(
+      async ({ wanted, above }) => {
+        const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        const read = () => {
+          const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+          const row = [...(scroller?.querySelectorAll<HTMLElement>('[data-turn="user"]') ?? [])].find(each => each.textContent?.includes(wanted))
+          if (scroller === null || row === undefined) return { top: Number.NaN, height: 0, layout: () => null }
+          const pane = scroller.getBoundingClientRect()
+          const target = row.getBoundingClientRect()
+          // The timeline centers the message. The assertion tracks the user turn inside it.
+          const layout = () => {
+            const message = row.closest('[data-message-id]')?.getBoundingClientRect()
+            const report = scroller.querySelector(`[data-mail="${above}"]`)?.getBoundingClientRect()
+            return {
+              scrollTop: scroller.scrollTop,
+              contentTop: target.top - pane.top + scroller.scrollTop,
+              paneHeight: pane.height,
+              messageHeight: message?.height,
+              centerError: message && message.top + message.height / 2 - pane.top - pane.height / 2,
+              turnInset: message && target.top - message.top,
+              reportHeight: report?.height,
+              gapAfterReport: report && target.top - report.bottom,
+            }
           }
+          return { top: Math.round(target.top - pane.top), height: Math.round(pane.height), layout }
         }
-        return { top: Math.round(target.top - pane.top), height: Math.round(pane.height), layout }
-      }
-      let kept = 0
-      let last = read()
-      for (let attempt = 0; attempt < 240 && kept < 10; attempt += 1) {
-        await frame()
-        const next = read()
-        kept = next.top >= 0 && next.top < next.height && Math.abs(next.top - last.top) <= 1 ? kept + 1 : 0
-        last = next
-      }
+        let kept = 0
+        let last = read()
+        for (let attempt = 0; attempt < 240 && kept < 10; attempt += 1) {
+          await frame()
+          const next = read()
+          kept = next.top >= 0 && next.top < next.height && Math.abs(next.top - last.top) <= 1 ? kept + 1 : 0
+          last = next
+        }
 
-      return { ...last, layout: last.layout(), held: kept >= 10 }
-    }, { wanted: `Question ${turn}:`, above: mailId(turn - 1) }),
+        return { ...last, layout: last.layout(), held: kept >= 10 }
+      },
+      { wanted: `Question ${turn}:`, above: mailId(turn - 1) },
+    ),
   )
 
 const Imported = Schema.Struct({ id: Schema.String })
@@ -344,7 +347,14 @@ describe('web: a thread opens with its long rows folded, and reads the rest when
                 page.locator(`#messages [data-mail="${mailId(neighbour)}"]`, { hasText: inReport }).waitFor({ state: 'attached', timeout: 20_000 }),
               )
             const back = yield* settled(page, turn)
-            const evidence = JSON.stringify({ viewport: viewport.name, turn, first: layouts[0], aboveOpen: layouts[1], bothOpen: layouts[2], back: back.layout })
+            const evidence = JSON.stringify({
+              viewport: viewport.name,
+              turn,
+              first: layouts[0],
+              aboveOpen: layouts[1],
+              bothOpen: layouts[2],
+              back: back.layout,
+            })
             assert.isTrue(back.held, `a jump back lands on the turn with both reports open (top ${back.top} of ${back.height})`)
             assert.isAtMost(Math.abs(back.top - landed.top), 2, `the jump back put the turn at ${back.top}, not ${landed.top}. ${evidence}`)
             yield* Effect.promise(() => page.close())

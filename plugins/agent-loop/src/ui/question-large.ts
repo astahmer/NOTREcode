@@ -308,11 +308,7 @@ export const questionLarge = <M>(h: Html.H<M>, options: LargeOptions<M>) => {
           .attr('data-question-picked', picked ? '' : undefined)
           .children(
             h.span.class(classes(styles.columnName, truncate)).children(name),
-            picked &&
-              h.span
-                .class(classes(styles.columnMark, iconMasks.check))
-                .attr('aria-hidden', 'true')
-                .attr('data-question-picked-mark', ''),
+            picked && h.span.class(classes(styles.columnMark, iconMasks.check)).attr('aria-hidden', 'true').attr('data-question-picked-mark', ''),
             choice.recommended && QuestionAnswer.recommendedBadge(h),
           ),
       )

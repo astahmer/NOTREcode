@@ -670,6 +670,7 @@ export const builtinContributors: Contributors = {
   "sharedPanels.change": ["mcp","members","self-improve"],
   "sharedPanels.changeAs": ["mcp","members","self-improve","tools"],
   "sharedPanels.check": ["artifacts","notreui"],
+  "sharedPanels.compact": ["mcp","members","self-improve","tools"],
   "sharedPanels.get": ["members"],
   "sharedPanels.history": ["members"],
   "sharedPanels.kinds": ["artifacts","members","notreui"],

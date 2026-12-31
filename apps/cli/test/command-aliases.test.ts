@@ -435,6 +435,7 @@ describe('a plugin declares the letters its commands answer to', () => {
           const generated = { commands: exposedPlan.commands({ operations: read.operations }) }
           const aliases = commandAliases.table({ generated })
           const clashes = exposedPlan.aliasClashes({ operations: read.operations })
+
           return { aliases, help: helpTiers.render({ generated, aliases, clashes }), all: helpTiers.all({ entries: [], generated, gated: [] }) }
         })
 

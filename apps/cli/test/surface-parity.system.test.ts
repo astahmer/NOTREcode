@@ -103,21 +103,23 @@ const mcpSession = (
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const requests = yield* Queue.unbounded<string>()
     const cli = yield* phase('MCP resolve CLI', builtCli)
-    const child = yield* spawner.spawn(
-      ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
-        cwd: options.root,
-        env: options.env,
-        extendEnv: true,
-        killSignal: 'SIGKILL',
-        stdin: {
-          stream: Stream.fromQueue(requests).pipe(
-            Stream.map(line => `${line}\n`),
-            Stream.encodeText,
-          ),
-          endOnDone: false,
-        },
-      }),
-    ).pipe(work => phase('MCP spawn', work))
+    const child = yield* spawner
+      .spawn(
+        ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
+          cwd: options.root,
+          env: options.env,
+          extendEnv: true,
+          killSignal: 'SIGKILL',
+          stdin: {
+            stream: Stream.fromQueue(requests).pipe(
+              Stream.map(line => `${line}\n`),
+              Stream.encodeText,
+            ),
+            endOnDone: false,
+          },
+        }),
+      )
+      .pipe(work => phase('MCP spawn', work))
     const responses = yield* Queue.unbounded<typeof Response.Type>()
     yield* child.stdout.pipe(
       Stream.decodeText(),

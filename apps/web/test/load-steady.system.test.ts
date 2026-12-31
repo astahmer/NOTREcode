@@ -400,6 +400,7 @@ const reload = (options: { readonly page: Page; readonly label: string; readonly
       const released = yield* Effect.promise(() => island.evaluate(node => getComputedStyle(node).minHeight))
       if (released === `${before}px`) problems.push('the loaded island still holds the reload height')
     }
+
     return problems.map(problem => `${options.label}${options.cold ? ' (cold)' : ' (warm)'}: ${problem}`)
   })
 
@@ -440,12 +441,14 @@ describe('web: a refresh paints once and holds still', () => {
             yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().click())
             const thread = '#thread-view [data-wb-root]:not([data-wb-loading]) [data-part="composer-card"]'
             yield* seen(page, thread)
-            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, system light`, cold, settle: thread, thread: true })))
+            for (const cold of [false, true])
+              problems.push(...(yield* reload({ page, label: `${viewport.name} thread, system light`, cold, settle: thread, thread: true })))
             yield* shoot(page, `${viewport.name}-01-thread-light.png`)
 
             // A stored dark theme over a light OS: the page must paint dark from the first frame, not after its script.
             yield* switchTheme(page, viewport, ['light', 'dark'])
-            for (const cold of [false, true]) problems.push(...(yield* reload({ page, label: `${viewport.name} thread, stored dark`, cold, settle: thread, thread: true })))
+            for (const cold of [false, true])
+              problems.push(...(yield* reload({ page, label: `${viewport.name} thread, stored dark`, cold, settle: thread, thread: true })))
             yield* shoot(page, `${viewport.name}-02-thread-dark.png`)
             yield* switchTheme(page, viewport, ['system'])
 

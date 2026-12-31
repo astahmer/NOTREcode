@@ -12,9 +12,14 @@ type PanelKind = Extract<UiContribution, { readonly _tag: 'PanelKind' }>
 /** `web.regions`: per region, the item ids hidden and the ones drawn first (the `web` built-in's Schema). */
 const RegionLayout = Schema.Record(
   Schema.String,
-  Schema.Struct({ hidden: Schema.optionalKey(Schema.Array(Schema.String)), order: Schema.optionalKey(Schema.Array(Schema.String)), shown: Schema.optionalKey(Schema.Array(Schema.String)), destinations: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  views: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
+  Schema.Struct({
+    hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+    order: Schema.optionalKey(Schema.Array(Schema.String)),
+    shown: Schema.optionalKey(Schema.Array(Schema.String)),
+    destinations: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    views: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
 )
 type RegionLayout = typeof RegionLayout.Type
 const decodeRegions = Schema.decodeUnknownOption(RegionLayout)

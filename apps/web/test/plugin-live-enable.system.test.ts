@@ -90,6 +90,7 @@ describe('web: a plugin enabled while the page is open', () => {
           const listed = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
           const status = Effect.gen(function* () {
             const plugins = yield* Schema.decodeUnknownEffect(listed)(yield* invoke('plugins.list', { query: 'policies', onboarding: false }))
+
             return plugins.find(plugin => plugin.id === 'policies')?.status
           })
           assert.strictEqual(yield* status, 'disabled')

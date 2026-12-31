@@ -3856,6 +3856,7 @@ describe('warm sessions with a process killed', () => {
           assert.isDefined(launch)
           for (let index = 0; index < 301; index++)
             yield* kernel.invoke(messagesSend, { thread: id, parts: [{ _tag: 'Text', text: `Later note ${String(index)}` }] })
+
           return { threadId: id, childPid: keeper.childPid }
         }),
       )
@@ -4805,6 +4806,30 @@ describe('a stopped turn tried again in a session that holds its message', () =>
 })
 
 /**
+ * The turn that took a thread's unread message after a restart: the one just asked for, or the one the server's own
+ * recovery pass started a moment earlier, which the asked turn joins.
+ */
+const takenTurn = Effect.fn('the turn that took the message')(function* (input: { readonly threadId: string; readonly ended: string }) {
+  const kernel = yield* Kernel
+  const taken = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: input.threadId, limit: 20 }).pipe(
+    Effect.map(runs => runs.find(run => run.runId !== input.ended && ClaudeSessions.turnOf(run.runId) !== undefined)?.runId),
+    Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: runId => runId !== undefined }),
+    Effect.timeout('15 seconds'),
+  )
+
+  return taken ?? (yield* Effect.die('no turn took the message'))
+})
+
+/** A run once it is over: a turn that joined another may answer before that one ends. */
+const overRun = Effect.fn('the run once it is over')(function* (runId: string) {
+  const kernel = yield* Kernel
+
+  return yield* kernel
+    .invoke(runsGet, { runId })
+    .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => RunStates.isTerminal(run.state) }), Effect.timeout('15 seconds'))
+})
+
+/**
  * A warm session on `claude-first` whose run a restart ended, then a second message whose turn leases `claude-second`
  * while the seam still leases `claude-first` only if `admits` names it.
  */
@@ -4837,17 +4862,16 @@ const afterRestart = (admits: ReadonlyArray<string>, pinned = false) =>
         // CLI, still answering it, are left running. Force-cancelling it here ends the run the same way.
         yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
         yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
-        const runId = globalThis.crypto.randomUUID()
-        const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
-        yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
-          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
-          Effect.timeout('15 seconds'),
-        )
+        const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', wait: true }))
+        const runId = yield* takenTurn({ threadId: crashed.threadId, ended: crashed.runId })
         yield* fs.writeFileString(files.gate, '')
         yield* Fiber.join(next)
-        const usage = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+        const run = yield* overRun(runId)
+        const usage = yield* kernel
+          .invoke(usageReport, { groupBy: 'account' })
+          .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: report => report.groups.length > 0 }), Effect.timeout('15 seconds'))
 
-        return { run: yield* kernel.invoke(runsGet, { runId }), accounts: usage.groups.map(group => group.key) }
+        return { run, accounts: usage.groups.map(group => group.key) }
       }),
     )
     const names = yield* sessionsOf(dirs.home)
@@ -5041,16 +5065,12 @@ describe('a warm Claude Code session that outlived its server, under a server wh
           const kernel = yield* Kernel
           yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
           yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
-          const runId = globalThis.crypto.randomUUID()
-          const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
-          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
-            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
-            Effect.timeout('15 seconds'),
-          )
+          const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', wait: true }))
+          const runId = yield* takenTurn({ threadId: crashed.threadId, ended: crashed.runId })
           yield* fs.writeFileString(setup.files.gate, '')
           yield* Fiber.join(next)
 
-          return yield* kernel.invoke(runsGet, { runId })
+          return yield* overRun(runId)
         }),
       )
       const keepers = yield* setup.liveKeepers

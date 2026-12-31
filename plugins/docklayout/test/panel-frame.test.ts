@@ -22,18 +22,10 @@ describe('the layout hands hosted plugin bodies to the shell', () => {
         const registry = createRegistry<IslandParams>()
         registry.registerKind({ ...kind, body: () => Promise.resolve(instanceBody) })
         const layout = Layouts.openPanel(emptyLayout, { kind: kind.id })
-        const element = yield* mounted(
-          { registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) },
-          undefined,
-          h => ({
-            panelFrame: (panel, declaration, body) =>
-              h.div
-                .attr('data-frame', panel.id)
-                .attr('data-kind', declaration.id)
-                .attr('data-column', String(declaration.pageColumn))
-                .children(body),
-          }),
-        )
+        const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) }, undefined, h => ({
+          panelFrame: (panel, declaration, body) =>
+            h.div.attr('data-frame', panel.id).attr('data-kind', declaration.id).attr('data-column', String(declaration.pageColumn)).children(body),
+        }))
         const body = yield* appeared(element, '[data-wb-body="p0"] [data-instance="p0"]')
         const frame = body.closest('[data-frame]')
         assert.isNotNull(frame)

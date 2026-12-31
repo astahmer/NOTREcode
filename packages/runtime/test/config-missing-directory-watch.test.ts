@@ -110,31 +110,29 @@ describe('a config store whose watched directory is not there yet', () => {
     10_000,
   )
 
-  it.effect(
-    'publishes the first project config once when a silent watcher misses the directory and the later file',
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const directory = path.join(dirs.project, '.notrecode')
-        const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project, lookEvery: '1 second' }).pipe(
-          Effect.provide(Layer.merge(platform, controlledWatch(new Map()).pipe(Layer.provide(platform)))),
-        )
-        const events = yield* Queue.unbounded<ConfigTarget>()
-        yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
-        yield* store.armed
+  it.effect('publishes the first project config once when a silent watcher misses the directory and the later file', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = path.join(dirs.project, '.notrecode')
+      const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project, lookEvery: '1 second' }).pipe(
+        Effect.provide(Layer.merge(platform, controlledWatch(new Map()).pipe(Layer.provide(platform)))),
+      )
+      const events = yield* Queue.unbounded<ConfigTarget>()
+      yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+      yield* store.armed
 
-        // The first look caches an empty directory before the writer creates its document.
-        yield* fs.makeDirectory(directory, { recursive: true })
-        yield* TestClock.adjust('1 second')
-        assert.strictEqual(yield* Queue.size(events), 0)
-        yield* dirs.writeJson(path.join(directory, 'config.json'), { approvals: { mode: 'auto-edit' } })
-        yield* TestClock.adjust('1 second')
-        assert.deepStrictEqual(yield* Queue.take(events), { scope: 'project', project: dirs.project })
-        yield* TestClock.adjust('1 second')
-        assert.strictEqual(yield* Queue.size(events), 0)
-      }).pipe(Effect.provide(platform)),
+      // The first look caches an empty directory before the writer creates its document.
+      yield* fs.makeDirectory(directory, { recursive: true })
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(yield* Queue.size(events), 0)
+      yield* dirs.writeJson(path.join(directory, 'config.json'), { approvals: { mode: 'auto-edit' } })
+      yield* TestClock.adjust('1 second')
+      assert.deepStrictEqual(yield* Queue.take(events), { scope: 'project', project: dirs.project })
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(yield* Queue.size(events), 0)
+    }).pipe(Effect.provide(platform)),
   )
 
   it.effect(

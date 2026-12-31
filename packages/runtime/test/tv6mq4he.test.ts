@@ -32,6 +32,7 @@ it.effect('a trust waiter inspects the project again when the first caller is in
             yield* Deferred.succeed(reading, undefined)
             yield* Effect.never
           }
+
           return content
         }),
     })

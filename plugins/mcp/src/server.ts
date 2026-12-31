@@ -708,23 +708,22 @@ export const registrations = (options: McpServeOptions) =>
         const ordered = [...next.values()]
         const changed =
           ordered.length !== descriptors.length ||
-          ordered.some(
-            (tool, index) => descriptors[index]?.name !== tool.operation || JSON.stringify(tools.get(tool.operation)) !== JSON.stringify(tool),
-          )
+          ordered.some((tool, index) => descriptors[index]?.name !== tool.operation || JSON.stringify(tools.get(tool.operation)) !== JSON.stringify(tool))
         const surfaceMoved =
           nextListed.all !== listed.all ||
           nextListed.ids.size !== listed.ids.size ||
           [...nextListed.ids].some(id => !listed.ids.has(id)) ||
           JSON.stringify(nextListed.flatClients) !== JSON.stringify(listed.flatClients)
         if (changed) {
-          descriptors = ordered.map(tool =>
-            new McpSchema.Tool({
-              name: tool.operation,
-              title: tool.title,
-              description: options.only?.includes(codemodeRunId) === true && tool.operation === codemodeRunId ? codemodeCodeDescription : tool.description,
-              inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
-              annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
-            }),
+          descriptors = ordered.map(
+            tool =>
+              new McpSchema.Tool({
+                name: tool.operation,
+                title: tool.title,
+                description: options.only?.includes(codemodeRunId) === true && tool.operation === codemodeRunId ? codemodeCodeDescription : tool.description,
+                inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
+                annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
+              }),
           )
           tools.clear()
           for (const [name, tool] of next) tools.set(name, tool)

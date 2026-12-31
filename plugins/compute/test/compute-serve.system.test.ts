@@ -102,6 +102,7 @@ describe('notre compute over notre serve', () => {
         const releasedLine = yield* Effect.gen(function* () {
           const output = yield* at(['compute', 'release', 'gpu-1', '--confirm'])
           assert.isFalse(yield* fs.exists(machineHome), 'release must remove machines/gpu-1')
+
           return output
         }).pipe(
           // Inspect once before scratch cleanup. A failed listing must preserve the original release failure.

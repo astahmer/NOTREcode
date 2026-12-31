@@ -31,7 +31,11 @@ it.effect(
         setup: Effect.succeed([
           contribute(ship).impl({
             name: 'ship',
-            run: () => Effect.andThen(Ref.update(calls, count => count + 1), Effect.die('lost the shipping response')),
+            run: () =>
+              Effect.andThen(
+                Ref.update(calls, count => count + 1),
+                Effect.die('lost the shipping response'),
+              ),
           }),
         ]),
       })

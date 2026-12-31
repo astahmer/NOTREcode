@@ -61,8 +61,10 @@ snapshots (`plugins/drafts/src/store.ts:43`).
 | H5    | Text undo through Yjs `UndoManager` in the client for the person's own typing (after plan 39 T1); the agent case is H3                                                                                                                                                                                                                                      | unit: two clients type, client A undoes, only A's text goes                                                                                                                                                                                                                                          |
 | H6    | Opt-in compaction with preview                                                                                                                                                                                                                                                                                                                              | unit: without the opt-in the call returns a preview and changes nothing                                                                                                                                                                                                                              |
 
-- [ ] H3a: revert an agent run's keyed writes as one new change (executor thread 328cbd1d, on H2 a58722e2) ^h3akyd7v
-- [ ] H3b: revert an agent run's text edits through a server-side `UndoManager`, keeping words people typed between them; prove the replay under the run's origin in a test first. Starts when plan 39 T1 is on main waits:h3akyd7v ^h3btxt4q
+- [ ] H3a: revert an agent run's keyed writes as one new change (executor thread 328cbd1d, on H2 a58722e2)
+      ^h3akyd7v
+- [ ] H3b: revert an agent run's text edits through a server-side `UndoManager`, keeping words people typed between them; prove the replay under the run's origin in a test first. Starts when plan 39 T1 is on main
+      waits:h3akyd7v ^h3btxt4q
 
 ## 6. Out of scope
 

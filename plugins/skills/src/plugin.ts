@@ -254,14 +254,14 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
       skills.map(skill => {
         const profile = skill.source === 'claude' || skill.source === 'codex' ? options.profiles?.[skill.source] : undefined
         return {
-        source: skill.source,
-        ...(profile === undefined ? {} : { profile: profile.id }),
-        name: skill.name,
-        description: skill.description,
-        path: skill.path,
-        files: skill.files,
-        status: skill.status,
-        reason: skill.reason,
+          source: skill.source,
+          ...(profile === undefined ? {} : { profile: profile.id }),
+          name: skill.name,
+          description: skill.description,
+          path: skill.path,
+          files: skill.files,
+          status: skill.status,
+          reason: skill.reason,
         }
       }),
     )

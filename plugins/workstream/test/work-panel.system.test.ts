@@ -1034,7 +1034,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             if (phone) {
               yield* workShot(page, `work-${viewport.name}-06-thread.png`)
               yield* openStatus(page, panel)
-              yield* pick(page, `${panel} [data-part="context-strip"] button`)
+              yield* click(page, `${panel} [data-part="context-strip"] button`)
             }
             const context = phone ? '[data-part="context-sheet"]' : `${panel} [data-part="context-column"]`
             const card = page.locator(`${context} [data-context-card="workstream.work"]`)

@@ -128,7 +128,10 @@ describe('a page stored with artifacts.put', () => {
       // who watches is told which keys are their own.
       const element = Option.getOrThrow(told)
       assert.match(element.you ?? '', /^person\/[^/]+\/$/u)
-      assert.deepStrictEqual({ ...element, you: null }, { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [], you: null, upTo: 0, personal: 'shared' })
+      assert.deepStrictEqual(
+        { ...element, you: null },
+        { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [], you: null, upTo: 0, personal: 'shared' },
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

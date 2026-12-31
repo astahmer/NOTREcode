@@ -66,7 +66,8 @@ a Yjs relative position, a selection id), replaced whole, never stored, gone whe
 | P5    | One federation forwarder for rooms; `remote-presence.ts`' lease case goes. `drafts.cursor` keeps its forwarding in `remote-drafts.ts:31` until plan 41 R1 moves its callers in one change                                                                   | system test on a fleet host: a guest installation's cursor reaches the host room; a hidden guest sends nothing; a co-editor across installations still shows typing and a remote caret                                                                                                                                          |
 | P6    | `openRoom` and the kit's cursor overlay and face stack                                                                                                                                                                                                      | web-testing: two panels of the same kind keep separate rooms (Writing plugins 7); keyboard-only follow and unfollow; 390 px screenshots                                                                                                                                                                                         |
 
-- [ ] P5b: room events (P2 `presence.room.broadcast`) cross installations through P5's forwarder, with the same rate limit on the host. Starts when P2 (ff211491) and P5 (faa9aa26) are stacked or on main ^p5bvnts3
+- [ ] P5b: room events (P2 `presence.room.broadcast`) cross installations through P5's forwarder, with the same rate limit on the host. Starts when P2 (ff211491) and P5 (faa9aa26) are stacked or on main
+      ^p5bvnts3
 
 Moving `drafts.cursor` and `sharedPanels.look`/`show` onto rooms is plan 41 R1–R2.
 

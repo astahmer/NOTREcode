@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Schema, SchemaRepresentation } from 'effect'
 
 /**
  * A plugin's page commands, server side: the input contract its channels decode, from its Effect Schema. Its own
@@ -11,7 +11,7 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * declares: the web decodes it back into a Schema, so every channel (palette, WebMCP, replay) validates the same input.
  */
 const pageCommandInput = (schema: Schema.Struct<Schema.Struct.Fields>) => {
-  const document = Schema.toJsonSchemaDocument(schema)
+  const document = SchemaRepresentation.toJsonSchemaDocument(SchemaRepresentation.toRepresentation(Schema.toCodecJson(schema).ast))
   const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }
   // An empty Struct encodes as "anything but null" (`{ not: { type: 'null' } }`), which no channel can read back as an
   // object: a command that takes no input still takes an object.

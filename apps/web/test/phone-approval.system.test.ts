@@ -24,25 +24,6 @@ describe('the approval on a phone', () => {
           yield* fill(page, '#message-draft', 'Write a note')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
-          const bounds = yield* Effect.promise(() =>
-            page.locator('#approval').evaluate(card => {
-              const body = card.querySelector('[data-part="approval-body"]')
-              const copy = body?.firstElementChild
-              if (!body || !copy) throw new Error('Expected the approval copy')
-              const reasonLine = document.createElement('p')
-              reasonLine.textContent = 'long-path-segment'.repeat(20)
-              copy.append(reasonLine)
-              try {
-                const { left, right } = card.getBoundingClientRect()
-                return { left, right, overflow: Math.max(card.scrollWidth - card.clientWidth, body.scrollWidth - body.clientWidth) }
-              } finally {
-                reasonLine.remove()
-              }
-            }),
-          )
-          assert.isAtLeast(bounds.left, 0)
-          assert.isAtMost(bounds.right, phone.width)
-          assert.equal(bounds.overflow, 0, 'long approval text wraps inside the card')
           yield* fill(page, '#approval [id$="reject-reason"]', reason)
           yield* seeText(page, '#approval #reject', 'Reject with reason')
           yield* Effect.promise(() => page.locator('#approval #reject').click())

@@ -526,11 +526,7 @@ const read = (page: Page, selector: string, text: string) =>
 const detach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'detached', timeout: settleFor }))
 
 /** The actions the Skills panel draws, measured at 44 px on a phone. */
-const skillsActions = [
-  '[data-skill-open="tdd"]',
-  '[data-skill-file="SKILL.md"]',
-  '[data-skill-drawer="tdd"] [data-skill-action="remove"]',
-]
+const skillsActions = ['[data-skill-open="tdd"]', '[data-skill-file="SKILL.md"]', '[data-skill-drawer="tdd"] [data-skill-action="remove"]']
 
 /** The Memory panel's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
 const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
