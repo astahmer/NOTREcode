@@ -26,14 +26,12 @@ const custom: LayoutDocument = {
       g2: { id: 'g2', panels: ['p2'], active: 'p2' },
       g3: { id: 'g3', panels: ['p3'], active: 'p3' },
       g4: { id: 'g4', panels: ['p4'], active: 'p4' },
-      g5: { id: 'g5', panels: ['p5'], active: 'p5' },
     },
     panels: {
       p1: { id: 'p1', kind: 'thread', params: { threadId: '' } },
       p2: { id: 'p2', kind: 'threads', params: {} },
       p3: { id: 'p3', kind: 'review', params: {} },
       p4: { id: 'p4', kind: 'files', params: {} },
-      p5: { id: 'p5', kind: 'terminal', params: {} },
     },
     floating: [],
     active: 'g1',
@@ -143,7 +141,7 @@ describe('layout presets and keymaps in the shell', () => {
     }
   })
 
-  it('reads web.layoutPreset and web.layoutPresets for a device with no saved layout, and leaves a saved layout alone', () =>
+  it.effect('reads web.layoutPreset and web.layoutPresets for a device with no saved layout, and leaves a saved layout alone', () =>
     Effect.gen(function* () {
       const storage = memoryStorage()
       const lent = globalThis.localStorage === undefined
