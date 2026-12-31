@@ -67,7 +67,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"compute-ssh","enabled":false,"conditional":false,"people":false,"operations":[]},
   {"id":"compute-hetzner","enabled":false,"conditional":false,"people":false,"operations":[]},
   {"id":"compute-microvm","enabled":false,"conditional":false,"people":false,"operations":["compute.microvm.*"]},
-  {"id":"federation","enabled":false,"conditional":false,"people":false,"operations":["identities.*","capabilities.*","revocations.*","resources.*","hosting.*","federation.*","peers.*","workers.*","shares.*","redaction.*"]},
+  {"id":"federation","enabled":false,"conditional":false,"people":false,"operations":["identities.*","capabilities.*","revocations.*","resources.*","hosting.*","federation.*","other installations.*","workers.*","shares.*","redaction.*"]},
   {"id":"task-collab","enabled":false,"conditional":false,"people":false,"operations":["tasks.*"]},
   {"id":"skills","enabled":true,"conditional":false,"people":false,"operations":["skills.*"]},
   {"id":"skill-bench","enabled":false,"conditional":false,"people":false,"operations":["skillbench.*"]},
