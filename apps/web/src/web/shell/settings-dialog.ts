@@ -37,7 +37,8 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
+    // A dialog's corner, like the page dialog's: the same 6 px as a popover on the flat scale, rounder where a theme says.
+    borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     '&[data-expanded="true"]': { maxWidth: 'calc(100vw - 2rem)', height: 'calc(100dvh - 2rem)' },

@@ -26,6 +26,17 @@ describe('the NOTREt3 theme catalog', () => {
     }
   })
 
+  it("paints t3code's true-black dark canvas and wears its radii and Inter type", () => {
+    const fallback = themeCatalog.find(theme => theme.id === 'notret3-default')
+    expect(fallback?.dark?.colors.bg).toBe('#000000')
+    for (const theme of themeCatalog) {
+      expect(theme.shape?.radii).toEqual({ sm: '4px', md: '6px', lg: '8px', xl: '16px' })
+      expect(theme.shape?.fonts?.sans).toContain('"Inter Variable"')
+      expect(theme.shape?.fontSizes).toEqual({ sm: '14px', md: '14px' })
+    }
+    expect(ThemeColors.css({ id: 'notret3-default', dark: fallback?.dark?.colors, shape: fallback?.shape })).toContain('--notre-radius-xl:16px;')
+  })
+
   it('keeps every id unique against plugins/themes and the built-in theme names', () => {
     const taken = new Set<string>([...themeNames, ...sharedThemes.map(theme => theme.id)])
     expect(themeCatalog.filter(theme => taken.has(theme.id))).toEqual([])

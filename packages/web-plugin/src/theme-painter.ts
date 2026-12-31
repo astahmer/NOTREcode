@@ -160,7 +160,7 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
       )
     return false
   }
-  const css = ThemeColors.css({ id: entry.id, light: entry.light?.colors, dark: entry.dark?.colors })
+  const css = ThemeColors.css({ id: entry.id, light: entry.light?.colors, dark: entry.dark?.colors, shape: entry.shape })
   PageTheme.writeCss(css)
   // Kept for the next load, which paints it before the page connects; then once more, so the browser bar takes its colour.
   yield* Effect.try(() => globalThis.localStorage?.setItem(PageTheme.cssKey, css)).pipe(Effect.ignore)
