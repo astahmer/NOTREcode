@@ -373,6 +373,7 @@ export const builtinContributors: Contributors = {
   "installation.recentBackup": ["mcp","self-improve"],
   "installation.restore": ["mcp","members","self-improve"],
   "installation.update": ["mcp","members","self-improve","tools"],
+  "instructions.init": ["mcp","members","self-improve","tools"],
   "instructions.resolve": ["notreui","side-chat","workstream"],
   "integrations.cancel": ["mcp","members","self-improve"],
   "integrations.dismiss": ["mcp","members","self-improve"],
