@@ -152,6 +152,20 @@ const WebConfig = Schema.Struct({
       default: 'counts',
     }),
   ),
+  composerStart: Schema.optionalKey(
+    Schema.Literals(['plus', 'clip']).annotate({
+      description:
+        'How the button at the start of the message box looks: `plus` is a round plus, `clip` a bare paperclip. Either opens the same menu of commands, skills and files. Every open page follows a change.',
+      default: 'plus',
+    }),
+  ),
+  settingsFrame: Schema.optionalKey(
+    Schema.Literals(['dialog', 'wide']).annotate({
+      description:
+        'How Settings looks when it opens over the page: `dialog` is a centred dialog with the All, NOTREcode and Plugins switch over its sections, `wide` fills the window but a margin and shows its section list alone. Every open page follows a change.',
+      default: 'dialog',
+    }),
+  ),
   settingsOpensIn: Schema.optionalKey(
     Schema.Literals(['tab', 'overlay']).annotate({
       description: 'Where Settings opens: as a tab in the layout, or as a dialog over the page. Every open page follows a change.',
@@ -366,6 +380,8 @@ export const webBuiltin = {
     'contextPlacement',
     'replyMeta',
     'workSummary',
+    'composerStart',
+    'settingsFrame',
     'pageFreezeRecorder',
     'reloadOnUpdate',
     'maxTabs',

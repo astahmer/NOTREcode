@@ -101,6 +101,9 @@ describe('web: Settings sections island', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-settings-origin-filter', 'harness'))
         .toHaveText('NOTREcode2')
+        // The switch sits in its own wrapper, which `web.settingsFrame: wide` hides.
+        .expect(Locator.attr('data-part', 'settings-origins'))
+        .toHaveText(/^All.*NOTREcode.*Plugins/u)
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
     }),

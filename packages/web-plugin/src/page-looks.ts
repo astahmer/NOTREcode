@@ -12,17 +12,23 @@ export const pageLooks = [
   { key: 'web.replyMeta', attribute: 'data-reply-meta', values: ['shown', 'hidden'] },
   /** How a finished turn's work reads closed (`web.workSummary`): its call count on the head, or a line of what it did. */
   { key: 'web.workSummary', attribute: 'data-work-summary', values: ['counts', 'actions'] },
+  /** The button at the message box's start (`web.composerStart`): a round plus, or a bare paperclip. */
+  { key: 'web.composerStart', attribute: 'data-composer-start', values: ['plus', 'clip'] },
+  /** How the Settings dialog frames itself (`web.settingsFrame`): a centred dialog with its scope switch, or near the window's size with its nav alone. */
+  { key: 'web.settingsFrame', attribute: 'data-settings-frame', values: ['dialog', 'wide'] },
 ] as const
 
 export type PageLook = (typeof pageLooks)[number]
 
 /** The value `look` wears for a setting's value: the value itself when the look names it, else the look's first. */
-export const lookValue = (look: PageLook, value: unknown): string =>
-  typeof value === 'string' && (look.values as ReadonlyArray<string>).includes(value) ? value : look.values[0]
+export const lookValue = (look: PageLook, value: string | undefined): string => look.values.find(each => each === value) ?? look.values[0]
 
 /** Wears each look's value, in the order of `pageLooks`. */
 export const wearPageLooks = (values: ReadonlyArray<unknown>) =>
   Effect.sync(() => {
     const root = document.documentElement
-    pageLooks.forEach((look, index) => root.setAttribute(look.attribute, lookValue(look, values[index])))
+    pageLooks.forEach((look, index) => {
+      const value = values[index]
+      root.setAttribute(look.attribute, lookValue(look, typeof value === 'string' ? value : undefined))
+    })
   })

@@ -104,6 +104,8 @@ const styles = {
     minHeight: 0,
     overflow: 'hidden',
   }),
+  // `web.settingsFrame: wide` shows the section list alone, without the All / notrecode / Plugins switch.
+  origins: css.class({ display: 'contents', '[data-settings-frame="wide"] &': { display: 'none' } }),
   // A small field at the column's top (DSH's 28 px controls), its icon inside; 44 px on a phone.
   filterBox: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   filterIcon: css.class({ position: 'absolute', left: '8px', width: '14px', height: '14px', color: 'fg-subtle', pointerEvents: 'none' }),
@@ -553,7 +555,7 @@ export const SettingsSections = SettingsSectionsDef.make({
       onPick: origin => SettingsSectionsMessage.ChoseOrigin({ origin }),
     })
     return h.div.class(styles.nav).children(
-      !facts.phone && origins,
+      !facts.phone && h.div.class(styles.origins).attr('data-part', 'settings-origins').children(origins),
       // A phone has one search, under this list (VS Code's settings search): it narrows the sections by their names and
       // by the settings they hold, so a second field over the list would only repeat it.
       !facts.phone &&

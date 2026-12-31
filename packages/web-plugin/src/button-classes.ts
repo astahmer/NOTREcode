@@ -111,7 +111,8 @@ export const buttonClasses = {
     phone: { width: 'tap', height: 'tap' },
     touch: { width: 'tap', height: 'tap' },
     // Under either phone setting the plus is bare: no fill, no border, a 20 px glyph in its 44 px target.
-    ':is([data-phone-header="project"], [data-new-page-choosers]) &': {
+    // `web.composerStart: clip`: a bare paperclip, like the phone's plus.
+    ':is([data-phone-header="project"], [data-new-page-choosers], [data-composer-start="clip"]) &': {
       backgroundColor: 'transparent',
       color: 'fg-muted',
       '& > span': { width: '20px', height: '20px' },
