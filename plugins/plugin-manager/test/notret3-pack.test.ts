@@ -77,7 +77,7 @@ describe('the NOTREt3 pack', () => {
         assert.isAbove(row.feature.length, 0, `${row.id} names a t3code feature`)
         assert.isAbove(row.source.length, 0, `${row.id} names where t3code documents it`)
       }
-      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash'])
+      assert.includeMembers(enabled, ['threads', 'agent-runtimes', 'notret3-themes', 'notret3-prompt-links', 'notret3-stash', 'notret3-header'])
       // NOTREcode-only plugins with no t3code counterpart are off.
       assert.includeMembers(disabled, ['inbox', 'workflows', 'members', 'code-intel', 'themes', 'acp', 'tui-mcp', 'watchtower', 'multiplayer', 'prompt-stash'])
       assert.deepStrictEqual(
@@ -99,9 +99,17 @@ describe('the NOTREt3 pack', () => {
           'web.layoutPreset': 't3code',
           'web.keymapActive': { web: 't3code' },
           'web.settingsOpensIn': 'overlay',
-          'web.regions': { 'shell.statusbar': { hidden: ['core:status-row'] } },
+          'web.composerHint': 'Ask anything. @ files, $ skills, / commands',
+          'web.regions': {
+            'shell.statusbar': { hidden: ['core:status-row'] },
+            'thread.header': { hidden: ['core:actions', 'core:replay', 'core:launchers', 'core:trail'] },
+            'thread.composer.start': { hidden: ['core:plan', 'core:status', 'core:messages'] },
+            'thread.composer.end': { hidden: ['core:more', 'core:context'] },
+            'thread.composer.meter': { hidden: ['core:folder', 'core:quota', 'usage.meter'] },
+            'thread.rail': { hidden: ['core:rail'] },
+          },
         },
-        'the t3code Snooze presets, the Default theme, the t3code layout, the t3code keymap, Settings as a dialog and no status bar',
+        'the t3code Snooze presets, the Default theme, the t3code layout, the t3code keymap, Settings as a dialog, the t3code message box hint and the t3code regions',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -155,7 +163,15 @@ describe('the NOTREt3 pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['add threads.snoozePresets', 'add web.theme', 'add web.layoutPreset', 'add web.keymapActive', 'add web.settingsOpensIn', 'add web.regions'],
+              [
+                'add threads.snoozePresets',
+                'add web.theme',
+                'add web.layoutPreset',
+                'add web.keymapActive',
+                'add web.settingsOpensIn',
+                'add web.composerHint',
+                'add web.regions',
+              ],
             )
             assert.isTrue(plan.items.some(item => item.id === 'project-scripts' && item.action === 'change'))
 
