@@ -1,5 +1,5 @@
 import type { ThemeContribution } from '@notrecode/runtime-contracts/ui'
-import { Schema } from 'effect'
+import { Record, Schema } from 'effect'
 
 /**
  * The palette document: one theme's colours as plain data in t3code's minimal palette shape (`name`, `appearance`,
@@ -29,7 +29,7 @@ export const PaletteDocument = Schema.Struct({
 })
 
 /** t3code's standard palette roles for what a minimal document leaves out; our five documents fill every role. */
-const fallbackRoles: Readonly<Record<'light' | 'dark', Readonly<Record<string, string>>>> = {
+const fallbackRoles = {
   light: {
     canvas: '#fcfcfc',
     sidebar: '#fafafa',
@@ -64,18 +64,14 @@ const fallbackRoles: Readonly<Record<'light' | 'dark', Readonly<Record<string, s
     warning: '#fe9a00',
     error: '#fb414a',
   },
-}
+} as const
 
 /** t3code's `index.css` keeps success and info fixed across its palettes (emerald-500 and blue-500). */
 const fixedStatus = { success: '#10b981', info: '#3b82f6' } as const
 
-const lowerColors = (colors: Readonly<Record<string, string>>): Readonly<Record<string, string>> => {
-  const lowered: Record<string, string> = {}
-  for (const [role, color] of Object.entries(colors)) lowered[role] = color.toLowerCase()
-  return lowered
-}
+const lowerColors = (colors: Record.ReadonlyRecord<string, string>) => Record.map(colors, color => color.toLowerCase())
 
-const wcag = (scheme: 'light' | 'dark', colors: Readonly<Record<string, string>>) => {
+const wcag = (scheme: 'light' | 'dark', colors: Record.ReadonlyRecord<string, string>) => {
   const color = (role: string, fallback: string) => colors[role] ?? fallback
   return {
     bg: color('canvas', fixedStatus.info),
@@ -105,23 +101,24 @@ const wcag = (scheme: 'light' | 'dark', colors: Readonly<Record<string, string>>
  */
 export const loadPaletteThemes = (options: {
   readonly plugin: string
-  readonly palettes: Readonly<Record<string, unknown>>
+  /** Each theme id with its raw palette document, decoded here with `PaletteDocument`. */
+  readonly palettes: ReadonlyArray<readonly [id: string, document: unknown]>
   readonly source: string
   readonly license: string
 }): ReadonlyArray<ThemeContribution> => {
   const themes: Array<ThemeContribution> = []
-  for (const [id, raw] of Object.entries(options.palettes)) {
+  for (const [id, raw] of options.palettes) {
     const document = Schema.decodeUnknownSync(PaletteDocument)(raw)
     const baseColors = lowerColors({ ...fallbackRoles[document.appearance], canvas: document.canvas, accent: document.accent, ...document.colors })
     const other = document.appearance === 'light' ? 'dark' : 'light'
     const variant = document.variants?.[other]
-    const schemes: { light?: { colors: ReturnType<typeof wcag> }; dark?: { colors: ReturnType<typeof wcag> } } = {}
-    if (document.appearance === 'light') schemes.light = { colors: wcag('light', baseColors) }
-    else schemes.dark = { colors: wcag('dark', baseColors) }
-    if (variant !== undefined) {
-      const colors = lowerColors({ ...fallbackRoles[other], ...variant })
-      if (other === 'light') schemes.light = { colors: wcag('light', colors) }
-      else schemes.dark = { colors: wcag('dark', colors) }
+    const variantColors = variant === undefined ? undefined : lowerColors({ ...fallbackRoles[other], ...variant })
+    const colorsOf = (scheme: 'light' | 'dark') => (scheme === document.appearance ? baseColors : scheme === other ? variantColors : undefined)
+    const light = colorsOf('light')
+    const dark = colorsOf('dark')
+    const schemes = {
+      ...(light === undefined ? {} : { light: { colors: wcag('light', light) } }),
+      ...(dark === undefined ? {} : { dark: { colors: wcag('dark', dark) } }),
     }
     themes.push({
       _tag: 'Theme',
