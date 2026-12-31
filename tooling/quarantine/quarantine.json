@@ -1,37 +1,11 @@
 {
   "entries": [
     {
-      "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
-      "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "red on macOS, green on Linux: 2 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cascade with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
-      "issue": "plans/17-verification-debt.md Q13",
-      "platform": "darwin"
-    },
-    {
-      "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
-      "name": "a config store whose watched directory is not there yet > releases both watchers with the store scope: a save afterwards publishes nothing and no finalizer throws",
-      "owner": "main-green lead",
-      "since": "2026-12-23",
-      "reason": "red on macOS, green on Linux: 3 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cascade with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
-      "issue": "plans/17-verification-debt.md Q13",
-      "platform": "darwin"
-    },
-    {
       "file": "apps/cli/test/repl-first-operation-bench.test.ts",
       "name": "the first-usable-REPL bench > reads the marker in both modes: behind a local boot, and attached to a daemon that was ready first",
       "owner": "main-green lead",
       "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 10.4 s and 16 s. It boots a daemon and a REPL and reads their boot markers, a wall-clock read the gate host cannot meet at two workers. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "plugins/tools-core/test/fs-watch.test.ts",
-      "name": "fs.watch > reports a change to the watched file, and a new entry in a watched folder, each after Ready",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 1.0 s and 3 s. It waits on real fs.watch Ready events for a file and a folder, the event plans/17 CW1 shows the platform can miss under load. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {

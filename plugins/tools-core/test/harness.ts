@@ -27,6 +27,8 @@ export const workspace = (
     readonly plugins?: ReadonlyArray<Plugin<never>>
     /** An existing workspace root, so two kernels can model two processes on one repository. */
     readonly root?: string
+    /** Wraps the real file system the kernel runs on, so a test can answer a platform edge from memory. */
+    readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -43,7 +45,12 @@ export const workspace = (
     const plugins = [personOnlyPlugin, ...(options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]), ...(options.plugins ?? [])]
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
-    const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))
+    const made = makeKernel(plugins)
+    const kernel = yield* (
+      options.fileSystem === undefined
+        ? made
+        : made.pipe(Effect.provideServiceEffect(FileSystem.FileSystem, Effect.map(FileSystem.FileSystem, options.fileSystem)))
+    ).pipe(Effect.provide(services))
 
     return { kernel, root, fs, path }
   }).pipe(Effect.provide(NodeServices.layer))
