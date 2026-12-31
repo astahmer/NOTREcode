@@ -15,7 +15,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 
 - [ ] Open-where menu with a chevron beside each panel icon, and the header panel-icon column ^ask00001 state:landed seen:#43179 rev:954da03ac8 owner:agent
 - [ ] Review panel TRASH to a GitHub-style view, syntax colour, and status meters off by default ^ask00002 state:landed seen:#43179 rev:954da03ac8 owner:agent
-- [ ] The comment popover idea is loved but its layout feels weird ^ask00003 state:closed-by-owner seen:#42033 answer:#42067 rev:5676b538 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] The comment popover idea is loved but its layout feels weird (closed by owner) ^ask00003 state:closed-by-owner seen:#42033 answer:#42067 rev:5676b538 owner:person reason:"all 3 already landed, tick its box for me this time"
 - [ ] Reveal in Finder and open in editor from Files ^ask00004 state:landed seen:#42851 rev:ae2d2fb9c4 owner:agent
 - [ ] An image link with a brace path hangs on Reading the image ^ask00005 state:answered seen:#42851 owner:agent
 - [ ] Multiplayer comments on diffs and messages, and annotations by role ^ask00006 state:answered seen:#43179 owner:agent
@@ -24,14 +24,14 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] A disabled plugin settings collapsed with Enable, and the filter field over the section list ^ask00009 state:decided owner:agent
 - [ ] Wider or narrower Settings content ^ask00010 state:landed seen:#41828 rev:b898e968d6 owner:agent
 - [ ] Compare dshfiles always-visible tools such as render HTML ^ask00011 state:answered seen:#41828 owner:agent
-- [ ] Remember where each panel kind was last placed ^ask00012 state:closed-by-owner rev:13f8aad2c5 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] Remember where each panel kind was last placed (closed by owner) ^ask00012 state:closed-by-owner rev:13f8aad2c5 owner:person reason:"all 3 already landed, tick its box for me this time"
   - question: Where does a plain click open a panel?
   - option A: Where that panel kind was last placed, remembered per device, with a reset in the chevron
   - option B: At the view's declared default every time, with the chevron for the five places
   - option C: One shared last place for every panel kind, not per kind
   - recommended: A
   - decision: A by owner on 2026-12-08
-- [ ] Round 33 questions: minimise the bottom panel, and a right split counts as docked right ^ask00013 state:closed-by-owner rev:754cfab312 owner:person reason:"all 3 already landed, tick its box for me this time"
+- [x] Round 33 questions: minimise the bottom panel, and a right split counts as docked right (closed by owner) ^ask00013 state:closed-by-owner rev:754cfab312 owner:person reason:"all 3 already landed, tick its box for me this time"
   - question: What do the bottom panel's controls do?
   - option A: Keep the shipped Maximize/Restore and Hide (VS Code's Panel)
   - option B: Minimise to its strip, then a tab click restores it (JetBrains' stripe)
