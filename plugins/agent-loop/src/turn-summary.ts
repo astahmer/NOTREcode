@@ -21,6 +21,8 @@ import {
   turnsTiming,
 } from './turn-summary-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { registered } from './registry.ts'
 import { toolTimingMeta, turnFooter } from './ui-metadata.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -131,6 +133,21 @@ const lineOf = (counts: TurnCounts, durationMs: number | null) => {
     durationMs === null ? '' : TextKit.duration({ millis: durationMs }),
   ].filter(part => part !== '')
   return parts.length === 0 ? 'answered without tools' : parts.join(' · ')
+}
+
+/** Output tokens in thousands with one decimal (`18.6k`), below a thousand as they are. */
+const tokensOf = (count: number) => (count < 1000 ? String(count) : `${(count / 1000).toFixed(1)}k`)
+
+/**
+ * `footerLine: 'time'`: how long the turn ran, after its mark (`✻ 2m 14s`); the mark alone while it runs. Whole seconds,
+ * one at least: a turn under a second reads `1s`, never `734ms`. The tokens the model wrote follow when a usage plugin
+ * recorded them (`✻ 2m 14s · ↓ 18.6k tokens`).
+ */
+const timeLineOf = (mark: string | undefined, durationMs: number | null, outputTokens = 0) => {
+  const time = [mark ?? '', durationMs === null ? '' : TextKit.duration({ millis: Math.max(1, Math.round(durationMs / 1000)) * 1000 })]
+    .filter(part => part !== '')
+    .join(' ')
+  return durationMs === null || outputTokens <= 0 ? time : `${time} · ↓ ${tokensOf(outputTokens)} tokens`
 }
 
 /** Start and end of each call from the journal: the first attempt's start, the approved attempt's end when there was one. */
@@ -271,9 +288,21 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
       ),
     )
 
+  /** The tokens each run's model calls wrote, from one usage report for the thread; none when no usage plugin records them. */
+  const outputByRun = (threadId: string) =>
+    Effect.gen(function* () {
+      if (!(yield* registered(usageReport.id))) return new Map<string, number>()
+      const kernel = yield* Kernel
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'run', thread: threadId })
+
+      return new Map(report.groups.flatMap(group => (group.key === null ? [] : [[group.key, group.outputTokens] as const])))
+    }).pipe(Effect.orElseSucceed(() => new Map<string, number>()))
+
   const summary = (input: typeof turnsSummary.input.Type) =>
     Effect.gen(function* () {
       const turns = yield* turnsOf(input)
+      const timeOnly = settings.footerLine === 'time'
+      const written = timeOnly && turns.length > 0 ? yield* outputByRun(input.threadId) : new Map<string, number>()
 
       return {
         turns: yield* Effect.forEach(turns, turn =>
@@ -284,8 +313,8 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
             // A turn that waited on an approval or a question did not run then: the line says how long it walked.
             const activeMs = done ? turn.activeMs : null
             const waitingMs = done ? turn.waitingMs : null
-            const fallback = lineOf(counts, activeMs)
-            const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
+            const fallback = timeOnly ? timeLineOf(settings.footerMark, activeMs, written.get(turn.run.runId)) : lineOf(counts, activeMs)
+            const modelWords = settings.model !== undefined && done && !timeOnly ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
 
             return {
               runId: turn.run.runId,
@@ -295,11 +324,11 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
               durationMs,
               activeMs,
               waitingMs,
-              line: Option.match(written, {
+              line: Option.match(modelWords, {
                 onNone: () => fallback,
                 onSome: line => (activeMs === null ? line : `${line} · ${TextKit.duration({ millis: activeMs })}`),
               }),
-              source: Option.isSome(written) ? 'model' : 'counts',
+              source: Option.isSome(modelWords) ? 'model' : 'counts',
               counts,
             } satisfies TurnSummary
           }),
@@ -325,4 +354,5 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
 export class TurnFold {
   static readonly countsOf = countsOf
   static readonly lineOf = lineOf
+  static readonly timeLineOf = timeLineOf
 }
