@@ -246,11 +246,11 @@ invites.revoke
 keepAwake.status
 leftovers.abandon
 leftovers.inspect
+leftovers.keepCopy
 leftovers.land
 leftovers.list
 leftovers.preview
 leftovers.remove
-leftovers.rescue
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke

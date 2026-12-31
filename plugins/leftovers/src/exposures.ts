@@ -117,10 +117,10 @@ export const leftoversExposureEntries = [
   },
   {
     _tag: 'Tool',
-    operation: 'leftovers.rescue',
+    operation: 'leftovers.keepCopy',
     destructive: true,
     title: 'Save the ignored files a leftover holds',
-    cli: { path: ['leftovers', 'rescue'], positional: ['ids'] },
+    cli: { path: ['leftovers', 'keep-copy'], positional: ['ids'] },
     render: { _tag: 'Text', lines: [{ each: 'saved', lines: ['{path} → {to}'], empty: 'nothing saved' }] },
   },
   {

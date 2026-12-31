@@ -34,7 +34,7 @@ import {
   leftoversOpenSaved,
   leftoversPreview,
   leftoversRemove,
-  leftoversRescue,
+  leftoversKeepCopy,
 } from '../contracts.ts'
 import { CleanupPlan } from '../plan.ts'
 import { type LeftoverReason, reasonLabels, Reasons } from '../reason.ts'
@@ -340,7 +340,7 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
                 .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
             case 'rescue':
               return yield* client
-                .invoke(leftoversRescue, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token })
+                .invoke(leftoversKeepCopy, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token })
                 .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
           }
         }).pipe(

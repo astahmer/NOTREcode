@@ -118,7 +118,7 @@ describe('removing a thread whose folder holds something to read', () => {
           // Save files, then the commit landed on main: the copies count, the commit still blocks until it has landed.
           const saved = yield* seed('saved', reading, true)
           const { saved: copies } = Schema.decodeUnknownSync(Rescued)(
-            yield* invoke('leftovers.rescue', { ids: [`workspace:${saved.id}`], confirm: true, olderThanDays: 0 }),
+            yield* invoke('leftovers.keepCopy', { ids: [`workspace:${saved.id}`], confirm: true, olderThanDays: 0 }),
           )
           assert.deepStrictEqual(copies.map(copy => copy.path).sort(), [...reading].sort())
           const afterSave = yield* cleanUp(saved.id)

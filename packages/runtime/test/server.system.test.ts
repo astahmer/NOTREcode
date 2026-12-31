@@ -249,7 +249,7 @@ describe('server profile over loopback', () => {
               'leftovers.list',
               'leftovers.openSaved',
               'leftovers.remove',
-              'leftovers.rescue',
+              'leftovers.keepCopy',
               'lkg.status',
               'mcp.servers.add',
               'mcp.servers.config',
