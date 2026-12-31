@@ -138,7 +138,8 @@ step alone. Board calls, bytes sent and live waiting time were not measured agai
 
 ## Open work from the December 7 list
 
-- [ ] Measure `vcs.log` alone for ngt4fn2d when a top-level trace or span timing is available. All 12 filtered traces on 2026-12-27 were enclosing `ui.contextCards` calls (1,520–4,543 ms, median 2,612 ms). The live revision and time spent in the nested operation are unknown ^vcs7tm2d
+- [x] Measure `vcs.log` alone for ngt4fn2d when a top-level trace or span timing is available. All 12 filtered traces on 2026-12-27 were enclosing `ui.contextCards` calls (1,520–4,543 ms, median 2,612 ms). Measured alone on 2026-12-31 (`analytics.operations`, last 24 h, server up since 12-28): 596 calls, p50 623 ms, p95 8.4 s, 8 failures (6 `VcsRepositoryNotFound`, 2 `JjCommandFailed`). 567 come from the branch map (2,768 s added up, slowest 267 s, 161 s and 152 s), 29 from the page directly; follow-up r3bmp7vk ^vcs7tm2d
+- [ ] The branch map's `vcs.log` reads took 2,768 s in 24 h on 2026-12-31 (567 calls, three over 150 s); whether a page waits on them is not known. Next: read the traces of the slowest three, then find what asks the branch map that often and whether the jj lock or the log size makes it slow ^r3bmp7vk
 - [ ] **PARTIAL** Reads whose cost still grows with history. Left: `runs.statusLines` (goes with the sidebar counts of thread b544419f) — owner 2026-12-23 18:06 "search for them all properly and fix them all" ^a405ardp
   - [x] The session index resumes after the last stored message. Verified by `plugins/sessions/test/sessions.test.ts` (cursor and both search hits) and `store-growth.test.ts`.
   - `threads.search` is fixed by others on main (4555da09a0f6): it ranks on row numbers and reads only the text of the threads it shows
