@@ -22,6 +22,7 @@ export const plainTimers = new Map(
     'plugins/processes/src/ui/process-rows.ts': 'its clock, and a poll inside a LiveRead, which follows nothing in a hidden tab',
     'plugins/replay/src/web/replay-page.ts': 'the player: a frame per tick, from the recording it already has',
     'plugins/threads/src/ui/breadcrumb.ts': 'a clock: it counts the seconds of a running turn',
+    'plugins/threads/src/ui/queue-outbox.ts': 'it tells the other tabs that this one still uploads, so it must go on while hidden, and reads nothing',
     'plugins/threads/src/ui/thread-line.ts': 'a clock: it folds the bands an answer emptied, and reads nothing',
     'plugins/threads/src/ui/thread-list.ts': 'a clock: it ages the rows it already has',
     'plugins/threads/src/ui/thread-view-part.ts': 'the player: a frame per tick, from the recording it already has',

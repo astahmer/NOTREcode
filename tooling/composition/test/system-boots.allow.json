@@ -87,7 +87,7 @@
     "apps/web/test/rail-r31.system.test.ts": 1,
     "apps/web/test/redesign.system.test.ts": 1,
     "apps/web/test/relay-devices-command.system.test.ts": 1,
-    "apps/web/test/review-hunk-reveal.system.test.ts": 2,
+    "apps/web/test/review-hunk-reveal.system.test.ts": 1,
     "apps/web/test/row-menu-escape.system.test.ts": 1,
     "apps/web/test/sandbox-filter.system.test.ts": 2,
     "apps/web/test/sandbox-plugin-page.system.test.ts": 2,

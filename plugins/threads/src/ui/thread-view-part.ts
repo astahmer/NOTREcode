@@ -6251,7 +6251,7 @@ const subscriptions = <M>(
                 ...model.queuing
                   .filter(entry => entry.state === 'sending' && entry.uploading !== null)
                   .map(entry =>
-                    Subscription.make(`${prefix}upload/${entry.id}`, [model.threadId, entry.uploading?.done, entry.uploading?.total], () =>
+                    Subscription.make(`${prefix}upload/${entry.id}`, [model.threadId, entry.uploading?.done ?? -1, entry.uploading?.total ?? -1], () =>
                       QueueOutbox.renew(model.threadId, entry),
                     ),
                   ),

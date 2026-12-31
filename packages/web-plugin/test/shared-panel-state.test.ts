@@ -477,6 +477,7 @@ describe('a page keeps one value per person (^pgmyvt3k)', () => {
         { key: 'person/cd34/vote', value: 'C', revision: 2 },
       ],
       you,
+      personal: null,
       upTo: 2,
     })
 
@@ -505,6 +506,7 @@ describe('the feed resumes from what was applied (S4a)', () => {
     all: false,
     entries: [],
     you: null,
+    personal: null,
     upTo: 0,
     ...fields,
   })

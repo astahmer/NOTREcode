@@ -12530,6 +12530,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:..
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes

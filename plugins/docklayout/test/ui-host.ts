@@ -17,9 +17,13 @@ import { type LayoutViewInputs, makeLayoutView } from '../src/ui/view.ts'
 
 export const emptyDocument = (): LayoutDocument => ({ version: documentVersion, layout: emptyLayout, states: {} })
 
+type HostInputs = Omit<LayoutViewInputs<LayoutMessage>, 'wrap'>
+/** The view's inputs; one that draws, as `panelFrame` does, takes the host's own `h`. */
+type MakeInputs = HostInputs | ((h: Html.H<LayoutMessage>) => HostInputs)
+
 export const layoutHost = <R>(
   options: LayoutPartOptions<R>,
-  inputs: Omit<LayoutViewInputs<LayoutMessage>, 'wrap'> = {},
+  inputs: MakeInputs = {},
   heard: (message: LayoutMessage) => void = () => undefined,
 ) => {
   const part = makeLayoutPart(options)
@@ -35,7 +39,7 @@ export const layoutHost = <R>(
       return $.set(next.model).run(...next.commands)
     },
     subscriptions: $ => part.layoutSubscriptions($.model, message => message),
-    view: (h, model) => view(h, model, { ...inputs, wrap: message => message }),
+    view: (h, model) => view(h, model, { ...(typeof inputs === 'function' ? inputs(h) : inputs), wrap: message => message }),
   })
   return { part, Host }
 }
@@ -51,7 +55,7 @@ export const memoryStore = Layer.succeed(LayoutStore, {
 export const mounted = <R>(
   options: LayoutPartOptions<R>,
   heard?: (message: LayoutMessage) => void,
-  inputs: Omit<LayoutViewInputs<LayoutMessage>, 'wrap'> = {},
+  inputs: MakeInputs = {},
 ) =>
   Effect.gen(function* () {
     const element = yield* Effect.acquireRelease(

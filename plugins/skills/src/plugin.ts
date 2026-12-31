@@ -251,18 +251,19 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
 
   const importable = (input: { readonly source?: HarnessSkillSource | undefined }) =>
     Effect.map(harness.list(input.source), skills =>
-      skills.map(skill => ({
+      skills.map(skill => {
+        const profile = skill.source === 'claude' || skill.source === 'codex' ? options.profiles?.[skill.source] : undefined
+        return {
         source: skill.source,
-        ...((skill.source === 'claude' || skill.source === 'codex') && options.profiles?.[skill.source]
-          ? { profile: options.profiles[skill.source].id }
-          : {}),
+        ...(profile === undefined ? {} : { profile: profile.id }),
         name: skill.name,
         description: skill.description,
         path: skill.path,
         files: skill.files,
         status: skill.status,
         reason: skill.reason,
-      })),
+        }
+      }),
     )
 
   const copyImported = (skill: HarnessSkill, replace: boolean | undefined) =>

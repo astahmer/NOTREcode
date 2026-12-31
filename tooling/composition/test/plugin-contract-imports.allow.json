@@ -62,7 +62,6 @@
     "plugins/team/src/plugin.ts → @notrecode/federation/redaction",
     "plugins/tools-core/src/shell.ts → @notrecode/inbox/osc",
     "plugins/whiteboard/src/export.ts → @notrecode/artifacts/image",
-    "plugins/workstream-github/src/backend.ts → @notrecode/backlog/trackers/github",
     "plugins/workstream-github/src/plugin.ts → @notrecode/workstream",
     "plugins/tweet-context/src/builtin.ts → @notrecode/artifacts/node",
     "plugins/approved-command/src/ssh.ts → @notrecode/compute/ssh",
