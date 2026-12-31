@@ -81,7 +81,12 @@ describe('workstream.asks.built', () => {
             Effect.map(exit => (Exit.isFailure(exit) ? JSON.stringify(exit) : 'accepted')),
           )
         assert.match(yield* refusal('bbbb0002'), /has not decided/u)
-        assert.match(yield* refusal('cccc0003'), /duplicate of \^aaaa0001/u)
+        const duplicate = yield* refusal('cccc0003')
+        assert.match(duplicate, /duplicate of \^aaaa0001/u)
+        assert.include(duplicate, 'Retry workstream.asks.built with id')
+        const missing = yield* refusal('gggg0007')
+        assert.include(missing, 'no ask ^gggg0007')
+        assert.include(missing, 'notre workstream asks list')
         assert.match(yield* refusal('dddd0004'), /already declined/u)
         assert.match(yield* refusal('eeee0005'), /already closed-by-owner/u)
         assert.match(yield* refusal('ffff0006'), /already landed/u)

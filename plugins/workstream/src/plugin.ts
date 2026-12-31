@@ -1349,7 +1349,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const missingAsk = (id: string) =>
         new WorkstreamFailure({
           message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
-          hint: 'Capture it first (`notre workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
+          hint: 'Find the request ID with `notre workstream asks list`. If the request has never been captured, run `notre workstream asks capture --apply` in its thread.',
           reason: 'no-ask',
         })
 
@@ -2610,7 +2610,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (ask.dupe !== null)
                 return yield* new WorkstreamFailure({
                   message: `ask ^${input.id} is a duplicate of ^${ask.dupe}`,
-                  hint: `Mark ^${ask.dupe} instead: the board shows the canonical ask, not its duplicates.`,
+                  hint: `Retry workstream.asks.built with id "${ask.dupe}" to mark the canonical request as built.`,
                 })
               if (ask.state === 'landed' || ask.state === 'closed-by-owner' || ask.state === 'declined')
                 return yield* new WorkstreamFailure({
