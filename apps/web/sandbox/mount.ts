@@ -7,6 +7,19 @@ import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { SceneWait, sceneIsland } from './islands.ts'
 import { Scenes } from './model.ts'
 
+/** Keep the panel inside the capture boundary so the picture includes the page margins. */
+export const sceneTarget = async (host: Element, scene: string): Promise<Element> => {
+  if (!scene.startsWith('device-cockpit-settings') && !scene.startsWith('leftovers-settings')) return host
+  const { settingsFrame } = await import('@notrecode/config/web/settings-sections-part')
+  const panel = host.ownerDocument.createElement('div')
+  panel.className = settingsFrame.panel
+  const page = host.ownerDocument.createElement('div')
+  page.className = settingsFrame.page
+  panel.append(page)
+  host.append(panel)
+  return page
+}
+
 /**
  * Mounting one real scene (`plans/sandbox.md` §4.5, §5B): the plugin's island, provided with the fake kernel built from
  * the scene's fixtures, drawn into the frame the viewer made — and nothing else. The mount has its own scope, so Replay
@@ -67,11 +80,12 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
   const scope = await Effect.runPromise(Scope.make())
   options.element.setAttribute('data-scene-mount', 'mounting')
   try {
+    const element = await sceneTarget(options.element, options.scene)
     // The browser host is what an island mount requires (its `Scope` and the page's renderer): one layer per mount keeps
     // a scene's replay independent of the page's own host.
     await Effect.runPromise(
       island
-        .draw({ element: options.element, client: kernel.client, state, scene: options.scene })
+        .draw({ element, client: kernel.client, state, scene: options.scene })
         .pipe(
           Effect.provideService(SceneWait, { scene: options.scene, timeoutMs: options.selectorTimeoutMs ?? 10_000 }),
           Effect.provide(BrowserHost.layer()),

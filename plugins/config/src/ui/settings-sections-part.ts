@@ -402,6 +402,9 @@ const styles = {
   }),
 }
 
+/** The scene viewer mounts a standalone section in the same scroll panel and page column. */
+export const settingsFrame = { panel: styles.panel, page: classes(documentColumnClass, styles.page) }
+
 /** The search and Modified (DSH: under the section's title; on a phone's list, under the sections). */
 const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: SettingsSectionsMessage) => M) =>
   // Keyed: the description above it comes and goes with the search, and an unkeyed row would be redrawn, dropping the
@@ -556,7 +559,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         description !== '' && h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
         tools(h, model, inputs.wrap),
       )
-  const panelBox = h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(styles.panel)
+  const panelBox = h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(settingsFrame.panel)
   const firstOfPlugin = active !== undefined && active.plugin !== '' && all.find(section => section.plugin === active.plugin) === active
   const ownsForm =
     active !== undefined &&
@@ -638,7 +641,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         .attr('data-settings-section-panel', 'search')
         .children(
           h.div
-            .class(classes(documentColumnClass, styles.page))
+            .class(settingsFrame.page)
             .children(
               head(results, iconMasks.search, null, ''),
               sectionHits,
@@ -652,7 +655,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
           .children(
-            h.div.class(classes(documentColumnClass, styles.page)).children(
+            h.div.class(settingsFrame.page).children(
               head(active.label, active.icon, active.group, active.description),
               picked !== undefined &&
                 h.button
