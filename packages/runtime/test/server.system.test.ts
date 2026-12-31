@@ -296,7 +296,7 @@ describe('server profile over loopback', () => {
               'thread.pullRequest.open',
               'threads.archiveMessages',
               'threads.import',
-              'threads.purge',
+              'threads.delete',
               'toolchain.upgrade',
               'triggers.create',
               'triggers.runNow',

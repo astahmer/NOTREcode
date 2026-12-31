@@ -5,7 +5,7 @@ import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { Caller, type CallerShape, defineCliCommand, failure, Output, projectPath, render } from '@notrecode/cli-plugin'
 import { expandMentions } from '@notrecode/cli-repl/mentions'
 import { runsList } from '@notrecode/runs/contracts'
-import { threadsArchive, threadsCreate, threadsGet, threadsPurge, ThreadTitles } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsGet, threadsDelete, ThreadTitles } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
@@ -163,7 +163,7 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
   // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
   const discardCreated =
     options.thread === 'new'
-      ? Effect.andThen(caller.invoke(threadsArchive, { thread: threadId }), caller.invoke(threadsPurge, { threads: [threadId], confirm: true })).pipe(
+      ? Effect.andThen(caller.invoke(threadsArchive, { thread: threadId }), caller.invoke(threadsDelete, { threads: [threadId], confirm: true })).pipe(
           Effect.catch(() => out.status(`thread ${threadId} was left behind; \`notre threads archive ${threadId}\` hides it`)),
         )
       : Effect.void

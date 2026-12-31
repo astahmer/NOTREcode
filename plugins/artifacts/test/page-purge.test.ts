@@ -6,7 +6,7 @@ import { SharedPanelRefused, sharedPanelsSet } from '@notrecode/runtime-contract
 import { sharedPanelsPlugin } from '@notrecode/shared-panels'
 import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Exit, Layer, Schedule, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { artifactsPut } from '../src/contracts.ts'
@@ -59,7 +59,7 @@ describe('what a page keeps goes with its purged thread', () => {
       yield* setValue(kernel, stays.id, staysPage.id, false)
 
       yield* kernel.invoke(threadsArchive, { thread: gone.id }).pipe(withInvocation(alice))
-      const purged = yield* kernel.invoke(threadsPurge, { threads: [gone.id], confirm: true }).pipe(withInvocation(alice))
+      const purged = yield* kernel.invoke(threadsDelete, { threads: [gone.id], confirm: true }).pipe(withInvocation(alice))
       assert.deepStrictEqual(purged.purged, [gone.id])
 
       assert.deepStrictEqual(yield* stateOf(kernel, gone.id), [])
@@ -92,7 +92,7 @@ describe('what a page keeps goes with its purged thread', () => {
       yield* sql`CREATE TRIGGER stuck_thread BEFORE INSERT ON thread_purging WHEN NEW.thread_id = ${sql.literal(`'${stuck.id}'`)}
         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`
 
-      const failed = yield* Effect.exit(kernel.invoke(threadsPurge, { threads: [open.id, gone.id, stuck.id], confirm: true }).pipe(withInvocation(alice)))
+      const failed = yield* Effect.exit(kernel.invoke(threadsDelete, { threads: [open.id, gone.id, stuck.id], confirm: true }).pipe(withInvocation(alice)))
       assert.isTrue(Exit.isFailure(failed))
 
       assert.deepStrictEqual(yield* stateOf(kernel, gone.id), [])
@@ -113,7 +113,7 @@ describe('what a page keeps goes with its purged thread', () => {
       yield* setValue(kernel, gone.id, gonePage.id, true)
       yield* setValue(kernel, stays.id, staysPage.id, false)
       yield* kernel.invoke(threadsArchive, { thread: gone.id }).pipe(withInvocation(alice))
-      yield* kernel.invoke(threadsPurge, { threads: [gone.id], confirm: true }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsDelete, { threads: [gone.id], confirm: true }).pipe(withInvocation(alice))
       yield* Scope.close(first, Exit.void)
 
       const sql = yield* sqlAt(dir.database)

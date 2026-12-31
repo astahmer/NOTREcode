@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Queue, Stream } from 'effect'
-import { threadsArchive, threadsGet, threadsPurge } from '../src/contracts.ts'
+import { threadsArchive, threadsDelete, threadsGet } from '../src/contracts.ts'
 import { foldersChanges, foldersCreate, foldersDelete, foldersList, foldersMove, foldersPlace, foldersRename } from '../src/folders-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { agent, alice, bob, createThread, database } from './harness.ts'
@@ -138,7 +138,7 @@ describe('thread folders', () => {
       const thread = yield* createThread(kernel)
       yield* kernel.invoke(foldersPlace, { thread: thread.id, folder: work.id }).pipe(asAlice)
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(asAlice)
-      yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(asAlice)
+      yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true }).pipe(asAlice)
       assert.deepStrictEqual((yield* listed(kernel)).placements, [])
     }).pipe(Effect.provide(database)),
   )

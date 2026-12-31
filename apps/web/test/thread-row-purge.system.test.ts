@@ -6,8 +6,8 @@ import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * Purging from the Archived view on the real app (VISION §16.33's web half): an archived row's own menu offers Purge,
- * the confirmation names that row, says what goes with it and that there is no Undo, and `threads.purge` runs once for
+ * Purging from the Archived view on the real app (VISION §16.33's web half): an archived row's own menu offers Delete,
+ * the confirmation names that row, says what goes with it and that there is no Undo, and `threads.delete` runs once for
  * that one id. Cancel leaves the list exactly as it was, a confirm removes exactly the chosen row, and a row restored
  * from another client between the two answers comes back skipped instead of taking a live thread with it.
  * A row other threads were forked from is asked about with both ways: keep the forks, which go on showing every message, or
@@ -84,7 +84,7 @@ const focusOnCancel = (page: Page) =>
 describe('purge from an archived row', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'offers Purge on an archived row only, confirms it in place, and never takes a thread restored from elsewhere',
+      'offers Delete on an archived row only, confirms it in place, and never takes a thread restored from elsewhere',
       () =>
         Effect.gen(function* () {
           const { paths, home, open, pageErrors } = yield* openLiveSession(
@@ -108,7 +108,7 @@ describe('purge from an archived row', () => {
           yield* filterTo(setup, 'archived')
           yield* seeText(setup, '#threads [data-thread]', 'Archived thread')
           yield* openMenuOf(setup, 'Archived thread')
-          yield* Effect.promise(() => menuItem(setup, 'Purge…').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* Effect.promise(() => menuItem(setup, 'Delete…').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(setup, 'g2-thread-purge-desktop-01-menu.png')
           yield* Effect.promise(() => setup.keyboard.press('Escape'))
           yield* filterTo(setup, 'all')
@@ -118,21 +118,21 @@ describe('purge from an archived row', () => {
           yield* ready(page)
           yield* seeVisible(page, '#thread-filters')
 
-          // Only an archived row offers Purge: a live row's menu has no such item to press.
+          // Only an archived row offers Delete: a live row's menu has no such item to press.
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')
           yield* openMenuOf(page, 'Kept thread')
-          assert.strictEqual(yield* Effect.promise(() => menuItem(page, 'Purge…').count()), 0, 'a live thread offers no Purge')
+          assert.strictEqual(yield* Effect.promise(() => menuItem(page, 'Delete…').count()), 0, 'a live thread offers no Delete')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* filterTo(page, 'archived')
           yield* seeText(page, '#threads [data-thread]', 'Archived thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 2, 'both archived rows are drawn')
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* Effect.promise(() => menuItem(page, 'Delete…').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(page, 'g2-thread-purge-phone-01-menu.png')
 
           // The confirmation names the row it deletes, says what goes with it, and says there is no Undo. Its caret
           // starts on Cancel, never on the control that deletes.
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           const confirmText = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
           assert.match(confirmText, /Archived thread/u, 'the confirmation names the row')
@@ -150,29 +150,29 @@ describe('purge from an archived row', () => {
 
           // Escape is a Cancel too: the question closes and nothing is purged.
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 2, 'Escape leaves both archived rows')
 
-          // Confirm runs `threads.purge` for that id alone: exactly that row goes, and nothing offers an Undo for it.
+          // Confirm runs `threads.delete` for that id alone: exactly that row goes, and nothing offers an Undo for it.
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           assert.strictEqual(yield* focusOnCancel(page), 'page-dialog-cancel', 'asked again in the same page, the caret starts on Cancel again')
           yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
           yield* gone(page, 'Archived thread')
           yield* seeText(page, '#threads [data-thread]', 'Skipped thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 1, 'only the chosen row was purged')
-          yield* seeText(page, '#toast', 'Purged “Archived thread”')
+          yield* seeText(page, '#toast', 'Deleted “Archived thread”')
           assert.strictEqual(yield* count(page, '#toast-undo'), 0, 'no Undo for a purge')
           yield* paths.shoot(page, 'g2-thread-purge-phone-03-purged.png')
 
           // The archived row was restored from another client between the two answers: confirming skips it, so a live
           // thread is never deleted, and the list says what happened instead of pretending it went.
           yield* openMenuOf(page, 'Skipped thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           const skipped = yield* Effect.promise(() => rowOf(page, 'Skipped thread').getAttribute('data-thread'))
           yield* notreCli(home, ['ops', 'run', 'threads.unarchive', JSON.stringify({ thread: skipped })])
@@ -224,7 +224,7 @@ describe('purge from an archived row', () => {
           yield* seeText(page, '#threads [data-thread]', 'Plan the move')
 
           yield* openMenuOf(page, 'Plan the move')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           const asked = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
           assert.match(asked, /2 threads were forked from it: “Ask about the boxes”, “Ask about the boxes \(fork\)” \(side chat\)/u)
@@ -247,9 +247,9 @@ describe('purge from an archived row', () => {
           yield* filterTo(small, 'archived')
           yield* seeText(small, '#threads [data-thread]', 'Ask about the boxes')
           yield* openMenuOf(small, 'Ask about the boxes')
-          yield* Effect.promise(() => menuItem(small, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(small, 'Delete…').click())
           yield* seeVisible(small, '#page-dialog')
-          yield* seeText(small, '#page-dialog-with-forks', 'Purge with 1 fork')
+          yield* seeText(small, '#page-dialog-with-forks', 'Delete with 1 fork')
           yield* paths.shoot(small, 'g2-thread-purge-phone-05-forks.png')
           yield* Effect.promise(() => small.locator('#page-dialog-with-forks').click())
           yield* seeText(small, '#toast', 'and 1 fork for good')
@@ -277,7 +277,7 @@ describe('purge from an archived row', () => {
           yield* seeText(page, '#threads [data-thread]', 'Plan the move')
 
           yield* openMenuOf(page, 'Plan the move')
-          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* Effect.promise(() => menuItem(page, 'Delete…').click())
           yield* seeVisible(page, '#page-dialog')
           const asked = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
           assert.match(asked, /Not copied to the forks that stay: the texts of files the messages mention/u)

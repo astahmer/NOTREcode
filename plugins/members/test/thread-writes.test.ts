@@ -3,7 +3,7 @@ import { contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { threadsShare } from '../src/contracts.ts'
 import { agentOf, alice, bob, boot, type Calls, carol, dave, decodeId, guest, job, reviewsOf, root, sceneWith, type Threads } from './thread-scene.ts'
@@ -457,7 +457,7 @@ describe('a change to a thread needs the right to make it there', () => {
         const made = yield* scene
         const { kernel, shared } = made
         yield* kernel.invoke(threadsArchive, { thread: shared.id }).pipe(withInvocation(root))
-        yield* kernel.invoke(threadsPurge, { threads: [shared.id], confirm: true }).pipe(withInvocation(root))
+        yield* kernel.invoke(threadsDelete, { threads: [shared.id], confirm: true }).pipe(withInvocation(root))
         const all = [steering, approving, managing, commenting, viewing].flatMap(of => of(on(made, 'shared')))
         for (const who of [alice, dave, bob, agentOf(dave), carol, guest]) yield* refused(made, who, all, true, who.participant.id)
       }),

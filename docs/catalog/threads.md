@@ -13,7 +13,7 @@ A thread is where work happens: people and agents post messages to it, fork it t
 3. `threads.archiveAfterDays`: days without a write, total idle, before the auto-archive sweep archives the thread (default 7).
 4. `threads.sweepEveryMinutes`: how often the sweep looks for idle threads (default 60); the first one runs a minute after boot.
 
-Deletion is never automatic: `notre threads purgeable` previews archived threads past `--older-than-days` (default 30) and `notre threads purge <id…> --yes` deletes the ones still archived. Without `--yes` it says what would go and which threads were forked from each. A fork keeps every message it shows; `--forks <id…>` deletes the forks you name as well.
+Deletion is never automatic: `notre threads deletable` previews archived threads past `--older-than-days` (default 30) and `notre threads delete <id…> --yes` deletes the ones still archived. Without `--yes` it says what would go and which threads were forked from each. A fork keeps every message it shows; `--forks <id…>` deletes the forks you name as well.
 
 ## Use cases
 

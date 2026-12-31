@@ -467,7 +467,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const purgeNotes = followThreadPurge({
         plugin: 'drafts',
         kept: 'unsent text',
-        operations: { purge: 'threads.purge', read: 'threads.get' },
+        operations: { purge: 'threads.delete', read: 'threads.get' },
         notes: {
           purging: threads => kept.purging(threads),
           settled: threads => kept.settled(threads),

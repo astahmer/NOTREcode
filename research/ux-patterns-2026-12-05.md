@@ -83,7 +83,7 @@ Sources: [Primer empty states](https://github.com/primer/design/blob/main/conten
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------- |
 | U1  | **Undo toast with the shortcut on it** (`Undo Z`), a few seconds, keyboard-reachable; a global `⌘Z` undoes the last app action, not just text.    | Superhuman, Linear, Gmail  | partial: one toast (rail hide); no app-wide undo stack           |
 | U2  | **Page/version history with named versions and restore**; the history is a list you scrub, restore makes a new version (history never rewritten). | Notion, Google Docs, Figma | partial: checkpoints/rewind for agent runs; jj op log underneath |
-| U3  | **Trash with a retention window** instead of delete.                                                                                              | Notion, Things, Apple      | partial: archive + `threads.purge` with confirm                  |
+| U3  | **Trash with a retention window** instead of delete.                                                                                              | Notion, Things, Apple      | partial: archive + `threads.delete` with confirm                  |
 
 ## 6. Settings and customisation
 

@@ -12,7 +12,7 @@ import {
   leftoversRemove,
   leftoversRescue,
 } from '@notrecode/leftovers/contracts'
-import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsDelete } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
@@ -134,7 +134,7 @@ const agedWorkspace = <E = never, R = never>(
     if (input.silent !== true) yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
     const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
-    yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true })
+    yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true })
     const now = yield* Clock.currentTimeMillis
     const messageAt = now - input.messageDaysAgo * 86_400_000
     const archivedAt = now - input.archivedDaysAgo * 86_400_000
@@ -172,7 +172,7 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })).items, [])
 
         const purged = yield* archivedWorkspace(kernel, root, 'purged thread')
-        yield* kernel.invoke(threadsPurge, { threads: [purged.thread.id], confirm: true })
+        yield* kernel.invoke(threadsDelete, { threads: [purged.thread.id], confirm: true })
 
         const active = yield* kernel.invoke(threadsCreate, { title: 'active thread', project: root })
         yield* kernel.invoke(workspacesCreate, { thread: active.id, project: root }).pipe(withInvocation(asThread(active.id)))

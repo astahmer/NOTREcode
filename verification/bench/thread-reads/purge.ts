@@ -4,7 +4,7 @@
  *   node verification/bench/thread-reads/purge.ts
  *
  * Fills a scratch SQLite file (a temp directory, removed at the end) with a thread and its search entries, archives it and
- * calls `threads.purge` through a real kernel. One JSON line per purge: the whole time, and the longest time in which no
+ * calls `threads.delete` through a real kernel. One JSON line per purge: the whole time, and the longest time in which no
  * other work of the process got its turn. No assertion: numbers only.
  */
 import { makeKernelWithBus } from '../../../packages/events-bus/src/testing.ts'
@@ -13,7 +13,7 @@ import { Console, Effect, Fiber } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { temporaryDatabase } from '../../../packages/storage/test/database.ts'
 import { human } from '../../../packages/kernel/test/invocation.ts'
-import { messagesList, threadsArchive, threadsCreate, threadsFork, threadsPurge } from '../../../plugins/threads/src/contracts.ts'
+import { messagesList, threadsArchive, threadsCreate, threadsFork, threadsDelete } from '../../../plugins/threads/src/contracts.ts'
 import { makeThreadsPlugin } from '../../../plugins/threads/src/index.ts'
 
 const messages = 70_000
@@ -59,7 +59,7 @@ const purged = (read: string, forks: number) =>
     yield* Effect.sleep(20)
     longest = 0
     const started = performance.now()
-    const outcome = yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })
+    const outcome = yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true })
     const wholeMs = performance.now() - started
     yield* Effect.sleep(5)
     yield* Fiber.interrupt(other)

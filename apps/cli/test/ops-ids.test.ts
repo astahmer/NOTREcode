@@ -560,6 +560,9 @@ threads.archive
 threads.archiveHolds
 threads.create
 threads.createTemporary
+threads.deletable
+threads.delete
+threads.deleted
 threads.diff
 threads.export
 threads.fork
@@ -572,9 +575,6 @@ threads.link
 threads.list
 threads.many
 threads.model
-threads.purge
-threads.purgeable
-threads.purged
 threads.rename
 threads.replay
 threads.search

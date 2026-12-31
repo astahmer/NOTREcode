@@ -8,7 +8,7 @@ import {
   threadsArchive,
   threadsGet,
   threadsList,
-  threadsPurge,
+  threadsDelete,
   threadsRename,
   threadsSearch,
   threadsTitles,
@@ -224,7 +224,7 @@ describe('members', () => {
       assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
       assert.deepInclude(yield* archived.take, { _tag: 'Snapshot', threads: [] })
       yield* kernel.invoke(threadsArchive, { thread: hidden.id }).pipe(withInvocation(alice))
-      yield* kernel.invoke(threadsPurge, { threads: [hidden.id], confirm: true }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsDelete, { threads: [hidden.id], confirm: true }).pipe(withInvocation(alice))
       const shown = yield* createThread(kernel, alice, 'Shown')
       const first = yield* list.take
       assert.strictEqual(first._tag === 'Upserted' ? first.thread.id : JSON.stringify(first), shown.id)

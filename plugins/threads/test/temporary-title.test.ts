@@ -13,8 +13,8 @@ import {
   threadsCreateTemporary,
   threadsGet,
   threadsList,
-  threadsPurge,
-  threadsPurgeable,
+  threadsDelete,
+  threadsDeletable,
   threadsRename,
   threadsSearch,
 } from '@notrecode/threads/contracts'
@@ -96,12 +96,12 @@ describe('temporary threads', () => {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const temp = yield* createTemp(kernel, 'Hidden purge')
       yield* kernel.invoke(threadsArchive, { thread: temp.id }).pipe(withInvocation(alice))
-      const preview = yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })
+      const preview = yield* kernel.invoke(threadsDeletable, { olderThanDays: 0 })
       assert.notInclude(
         preview.threads.map(entry => entry.thread.id),
         temp.id,
       )
-      const purged = yield* kernel.invoke(threadsPurge, { threads: [temp.id], confirm: true })
+      const purged = yield* kernel.invoke(threadsDelete, { threads: [temp.id], confirm: true })
       assert.deepStrictEqual(purged.purged, [temp.id])
       assert.deepStrictEqual(purged.skipped, [])
       assert.isUndefined(purged.warning)

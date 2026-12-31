@@ -957,7 +957,7 @@
     "thread.pullRequest.open",
     "threads.archiveMessages",
     "threads.import",
-    "threads.purge",
+    "threads.delete",
     "toolchain.upgrade",
     "traces.get",
     "traces.list",

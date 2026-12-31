@@ -505,6 +505,8 @@ threads.approvals.set
 threads.archive
 threads.archiveHolds
 threads.create
+threads.deletable
+threads.delete
 threads.diff
 threads.export
 threads.fork
@@ -515,8 +517,6 @@ threads.import
 threads.list
 threads.model
 threads.mute
-threads.purge
-threads.purgeable
 threads.rename
 threads.replay
 threads.search

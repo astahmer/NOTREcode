@@ -15,7 +15,7 @@ import {
   threadsExport,
   threadsGet,
   threadsList,
-  threadsPurge,
+  threadsDelete,
   threadsTitles,
 } from '@notrecode/threads/contracts'
 import { Effect, Exit, Schedule, Scope, Stream } from 'effect'
@@ -126,7 +126,7 @@ describe('guests', () => {
       const read = kernel.invoke(threadsGet, { thread: invited.id })
       assert.strictEqual((yield* read.pipe(withInvocation(guest))).id, invited.id)
       yield* kernel.invoke(threadsArchive, { thread: invited.id }).pipe(withInvocation(root))
-      const gone = yield* kernel.invoke(threadsPurge, { threads: [invited.id], confirm: true }).pipe(withInvocation(root))
+      const gone = yield* kernel.invoke(threadsDelete, { threads: [invited.id], confirm: true }).pipe(withInvocation(root))
       assert.deepStrictEqual(gone.purged, [invited.id])
 
       const told = yield* Effect.flip(read.pipe(withInvocation(guest)))
@@ -181,7 +181,7 @@ describe('guests', () => {
       yield* keepOn(kernel, stays.id, root, 'elsewhere')
       const exported = yield* kernel.invoke(threadsExport, { threadId: gone.id }).pipe(withInvocation(root))
       yield* kernel.invoke(threadsArchive, { thread: gone.id }).pipe(withInvocation(root))
-      yield* kernel.invoke(threadsPurge, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsDelete, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
 
       assert.deepStrictEqual(yield* sql`SELECT thread, text FROM draft_kept`, [{ thread: stays.id, text: 'elsewhere' }])
       for (const base of [0, 1]) assert.strictEqual((yield* Effect.flip(keepOn(kernel, gone.id, root, 'typed on', base)))._tag, 'DraftThreadGone')
@@ -204,7 +204,7 @@ describe('guests', () => {
       yield* Effect.forEach([gone, stuck], id => kernel.invoke(threadsArchive, { thread: id }).pipe(withInvocation(root)))
       yield* sql`CREATE TRIGGER stuck_thread BEFORE INSERT ON thread_purging WHEN NEW.thread_id = ${sql.literal(`'${stuck}'`)}
         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`
-      const failed = yield* Effect.exit(kernel.invoke(threadsPurge, { threads: [open_, gone, stuck], confirm: true }).pipe(withInvocation(root)))
+      const failed = yield* Effect.exit(kernel.invoke(threadsDelete, { threads: [open_, gone, stuck], confirm: true }).pipe(withInvocation(root)))
       assert.isTrue(Exit.isFailure(failed))
 
       const left = yield* sql`SELECT thread FROM draft_kept ORDER BY thread`
@@ -229,7 +229,7 @@ describe('guests', () => {
       yield* keepOn(kernel, gone.id, root, 'of the owner')
       yield* keepOn(kernel, stays.id, root, 'elsewhere')
       yield* kernel.invoke(threadsArchive, { thread: gone.id }).pipe(withInvocation(root))
-      yield* kernel.invoke(threadsPurge, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsDelete, { threads: [gone.id], confirm: true }).pipe(withInvocation(root))
       yield* Scope.close(first, Exit.void)
       // What a stop between the last delete and the answer leaves: the notes and the text, without the thread.
       yield* sql`DELETE FROM draft_kept_purged`

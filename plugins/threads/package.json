@@ -346,8 +346,8 @@
         "slash": "purge",
         "module": "./tui/purge",
         "operations": [
-          "threads.purgeable",
-          "threads.purge"
+          "threads.deletable",
+          "threads.delete"
         ]
       }
     ]

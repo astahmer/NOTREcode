@@ -3,7 +3,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsShare, threadsUnshare } from '@notrecode/members/contracts'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { builtin } from '@notrecode/runtime'
 import { exposureOf, defaultExposure, guestExposure, uiExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { sharePanel } from '@notrecode/runtime-contracts/shared-panels'
@@ -479,7 +479,7 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         const gone = made.secret.id
         assert.include(yield* setTo(made, alice, gone, 1), '"saved":true')
         yield* made.kernel.invoke(threadsArchive, { thread: gone }).pipe(withInvocation(root))
-        yield* made.kernel.invoke(threadsPurge, { threads: [gone], confirm: true }).pipe(withInvocation(root))
+        yield* made.kernel.invoke(threadsDelete, { threads: [gone], confirm: true }).pipe(withInvocation(root))
         for (const [name, who] of [
           ['creator', alice],
           ['agent of the creator', agentOf(alice)],

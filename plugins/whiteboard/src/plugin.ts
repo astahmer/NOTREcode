@@ -63,7 +63,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
       const purge = followThreadPurge({
         plugin: 'whiteboard',
         kept: 'boards',
-        operations: { purge: 'threads.purge', read: 'threads.get' },
+        operations: { purge: 'threads.delete', read: 'threads.get' },
         notes: boards.purgeNotes,
       })
       yield* purge.resume
@@ -94,10 +94,10 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
               return { format: 'png' as const, mimeType: 'image/png' as const, ...png }
             }),
         }),
-        // The deletion preview names the boards that move to the installation with their thread (`threads.purge`, finalize).
+        // The deletion preview names the boards that move to the installation with their thread (`threads.delete`, finalize).
         // Selected by id, as the threads contracts are not a dependency of this plugin; a deletion itself adds nothing.
         contributeEach({
-          select: operation => operation.id === 'threads.purge',
+          select: operation => operation.id === 'threads.delete',
           build: () => ({
             phase: 'finalize',
             name: 'whiteboard-purge-moves',

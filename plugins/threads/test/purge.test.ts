@@ -14,15 +14,15 @@ import {
   threadsGet,
   threadsKeepForForks,
   threadsLink,
-  threadsPurge,
-  threadsPurgeable,
+  threadsDelete,
+  threadsDeletable,
   threadsSearch,
   threadsUnarchive,
 } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { createThread, database, send } from './harness.ts'
 
-describe('threads.purgeable and threads.purge', () => {
+describe('threads.deletable and threads.delete', () => {
   it.effect('previews the archived threads past olderThanDays, then deletes only those still archived', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
@@ -40,16 +40,16 @@ describe('threads.purgeable and threads.purge', () => {
       yield* kernel.invoke(threadsArchive, { thread: old.id })
       yield* TestClock.adjust('30 days')
 
-      const preview = yield* kernel.invoke(threadsPurgeable, {})
+      const preview = yield* kernel.invoke(threadsDeletable, {})
       assert.deepStrictEqual(
         preview.threads.map(entry => [entry.thread.id, entry.messages]),
         [[old.id, 2]],
       )
       assert.isFalse(preview.more)
-      assert.deepStrictEqual((yield* kernel.invoke(threadsPurgeable, { olderThanDays: 60 })).threads, [], 'younger than asked: nothing to purge')
-      assert.deepStrictEqual((yield* kernel.invoke(threadsPurgeable, { project: 'elsewhere' })).threads, [], 'another project: nothing')
+      assert.deepStrictEqual((yield* kernel.invoke(threadsDeletable, { olderThanDays: 60 })).threads, [], 'younger than asked: nothing to purge')
+      assert.deepStrictEqual((yield* kernel.invoke(threadsDeletable, { project: 'elsewhere' })).threads, [], 'another project: nothing')
 
-      const purged = yield* kernel.invoke(threadsPurge, { threads: [old.id, live.id, 'nope'], confirm: true })
+      const purged = yield* kernel.invoke(threadsDelete, { threads: [old.id, live.id, 'nope'], confirm: true })
       assert.deepStrictEqual(purged.purged, [old.id])
       assert.deepStrictEqual(purged.skipped, [
         { thread: live.id, reason: 'not-archived' },
@@ -80,18 +80,18 @@ describe('threads.purgeable and threads.purge', () => {
       yield* kernel.invoke(threadsArchive, { thread: thread.id })
       yield* TestClock.adjust('31 days')
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsPurgeable, {})).threads.map(entry => entry.thread.id),
+        (yield* kernel.invoke(threadsDeletable, {})).threads.map(entry => entry.thread.id),
         [thread.id],
       )
 
       yield* kernel.invoke(threadsUnarchive, { thread: thread.id })
 
-      const skipped = yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true })
+      const skipped = yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true })
       assert.deepStrictEqual(skipped.purged, [])
       assert.deepStrictEqual(skipped.skipped, [{ thread: thread.id, reason: 'not-archived' }])
 
       yield* kernel.invoke(threadsArchive, { thread: thread.id })
-      assert.deepStrictEqual(yield* kernel.invoke(threadsPurge, { threads: [thread.id, 'nope'] }), {
+      assert.deepStrictEqual(yield* kernel.invoke(threadsDelete, { threads: [thread.id, 'nope'] }), {
         purged: [],
         skipped: [{ thread: 'nope', reason: 'not-found' }],
         preview: [{ thread: thread.id, title: thread.title, messages: 0, forkCount: 0, forks: [], moves: [] }],
@@ -116,9 +116,9 @@ describe('threads.purgeable and threads.purge', () => {
           yield* send(kernel, thread, 'read @notes.md')
           if (forks > 0) yield* kernel.invoke(threadsFork, { threadId: thread })
           yield* kernel.invoke(threadsArchive, { thread })
-          const listed = yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })
-          const preview = yield* kernel.invoke(threadsPurge, { threads: [thread] })
-          const done = yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })
+          const listed = yield* kernel.invoke(threadsDeletable, { olderThanDays: 0 })
+          const preview = yield* kernel.invoke(threadsDelete, { threads: [thread] })
+          const done = yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true })
           assert.deepStrictEqual(done.purged, [thread])
 
           return [listed, preview, done].map(answer => answer.warning ?? '')
@@ -141,14 +141,14 @@ describe('threads.purgeable and threads.purge', () => {
       yield* kernel.invoke(threadsArchive, { thread: second.id })
       yield* TestClock.adjust('31 days')
 
-      const firstPage = yield* kernel.invoke(threadsPurgeable, { limit: 1 })
+      const firstPage = yield* kernel.invoke(threadsDeletable, { limit: 1 })
       assert.deepStrictEqual(
         firstPage.threads.map(entry => entry.thread.id),
         [first.id],
         'oldest archived first',
       )
       assert.isTrue(firstPage.more)
-      const all = yield* kernel.invoke(threadsPurgeable, {})
+      const all = yield* kernel.invoke(threadsDeletable, {})
       assert.deepStrictEqual(
         all.threads.map(entry => entry.thread.id),
         [first.id, second.id],

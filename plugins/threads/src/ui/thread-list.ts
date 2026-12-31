@@ -18,7 +18,7 @@ import {
   threadsFork,
   threadsList,
   threadsMany,
-  threadsPurge,
+  threadsDelete,
   threadsRename,
   threadsSearch,
   threadsUnarchive,
@@ -1489,7 +1489,7 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
   )
 }
 
-type PurgeForks = NonNullable<typeof threadsPurge.output.Type.preview>[number]['forks']
+type PurgeForks = NonNullable<typeof threadsDelete.output.Type.preview>[number]['forks']
 
 /** What the purge question says about the forks: how many there are, by name and kind while the names stay readable. */
 const forksText = (count: number, forks: PurgeForks): string => {
@@ -1523,7 +1523,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
 
       return ({ threadId, title, rowKey }: { readonly threadId: string; readonly title: string; readonly rowKey?: string }) =>
         Effect.gen(function* () {
-          const { preview, skipped, warning } = yield* client.invoke(threadsPurge, { threads: [threadId] })
+          const { preview, skipped, warning } = yield* client.invoke(threadsDelete, { threads: [threadId] })
           const found = preview?.[0]
           if (found === undefined) return ThreadListMessage.Purged({ threadId, purged: [], reason: skipped[0]?.reason ?? '', forksLeft: 0 })
           const forks = found.forks.map(fork => fork.thread)
@@ -1550,7 +1550,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
 }
 
 /**
- * Deletes one archived thread for good, with what it holds: the existing `threads.purge` for that one id, with the
+ * Deletes one archived thread for good, with what it holds: the existing `threads.delete` for that one id, with the
  * `confirm: true` its contract demands. The answer is read as it is: a row the server skipped is never reported as
  * purged.
  */
@@ -1563,7 +1563,7 @@ class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/Pur
       const client = yield* KernelClient
 
       return ({ threadId, forks }: { readonly threadId: string; readonly forks: ReadonlyArray<string> }) =>
-        client.invoke(threadsPurge, { threads: [threadId], forks, confirm: true }).pipe(
+        client.invoke(threadsDelete, { threads: [threadId], forks, confirm: true }).pipe(
           Effect.map(result =>
             ThreadListMessage.Purged({
               threadId,

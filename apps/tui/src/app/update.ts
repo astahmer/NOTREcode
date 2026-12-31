@@ -1172,13 +1172,13 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
         sidebar: { ...sidebar, purging: row.id },
         notice: `press P again to delete ${row.title === '' ? row.id : row.title} for good, its forks keep what they show; any other key keeps it`,
       })
-    const tool = toolNamed(model, 'threads.purge')
+    const tool = toolNamed(model, 'threads.delete')
     const cleared: Model = { ...model, sidebar: { ...sidebar, purging: null } }
     return tool === undefined
-      ? stay({ ...cleared, notice: notExposed('threads.purge') })
+      ? stay({ ...cleared, notice: notExposed('threads.delete') })
       : run(cleared, {
           _tag: 'Invoke',
-          operation: 'threads.purge',
+          operation: 'threads.delete',
           input: JSON.stringify({ threads: [row.id], confirm: true }),
           render: tool.render,
         })
@@ -2126,7 +2126,7 @@ const update = (model: Model, msg: Msg): Next => {
       }
       // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
       // good, is read again.
-      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.purge'
+      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.delete'
       return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
     },
     Notice: (msg): Next => stay({ ...model, notice: msg.text }),

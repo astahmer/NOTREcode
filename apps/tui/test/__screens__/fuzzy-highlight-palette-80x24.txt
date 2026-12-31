@@ -10,7 +10,7 @@
 │ │   todos.get               The plan of a thread.                          │ │
 │ │   Open Agent CLIs         /harnesses · harness.updatePlan                │ │
 │ │   Open Rights and changes /rights · approvals.allowed                    │ │
-│ │   Open Delete             /purge · threads.purgeable                     │ │
+│ │   Open Delete             /purge · threads.deletable                     │ │
 │ │   Open Side chat          /side · threads.side.open                      │ │
 │ │   Open Subscriptions      /subscriptions · threads.subscriptions         │ │
 │ │   Open Pull requests      /pr · thread.pullRequest.list                  │ │

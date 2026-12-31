@@ -74,9 +74,9 @@ import {
   threadsTitles,
   threadsList,
   threadsKeepForForks,
-  threadsPurge,
-  threadsPurgeable,
-  threadsPurged,
+  threadsDelete,
+  threadsDeletable,
+  threadsDeleted,
   threadsHousekeeping,
   threadsRename,
   threadsSetProject,
@@ -1387,11 +1387,11 @@ export const makePortableThreadsPlugin = (
                 )
 
                 if (Option.isNone(thread)) {
-                  const purgedAt = (yield* store.purgeOf(owner.thread))?.purgedAt ?? null
+                  const deletedAt = (yield* store.purgeOf(owner.thread))?.deletedAt ?? null
 
-                  return purgedAt === null
+                  return deletedAt === null
                     ? { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
-                    : { state: 'gone' as const, reason: `thread ${owner.thread} was deleted on ${new Date(purgedAt).toISOString()}`, since: purgedAt }
+                    : { state: 'gone' as const, reason: `thread ${owner.thread} was deleted on ${new Date(deletedAt).toISOString()}`, since: deletedAt }
                 }
                 const archivedAt = thread.value.archivedAt
 
@@ -1797,7 +1797,7 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input => changeThread(at => store.setArchived({ thread: input.thread, archivedAt: null, at })),
         }),
-        contribute(threadsPurgeable).impl({
+        contribute(threadsDeletable).impl({
           name: 'sqlite',
           strength: 'default',
           run: input =>
@@ -1820,7 +1820,7 @@ export const makePortableThreadsPlugin = (
               }
             }),
         }),
-        contribute(threadsPurge).impl({
+        contribute(threadsDelete).impl({
           name: 'sqlite',
           strength: 'default',
           // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
@@ -1837,10 +1837,10 @@ export const makePortableThreadsPlugin = (
               : Purge.preview({ store, threads: input.threads })
             ).pipe(
               Effect.tap(({ purged, skipped }) => Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })),
-              Effect.withSpan('threads purge'),
+              Effect.withSpan('threads delete'),
             ),
         }),
-        contribute(threadsPurged).impl({ name: 'sqlite', strength: 'default', run: input => store.purgeOf(input.thread) }),
+        contribute(threadsDeleted).impl({ name: 'sqlite', strength: 'default', run: input => store.purgeOf(input.thread) }),
         contribute(threadsKeepForForks).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ copied: 0, by: [] }) }),
         contribute(threadsArchiveMessages).impl({
           name: 'sqlite',

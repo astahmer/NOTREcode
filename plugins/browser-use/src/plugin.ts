@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { CurrentRunScope } from '@notrecode/runs/scope'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { attentionContributions } from './attention.ts'
@@ -144,7 +144,7 @@ export const browserUsePlugin = (
           }),
         ),
         whenLoaded(
-          contribute(threadsPurge).observe({
+          contribute(threadsDelete).observe({
             name: 'end-purged-chrome-sessions',
             tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, sessions.forget, { discard: true }) : Effect.void),
           }),

@@ -110,7 +110,7 @@ describe('removing a thread whose folder holds something to read', () => {
 
           // The thread itself deleted: its folder is still judged by what it holds.
           const purged = yield* seed('purged', reading, true)
-          yield* invoke('threads.purge', { threads: [purged.id], confirm: true })
+          yield* invoke('threads.delete', { threads: [purged.id], confirm: true })
           const afterPurge = yield* cleanUp(purged.id)
           assert.strictEqual(afterPurge?.removed, false)
           assert.deepStrictEqual(yield* kept(purged.folder, reading), reading)

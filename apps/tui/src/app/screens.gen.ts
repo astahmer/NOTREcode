@@ -59,7 +59,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "team", title: "Team", slash: "team", operations: ["team.list","team.feed"], load: () => import('@notrecode/team/tui/team').then(module => module.default) },
   { screen: "subscriptions", title: "Subscriptions", slash: "subscriptions", operations: ["threads.subscriptions","threads.mute","threads.unsubscribe"], load: () => import('@notrecode/thread-notify/tui/subscriptions').then(module => module.default) },
   { screen: "holds", title: "Holds", slash: "holds", operations: ["threads.archiveHolds"], load: () => import('@notrecode/threads/tui/holds').then(module => module.default) },
-  { screen: "purge", title: "Delete", slash: "purge", operations: ["threads.purgeable","threads.purge"], load: () => import('@notrecode/threads/tui/purge').then(module => module.default) },
+  { screen: "purge", title: "Delete", slash: "purge", operations: ["threads.deletable","threads.delete"], load: () => import('@notrecode/threads/tui/purge').then(module => module.default) },
   { screen: "traces", title: "Traces", slash: "traces", operations: ["traces.list","traces.get"], load: () => import('@notrecode/tracing/tui/traces').then(module => module.default) },
   { screen: "triggers", title: "Triggers", slash: "triggers", operations: ["triggers.list","triggers.history","triggers.enable","triggers.disable","triggers.runNow","triggers.remove"], load: () => import('@notrecode/triggers/tui/triggers').then(module => module.default) },
   { screen: "usage", title: "Usage", slash: "usage", operations: ["usage.report"], load: () => import('@notrecode/usage/tui/usage').then(module => module.default) },

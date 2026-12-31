@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsDelete } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, FileSystem, Path } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -269,7 +269,7 @@ describe('share links', () => {
       assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
 
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
-      const purged = yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(withInvocation(alice))
+      const purged = yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true }).pipe(withInvocation(alice))
       assert.deepStrictEqual(purged.purged, [thread.id])
 
       const after = yield* open(kernel, { token: link.token })

@@ -425,7 +425,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       const purge = followThreadPurge({
         plugin: 'shared-panels',
         kept: 'values of shared panels',
-        operations: { purge: 'threads.purge', read: 'threads.get' },
+        operations: { purge: 'threads.delete', read: 'threads.get' },
         notes: {
           purging: store.purging,
           settled: store.settled,

@@ -14,7 +14,7 @@
 │ │   Open Rights and changes        /rights · approvals.allowed             │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
-│ │   Open Delete                    /purge · threads.purgeable              │ │
+│ │   Open Delete                    /purge · threads.deletable              │ │
 │ │   Open Side chat                 /side · threads.side.open               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘

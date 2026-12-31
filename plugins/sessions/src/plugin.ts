@@ -21,7 +21,7 @@ import {
   threadsGet,
   threadsImport,
   threadsList,
-  threadsPurge,
+  threadsDelete,
   threadsRename,
 } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -569,7 +569,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         ),
         // A purged thread leaves the archive with its messages: a search never offers a session that no longer opens.
         whenLoaded(
-          contribute(threadsPurge).observe({
+          contribute(threadsDelete).observe({
             name: 'sessions-drop-purged-threads',
             tap: event =>
               event._tag === 'Succeeded'

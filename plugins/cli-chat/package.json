@@ -46,7 +46,7 @@
           "threads.create",
           "threads.get",
           "threads.archive",
-          "threads.purge",
+          "threads.delete",
           "messages.send",
           "agent.run",
           "agent.events",

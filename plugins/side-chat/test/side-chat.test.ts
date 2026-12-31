@@ -10,7 +10,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
-import { messagesList, messagesSend, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsGet, threadsList, threadsDelete, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Ref, Schema } from 'effect'
@@ -330,7 +330,7 @@ describe('side chat', () => {
             const next = yield* sideOf(kernel, parent.id)
             assert.isTrue(next.sideChat.created, 'an archived side chat was put away: the next open makes one')
             yield* kernel.invoke(threadsArchive, { thread: next.sideChat.threadId })
-            const purged = yield* kernel.invoke(threadsPurge, { threads: [first.sideChat.threadId], confirm: true })
+            const purged = yield* kernel.invoke(threadsDelete, { threads: [first.sideChat.threadId], confirm: true })
             assert.deepStrictEqual(purged.purged, [first.sideChat.threadId], 'the side chat was purged for real')
 
             const reopened = yield* sideOf(kernel, parent.id)
@@ -499,13 +499,13 @@ describe('side chat', () => {
               assert.notInclude(yield* listed, side)
 
               yield* kernel.invoke(threadsArchive, { thread: parent.id })
-              const { preview } = yield* kernel.invoke(threadsPurge, { threads: [parent.id] })
+              const { preview } = yield* kernel.invoke(threadsDelete, { threads: [parent.id] })
               assert.deepStrictEqual(
                 preview?.flatMap(each => each.forks.map(fork => [fork.thread, fork.kind])),
                 [[side, sideChatLinkKind]],
                 'the question names the side chat among the forks, and says what it is',
               )
-              yield* kernel.invoke(threadsPurge, { threads: [parent.id], ...(keep ? {} : { forks: [side] }), confirm: true })
+              yield* kernel.invoke(threadsDelete, { threads: [parent.id], ...(keep ? {} : { forks: [side] }), confirm: true })
               if (!keep) {
                 assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsGet, { thread: side })))._tag, 'ThreadNotFound')
                 continue

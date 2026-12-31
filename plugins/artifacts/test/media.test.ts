@@ -12,7 +12,7 @@ import {
   threadsExport,
   threadsFork,
   threadsImport,
-  threadsPurge,
+  threadsDelete,
 } from '@notrecode/threads/contracts'
 import { fsList } from '@notrecode/tools-core/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
@@ -409,7 +409,7 @@ describe('artifacts.media', () => {
         )
 
         yield* kernel.invoke(threadsArchive, { thread: two })
-        assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [two], confirm: true })).purged, [two])
+        assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [two], confirm: true })).purged, [two])
         assert.deepStrictEqual(
           (yield* kept).map(row => row.thread),
           [one, one, fork.id, fork.id],

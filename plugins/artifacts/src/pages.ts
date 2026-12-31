@@ -192,7 +192,7 @@ export const artifactPages = Effect.fn('artifacts pages setup')(function* (
   const sql = yield* SqlClient.SqlClient
   const store = makeArtifactPages(sql)
   const pageErrors = makePageErrors(sql)
-  const purge = followThreadPurge({ plugin: 'artifacts', kept: 'names of pages', operations: { purge: 'threads.purge', read: 'threads.get' }, notes: store })
+  const purge = followThreadPurge({ plugin: 'artifacts', kept: 'names of pages', operations: { purge: 'threads.delete', read: 'threads.get' }, notes: store })
   yield* purge.resume
 
   /** Notes the page a put stored, and answers what its author should know. */

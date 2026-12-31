@@ -112,7 +112,7 @@ describe('web.serverInvoke and web.serverStart: a new thread on a paired server'
     Effect.sync(() => {
       const decode = Schema.decodeUnknownExit(webServerInvoke.input)
       assert.strictEqual(decode({ server: 'worker-b', operation: 'fs.mentions', input: { project: '/srv/app' } })._tag, 'Success')
-      assert.isTrue(decode({ server: 'worker-b', operation: 'threads.purge', input: {} })._tag === 'Failure', 'the contract names the allowed operations')
+      assert.isTrue(decode({ server: 'worker-b', operation: 'threads.delete', input: {} })._tag === 'Failure', 'the contract names the allowed operations')
       assert.deepStrictEqual(seen, [])
     }),
   )

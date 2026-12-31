@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human as asHuman } from '@notrecode/kernel-test/invocation'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsLink, threadsPurge } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsLink, threadsDelete } from '@notrecode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { agentRun } from '../src/index.ts'
@@ -500,7 +500,7 @@ describe('the prompt of a fork', () => {
             assert.strictEqual((yield* run(asked.id)).state, 'completed')
 
             yield* kernel.invoke(threadsArchive, { thread: parent.id })
-            assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [parent.id], confirm: true })).purged, [parent.id])
+            assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [parent.id], confirm: true })).purged, [parent.id])
             for (const fork of [asked, silent]) {
               yield* say(fork.id, 'after the deletion')
               assert.strictEqual((yield* run(fork.id)).state, 'completed')
@@ -556,8 +556,8 @@ describe('the prompt of a fork', () => {
                 for (const which of deleted) {
                   const { id } = which === 'first' ? first : middle
                   yield* kernel.invoke(threadsArchive, { thread: id })
-                  assert.strictEqual((yield* kernel.invoke(threadsPurge, { threads: [id] })).warning, undefined, 'the loop keeps the texts')
-                  assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [id], confirm: true })).purged, [id])
+                  assert.strictEqual((yield* kernel.invoke(threadsDelete, { threads: [id] })).warning, undefined, 'the loop keeps the texts')
+                  assert.deepStrictEqual((yield* kernel.invoke(threadsDelete, { threads: [id], confirm: true })).purged, [id])
                 }
                 yield* say(inner.id, 'after the deletion')
                 assert.strictEqual((yield* run(inner.id)).state, 'completed')

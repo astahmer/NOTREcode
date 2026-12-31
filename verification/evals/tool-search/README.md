@@ -70,7 +70,7 @@ Lexical `tools.search` puts the right tool first for 18/40 (45%) of these reques
 | 3   | branch this conversation to try another approach   | miss | 14.02 | 944              | threads.fork                                      |
 | 4   | who else has this thread open right now            | 4    | 13.99 | 1,051            | presence.list, presence.watch                     |
 | 5   | start a new conversation                           | miss | 22.47 | 958              | threads.create                                    |
-| 6   | delete old threads for good                        | 1    | 29.41 | 841              | threads.purge, threads.purgeable                  |
+| 6   | delete old threads for good                        | 1    | 29.41 | 841              | threads.delete, threads.deletable                 |
 | 7   | who is on my team                                  | miss | 26.66 | 769              | members.list, orgs.roles.list, orgs.get           |
 | 8   | invite a teammate to the organization              | 1    | 18.25 | 1,012            | members.invite, invites.create                    |
 | 9   | leave a message for another agent                  | 2    | 16.11 | 947              | agents.send                                       |
@@ -116,7 +116,7 @@ Lexical `tools.search` puts the right tool first for 18/40 (45%) of these reques
 | start a new conversation                           | threads.create                          | runs.start, agents.send, threads.import, threads.side.open, runs.kinds                      | The commonest request: should be a short hop.                                     |
 | who is on my team                                  | members.list, orgs.roles.list, orgs.get | envelopes.get, members.invitations, compositions.history, web.sessions, threads.access      | Team, member, organization: three vocabularies.                                   |
 | split this work across several agents at once      | agent.delegate                          | plans.approve, goals.block, docklayout.get, reviews.list, goals.create                      | Parallelism as an intent: nothing says `delegate`.                                |
-| free up the space old artifacts take               | artifacts.prune                         | artifacts.release, threads.purgeable, artifacts.list, artifacts.get, artifacts.remove       | A goal, not an action: `prune` is nowhere in the query.                           |
+| free up the space old artifacts take               | artifacts.prune                         | artifacts.release, threads.deletable, artifacts.list, artifacts.get, artifacts.remove       | A goal, not an action: `prune` is nowhere in the query.                           |
 | back up everything in this installation            | installation.backup                     | participants.set, threads.fork, agent.children, health.dismiss, installation.restorePreview | `back up` against the id `backup`: a spacing-only match.                          |
 | run something every morning at nine                | triggers.create                         | tools.call, mcp.servers.refresh, inbox.markAllRead, artifacts.prune, compositions.resolve   | A schedule described as a habit: no `cron`, no `trigger`.                         |
 | what is waiting for me in my inbox                 | inbox.list, inbox.counts                | inbox.archive, inbox.unarchive, inbox.markUnread, inbox.snooze, inbox.get                   | Either the list or the count reads as an answer.                                  |

@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { statementPlans } from '@notrecode/storage/testing'
-import { messagesList, threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesList, threadsArchive, threadsDelete } from '@notrecode/threads/contracts'
 import { threadsArchiveMessages } from '@notrecode/threads/contracts/message-archive'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -161,7 +161,7 @@ describe('usage.check', () => {
       const back = yield* check()
       assert.deepStrictEqual([back.unread, back.wrong.map(({ certainty }) => certainty)], [[], ['proven']])
 
-      yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true }).pipe(withInvocation(human('local')))
+      yield* kernel.invoke(threadsDelete, { threads: [thread], confirm: true }).pipe(withInvocation(human('local')))
       assert.deepStrictEqual(
         (yield* check()).wrong.map(({ certainty }) => certainty),
         ['unclear'],

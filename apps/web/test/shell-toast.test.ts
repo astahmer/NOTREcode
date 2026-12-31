@@ -222,7 +222,7 @@ describe('a question an island asks the page', () => {
     Effect.gen(function* () {
       const page = yield* harness
       // A real mutation, and one no plugin declared for a question: an island can name it, and the page does not run it.
-      const open = yield* page.step(page.booted, ShellMessage.AskedFromIsland({ asked: asked({ operation: 'threads.purge', confirm: 'Purge' }) }))
+      const open = yield* page.step(page.booted, ShellMessage.AskedFromIsland({ asked: asked({ operation: 'threads.delete', confirm: 'Purge' }) }))
       const question = open.asked
       if (question === null) return assert.fail('the page asked it')
       const { seen, value: answered } = yield* raised(page.step(open, ShellMessage.AnsweredAsk({ asked: question, confirmed: true })))
@@ -236,11 +236,13 @@ describe('a question an island asks the page', () => {
       assert.strictEqual(askedOperationOf([{}], 'toString'), undefined)
       // The same event, as it arrives: the page's own shape keeps the name, and the closure is the table's, not a literal.
       assert.isTrue(
-        Option.isSome(Schema.decodeUnknownOption(IslandEvents)({ _tag: 'RunAsked', title: 'Purge?', confirm: 'Purge', operation: 'threads.purge', input: {} })),
+        Option.isSome(
+          Schema.decodeUnknownOption(IslandEvents)({ _tag: 'RunAsked', title: 'Purge?', confirm: 'Purge', operation: 'threads.delete', input: {} }),
+        ),
       )
       assert.isTrue(
         Option.isSome(
-          Schema.decodeUnknownOption(RunAskedEventSchema)({ _tag: 'RunAsked', title: 'Purge?', confirm: 'Purge', operation: 'threads.purge', input: {} }),
+          Schema.decodeUnknownOption(RunAskedEventSchema)({ _tag: 'RunAsked', title: 'Purge?', confirm: 'Purge', operation: 'threads.delete', input: {} }),
         ),
       )
     }),

@@ -8,7 +8,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsFork, runsPrune, runsStorage } from '@notrecode/runs/contracts'
-import { messagesList, type Thread, threadsGet, threadsList, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesList, type Thread, threadsGet, threadsList, threadsDelete } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
 import { allowListOf, checkUrl } from '@notrecode/web-tools/address-guard'
 import { guardedLookup, type NodeLookup } from '@notrecode/web-tools/pinned-lookup'
@@ -1151,7 +1151,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         ...threadsAttachments({ put: input => invoke(artifactsPut, input) }).map(whenLoaded),
         ...copiesNamedMedia.map(whenLoaded),
         whenLoaded(
-          contribute(threadsPurge).finalize({
+          contribute(threadsDelete).finalize({
             name: 'forget-media',
             map: output =>
               mediaReads.forget(output.purged).pipe(

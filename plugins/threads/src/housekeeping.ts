@@ -3,7 +3,7 @@ import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
-import { threadsArchive, threadsArchiveHolds, threadsPurge, threadsUnlistedKinds } from './contracts.ts'
+import { threadsArchive, threadsArchiveHolds, threadsDelete, threadsUnlistedKinds } from './contracts.ts'
 import { threadsArchiveMessages } from './message-archive-contracts.ts'
 import type { ThreadsStore } from './store.ts'
 
@@ -218,7 +218,7 @@ const housekeepingLoop = (
 const finishPurges = (threads: ReadonlyArray<string>) =>
   Effect.forEach(
     threads,
-    thread => Effect.flatMap(Kernel, kernel => Participants.asPartOf('threads')(kernel.invoke(threadsPurge, { threads: [thread], confirm: true }))),
+    thread => Effect.flatMap(Kernel, kernel => Participants.asPartOf('threads')(kernel.invoke(threadsDelete, { threads: [thread], confirm: true }))),
     {
       discard: true,
     },

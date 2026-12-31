@@ -6,7 +6,7 @@ import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsDelete } from '@notrecode/threads/contracts'
 import { Duration, Effect, FileSystem, Layer, Logger, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -399,9 +399,9 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         yield* kernel.invoke(threadsArchive, { thread: early.id })
         yield* kernel.invoke(threadsArchive, { thread: late.id })
 
-        yield* kernel.invoke(threadsPurge, { threads: [early.id], confirm: true })
+        yield* kernel.invoke(threadsDelete, { threads: [early.id], confirm: true })
         yield* TestClock.adjust('3 days')
-        yield* kernel.invoke(threadsPurge, { threads: [late.id], confirm: true })
+        yield* kernel.invoke(threadsDelete, { threads: [late.id], confirm: true })
         yield* TestClock.adjust('5 days')
         const event = yield* Queue.take(sweeps)
 

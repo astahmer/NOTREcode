@@ -240,18 +240,18 @@ describe('notre threads: search, export/import, archive and purge', () => {
         const all = yield* transcript.run(['threads', 'list', '--all'])
         assert.include(all.stdout, 'settled last month')
 
-        const preview = yield* transcript.run(['threads', 'purgeable', '--older-than-days', '0'])
+        const preview = yield* transcript.run(['threads', 'deletable', '--older-than-days', '0'])
         assert.isTrue(preview.success, preview.output)
         assert.include(preview.stdout, thread)
         assert.include(preview.stdout, '1 msg')
 
-        assert.notInclude((yield* transcript.run(['threads', 'purge', thread])).stdout, 'fork(s)', 'it has none')
+        assert.notInclude((yield* transcript.run(['threads', 'delete', thread])).stdout, 'fork(s)', 'it has none')
 
-        const purged = yield* transcript.run(['threads', 'purge', thread, '--yes'])
+        const purged = yield* transcript.run(['threads', 'delete', thread, '--yes'])
         assert.isTrue(purged.success, purged.output)
         assert.include(purged.stdout, 'purged 1')
 
-        const gone = yield* transcript.run(['threads', 'purgeable', '--older-than-days', '0'])
+        const gone = yield* transcript.run(['threads', 'deletable', '--older-than-days', '0'])
         assert.include(gone.stdout, 'nothing archived long enough')
         const empty = yield* transcript.run(['threads', 'list', '--all'])
         assert.include(empty.stdout, 'no threads yet')
@@ -261,7 +261,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
         const forked = yield* transcript.run(['threads', 'fork', source])
         assert.isTrue(forked.success, forked.output)
         yield* transcript.run(['threads', 'archive', source])
-        const asked = yield* transcript.run(['threads', 'purge', source])
+        const asked = yield* transcript.run(['threads', 'delete', source])
         assert.include(asked.stdout, 'would purge')
         assert.include(asked.stdout, '1 fork(s) keep every message they show')
         assert.notInclude(asked.stdout, 'not copied', 'the agent loop is on')

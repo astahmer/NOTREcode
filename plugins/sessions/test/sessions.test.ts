@@ -9,7 +9,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { migrate } from '@notrecode/storage'
 import { threadsPlugin } from '@notrecode/threads'
-import { type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate, threadsPurge, threadsRename } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate, threadsDelete, threadsRename } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Logger, Path, Ref, Schedule } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
@@ -246,7 +246,7 @@ describe('session archive', () => {
         )
         // A purged thread leaves the archive with its messages: no hit that no longer opens.
         yield* kernel.invoke(threadsArchive, { thread: thread.id })
-        yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true })
+        yield* kernel.invoke(threadsDelete, { threads: [thread.id], confirm: true })
         // The purge's observer runs after the call returns too: wait for the archive to drop the thread.
         const purged = yield* kernel
           .invoke(sessionsSearch, { query: 'sticky headers' })
